@@ -6,6 +6,7 @@ import SwiftUI // IndexSet-based move/remove used by the queue list
 @MainActor
 final class PlaybackClock: ObservableObject {
     @Published var position = 0.0
+    @Published var buffered = 0.0
 }
 
 /// One audible AVPlayer with a restorable queue. Standby players stay muted and paused.
@@ -313,6 +314,10 @@ final class PlayerController: ObservableObject {
         }
         position = seconds
         if isPlaying, Date().timeIntervalSince(lastSaved) > 15 { saveState() }
+        if let range = player.currentItem?.loadedTimeRanges.last?.timeRangeValue {
+            let end = range.end.seconds
+            if end.isFinite, abs(end - clock.buffered) > 1 { clock.buffered = end }
+        }
     }
 
     // MARK: Loading items
@@ -350,6 +355,7 @@ final class PlayerController: ObservableObject {
         itemObservers = []
         failure = nil
         position = startAt
+        clock.buffered = 0
         duration = current?.duration ?? 0
         guard autoplay, let track = current else {
             player.replaceCurrentItem(with: nil)

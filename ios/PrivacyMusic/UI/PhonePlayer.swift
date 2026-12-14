@@ -362,6 +362,8 @@ private struct PhonePlayerTimeline: View {
                 let x = width * CGFloat(position / max(duration, 0.001))
                 ZStack(alignment: .leading) {
                     Capsule().fill(.primary.opacity(0.22))
+                    Capsule().fill(.primary.opacity(0.32))
+                        .frame(width: width * CGFloat(min(1, clock.buffered / max(duration, 0.001))))
                     Capsule().fill(.primary).frame(width: x)
                     let diameter: CGFloat = scrub == nil ? 10 : 18
                     Circle().fill(.primary).frame(width: diameter, height: diameter)
