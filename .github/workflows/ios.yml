@@ -28,7 +28,8 @@ env:
   # https://github.com/actions/runner-images/blob/main/images/macos/macos-26-Readme.md
   XCODE_VERSION: "26.6"
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-  BUILD_NUMBER: ${{ github.run_number }}
+  # Builds in a fork start at 1001, so they never repeat the main repository's numbers (35 so far).
+  BUILD_NUMBER_OFFSET: ${{ github.repository_owner == 'CEOofFameIndustry' && '0' || '1000' }}
 
 jobs:
   build:
@@ -40,6 +41,11 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+
+      - name: Build number
+        run: |
+          set -euo pipefail
+          echo "BUILD_NUMBER=$((GITHUB_RUN_NUMBER + BUILD_NUMBER_OFFSET))" >> "$GITHUB_ENV"
 
       - name: Select Xcode ${{ env.XCODE_VERSION }}
         run: |
