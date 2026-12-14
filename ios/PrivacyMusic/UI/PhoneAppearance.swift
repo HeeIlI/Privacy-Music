@@ -121,6 +121,8 @@ private struct PhoneGlass: ViewModifier {
     @Environment(\.phoneHot) private var hot
     var palette = PhonePalette()
     let radius: CGFloat
+    /// Only for tappable controls: cards and rows stay static glass.
+    var interactive = false
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -128,7 +130,7 @@ private struct PhoneGlass: ViewModifier {
             content.background(PhoneCardFill(radius: radius))
         } else if #available(iOS 26.0, *) {
             let glass = palette.dark ? Glass.regular.tint(palette.base.opacity(palette.opacity * 0.4)) : Glass.regular
-            content.glassEffect(limited || reduceMotion ? glass : glass.interactive(), in: shape)
+            content.glassEffect(limited || reduceMotion || !interactive ? glass : glass.interactive(), in: shape)
         } else if palette.dark {
             content.background(palette.base.opacity(palette.opacity), in: shape)
                 .background(.thinMaterial, in: shape)
@@ -147,7 +149,7 @@ extension EnvironmentValues {
 }
 
 extension View {
-    func phoneGlass(radius: CGFloat) -> some View { modifier(PhoneGlass(radius: radius)) }
+    func phoneGlass(radius: CGFloat, interactive: Bool = false) -> some View { modifier(PhoneGlass(radius: radius, interactive: interactive)) }
 
     @ViewBuilder func phoneSurface() -> some View {
         if UIDevice.current.userInterfaceIdiom == .phone {

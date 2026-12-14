@@ -539,7 +539,7 @@ struct SearchView: View {
                             .padding(.horizontal, 15).frame(minHeight: 44)
                             .background(filter == option ? Color.primary : .clear,
                                         in: RoundedRectangle(cornerRadius: palette.dense ? 9 : 18))
-                            .phoneGlass(radius: palette.dense ? 9 : 18)
+                            .phoneGlass(radius: palette.dense ? 9 : 18, interactive: true)
                     }
                     .buttonStyle(.plain).accessibilityAddTraits(filter == option ? .isSelected : [])
                 }
