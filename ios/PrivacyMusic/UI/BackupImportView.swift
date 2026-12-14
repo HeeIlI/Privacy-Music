@@ -39,12 +39,12 @@ struct BackupImportView: View {
                 if busy { ProgressView() }
             } footer: {
                 Text(phoneText("Виберіть .pmbackup або .json. Спочатку ви побачите вміст копії. Дані профілю зміняться лише після підтвердження.", "Choose a .pmbackup or .json file. Review the contents before confirming changes to this profile."))
-            }
+            }.phoneRows()
             .disabled(busy)
             if let error {
                 Section {
                     Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
-                }
+                }.phoneRows()
             }
             if let preview {
                 Section {
@@ -59,13 +59,13 @@ struct BackupImportView: View {
                     }
                 } footer: {
                     Text(phoneText("Додаються лише відсутні пісні та плейлисти. Ваші назви й порядок пісень збережуться. Історія й статистика не імпортуються.", "Only missing songs and playlists are added. Names and track order are preserved. History and statistics stay on this device."))
-                }
+                }.phoneRows()
                 if !preview.playlists.isEmpty {
                     Section(T("Плейлисти")) {
                         ForEach(preview.playlists) { list in
                             LabeledContent(list.name, value: "\(list.songs.count)")
                         }
-                    }
+                    }.phoneRows()
                 }
                 if !preview.liked.isEmpty {
                     Section(T("Вподобані")) {
@@ -75,7 +75,7 @@ struct BackupImportView: View {
                                 Text(song.artistText).font(.caption).foregroundStyle(.secondary)
                             }
                         }
-                    }
+                    }.phoneRows()
                 }
             }
         }

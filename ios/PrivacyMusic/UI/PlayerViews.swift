@@ -279,6 +279,7 @@ struct QueueView: View {
                     }
                     .onDelete { player.remove(at: $0) }
                     .onMove { player.move(from: $0, to: $1) }
+                    .phoneRows()
                 }
                 .toolbar { EditButton() }
             }

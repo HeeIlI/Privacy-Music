@@ -13,7 +13,7 @@ struct DevicesView: View {
                 Toggle(T("Пристрої поруч"), isOn: $link.enabled)
             } footer: {
                 Text(T("Зв'язок із вашим комп'ютером у тій самій мережі Wi‑Fi, із наскрізним шифруванням. Жодних серверів."))
-            }
+            }.phoneRows()
             if link.enabled {
                 statusSection
                 if let peer = link.peers.first {
@@ -31,7 +31,7 @@ struct DevicesView: View {
                             Button(T("З'єднатися")) { link.connect() }
                         }
                         Button(T("Забути"), role: .destructive) { link.forget() }
-                    }
+                    }.phoneRows()
                 }
                 Section {
                     TextField(T("Адреса комп'ютера, напр. 192.168.1.20"), text: $address)
@@ -42,7 +42,7 @@ struct DevicesView: View {
                     Text(T("Під'єднати комп'ютер"))
                 } footer: {
                     Text(T("На комп'ютері в Privacy Music натисніть кнопку пристроїв біля гучності й увімкніть «Пристрої поруч» — там буде показано його адресу. iPhone попросить дозволу на доступ до локальної мережі."))
-                }
+                }.phoneRows()
                 Section {
                     Toggle(T("Синхронізація"), isOn: $link.syncOn)
                     if link.syncOn {
@@ -52,7 +52,7 @@ struct DevicesView: View {
                     }
                 } footer: {
                     Text(T("Вибір однаковий на обох пристроях: змінили тут — зміниться й на комп'ютері. Файли, що є лише на телефоні, не передаються."))
-                }
+                }.phoneRows()
             }
         }
         .navigationTitle(T("Пристрої поруч"))
@@ -72,13 +72,13 @@ struct DevicesView: View {
                 Text(T("Якщо коди відрізняються, хтось у мережі намагається втрутитися — скасуйте.")).font(.footnote).foregroundStyle(.secondary)
                 Button(T("Код збігається")) { link.confirmPairing(true) }
                 Button(T("Скасувати"), role: .cancel) { link.confirmPairing(false) }
-            }
+            }.phoneRows()
         case .connecting:
-            Section { HStack { ProgressView(); Text(T("З'єднання…")).padding(.leading, 8) } }
+            Section { HStack { ProgressView(); Text(T("З'єднання…")).padding(.leading, 8) } }.phoneRows()
         case .connected:
-            Section { Label(T("З'єднано"), systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
+            Section { Label(T("З'єднано"), systemImage: "checkmark.circle.fill").foregroundStyle(.green) }.phoneRows()
         case .failed(let msg):
-            Section { Text(msg).foregroundStyle(.secondary) }
+            Section { Text(msg).foregroundStyle(.secondary) }.phoneRows()
         case .off:
             EmptyView()
         }

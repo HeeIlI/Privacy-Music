@@ -27,7 +27,7 @@ struct PlaylistsView: View {
                 NavigationLink { PhoneBackupView().phoneBack() } label: {
                     Label(T("Резервні копії"), systemImage: "externaldrive")
                 }
-            }
+            }.phoneRows()
             Section {
                 if likes.matches(query) { link(likes) }
                 ForEach(lists) { list in
@@ -40,7 +40,7 @@ struct PlaylistsView: View {
                 Picker(T("Сортування"), selection: $order) {
                     ForEach(PlaylistOrder.allCases, id: \.self) { Text(T($0.rawValue)).tag($0) }
                 }.pickerStyle(.menu).textCase(nil)
-            }
+            }.phoneRows()
         }
         .navigationTitle(T("Плейлисти"))
         .searchable(text: $query, prompt: phoneText("Плейлист, пісня або виконавець", "Playlist, song or artist"))
@@ -145,7 +145,7 @@ struct UserPlaylistView: View {
         return List {
             Section {
                 header(list, songs: songs)
-            }.listRowBackground(Color.clear)
+            }.phoneRows().listRowBackground(Color.clear)
             Section {
                 if songs.isEmpty {
                     if list.songs.isEmpty {
@@ -187,7 +187,7 @@ struct UserPlaylistView: View {
                         Label(phoneText("Офлайн", "Offline"), systemImage: offline ? "checkmark.circle.fill" : "arrow.down.circle")
                     }.foregroundStyle(offline ? Color.accentColor : .secondary)
                 }.textCase(nil)
-            }
+            }.phoneRows()
         }
         .onAppear { if UIDevice.current.userInterfaceIdiom == .phone { player.preheat(songs) } }
         .toolbar {
@@ -291,7 +291,7 @@ struct AddToPlaylistSheet: View {
                         Button(T("Створити")) { music.createPlaylist(name, songs: songs); dismiss() }
                             .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
-                }
+                }.phoneRows()
                 Section {
                     ForEach(music.playlists) { p in
                         Button { music.add(songs, to: p.id); dismiss() } label: {
@@ -299,7 +299,7 @@ struct AddToPlaylistSheet: View {
                         }
                         .foregroundStyle(.primary)
                     }
-                }
+                }.phoneRows()
             }
             .navigationTitle(T("Додати до плейлиста"))
             .navigationBarTitleDisplayMode(.inline)
@@ -329,7 +329,7 @@ struct ImportPlaylistSheet: View {
                         ForEach(Array(f.songs.prefix(8).enumerated()), id: \.offset) { _, s in
                             Text("\(s.artistText) — \(s.title)").lineLimit(1)
                         }
-                    }
+                    }.phoneRows()
                     Button(T("Зберегти в медіатеку")) {
                         music.createPlaylist(f.name.isEmpty ? T("Плейлист від друга") : f.name, songs: f.songs, description: f.description)
                         dismiss()
@@ -341,7 +341,7 @@ struct ImportPlaylistSheet: View {
                         Button(T("Відкрити")) { openLink() }.disabled(text.isEmpty || working)
                     } footer: {
                         Text(T("Посилання з Privacy Music (воно ж відкривається в YouTube) або посилання на плейлист YouTube Music."))
-                    }
+                    }.phoneRows()
                     Section {
                         Button(T("Вибрати файл плейлиста")) { picking = true }.disabled(working)
                         if let pending {
@@ -350,7 +350,7 @@ struct ImportPlaylistSheet: View {
                         }
                     } footer: {
                         Text(phoneText("Виберіть .pmplaylist.json або файл .m3u, .m3u8 чи .txt з HTTPS-посиланнями на пісні YouTube. Локальні шляхи пропускаються.", "Choose a .pmplaylist.json file or an .m3u, .m3u8 or .txt file containing HTTPS links to YouTube songs. Local paths are skipped."))
-                    }
+                    }.phoneRows()
                     if working { ProgressView() }
                     if let error { Text(error).foregroundStyle(.red) }
                 }
@@ -456,7 +456,7 @@ struct DownloadsView: View {
                             .accessibilityLabel(T("Скасувати завантаження"))
                         }
                     }
-                }
+                }.phoneRows()
             }
             Section {
                 if songs.isEmpty && !query.isEmpty { ContentUnavailableView.search(text: query) }
@@ -466,7 +466,7 @@ struct DownloadsView: View {
                 .onDelete { idx in for id in idx.map({ songs[$0].id }) { downloads.remove(id) } }
             } footer: {
                 if !downloads.songs.isEmpty { Text(ByteCountFormatter.string(fromByteCount: downloads.bytesUsed, countStyle: .file)) }
-            }
+            }.phoneRows()
         }
         .navigationTitle(T("Завантажено"))
         .searchable(text: $query, prompt: phoneText("Пісня, виконавець або альбом", "Song, artist or album"))

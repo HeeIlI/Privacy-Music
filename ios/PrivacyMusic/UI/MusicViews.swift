@@ -446,7 +446,7 @@ struct SearchView: View {
                             }
                         } header: {
                             HStack { Text(T("Нещодавні")); Spacer(); Button(T("Очистити")) { music.clearSearches() }.font(.caption) }
-                        }
+                        }.phoneRows()
                     } else {
                         ContentUnavailableView(T("Пошук у YouTube Music"), systemImage: "magnifyingglass",
                                                description: Text(T("Пісні, альбоми, виконавці й плейлисти. Запити не прив'язані до акаунта.")))

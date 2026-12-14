@@ -163,14 +163,14 @@ struct LibraryView: View {
                 historyLink
                 statisticsLink
                 queueLink
-            }
+            }.phoneRows()
             if library.tracks.isEmpty {
                 Section {
                     emptyState { importing = true }
-                }
+                }.phoneRows()
             }
             if !library.tracks.isEmpty {
-                Section(T("Пісні")) { importedTracks }
+                Section(T("Пісні")) { importedTracks }.phoneRows()
             }
         }
     }

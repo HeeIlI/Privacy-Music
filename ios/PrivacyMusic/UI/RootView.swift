@@ -177,7 +177,7 @@ private struct AlternativeView: View {
                     player.playAlternative(song, for: track)
                     dismiss()
                 } label: { SongRow(song: song) }.buttonStyle(.plain)
-            }
+            }.phoneRows()
             .phoneSurface()
             .overlay {
                 if loading { ProgressView() }

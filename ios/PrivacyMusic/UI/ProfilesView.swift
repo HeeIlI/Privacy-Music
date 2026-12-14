@@ -96,7 +96,7 @@ struct ProfilesView: View {
                 Button { editing = nil; name = ""; naming = true } label: {
                     Label(T("Новий профіль"), systemImage: "person.badge.plus")
                 }
-            } footer: { Text(T("Файли й завантаження спільні. Історія окрема.")) }
+            } footer: { Text(T("Файли й завантаження спільні. Історія окрема.")) }.phoneRows()
             if store.profiles.count > 1 {
                 Section {
                     Picker(T("Профілі"), selection: $other) {
@@ -121,7 +121,7 @@ struct ProfilesView: View {
                     Text("Обмін між профілями на цьому пристрої")
                 } footer: {
                     Text("Лише вибрані пісні й плейлисти доповнять інший профіль. Видалення, фото й історія не переносяться.")
-                }
+                }.phoneRows()
             }
         }
         .onChange(of: store.active) { _, _ in other = nil; photo = nil; confirm = false }
