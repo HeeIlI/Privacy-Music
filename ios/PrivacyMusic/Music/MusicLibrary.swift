@@ -268,6 +268,21 @@ final class MusicLibrary: ObservableObject {
         return true
     }
 
+    var canStartStatsOver: Bool { statsUnavailable && canSaveLibrary }
+
+    @discardableResult
+    func startStatsOver() -> Bool {
+        guard canStartStatsOver else { return false }
+        do {
+            try vault.setAside()
+            try vault.save(.init())
+        } catch { return false }
+        plays = []; songs = [:]; searches = []
+        activePlay = nil
+        statsUnavailable = false
+        return true
+    }
+
     /// Removes every play of one song from history and statistics (Android: "Видалити з історії").
     @discardableResult
     func removeFromHistory(_ songID: String) -> Bool {

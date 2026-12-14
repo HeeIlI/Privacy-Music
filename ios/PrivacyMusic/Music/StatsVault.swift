@@ -90,6 +90,14 @@ final class StatsVault {
         revision = SHA256.hash(data: bytes)
     }
 
+    /// Keeps the unreadable file next to the new one, in case its key comes back.
+    func setAside() throws {
+        guard FileManager.default.fileExists(atPath: file.path) else { revision = nil; return }
+        let name = "statistics.v1.unreadable-" + String(Int64(Date().timeIntervalSince1970 * 1000))
+        try FileManager.default.moveItem(at: file, to: folder.appendingPathComponent(name))
+        revision = nil
+    }
+
     /// Preserve pre-0.5 recovery data (including the legacy decrypted Android import) privately.
     func protectArchive(_ source: URL, as recoveryName: String? = nil) throws {
         guard let data = try Self.readIfPresent(source) else { return }

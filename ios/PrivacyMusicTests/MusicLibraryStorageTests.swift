@@ -155,4 +155,25 @@ extension MusicLibraryStorageTests {
             XCTAssertEqual(music.plays.map(\.song), ["mine"])
         }
     }
+
+    @MainActor
+    func testStartOverKeepsTheUnreadableFile() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let good = SymmetricKey(size: .bits256)
+        let writer = StatsVault(directory: dir, key: { _ in good })
+        try writer.save(.init(plays: [PlayRecord(song: "a", at: 1, ms: 40_000)]))
+        // Another signing team: the old key is gone and none may be created for an existing file.
+        let fresh = SymmetricKey(size: .bits256)
+        let lost = StatsVault(directory: dir, key: { create in
+            guard create else { throw StatsVault.Failure.unavailable }
+            return fresh
+        })
+        let library = MusicLibrary(directory: dir, vault: lost)
+        XCTAssertTrue(library.statsUnavailable)
+        XCTAssertTrue(library.startStatsOver())
+        XCTAssertFalse(library.statsUnavailable)
+        let kept = try FileManager.default.contentsOfDirectory(atPath: dir.appendingPathComponent("Private").path)
+        XCTAssertTrue(kept.contains { $0.hasPrefix("statistics.v1.unreadable-") })
+    }
 }

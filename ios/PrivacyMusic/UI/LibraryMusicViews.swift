@@ -496,7 +496,7 @@ struct HistoryView: View {
         }
         let tracks = entries.map(\.track)
         List {
-            if music.statsUnavailable { Label(T("Дані недоступні"), systemImage: "lock.fill") }
+            if music.statsUnavailable { StatsUnavailableRow() }
             else if tracks.isEmpty { ContentUnavailableView(T("Історія порожня"), systemImage: "clock") }
             ForEach(Array(entries.enumerated()), id: \.element.id) { i, entry in
                 Button { player.play(tracks, startAt: i) } label: {
@@ -648,7 +648,7 @@ struct StatsView: View {
                         }
                     }
                 }
-                if music.statsUnavailable { Label(T("Дані недоступні"), systemImage: "lock.fill") }
+                if music.statsUnavailable { StatsUnavailableRow() }
                 if !music.statsOn { Toggle(T("Збирати статистику"), isOn: $music.statsOn) }
                 if c.hours.allSatisfy({ $0 == 0 }) {
                     ContentUnavailableView(T("Поки немає даних"), systemImage: "chart.bar", description: Text(T("Послухайте музику — тут з'являться хвилини, топ пісень і виконавців.")))
@@ -809,5 +809,22 @@ private struct MusicAgeGame: View {
             Text("Уявімо, що в рік виходу типової пісні вам було 16. Це гра. Пісень із роком · \(count).")
                 .font(.footnote)
         }
+    }
+}
+
+private struct StatsUnavailableRow: View {
+    @EnvironmentObject private var music: MusicLibrary
+    @State private var confirm = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(T("Дані недоступні"), systemImage: "lock.fill")
+            if music.canStartStatsOver {
+                Button(T("Почати заново")) { confirm = true }.font(.subheadline.bold())
+            }
+        }
+        .confirmationDialog(T("Почати заново"), isPresented: $confirm) {
+            Button(T("Почати заново"), role: .destructive) { music.startStatsOver() }
+            Button(T("Скасувати"), role: .cancel) {}
+        } message: { Text(T("Стара статистика залишиться у файлі на пристрої, нова почнеться з нуля.")) }
     }
 }
