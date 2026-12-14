@@ -59,9 +59,15 @@ final class PhoneLayoutTests: XCTestCase {
             ("HomeLight", AnyView(RootView()), 393, 852),
             ("LibraryLight", AnyView(NavigationStack { LibraryView().phoneSurface() }), 393, 852),
             ("PlayerLight", AnyView(NowPlayingView()), 393, 790),
-            ("Settings", AnyView(NavigationStack { SettingsView() }), 393, 852)
+            ("Settings", AnyView(NavigationStack { SettingsView() }), 393, 852),
+            ("light-settings", AnyView(NavigationStack { SettingsView() }), 393, 852),
+            ("light-playlist", AnyView(NavigationStack { UserPlaylistView(id: weekend.id).phoneSurface() }), 393, 852),
+            ("light-queue", AnyView(NavigationStack { QueueView().phoneSurface() }), 393, 852),
+            ("light-search", AnyView(NavigationStack { SearchView().phoneSurface() }), 393, 852),
+            ("light-player", AnyView(NowPlayingView()), 393, 790)
         ] {
-            let dark = !["Compact", "Settings", "HomeLight", "LibraryLight", "PlayerLight"].contains(label)
+            let dark = !["Compact", "Settings", "HomeLight", "LibraryLight", "PlayerLight",
+                         "light-settings", "light-playlist", "light-queue", "light-search", "light-player"].contains(label)
             defaults.set(dark ? 2 : 1, forKey: "phone.theme")
             defaults.set(label == "Dense" || label == "Compact", forKey: "phone.dense")
             let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
