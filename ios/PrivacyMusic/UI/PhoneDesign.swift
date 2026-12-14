@@ -1,0 +1,48 @@
+import SwiftUI
+import UIKit
+
+/// One grid for every phone screen: 4-pt steps, 20-pt side margins, concentric corners.
+enum PD {
+    static let margin: CGFloat = 20
+    static let gap: CGFloat = 12
+    static let tight: CGFloat = 8
+    static let section: CGFloat = 28
+    static let hit: CGFloat = 44
+    static let cardRadius: CGFloat = 22
+    static let chipHeight: CGFloat = 36
+    static let rowArt: CGFloat = 48
+    static let rowArtRadius: CGFloat = 8
+    static let heroRadius: CGFloat = 14
+    /// Inner corner = outer corner − inset (Apple's concentric rule).
+    static func inner(_ outer: CGFloat, inset: CGFloat) -> CGFloat { max(4, outer - inset) }
+}
+
+extension PhonePalette {
+    /// Cards sit on the app's own backdrop instead of the system grey.
+    var card: Color { dark ? Color.white.opacity(0.075) : Color.white.opacity(0.82) }
+    var cardStroke: Color { dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06) }
+    var hairline: Color { dark ? Color.white.opacity(0.10) : Color.black.opacity(0.08) }
+}
+
+struct PhoneCardFill: View {
+    var palette = PhonePalette()
+    var radius: CGFloat = PD.cardRadius
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        shape.fill(palette.card).overlay(shape.strokeBorder(palette.cardStroke, lineWidth: 0.5))
+    }
+}
+
+private struct PhoneRows: ViewModifier {
+    var palette = PhonePalette()
+    func body(content: Content) -> some View {
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            content.listRowBackground(palette.card).listRowSeparatorTint(palette.hairline)
+        } else { content }
+    }
+}
+
+extension View {
+    /// Apply to every Section (or row group) of a List/Form on the phone.
+    func phoneRows() -> some View { modifier(PhoneRows()) }
+}
