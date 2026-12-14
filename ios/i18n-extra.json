@@ -430,5 +430,17 @@
     "pt": "As estatísticas antigas ficam num arquivo neste dispositivo; as novas começam do zero.",
     "tr": "Eski istatistikler bu cihazda bir dosyada kalır, yenileri sıfırdan başlar.",
     "zh": "旧统计数据会保留在此设备上的文件中，新统计将从零开始。"
+  },
+  "Пісень: {0}": {
+    "de": "Songs: {0}",
+    "en": "Songs: {0}",
+    "es": "Canciones: {0}",
+    "fr": "Titres : {0}",
+    "it": "Brani: {0}",
+    "ja": "曲数: {0}",
+    "pl": "Utwory: {0}",
+    "pt": "Músicas: {0}",
+    "tr": "Şarkı: {0}",
+    "zh": "歌曲：{0}"
   }
 }

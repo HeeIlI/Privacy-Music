@@ -121,6 +121,7 @@ struct UserPlaylistView: View {
     @State private var offline = false
     @State private var order = PlaylistSongOrder.original
     @State private var editingCover = false
+    @State private var editMode: EditMode = .inactive
     @State private var showArtwork = false
     @State private var exportedFile: BackupDocument?
     @State private var exporting = false
@@ -189,9 +190,10 @@ struct UserPlaylistView: View {
                 }.textCase(nil)
             }.phoneRows()
         }
+        .environment(\.editMode, $editMode)
         .onAppear { if UIDevice.current.userInterfaceIdiom == .phone { player.preheat(songs) } }
         .toolbar {
-            if movable { ToolbarItem(placement: .secondaryAction) { EditButton() } }
+            if editMode == .active { ToolbarItem(placement: .confirmationAction) { Button(T("Готово")) { editMode = .inactive } } }
             ToolbarItem(placement: .primaryAction) {
                 Menu { actions(list) } label: { Image(systemName: "ellipsis.circle") }
             }
@@ -230,30 +232,39 @@ struct UserPlaylistView: View {
                     !FileManager.default.fileExists(atPath: PlaylistArt.file(list.id).path) { editingCover = true }
                 else { showArtwork = true }
             } label: {
-                PlaylistCover(playlist: list).frame(width: 184, height: 184).shadow(radius: 7, y: 4)
+                PlaylistCover(playlist: list).frame(width: 220, height: 220)
+                    .clipShape(RoundedRectangle(cornerRadius: PD.heroRadius, style: .continuous)).shadow(radius: 7, y: 4)
             }.buttonStyle(.plain).accessibilityLabel(T("Обкладинка"))
-            Button(T("Змінити обкладинку")) { editingCover = true }.buttonStyle(.borderless).font(.footnote)
             Text(list.name).font(.title2.bold())
             if !list.description.isEmpty { Text(list.description).font(.footnote).foregroundStyle(.secondary) }
-            Text(T("{0} пісень", list.songs.count) + (list.seconds > 0 ? " · " + formatTime(list.seconds) : ""))
+            Text(T("Пісень: {0}", list.songs.count) + (list.seconds > 0 ? " · " + formatTime(list.seconds) : ""))
                 .font(.subheadline).foregroundStyle(.secondary)
             if list.created > 0 {
                 Text(phoneText("Створено {0}", "Created {0}", Date(timeIntervalSince1970: Double(list.created) / 1000)
-                    .formatted(date: .abbreviated, time: .omitted))).font(.caption).foregroundStyle(.secondary)
+                    .formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(Locale(identifier: I18n.current == "zh" ? "zh-Hans" : I18n.current))))).font(.caption).foregroundStyle(.secondary)
             }
-            HStack {
+            HStack(spacing: PD.gap) {
                 Button { player.playSongs(songs, startAt: 0) } label: {
-                    Label(T("Відтворити"), systemImage: "play.fill").frame(maxWidth: .infinity)
-                }.buttonStyle(.borderedProminent)
+                    Label(T("Відтворити"), systemImage: "play.fill")
+                        .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
+                }.phoneAction(prominent: true)
                 Button { player.playSongs(songs, startAt: 0, shuffled: true) } label: {
-                    Label(T("Перемішати"), systemImage: "shuffle").frame(maxWidth: .infinity)
-                }.buttonStyle(.bordered)
-            }.disabled(songs.isEmpty)
+                    Label(T("Перемішати"), systemImage: "shuffle")
+                        .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
+                }.phoneAction()
+            }
+            .padding(.horizontal, PD.margin - 4)
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .disabled(songs.isEmpty)
         }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
     }
 
     @ViewBuilder private func actions(_ p: UserPlaylist) -> some View {
+        Button { editingCover = true } label: { Label(T("Змінити обкладинку"), systemImage: "photo") }
         if id != nil {
+            Button { withAnimation { editMode = editMode == .active ? .inactive : .active } } label: {
+                Label(T("Редагувати"), systemImage: "arrow.up.arrow.down")
+            }
             Button { newName = p.name; details = p.description; renaming = true } label: {
                 Label(T("Редагувати плейлист"), systemImage: "pencil")
             }
