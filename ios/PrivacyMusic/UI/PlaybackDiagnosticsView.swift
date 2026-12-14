@@ -12,6 +12,9 @@ struct PlaybackDiagnosticsView: View {
         Form {
             Section {
                 Toggle("Вимірювати час запуску", isOn: $metrics.enabled).disabled(offline)
+                if MusicLibrary.shared.statsUnavailable {
+                    LabeledContent(T("Статистика"), value: "Keychain \(StatsVault.lastKeyStatus)")
+                }
             } footer: {
                 Text("Увімкніть і запустіть кілька пісень. Останні 64 успішні старти зберігаються лише в пам’яті, без назв і посилань. Вимкнення стирає виміри.")
             }.phoneRows()

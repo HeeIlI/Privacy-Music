@@ -3,6 +3,8 @@ import Foundation
 import Security
 
 /// One device-only key, separate from the user's portable backup recovery keys.
+/// A copy lives in the app container too: the Keychain is tied to the signing team, so a sideload with
+/// another Apple ID keeps the container but hides the Keychain item.
 private enum StatsKey {
     private static let query: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword,
@@ -11,19 +13,39 @@ private enum StatsKey {
         kSecAttrSynchronizable as String: false
     ]
 
+    /// A copy in the app container, protected by iOS Data Protection and excluded from backups.
+    private static var file: URL {
+        Storage.root.appendingPathComponent("Private", isDirectory: true).appendingPathComponent("statistics.key")
+    }
+
+    private static func saveFile(_ bytes: Data) {
+        do {
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try bytes.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            var url = file
+            var flags = URLResourceValues()
+            flags.isExcludedFromBackup = true
+            try url.setResourceValues(flags)
+        } catch {}
+    }
+
     static func read(create: Bool) throws -> SymmetricKey {
+        if let bytes = try? Data(contentsOf: file), bytes.count == 32 { return SymmetricKey(data: bytes) }
         var lookup = query
         lookup[kSecReturnData as String] = true
         lookup[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
         let status = SecItemCopyMatching(lookup as CFDictionary, &item)
         if status == errSecSuccess, let bytes = item as? Data, bytes.count == 32 {
+            saveFile(bytes)
             return SymmetricKey(data: bytes)
         }
+        StatsVault.lastKeyStatus = status
         // A locked Keychain, missing key for an existing file or damaged entry must never cause rotation.
         guard status == errSecItemNotFound, create else { throw StatsVault.Failure.unavailable }
+        let bytes = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
         var new = query
-        new[kSecValueData as String] = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+        new[kSecValueData as String] = bytes
         new[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let added = SecItemAdd(new as CFDictionary, nil)
         guard added == errSecSuccess || added == errSecDuplicateItem else { throw StatsVault.Failure.unavailable }
@@ -34,6 +56,7 @@ private enum StatsKey {
 /// Private per-profile storage. Only ciphertext is ever handed to the filesystem.
 final class StatsVault {
     enum Failure: Error { case unavailable }
+    nonisolated(unsafe) static var lastKeyStatus: OSStatus = errSecSuccess
     struct Contents: Codable, Equatable {
         var plays: [PlayRecord] = []
         var songs: [String: Song] = [:]
