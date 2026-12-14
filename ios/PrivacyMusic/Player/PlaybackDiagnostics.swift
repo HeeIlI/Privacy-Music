@@ -35,6 +35,8 @@ final class PlaybackDiagnostics: ObservableObject {
     private let log = OSLog(subsystem: "PrivacyMusic", category: "Playback")
     @Published private(set) var samples: [StartupSample] = []
     @Published var enabled = false { didSet { if !enabled { reset() } } }
+    /// Automatic reloads after 15 s without media progress, counted only while diagnostics are on.
+    @Published private(set) var stallRetries = 0
     private var start: Double?
     private var readyAt: Double?
     private var playingAt: Double?
@@ -99,6 +101,12 @@ final class PlaybackDiagnostics: ObservableObject {
         samples.append(sample)
     }
 
+    func stallRetry() {
+        guard enabled else { return }
+        stallRetries += 1
+        os_signpost(.event, log: log, name: "Stall retry")
+    }
+
     func cancel() {
         guard start != nil else { return }
         start = nil
@@ -108,5 +116,6 @@ final class PlaybackDiagnostics: ObservableObject {
     func reset() {
         cancel()
         samples.removeAll()
+        stallRetries = 0
     }
 }

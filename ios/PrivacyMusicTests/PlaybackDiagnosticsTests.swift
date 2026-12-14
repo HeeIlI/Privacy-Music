@@ -40,6 +40,19 @@ final class PlaybackDiagnosticsTests: XCTestCase {
     }
 
     @MainActor
+    func testStallRetriesAreCountedOnlyWhileEnabled() {
+        let metrics = PlaybackDiagnostics()
+        metrics.stallRetry()
+        XCTAssertEqual(metrics.stallRetries, 0)
+        metrics.enabled = true
+        metrics.stallRetry()
+        metrics.stallRetry()
+        XCTAssertEqual(metrics.stallRetries, 2)
+        metrics.enabled = false
+        XCTAssertEqual(metrics.stallRetries, 0)
+    }
+
+    @MainActor
     func testRapidReplacementAndPauseNeverResumeObsoleteAudio() async throws {
         let player = try XCTUnwrap(PlayerController.shared)
         let waiting = Song(id: "dQw4w9WgXcQ", title: "A", duration: 213).track

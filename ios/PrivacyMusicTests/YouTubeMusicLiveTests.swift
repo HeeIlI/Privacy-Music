@@ -112,17 +112,29 @@ final class YouTubeMusicLiveTests: XCTestCase {
             while player.repeatMode != previous { player.cycleRepeat() }
         }
         while player.repeatMode != .off { player.cycleRepeat() }
+        let diagnostics = PlaybackDiagnostics.shared
+        let diagnosticsWereOn = diagnostics.enabled
+        diagnostics.enabled = true
+        defer { diagnostics.enabled = diagnosticsWereOn }
+        let begin = ContinuousClock.now
+        var lastIndex = -1
+        var lastBuffering = false
         let song = Song(id: id, title: "Stream transition test", duration: 480)
         player.playSongs(Array(repeating: song, count: 4), startAt: 0)
         var verified = Set<Int>()
         for _ in 0..<900 {
             try await Task.sleep(nanoseconds: 100_000_000)
             if let error = player.failure { return XCTFail(error.message) }
+            if player.index != lastIndex || player.isBuffering != lastBuffering {
+                lastIndex = player.index
+                lastBuffering = player.isBuffering
+                print("Timeline \(begin.duration(to: .now)): item #\(player.index + 1) buffering=\(player.isBuffering) position=\(player.position) stallRetries=\(diagnostics.stallRetries)")
+            }
             guard !player.isBuffering, player.isPlaying, player.position > 0.5,
                   player.position < 30, player.duration > 30, player.duration < 480,
                   verified.insert(player.index).inserted else { continue }
             XCTAssertEqual(player.duration, expected, accuracy: 1)
-            print("Streaming item #\(player.index + 1) at \(player.position) of \(player.duration)")
+            print("Streaming item #\(player.index + 1) at \(player.position) of \(player.duration), \(begin.duration(to: .now)) since start, stall retries \(diagnostics.stallRetries)")
             if player.index == 3 { break }
             player.seek(to: player.duration - 2)
         }

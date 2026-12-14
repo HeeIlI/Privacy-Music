@@ -261,6 +261,7 @@ final class PlayerController: ObservableObject {
     private func streamFailure(_ track: Track, allowRetry: Bool = false) {
         guard isPlaying, failure == nil else { return }
         if streaming && !retried && allowRetry && !PhonePolicy.offline {
+            if integrated { PlaybackDiagnostics.shared.stallRetry() }
             loadCurrent(autoplay: true, startAt: position, retry: true)
         } else {
             report(track, streaming ? T("Зв'язок із YouTube перервався.") : T("Файл пошкоджено або цей формат не підтримується."))
@@ -1117,6 +1118,9 @@ final class PlayerController: ObservableObject {
         let position: Double
     }
 
+    /// Queue or position writes that failed since launch. For tests and diagnostics; never shown as text.
+    private(set) var stateWriteFailures = 0
+
     func saveState() {
         lastSaved = Date()
         guard stateWritable, !privateQueue, !PhonePolicy.offline, let file = stateFile else { return }
@@ -1125,15 +1129,24 @@ final class PlayerController: ObservableObject {
         if changed { revision = UUID() }
         let mark = Bookmark(revision: revision, index: index, position: position)
         let tracks = changed ? queue : []
-        writer.async {
+        writer.async { [weak self] in
             if changed {
                 let snapshot = SavedState(trackIDs: tracks.map(\.id), index: mark.index, position: mark.position,
                                           remote: tracks.filter(\.isRemote), revision: mark.revision)
                 guard let data = try? JSONEncoder().encode(snapshot),
-                      (try? Storage.write(data, to: file)) != nil else { return }
+                      (try? Storage.write(data, to: file)) != nil else {
+                    // Keep the queue dirty: the next save writes it again instead of a bookmark whose
+                    // revision matches nothing on disk.
+                    Task { @MainActor in
+                        self?.queueDirty = true
+                        self?.stateWriteFailures += 1
+                    }
+                    return
+                }
             }
-            if let data = try? JSONEncoder().encode(mark) {
-                try? Storage.write(data, to: file.appendingPathExtension("position"))
+            if let data = try? JSONEncoder().encode(mark),
+               (try? Storage.write(data, to: file.appendingPathExtension("position"))) == nil {
+                Task { @MainActor in self?.stateWriteFailures += 1 }
             }
         }
     }

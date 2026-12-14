@@ -28,11 +28,14 @@ env:
   # https://github.com/actions/runner-images/blob/main/images/macos/macos-26-Readme.md
   XCODE_VERSION: "26.6"
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-  BUILD_NUMBER: ${{ github.run_number }}
+  # Builds in a fork start at 1001, so they never repeat the main repository's numbers (35 so far).
+  BUILD_NUMBER_OFFSET: ${{ github.repository_owner == 'CEOofFameIndustry' && '0' || '1000' }}
 
 jobs:
   build:
-    runs-on: macos-26
+    # Forks use the Intel image (same macOS 26 and Xcode 26.6): Apple silicon runners there were not assigned for
+    # lack of capacity ("The job was not acquired by Runner of type hosted").
+    runs-on: ${{ github.repository_owner == 'CEOofFameIndustry' && 'macos-26' || 'macos-26-intel' }}
     timeout-minutes: 45
     defaults:
       run:
@@ -40,6 +43,11 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+
+      - name: Build number
+        run: |
+          set -euo pipefail
+          echo "BUILD_NUMBER=$((GITHUB_RUN_NUMBER + BUILD_NUMBER_OFFSET))" >> "$GITHUB_ENV"
 
       - name: Select Xcode ${{ env.XCODE_VERSION }}
         run: |
@@ -158,6 +166,29 @@ jobs:
             ios/build/ipa/build-info.txt
           if-no-files-found: error
           retention-days: 30
+
+      - name: Build simulator app
+        # A Debug build for the iOS Simulator (Apple silicon and Intel), zipped for browser-based simulators.
+        # It cannot be installed on an iPhone; use the IPA for that.
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project PrivacyMusic.xcodeproj -scheme PrivacyMusic \
+            -configuration Debug -sdk iphonesimulator -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath build/DerivedData-sim \
+            ONLY_ACTIVE_ARCH=NO CURRENT_PROJECT_VERSION="$BUILD_NUMBER" CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build/logs/simulator-build.log
+          mkdir -p build/simulator
+          (cd build/DerivedData-sim/Build/Products/Debug-iphonesimulator && zip -qry ../../../../simulator/PrivacyMusic-simulator.zip PrivacyMusic.app)
+          lipo -info build/DerivedData-sim/Build/Products/Debug-iphonesimulator/PrivacyMusic.app/PrivacyMusic | tee -a build/logs/simulator-build.log
+
+      - name: Upload simulator app
+        uses: actions/upload-artifact@v4
+        with:
+          name: PrivacyMusic-ios-simulator-${{ github.run_number }}
+          path: ios/build/simulator/PrivacyMusic-simulator.zip
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Live provider checks (manual)
         if: inputs.live
