@@ -96,9 +96,6 @@ struct LibraryView: View {
         .buttonStyle(.plain)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                NavigationLink { StatsView().phoneBack() } label: {
-                    Label(T("Статистика"), systemImage: "chart.bar.fill")
-                }
                 NavigationLink { SettingsView().phoneBack() } label: {
                     Label(T("Налаштування"), systemImage: "gearshape")
                 }
