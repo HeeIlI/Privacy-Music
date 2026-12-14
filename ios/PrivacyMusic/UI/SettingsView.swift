@@ -183,6 +183,12 @@ struct PlaybackOptions: View {
                 Toggle("Поступове підсвічування", isOn: $progressive)
                 Toggle("Оцінювати час без міток", isOn: $estimated)
             }
+            Section {
+                // The opt-in startup measurements (Player/PlaybackDiagnostics) had no way in.
+                NavigationLink { PlaybackDiagnosticsView().phoneBack() } label: {
+                    Label("Діагностика", systemImage: "stethoscope")
+                }
+            }
         }.phoneSurface().navigationTitle("Звук і переходи").navigationBarTitleDisplayMode(.inline)
     }
 }
