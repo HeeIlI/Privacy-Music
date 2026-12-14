@@ -64,3 +64,9 @@ extension View {
         modifier(PhoneActionStyle(prominent: prominent)).controlSize(.large).buttonBorderShape(.capsule)
     }
 }
+
+extension View {
+    @ViewBuilder func phoneSoftEdges() -> some View {
+        if #available(iOS 26.0, *) { scrollEdgeEffectStyle(.soft, for: .all) } else { self }
+    }
+}
