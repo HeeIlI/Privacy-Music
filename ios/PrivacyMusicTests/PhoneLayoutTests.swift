@@ -23,7 +23,7 @@ final class PhoneLayoutTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let music = MusicLibrary(directory: directory)
         music.setLiked(song, true)
-        _ = music.createPlaylist("Weekend", songs: [song])
+        let weekend = music.createPlaylist("Weekend", songs: [song])
         for _ in 0..<7 {
             let token = try XCTUnwrap(music.startPlay(song))
             music.updatePlay(token, ms: 200000, final: false)
@@ -44,9 +44,24 @@ final class PhoneLayoutTests: XCTestCase {
             ("Cache", AnyView(NavigationStack { CacheOptions() }), 393, 852),
             ("LargeType", AnyView(RootView().dynamicTypeSize(.accessibility2)), 375, 740),
             ("LargePlayer", AnyView(NowPlayingView().dynamicTypeSize(.accessibility2)), 375, 690),
+            ("Playlists", AnyView(NavigationStack { PlaylistsView().phoneSurface() }), 393, 852),
+            ("Playlist", AnyView(NavigationStack { UserPlaylistView(id: weekend.id).phoneSurface() }), 393, 852),
+            ("Liked", AnyView(NavigationStack { LikedSongsView().phoneSurface() }), 393, 852),
+            ("Downloads", AnyView(NavigationStack { DownloadsView().phoneSurface() }), 393, 852),
+            ("History", AnyView(NavigationStack { HistoryView().phoneSurface() }), 393, 852),
+            ("Queue", AnyView(NavigationStack { QueueView().phoneSurface() }), 393, 852),
+            ("Search", AnyView(NavigationStack { SearchView().phoneSurface() }), 393, 852),
+            ("Actions", AnyView(PhonePlayerActions(track: song.track)), 393, 852),
+            ("Equalizer", AnyView(EqualizerSheet()), 393, 852),
+            ("Devices", AnyView(NavigationStack { DevicesView().phoneSurface() }), 393, 852),
+            ("AddToPlaylist", AnyView(AddToPlaylistSheet(songs: [song])), 393, 852),
+            ("ImportPlaylist", AnyView(ImportPlaylistSheet()), 393, 852),
+            ("HomeLight", AnyView(RootView()), 393, 852),
+            ("LibraryLight", AnyView(NavigationStack { LibraryView().phoneSurface() }), 393, 852),
+            ("PlayerLight", AnyView(NowPlayingView()), 393, 790),
             ("Settings", AnyView(NavigationStack { SettingsView() }), 393, 852)
         ] {
-            let dark = !["Compact", "Settings"].contains(label)
+            let dark = !["Compact", "Settings", "HomeLight", "LibraryLight", "PlayerLight"].contains(label)
             defaults.set(dark ? 2 : 1, forKey: "phone.theme")
             defaults.set(label == "Dense" || label == "Compact", forKey: "phone.dense")
             let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -59,7 +74,7 @@ final class PhoneLayoutTests: XCTestCase {
             window.rootViewController = root
             window.isHidden = false
             defer { window.isHidden = true }
-            try await Task.sleep(nanoseconds: ["Home", "Taste"].contains(label) ? 3_000_000_000 : 550_000_000)
+            try await Task.sleep(nanoseconds: ["Home", "Taste", "HomeLight"].contains(label) ? 3_000_000_000 : 550_000_000)
             root.view.layoutIfNeeded()
             let image = UIGraphicsImageRenderer(bounds: root.view.bounds).image { _ in
                 root.view.drawHierarchy(in: root.view.bounds, afterScreenUpdates: true)
