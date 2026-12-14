@@ -261,6 +261,7 @@ final class PlayerController: ObservableObject {
     private func streamFailure(_ track: Track, allowRetry: Bool = false) {
         guard isPlaying, failure == nil else { return }
         if streaming && !retried && allowRetry && !PhonePolicy.offline {
+            if integrated { PlaybackDiagnostics.shared.stallRetry() }
             loadCurrent(autoplay: true, startAt: position, retry: true)
         } else {
             report(track, streaming ? T("Зв'язок із YouTube перервався.") : T("Файл пошкоджено або цей формат не підтримується."))
