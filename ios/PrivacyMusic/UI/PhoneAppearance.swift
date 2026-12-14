@@ -34,8 +34,8 @@ struct PhonePalette: DynamicProperty {
         "Lagoon","Cacao","Dusk","Orchid","Olive","Storm","Cherry","Iris","Moss","Clay","Ash","Fjord"]
     func paperColor(_ n: Int) -> Color {
         let v = Self.swatches.indices.contains(n) ? Self.swatches[n] : Self.swatches[4]
-        let f = dark ? 1.0 : 0.25
-        let w = dark ? 0.0 : 0.93
+        let f = dark ? 1.0 : 0.10
+        let w = dark ? 0.0 : 0.955
         func c(_ b: Int) -> Double { min(1, w + f * Double(b & 255) / 255) }
         return Color(red: c(v >> 16), green: c(v >> 8), blue: c(v))
     }
@@ -79,11 +79,11 @@ struct PhoneBackdrop: View {
                 GeometryReader { geo in
                     Image(uiImage: image).resizable().scaledToFill()
                         .frame(width: geo.size.width, height: geo.size.height)
-                        .blur(radius: palette.blur).opacity(palette.dark ? 0.35 : 0.18).clipped()
+                        .blur(radius: palette.blur).opacity(palette.dark ? 0.35 : 0.10).clipped()
                 }
             }
             if palette.paper != 0 && !solid && !limited && palette.gradient {
-                RadialGradient(colors: [palette.bright.opacity(0.12), .clear], center: .topTrailing,
+                RadialGradient(colors: [palette.bright.opacity(palette.dark ? 0.12 : 0.07), .clear], center: .topTrailing,
                                startRadius: 0, endRadius: 390)
             }
         }.ignoresSafeArea().allowsHitTesting(false)
@@ -102,13 +102,15 @@ private struct PhoneGlass: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         if hot || solid || !palette.glass || contrast == .increased {
-            content.background(Color(uiColor: .secondarySystemBackground), in: shape)
+            content.background(PhoneCardFill(radius: radius))
         } else if #available(iOS 26.0, *) {
-            let glass = Glass.regular.tint(palette.base.opacity(palette.opacity * 0.4))
+            let glass = palette.dark ? Glass.regular.tint(palette.base.opacity(palette.opacity * 0.4)) : Glass.regular
             content.glassEffect(limited || reduceMotion ? glass : glass.interactive(), in: shape)
-        } else {
+        } else if palette.dark {
             content.background(palette.base.opacity(palette.opacity), in: shape)
                 .background(.thinMaterial, in: shape)
+        } else {
+            content.background(.regularMaterial, in: shape)
         }
     }
 }
