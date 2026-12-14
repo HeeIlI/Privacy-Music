@@ -27,7 +27,7 @@ struct PlaylistsView: View {
                 NavigationLink { PhoneBackupView().phoneBack() } label: {
                     Label(T("Резервні копії"), systemImage: "externaldrive")
                 }
-            }
+            }.phoneRows()
             Section {
                 if likes.matches(query) { link(likes) }
                 ForEach(lists) { list in
@@ -40,7 +40,7 @@ struct PlaylistsView: View {
                 Picker(T("Сортування"), selection: $order) {
                     ForEach(PlaylistOrder.allCases, id: \.self) { Text(T($0.rawValue)).tag($0) }
                 }.pickerStyle(.menu).textCase(nil)
-            }
+            }.phoneRows()
         }
         .navigationTitle(T("Плейлисти"))
         .searchable(text: $query, prompt: phoneText("Плейлист, пісня або виконавець", "Playlist, song or artist"))
@@ -121,6 +121,7 @@ struct UserPlaylistView: View {
     @State private var offline = false
     @State private var order = PlaylistSongOrder.original
     @State private var editingCover = false
+    @State private var editMode: EditMode = .inactive
     @State private var showArtwork = false
     @State private var exportedFile: BackupDocument?
     @State private var exporting = false
@@ -145,7 +146,7 @@ struct UserPlaylistView: View {
         return List {
             Section {
                 header(list, songs: songs)
-            }.listRowBackground(Color.clear)
+            }.phoneRows().listRowBackground(Color.clear)
             Section {
                 if songs.isEmpty {
                     if list.songs.isEmpty {
@@ -187,11 +188,12 @@ struct UserPlaylistView: View {
                         Label(phoneText("Офлайн", "Offline"), systemImage: offline ? "checkmark.circle.fill" : "arrow.down.circle")
                     }.foregroundStyle(offline ? Color.accentColor : .secondary)
                 }.textCase(nil)
-            }
+            }.phoneRows()
         }
+        .environment(\.editMode, $editMode)
         .onAppear { if UIDevice.current.userInterfaceIdiom == .phone { player.preheat(songs) } }
         .toolbar {
-            if movable { ToolbarItem(placement: .secondaryAction) { EditButton() } }
+            if editMode == .active { ToolbarItem(placement: .confirmationAction) { Button(T("Готово")) { editMode = .inactive } } }
             ToolbarItem(placement: .primaryAction) {
                 Menu { actions(list) } label: { Image(systemName: "ellipsis.circle") }
             }
@@ -230,30 +232,39 @@ struct UserPlaylistView: View {
                     !FileManager.default.fileExists(atPath: PlaylistArt.file(list.id).path) { editingCover = true }
                 else { showArtwork = true }
             } label: {
-                PlaylistCover(playlist: list).frame(width: 184, height: 184).shadow(radius: 7, y: 4)
+                PlaylistCover(playlist: list).frame(width: 220, height: 220)
+                    .clipShape(RoundedRectangle(cornerRadius: PD.heroRadius, style: .continuous)).shadow(radius: 7, y: 4)
             }.buttonStyle(.plain).accessibilityLabel(T("Обкладинка"))
-            Button(T("Змінити обкладинку")) { editingCover = true }.buttonStyle(.borderless).font(.footnote)
             Text(list.name).font(.title2.bold())
             if !list.description.isEmpty { Text(list.description).font(.footnote).foregroundStyle(.secondary) }
-            Text(T("{0} пісень", list.songs.count) + (list.seconds > 0 ? " · " + formatTime(list.seconds) : ""))
+            Text(T("Пісень: {0}", list.songs.count) + (list.seconds > 0 ? " · " + formatTime(list.seconds) : ""))
                 .font(.subheadline).foregroundStyle(.secondary)
             if list.created > 0 {
                 Text(phoneText("Створено {0}", "Created {0}", Date(timeIntervalSince1970: Double(list.created) / 1000)
-                    .formatted(date: .abbreviated, time: .omitted))).font(.caption).foregroundStyle(.secondary)
+                    .formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(Locale(identifier: I18n.current == "zh" ? "zh-Hans" : I18n.current))))).font(.caption).foregroundStyle(.secondary)
             }
-            HStack {
+            HStack(spacing: PD.gap) {
                 Button { player.playSongs(songs, startAt: 0) } label: {
-                    Label(T("Відтворити"), systemImage: "play.fill").frame(maxWidth: .infinity)
-                }.buttonStyle(.borderedProminent)
+                    Label(T("Відтворити"), systemImage: "play.fill")
+                        .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
+                }.phoneAction(prominent: true)
                 Button { player.playSongs(songs, startAt: 0, shuffled: true) } label: {
-                    Label(T("Перемішати"), systemImage: "shuffle").frame(maxWidth: .infinity)
-                }.buttonStyle(.bordered)
-            }.disabled(songs.isEmpty)
+                    Label(T("Перемішати"), systemImage: "shuffle")
+                        .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
+                }.phoneAction()
+            }
+            .padding(.horizontal, PD.margin - 4)
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .disabled(songs.isEmpty)
         }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
     }
 
     @ViewBuilder private func actions(_ p: UserPlaylist) -> some View {
+        Button { editingCover = true } label: { Label(T("Змінити обкладинку"), systemImage: "photo") }
         if id != nil {
+            Button { withAnimation { editMode = editMode == .active ? .inactive : .active } } label: {
+                Label(T("Редагувати"), systemImage: "arrow.up.arrow.down")
+            }
             Button { newName = p.name; details = p.description; renaming = true } label: {
                 Label(T("Редагувати плейлист"), systemImage: "pencil")
             }
@@ -291,7 +302,7 @@ struct AddToPlaylistSheet: View {
                         Button(T("Створити")) { music.createPlaylist(name, songs: songs); dismiss() }
                             .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
-                }
+                }.phoneRows()
                 Section {
                     ForEach(music.playlists) { p in
                         Button { music.add(songs, to: p.id); dismiss() } label: {
@@ -299,7 +310,7 @@ struct AddToPlaylistSheet: View {
                         }
                         .foregroundStyle(.primary)
                     }
-                }
+                }.phoneRows()
             }
             .navigationTitle(T("Додати до плейлиста"))
             .navigationBarTitleDisplayMode(.inline)
@@ -329,7 +340,7 @@ struct ImportPlaylistSheet: View {
                         ForEach(Array(f.songs.prefix(8).enumerated()), id: \.offset) { _, s in
                             Text("\(s.artistText) — \(s.title)").lineLimit(1)
                         }
-                    }
+                    }.phoneRows()
                     Button(T("Зберегти в медіатеку")) {
                         music.createPlaylist(f.name.isEmpty ? T("Плейлист від друга") : f.name, songs: f.songs, description: f.description)
                         dismiss()
@@ -341,7 +352,7 @@ struct ImportPlaylistSheet: View {
                         Button(T("Відкрити")) { openLink() }.disabled(text.isEmpty || working)
                     } footer: {
                         Text(T("Посилання з Privacy Music (воно ж відкривається в YouTube) або посилання на плейлист YouTube Music."))
-                    }
+                    }.phoneRows()
                     Section {
                         Button(T("Вибрати файл плейлиста")) { picking = true }.disabled(working)
                         if let pending {
@@ -350,7 +361,7 @@ struct ImportPlaylistSheet: View {
                         }
                     } footer: {
                         Text(phoneText("Виберіть .pmplaylist.json або файл .m3u, .m3u8 чи .txt з HTTPS-посиланнями на пісні YouTube. Локальні шляхи пропускаються.", "Choose a .pmplaylist.json file or an .m3u, .m3u8 or .txt file containing HTTPS links to YouTube songs. Local paths are skipped."))
-                    }
+                    }.phoneRows()
                     if working { ProgressView() }
                     if let error { Text(error).foregroundStyle(.red) }
                 }
@@ -360,7 +371,7 @@ struct ImportPlaylistSheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(T("Скасувати")) { dismiss() } } }
             .fileImporter(isPresented: $picking, allowedContentTypes: [.json, .data]) { result in
                 do { load(try result.get()) }
-                catch { self.error = error.localizedDescription }
+                catch { self.error = error.userMessage }
             }
         }
     }
@@ -392,7 +403,7 @@ struct ImportPlaylistSheet: View {
                 } else {
                     error = phoneText("Для копії медіатеки відкрийте «Резервні копії». Тут можна імпортувати один плейлист.", "To restore a library, open Backups. You can import a single playlist here.")
                 }
-            } catch { self.error = error.localizedDescription }
+            } catch { self.error = error.userMessage }
         }
     }
 
@@ -405,7 +416,7 @@ struct ImportPlaylistSheet: View {
                 let songs = try await YTMusic.shared.songs(ids: list.ids)
                 if songs.isEmpty { error = T("Не вдалося отримати пісні. Перевірте з'єднання.") }
                 else { found = (list.name, "", songs) }
-            } catch { self.error = error.localizedDescription }
+            } catch { self.error = error.userMessage }
         }
     }
 
@@ -425,7 +436,7 @@ struct ImportPlaylistSheet: View {
                 } else {
                     error = T("Невідоме посилання")
                 }
-            } catch { self.error = error.localizedDescription }
+            } catch { self.error = error.userMessage }
         }
     }
 }
@@ -456,7 +467,7 @@ struct DownloadsView: View {
                             .accessibilityLabel(T("Скасувати завантаження"))
                         }
                     }
-                }
+                }.phoneRows()
             }
             Section {
                 if songs.isEmpty && !query.isEmpty { ContentUnavailableView.search(text: query) }
@@ -466,7 +477,7 @@ struct DownloadsView: View {
                 .onDelete { idx in for id in idx.map({ songs[$0].id }) { downloads.remove(id) } }
             } footer: {
                 if !downloads.songs.isEmpty { Text(ByteCountFormatter.string(fromByteCount: downloads.bytesUsed, countStyle: .file)) }
-            }
+            }.phoneRows()
         }
         .navigationTitle(T("Завантажено"))
         .searchable(text: $query, prompt: phoneText("Пісня, виконавець або альбом", "Song, artist or album"))
@@ -496,7 +507,7 @@ struct HistoryView: View {
         }
         let tracks = entries.map(\.track)
         List {
-            if music.statsUnavailable { Label(T("Дані недоступні"), systemImage: "lock.fill") }
+            if music.statsUnavailable { StatsUnavailableRow() }
             else if tracks.isEmpty { ContentUnavailableView(T("Історія порожня"), systemImage: "clock") }
             ForEach(Array(entries.enumerated()), id: \.element.id) { i, entry in
                 Button { player.play(tracks, startAt: i) } label: {
@@ -621,8 +632,11 @@ struct StatsView: View {
         return c
     }
 
+    /// Recomputed when the play log or the period changes, not on every redraw.
+    private struct TaskKey: Equatable { let days: Int; let count: Int }
+    @State private var c = StatsView.Calc()
+
     var body: some View {
-        let c = Self.calc(plays: music.plays, songs: music.songs, days: days)
         let peak = c.hours.indices.max { c.hours[$0] < c.hours[$1] } ?? 21
         let persona: (String, String) = peak >= 5 && peak <= 11 ? (T("Ранкова пташка"), "sun.max.fill")
             : peak >= 12 && peak <= 17 ? (T("Денний слухач"), "bolt.fill")
@@ -648,7 +662,7 @@ struct StatsView: View {
                         }
                     }
                 }
-                if music.statsUnavailable { Label(T("Дані недоступні"), systemImage: "lock.fill") }
+                if music.statsUnavailable { StatsUnavailableRow() }
                 if !music.statsOn { Toggle(T("Збирати статистику"), isOn: $music.statsOn) }
                 if c.hours.allSatisfy({ $0 == 0 }) {
                     ContentUnavailableView(T("Поки немає даних"), systemImage: "chart.bar", description: Text(T("Послухайте музику — тут з'являться хвилини, топ пісень і виконавців.")))
@@ -668,6 +682,9 @@ struct StatsView: View {
         }
         .navigationTitle(T("Статистика"))
         .phoneSurface()
+        .task(id: TaskKey(days: days, count: music.plays.count)) {
+            c = Self.calc(plays: music.plays, songs: music.songs, days: days)
+        }
     }
 
     @ViewBuilder private var profileCounts: some View {
@@ -809,5 +826,22 @@ private struct MusicAgeGame: View {
             Text("Уявімо, що в рік виходу типової пісні вам було 16. Це гра. Пісень із роком · \(count).")
                 .font(.footnote)
         }
+    }
+}
+
+private struct StatsUnavailableRow: View {
+    @EnvironmentObject private var music: MusicLibrary
+    @State private var confirm = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(T("Дані недоступні"), systemImage: "lock.fill")
+            if music.canStartStatsOver {
+                Button(T("Почати заново")) { confirm = true }.font(.subheadline.bold())
+            }
+        }
+        .confirmationDialog(T("Почати заново"), isPresented: $confirm) {
+            Button(T("Почати заново"), role: .destructive) { music.startStatsOver() }
+            Button(T("Скасувати"), role: .cancel) {}
+        } message: { Text(T("Стара статистика залишиться у файлі на пристрої, нова почнеться з нуля.")) }
     }
 }

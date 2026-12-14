@@ -107,7 +107,7 @@ struct PlayerCreditPage: View {
                     dismiss()
                 } label: { TrackRow(track: track, isCurrent: player.current?.id == track.id) }
                 .buttonStyle(.plain)
-            }
+            }.phoneRows()
         }.navigationTitle(credit.name)
     }
 }

@@ -329,7 +329,7 @@ struct HomeView: View {
             shelves = try await YTMusic.shared.home().shelves
             error = nil
         } catch {
-            if !Task.isCancelled { self.error = error.localizedDescription }
+            if !Task.isCancelled { self.error = error.userMessage }
         }
     }
 }
@@ -446,7 +446,7 @@ struct SearchView: View {
                             }
                         } header: {
                             HStack { Text(T("Нещодавні")); Spacer(); Button(T("Очистити")) { music.clearSearches() }.font(.caption) }
-                        }
+                        }.phoneRows()
                     } else {
                         ContentUnavailableView(T("Пошук у YouTube Music"), systemImage: "magnifyingglass",
                                                description: Text(T("Пісні, альбоми, виконавці й плейлисти. Запити не прив'язані до акаунта.")))
@@ -539,7 +539,7 @@ struct SearchView: View {
                             .padding(.horizontal, 15).frame(minHeight: 44)
                             .background(filter == option ? Color.primary : .clear,
                                         in: RoundedRectangle(cornerRadius: palette.dense ? 9 : 18))
-                            .phoneGlass(radius: palette.dense ? 9 : 18)
+                            .phoneGlass(radius: palette.dense ? 9 : 18, interactive: true)
                     }
                     .buttonStyle(.plain).accessibilityAddTraits(filter == option ? .isSelected : [])
                 }
@@ -576,23 +576,24 @@ struct SearchView: View {
                         searchRows(Array(music.searches.prefix(6)), symbol: "clock.arrow.circlepath")
                     }
                     Text(T("Плейлисти") + " · " + T("Жанри й настрій")).font(.title3.bold())
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: min(tileWidth, 240)), spacing: 10)], spacing: 10) {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: PD.gap), GridItem(.flexible(), spacing: PD.gap)],
+                              spacing: PD.gap) {
                         ForEach(PhoneGenre.names, id: \.self) { genre in
                             Button { submit(genre, playlists: true) } label: {
-                                HStack {
-                                    Text(genre).font(.headline).fixedSize(horizontal: false, vertical: true)
-                                    Spacer(minLength: 0)
+                                let accent = palette.mono ? Color.secondary : genreColor(genre)
+                                ZStack(alignment: .topLeading) {
+                                    LinearGradient(colors: [accent.opacity(0.55), accent.opacity(0.85)],
+                                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                                    Image(systemName: "opticaldisc").font(.system(size: 58))
+                                        .foregroundStyle(.white.opacity(0.22))
+                                        .rotationEffect(.degrees(18))
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                                        .offset(x: 14, y: 14)
+                                    Text(genre).font(.headline).foregroundStyle(.white).padding(14)
                                 }
-                                .padding(14).frame(minHeight: palette.dense ? 64 : 84)
-                                .background {
-                                    let accent = palette.mono ? Color.secondary : genreColor(genre)
-                                    ZStack(alignment: .bottomTrailing) {
-                                        LinearGradient(colors: [accent.opacity(0.14), accent.opacity(0.42)],
-                                                       startPoint: .topLeading, endPoint: .bottomTrailing)
-                                        Image(systemName: "opticaldisc").font(.system(size: 70))
-                                            .foregroundStyle(accent.opacity(0.36)).offset(x: 25, y: 28)
-                                    }.clipShape(RoundedRectangle(cornerRadius: palette.dense ? 12 : 18))
-                                }.contentShape(Rectangle())
+                                .frame(height: palette.dense ? 72 : 96)
+                                .clipShape(RoundedRectangle(cornerRadius: palette.dense ? 12 : 16, style: .continuous))
+                                .contentShape(RoundedRectangle(cornerRadius: palette.dense ? 12 : 16, style: .continuous))
                             }.buttonStyle(.plain)
                         }
                     }
@@ -608,8 +609,10 @@ struct SearchView: View {
                     }
                     searchRows([query] + suggestions.filter { $0 != query }, symbol: "magnifyingglass")
                 }
-            }.padding()
+            }.padding(.horizontal, PD.margin).padding(.top, PD.tight)
         }
+        .safeAreaPadding(.bottom, 80)
+        .phoneSoftEdges()
         .scrollDismissesKeyboard(.interactively)
     }
 
@@ -664,7 +667,7 @@ struct SearchView: View {
             if phone && !playlistRequest { PlayerController.shared?.preheat(shelves.flatMap(\.items).compactMap(\.song)) }
         } catch {
             guard !Task.isCancelled, submitted == q else { return }
-            self.error = error.localizedDescription
+            self.error = error.userMessage
         }
         completedRequest = retry
         loading = false
@@ -765,7 +768,7 @@ struct BrowsePageView: View {
             if UIDevice.current.userInterfaceIdiom == .phone {
                 PlayerController.shared?.preheat(result.shelves.flatMap(\.items).compactMap(\.song))
             }
-        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        } catch { if !Task.isCancelled { self.error = error.userMessage } }
     }
 
     private func artistHeader(_ header: PageHeader, songs: [Song]) -> some View {

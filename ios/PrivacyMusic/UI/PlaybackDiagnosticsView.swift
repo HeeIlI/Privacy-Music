@@ -12,9 +12,12 @@ struct PlaybackDiagnosticsView: View {
         Form {
             Section {
                 Toggle("Вимірювати час запуску", isOn: $metrics.enabled).disabled(offline)
+                if MusicLibrary.shared.statsUnavailable {
+                    LabeledContent(T("Статистика"), value: "Keychain \(StatsVault.lastKeyStatus)")
+                }
             } footer: {
                 Text("Увімкніть і запустіть кілька пісень. Останні 64 успішні старти зберігаються лише в пам’яті, без назв і посилань. Вимкнення стирає виміри.")
-            }
+            }.phoneRows()
             if let sample = metrics.samples.last {
                 Section("Останній запуск · " + sample.source.rawValue) {
                     if let stages = sample.stages {
@@ -24,12 +27,12 @@ struct PlaybackDiagnosticsView: View {
                         LabeledContent("Очікування доступу", value: milliseconds(stages.wait))
                     }
                     LabeledContent("Підготовка AVPlayer", value: milliseconds(sample.ready - sample.attach))
-                }
+                }.phoneRows()
                 Section {
                     LabeledContent("Готовність", value: milliseconds(sample.ready))
                     LabeledContent("Стан відтворення", value: milliseconds(sample.playing))
                     LabeledContent("Рух таймера", value: milliseconds(sample.progress))
-                } header: { Text("Від початку запиту") } footer: { Text("Таймер оновлюється періодично. Момент появи звуку в динаміку не вимірюється.") }
+                } header: { Text("Від початку запиту") } footer: { Text("Таймер оновлюється періодично. Момент появи звуку в динаміку не вимірюється.") }.phoneRows()
                 ForEach(StartupSample.Source.allCases, id: \.self) { source in
                     let values = metrics.samples.filter { $0.source == source }.map(\.progress)
                     if let median = StartupSample.percentile(values, 0.5),
@@ -37,7 +40,7 @@ struct PlaybackDiagnosticsView: View {
                         Section(source.rawValue + " · " + String(values.count)) {
                             LabeledContent("Медіана до руху таймера", value: milliseconds(median))
                             LabeledContent("P95", value: milliseconds(high))
-                        }
+                        }.phoneRows()
                     }
                 }
                 Button("Очистити виміри", role: .destructive) { metrics.reset() }

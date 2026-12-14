@@ -12,7 +12,7 @@ struct PhoneBackupView: View {
                 LabeledContent(T("Плейлисти"), value: "\(music.playlists.count)")
             } footer: {
                 Text(phoneText("У копію входять лише вподобані пісні та плейлисти YouTube Music. Аудіофайли, власні обкладинки, історія й статистика залишаються на пристрої.", "Only liked songs and YouTube Music playlists are backed up. Audio files, custom artwork, history and statistics stay on your device."))
-            }
+            }.phoneRows()
             Section(T("Створити копію")) {
                 NavigationLink {
                     BackupExportView(encrypted: true).phoneBack()
@@ -24,7 +24,7 @@ struct PhoneBackupView: View {
                 } label: {
                     Label(phoneText("Експорт без шифрування (.json)", "Export unencrypted (.json)"), systemImage: "lock.open")
                 }
-            }
+            }.phoneRows()
             .disabled(music.liked.isEmpty && music.playlists.isEmpty)
             Section(phoneText("Імпорт медіатеки", "Import library")) {
                 NavigationLink {
@@ -32,7 +32,7 @@ struct PhoneBackupView: View {
                 } label: {
                     Label(T("Відновити з файлу"), systemImage: "arrow.down.doc")
                 }
-            }
+            }.phoneRows()
         }
         .phoneSurface()
         .navigationTitle(T("Резервні копії"))
@@ -88,11 +88,11 @@ private struct BackupExportView: View {
                     Text(T("Ключ відновлення"))
                 } footer: {
                     Text(T("Без цього ключа копію не відкрити. Він показується лише зараз: збережіть його в менеджері паролів або запишіть."))
-                }
+                }.phoneRows()
             } else {
                 Section {
                     Label(T("Кожен, хто має доступ до файлу, може прочитати його вміст."), systemImage: "exclamationmark.triangle")
-                }
+                }.phoneRows()
             }
             Section {
                 Button { export() } label: {
@@ -106,7 +106,7 @@ private struct BackupExportView: View {
                 if failed {
                     Label(T("Не вдалося створити копію"), systemImage: "exclamationmark.triangle").foregroundStyle(.red)
                 }
-            }
+            }.phoneRows()
         }
         .phoneSurface()
         .navigationTitle(encrypted ? T("Зашифрована резервна копія") : T("Без шифрування"))

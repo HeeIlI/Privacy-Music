@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreImage
 import PhotosUI
 import ImageIO
 
@@ -34,8 +35,8 @@ struct PhonePalette: DynamicProperty {
         "Lagoon","Cacao","Dusk","Orchid","Olive","Storm","Cherry","Iris","Moss","Clay","Ash","Fjord"]
     func paperColor(_ n: Int) -> Color {
         let v = Self.swatches.indices.contains(n) ? Self.swatches[n] : Self.swatches[4]
-        let f = dark ? 1.0 : 0.25
-        let w = dark ? 0.0 : 0.93
+        let f = dark ? 1.0 : 0.10
+        let w = dark ? 0.0 : 0.955
         func c(_ b: Int) -> Double { min(1, w + f * Double(b & 255) / 255) }
         return Color(red: c(v >> 16), green: c(v >> 8), blue: c(v))
     }
@@ -47,7 +48,26 @@ final class PhoneWallpaper: ObservableObject {
     static let shared = PhoneWallpaper()
     private let file = Storage.root.appendingPathComponent("wallpaper.jpg")
     @Published private(set) var image: UIImage?
+    /// The wallpaper blurred once, so the backdrop does not blur the full screen on every frame.
+    @Published private(set) var blurred: UIImage?
     private init() { image = UIImage(contentsOfFile: file.path) }
+
+    func rebuild(radius: Double) {
+        guard let image else { blurred = nil; return }
+        Task.detached(priority: .utility) {
+            let side: CGFloat = 400
+            let scale = side / max(image.size.width, image.size.height)
+            let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+            let small = UIGraphicsImageRenderer(size: size).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+            guard let input = CIImage(image: small) else { return }
+            let filter = CIFilter(name: "CIGaussianBlur", parameters: [kCIInputImageKey: input.clampedToExtent(),
+                                                                      kCIInputRadiusKey: radius * scale])
+            guard let output = filter?.outputImage?.cropped(to: input.extent),
+                  let cg = CIContext().createCGImage(output, from: input.extent) else { return }
+            let result = UIImage(cgImage: cg)
+            await MainActor.run { self.blurred = result }
+        }
+    }
 
     func replace(_ data: Data?) throws {
         guard let data else {
@@ -64,6 +84,8 @@ final class PhoneWallpaper: ObservableObject {
         }
         try Storage.write(result, to: file)
         image = UIImage(cgImage: thumb)
+        blurred = nil
+        rebuild(radius: (UserDefaults.standard.object(forKey: "phone.blur") as? Double) ?? 10)
     }
 }
 
@@ -75,15 +97,16 @@ struct PhoneBackdrop: View {
     var body: some View {
         ZStack {
             palette.base
-            if !solid, !limited, let image = wallpaper.image {
+                .task(id: palette.blur) { wallpaper.rebuild(radius: palette.blur) }
+            if !solid, !limited, let image = wallpaper.blurred ?? wallpaper.image {
                 GeometryReader { geo in
                     Image(uiImage: image).resizable().scaledToFill()
                         .frame(width: geo.size.width, height: geo.size.height)
-                        .blur(radius: palette.blur).opacity(palette.dark ? 0.35 : 0.18).clipped()
+                        .blur(radius: wallpaper.blurred == nil ? palette.blur : 0).opacity(palette.dark ? 0.35 : 0.10).clipped()
                 }
             }
             if palette.paper != 0 && !solid && !limited && palette.gradient {
-                RadialGradient(colors: [palette.bright.opacity(0.12), .clear], center: .topTrailing,
+                RadialGradient(colors: [palette.bright.opacity(palette.dark ? 0.12 : 0.07), .clear], center: .topTrailing,
                                startRadius: 0, endRadius: 390)
             }
         }.ignoresSafeArea().allowsHitTesting(false)
@@ -98,17 +121,21 @@ private struct PhoneGlass: ViewModifier {
     @Environment(\.phoneHot) private var hot
     var palette = PhonePalette()
     let radius: CGFloat
+    /// Only for tappable controls: cards and rows stay static glass.
+    var interactive = false
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         if hot || solid || !palette.glass || contrast == .increased {
-            content.background(Color(uiColor: .secondarySystemBackground), in: shape)
+            content.background(PhoneCardFill(radius: radius))
         } else if #available(iOS 26.0, *) {
-            let glass = Glass.regular.tint(palette.base.opacity(palette.opacity * 0.4))
-            content.glassEffect(limited || reduceMotion ? glass : glass.interactive(), in: shape)
-        } else {
+            let glass = palette.dark ? Glass.regular.tint(palette.base.opacity(palette.opacity * 0.4)) : Glass.regular
+            content.glassEffect(limited || reduceMotion || !interactive ? glass : glass.interactive(), in: shape)
+        } else if palette.dark {
             content.background(palette.base.opacity(palette.opacity), in: shape)
                 .background(.thinMaterial, in: shape)
+        } else {
+            content.background(.regularMaterial, in: shape)
         }
     }
 }
@@ -122,7 +149,7 @@ extension EnvironmentValues {
 }
 
 extension View {
-    func phoneGlass(radius: CGFloat) -> some View { modifier(PhoneGlass(radius: radius)) }
+    func phoneGlass(radius: CGFloat, interactive: Bool = false) -> some View { modifier(PhoneGlass(radius: radius, interactive: interactive)) }
 
     @ViewBuilder func phoneSurface() -> some View {
         if UIDevice.current.userInterfaceIdiom == .phone {
@@ -208,7 +235,7 @@ struct PhoneSettings: View {
             do {
                 guard let data = try await photo.loadTransferable(type: Data.self), !Task.isCancelled else { return }
                 try wallpaper.replace(data)
-            } catch { self.error = error.localizedDescription }
+            } catch { self.error = error.userMessage }
             self.photo = nil
         }
     }
@@ -301,7 +328,7 @@ struct PhoneSettings: View {
     }
 
     private func resetImage() {
-        do { try wallpaper.replace(nil) } catch { self.error = error.localizedDescription }
+        do { try wallpaper.replace(nil) } catch { self.error = error.userMessage }
     }
 
     private var styleOptions: some View {

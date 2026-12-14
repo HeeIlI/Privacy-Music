@@ -39,12 +39,12 @@ struct BackupImportView: View {
                 if busy { ProgressView() }
             } footer: {
                 Text(phoneText("Виберіть .pmbackup або .json. Спочатку ви побачите вміст копії. Дані профілю зміняться лише після підтвердження.", "Choose a .pmbackup or .json file. Review the contents before confirming changes to this profile."))
-            }
+            }.phoneRows()
             .disabled(busy)
             if let error {
                 Section {
                     Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
-                }
+                }.phoneRows()
             }
             if let preview {
                 Section {
@@ -59,13 +59,13 @@ struct BackupImportView: View {
                     }
                 } footer: {
                     Text(phoneText("Додаються лише відсутні пісні та плейлисти. Ваші назви й порядок пісень збережуться. Історія й статистика не імпортуються.", "Only missing songs and playlists are added. Names and track order are preserved. History and statistics stay on this device."))
-                }
+                }.phoneRows()
                 if !preview.playlists.isEmpty {
                     Section(T("Плейлисти")) {
                         ForEach(preview.playlists) { list in
                             LabeledContent(list.name, value: "\(list.songs.count)")
                         }
-                    }
+                    }.phoneRows()
                 }
                 if !preview.liked.isEmpty {
                     Section(T("Вподобані")) {
@@ -75,7 +75,7 @@ struct BackupImportView: View {
                                 Text(song.artistText).font(.caption).foregroundStyle(.secondary)
                             }
                         }
-                    }
+                    }.phoneRows()
                 }
             }
         }
@@ -84,7 +84,7 @@ struct BackupImportView: View {
         .fileImporter(isPresented: $picking, allowedContentTypes: [.data]) { result in
             switch result {
             case .success(let url): load(url)
-            case .failure(let e): error = e.localizedDescription
+            case .failure(let e): error = e.userMessage
             }
         }
     }
@@ -111,7 +111,7 @@ struct BackupImportView: View {
                 }
                 fileData = data
                 fileName = url.lastPathComponent
-            } catch { self.error = error.localizedDescription }
+            } catch { self.error = error.userMessage }
         }
     }
 
@@ -131,7 +131,7 @@ struct BackupImportView: View {
                 }.value
                 fileData = nil
                 keyText = ""
-            } catch { self.error = error.localizedDescription }
+            } catch { self.error = error.userMessage }
         }
     }
 
@@ -140,6 +140,6 @@ struct BackupImportView: View {
             try music.restore(library)
             restored = true
             error = nil
-        } catch { self.error = T("Не вдалося зберегти медіатеку: {0}", error.localizedDescription) }
+        } catch { self.error = T("Не вдалося зберегти медіатеку: {0}", error.userMessage) }
     }
 }

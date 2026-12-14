@@ -129,10 +129,10 @@ struct EqualizerSheet: View {
                 } else {
                     globalToggle
                 }
-            }
+            }.phoneRows()
             Section(T("Пресети")) {
                 presets(minimumHeight: nil)
-            }
+            }.phoneRows()
             Section {
                 ForEach(Equalizer.freqs.indices, id: \.self) { index in
                     HStack {
@@ -143,8 +143,8 @@ struct EqualizerSheet: View {
                 }
             } footer: {
                 Text(T("дБ на смугу, від −12 до +12."))
-            }
-            Section { actions }
+            }.phoneRows()
+            Section { actions }.phoneRows()
         }
     }
 

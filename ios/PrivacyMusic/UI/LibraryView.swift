@@ -46,7 +46,7 @@ struct LibraryView: View {
     private func handleImport(_ result: Result<[URL], Error>) {
         switch result {
         case .success(let urls): Task { await library.importFiles(urls) }
-        case .failure(let error): library.importErrors = [error.localizedDescription]
+        case .failure(let error): library.importErrors = [error.userMessage]
         }
     }
 
@@ -163,14 +163,14 @@ struct LibraryView: View {
                 historyLink
                 statisticsLink
                 queueLink
-            }
+            }.phoneRows()
             if library.tracks.isEmpty {
                 Section {
                     emptyState { importing = true }
-                }
+                }.phoneRows()
             }
             if !library.tracks.isEmpty {
-                Section(T("Пісні")) { importedTracks }
+                Section(T("Пісні")) { importedTracks }.phoneRows()
             }
         }
     }
@@ -243,6 +243,7 @@ struct LibraryView: View {
 struct TrackRow: View {
     let track: Track
     let isCurrent: Bool
+    var showsDuration = true
 
     var body: some View {
         HStack(spacing: 12) {
@@ -258,7 +259,7 @@ struct TrackRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
-            if let duration = track.duration {
+            if showsDuration, let duration = track.duration {
                 Text(formatTime(duration))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)

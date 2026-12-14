@@ -45,7 +45,7 @@ struct MiniPlayer: View {
 
     private var phoneContent: some View {
         content
-            .padding(.horizontal, accessory ? 2 : 10).padding(.vertical, accessory ? 0 : (compact ? 2 : 4))
+            .padding(.leading, accessory ? 6 : 10).padding(.trailing, accessory ? 4 : 6).padding(.vertical, accessory ? 0 : (compact ? 2 : 4))
             .buttonStyle(.plain)
             .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
                 let delta = drag.translation
@@ -63,11 +63,11 @@ struct MiniPlayer: View {
         HStack(spacing: phone ? 1 : 8) {
             Button(action: open) {
                 HStack(spacing: inline ? 6 : 10) {
-                    CoverView(track: player.current, size: compact ? 30 : 36)
+                    CoverView(track: player.current, size: compact ? 32 : 40)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(player.current?.displayTitle ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
-                        if !compact {
-                            Text(player.isBuffering ? T("Буферизація…") : (player.current?.displayArtist ?? ""))
+                        if !inline {
+                            Text(player.current?.displayArtist ?? "")
                                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
@@ -81,15 +81,33 @@ struct MiniPlayer: View {
                     Image(systemName: "backward.end.fill").font(.system(size: 19)).frame(width: 44, height: 44)
                 }.accessibilityLabel(T("Попередня"))
             }
-            PlayPauseButton(size: 22)
-            Button { player.next() } label: { Image(systemName: phone && palette.dense ? "forward.end.fill" : "forward.fill").font(.system(size: 20)).frame(width: 44, height: 44) }
+            PlayPauseButton(size: 20)
+            Button { player.next() } label: { Image(systemName: phone && palette.dense ? "forward.end.fill" : "forward.fill").font(.system(size: 18)).frame(width: 40, height: 40) }
                 .disabled(!player.hasNext)
                 .accessibilityLabel(T("Наступна"))
         }
     }
 }
 
-/// Play/pause with a spinner while the player waits for data.
+/// Centered, so the transport row stays symmetric while waiting for data.
+struct BufferingRing: View {
+    var lineWidth: CGFloat = 2.5
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var spin = false
+    var body: some View {
+        if reduceMotion {
+            ProgressView()
+        } else {
+            Circle().trim(from: 0, to: 0.28)
+                .stroke(style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(spin ? 360 : 0))
+                .animation(.linear(duration: 0.9).repeatForever(autoreverses: false), value: spin)
+                .onAppear { spin = true }
+        }
+    }
+}
+
+/// Play/pause with a ring while the player waits for data.
 struct PlayPauseButton: View {
     @EnvironmentObject private var player: PlayerController
     let size: CGFloat
@@ -99,9 +117,10 @@ struct PlayPauseButton: View {
             ZStack {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: size))
+                    .opacity(player.isBuffering ? 0.4 : 1)
                 if player.isBuffering {
-                    ProgressView().controlSize(.mini)
-                        .offset(x: size * 0.72, y: -size * 0.65)
+                    BufferingRing(lineWidth: max(2, size / 11))
+                        .frame(width: size * 1.75, height: size * 1.75)
                         .accessibilityHidden(true)
                 }
             }
@@ -169,8 +188,6 @@ struct NowPlayingView: View {
                 .accessibilityLabel(T("Позиція"))
                 HStack {
                     Text(formatTime(scrub ?? player.position))
-                    Spacer()
-                    if player.isBuffering { Text(T("Буферизація…")) }
                     Spacer()
                     Text(formatTime(player.duration))
                 }
@@ -246,6 +263,7 @@ struct PhoneAudioRoutePicker: UIViewRepresentable {
 
 struct QueueView: View {
     @EnvironmentObject private var player: PlayerController
+    @State private var editMode: EditMode = .inactive
 
     var body: some View {
         Group {
@@ -255,15 +273,24 @@ struct QueueView: View {
             } else {
                 List {
                     ForEach(Array(player.queue.enumerated()), id: \.offset) { i, track in
-                        TrackRow(track: track, isCurrent: i == player.index)
+                        TrackRow(track: track, isCurrent: i == player.index, showsDuration: false)
                             .contentShape(Rectangle())
                             .onTapGesture { player.jump(to: i) }
                             .deleteDisabled(i == player.index)
                     }
                     .onDelete { player.remove(at: $0) }
                     .onMove { player.move(from: $0, to: $1) }
+                    .phoneRows()
                 }
-                .toolbar { EditButton() }
+                .safeAreaPadding(.bottom, 72)
+                .environment(\.editMode, $editMode)
+                .toolbar {
+                    if editMode == .active {
+                        ToolbarItem(placement: .confirmationAction) { Button(T("Готово")) { editMode = .inactive } }
+                    } else {
+                        ToolbarItem(placement: .primaryAction) { Button(T("Редагувати")) { editMode = .active } }
+                    }
+                }
             }
         }
         .navigationTitle(T("Черга"))

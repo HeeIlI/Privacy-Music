@@ -22,7 +22,7 @@ struct SettingsView: View {
             Section {
                 NavigationLink { ProfilesView().phoneBack() } label: {
                     HStack(spacing: 14) {
-                        Image(systemName: "person.crop.circle.fill").font(.system(size: 40)).foregroundStyle(palette.tint)
+                        ProfileAvatar(id: ProfileStore.shared.active, size: 56)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(ProfileStore.shared.currentName).font(.headline)
                             Text(T("Профілі")).font(.subheadline).foregroundStyle(.secondary)
@@ -31,7 +31,7 @@ struct SettingsView: View {
                 }
                 Button { taste = true } label: { Label(T("Ваші виконавці"), systemImage: "person.2.fill") }
                     .foregroundStyle(.primary)
-            }
+            }.phoneRows()
             Section(T("Оформлення")) {
                 NavigationLink { PhoneSettings().phoneBack() } label: {
                     Label(T("Кольори, фон і обкладинки"), systemImage: "paintpalette.fill")
@@ -40,7 +40,7 @@ struct SettingsView: View {
                     Text(T("Як у системі")).tag("system")
                     ForEach(I18n.languages) { Text($0.name).tag($0.code) }
                 } label: { Label(T("Мова"), systemImage: "globe") }
-            }
+            }.phoneRows()
             Section("Музика") {
                 NavigationLink { PlaybackOptions().phoneBack() } label: {
                     Label("Звук і переходи", systemImage: "waveform")
@@ -52,7 +52,7 @@ struct SettingsView: View {
                     Label(T("Пристрої поруч"), systemImage: "laptopcomputer.and.iphone")
                 }.disabled(offline)
                 Button { showEq = true } label: { Label(T("Еквалайзер"), systemImage: "slider.vertical.3") }
-            }
+            }.phoneRows()
             Section("Дані й доступ") {
                 NavigationLink { PrivacyOptions().phoneBack() } label: {
                     Label(offline ? "Приватний режим увімкнено" : "Приватність і регіон", systemImage: "hand.raised.fill")
@@ -63,10 +63,10 @@ struct SettingsView: View {
                 NavigationLink { PhoneBackupView().phoneBack() } label: {
                     Label(T("Резервні копії"), systemImage: "lock.doc.fill")
                 }
-            }
+            }.phoneRows()
             Section {
                 LabeledContent("Privacy Music", value: appVersion)
-            }
+            }.phoneRows()
         }
         .phoneSurface()
         .navigationTitle(T("Налаштування"))
@@ -83,7 +83,7 @@ struct SettingsView: View {
                         Text(lang.name).tag(lang.code)
                     }
                 }
-            }
+            }.phoneRows()
             if UIDevice.current.userInterfaceIdiom != .phone {
                 Section {
                     Toggle(T("Показувати під час відтворення"), isOn: $liveActivity)
@@ -98,35 +98,35 @@ struct SettingsView: View {
                             Text(T("iOS зараз забороняє такі банери для цього застосунку. Увімкніть їх у Параметри → Privacy Music."))
                         }
                     }
-                }
+                }.phoneRows()
                 .onChange(of: liveActivity) { _, _ in player.publishState() }
                 .onChange(of: hideDetails) { _, _ in player.publishState() }
             } else {
                 Section(T("Dynamic Island і банер на екрані блокування")) {
                     Toggle(T("Приховувати назву й обкладинку"), isOn: $hideDetails)
-                }
+                }.phoneRows()
                 .onChange(of: hideDetails) { _, _ in player.publishState() }
             }
             Section(T("Відтворення")) {
                 NavigationLink { DevicesView() } label: { Label(T("Пристрої поруч"), systemImage: "laptopcomputer.and.iphone") }
                 Button { showEq = true } label: { Label(T("Еквалайзер"), systemImage: "slider.vertical.3") }
                 Toggle(isOn: $music.statsOn) { Label(T("Збирати статистику"), systemImage: "chart.bar") }
-            }
+            }.phoneRows()
             Section(T("Резервні копії")) {
                 NavigationLink {
                     BackupImportView()
                 } label: {
                     Label(T("Відновити з файлу"), systemImage: "arrow.down.doc")
                 }
-            }
+            }.phoneRows()
             Section(T("Приватність")) {
                 Text(T("Без аналітики, реклами й сервісів Google. Запити йдуть лише до YouTube як гість, без акаунта й cookies. Медіатека, лайки й статистика залишаються на цьому пристрої (або на вашому комп'ютері, якщо ввімкнено «Пристрої поруч»)."))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-            }
+            }.phoneRows()
             Section(T("Про застосунок")) {
                 LabeledContent("Privacy Music", value: T("Версія {0}", appVersion))
-            }
+            }.phoneRows()
         }
         .navigationTitle(T("Налаштування"))
         .sheet(isPresented: $showEq) { EqualizerSheet() }
@@ -150,6 +150,7 @@ struct PlaybackOptions: View {
     @AppStorage("phone.official") private var official = false
     @AppStorage("phone.lyrics.estimate") private var estimated = false
     @AppStorage("phone.lyrics.progressive") private var progressive = false
+    @AppStorage("phone.lrclib") private var lrclib = false
 
     var body: some View {
         Form {
@@ -158,7 +159,7 @@ struct PlaybackOptions: View {
                     .onChange(of: official) { _, _ in player.clearPreloading() }
             } footer: {
                 Text("Відкриває відео через YouTube IFrame API. Відео працює у відкритому вікні. YouTube отримує дані запиту й може попросити ввійти.")
-            }
+            }.phoneRows()
             Section(T("Відтворення")) {
                 Picker(T("Якість звуку"), selection: $quality) {
                     Text(T("Авто")).tag("auto")
@@ -171,24 +172,30 @@ struct PlaybackOptions: View {
                 Toggle("Енергозбереження", isOn: $eco)
                 Text("Коли iPhone починає нагріватися або економить заряд, застосунок автоматично вимикає підготовку пісень і спрощує ефекти.")
                     .font(.footnote).foregroundStyle(.secondary)
-            }
+            }.phoneRows()
             Section {
                 Toggle(T("Скорочувати тишу в кінці файлів"), isOn: $trimTail)
                 LabeledContent("Перехід до", value: duration == 0 ? T("Вимкнено") : String(format: "%.1f с", duration))
                 Slider(value: $duration, in: 0...5, step: 0.5).accessibilityLabel("Тривалість переходу")
             } header: { Text("Розумні переходи") } footer: {
-                Text("Для файлів на iPhone. Поєднуємо лише тихе закінчення зі схожим ритмом. В одному альбомі зберігаємо оригінальні переходи.")
-            }
-            Section("Тексти пісень") {
+                Text(T("Кінець однієї пісні м'яко перетікає в наступну. Наступна пісня завантажується заздалегідь, тож перемикання миттєве"))
+            }.phoneRows()
+            Section {
+                Toggle(T("Синхронізовані тексти (LRCLIB)"), isOn: $lrclib)
+                    .onChange(of: lrclib) { _, _ in Task { await LRCLib.shared.clear() } }
                 Toggle("Поступове підсвічування", isOn: $progressive)
                 Toggle("Оцінювати час без міток", isOn: $estimated)
-            }
+            } header: {
+                Text("Тексти пісень")
+            } footer: {
+                Text(T("Вимкнено: тексти лише з YouTube Music. Увімкнено: назва й виконавець надсилаються на lrclib.net"))
+            }.phoneRows()
             Section {
                 // The opt-in startup measurements (Player/PlaybackDiagnostics) had no way in.
                 NavigationLink { PlaybackDiagnosticsView().phoneBack() } label: {
                     Label("Діагностика", systemImage: "stethoscope")
                 }
-            }
+            }.phoneRows()
         }.phoneSurface().navigationTitle("Звук і переходи").navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -210,7 +217,7 @@ struct PrivacyOptions: View {
                     .onChange(of: offline) { _, value in player.changePrivacy(value) }
             } footer: {
                 Text("Лише файли й кеш на iPhone. Без запитів до YouTube, нових записів історії та збереження черги. Дані треку приховані на екрані блокування. Зв’язок із комп’ютером вимкнеться.")
-            }
+            }.phoneRows()
             Section {
                 Toggle(T("Приховувати назву й обкладинку"), isOn: $hidden)
                     .onChange(of: hidden) { _, _ in player.publishState() }
@@ -226,12 +233,12 @@ struct PrivacyOptions: View {
                     player.clearPreloading()
                     Task { await YTMusic.shared.resetVisitor() }
                 }
-            } footer: { Text("Стандартний регіон не використовує регіон iPhone. У мережі YouTube бачить IP-адресу.") }
+            } footer: { Text("Стандартний регіон не використовує регіон iPhone. У мережі YouTube бачить IP-адресу.") }.phoneRows()
             .disabled(offline)
             Section {
                 Button(T("Очистити історію пошуку"), role: .destructive) { music.clearSearches() }
                 Button(T("Очистити історію прослуховування"), role: .destructive) { clear = true }
-            }
+            }.phoneRows()
         }.phoneSurface().navigationTitle(T("Приватність"))
         .confirmationDialog(T("Очистити історію прослуховування?"), isPresented: $clear, titleVisibility: .visible) {
             Button(T("Очистити"), role: .destructive) { music.clearHistory() }
@@ -264,7 +271,7 @@ struct CacheOptions: View {
                         .disabled(PhonePolicy.offline || clearing || player.queue.isEmpty)
                 }
                 if !cache.message.isEmpty && !done { Text(cache.message).font(.footnote) }
-            } footer: { Text("Від поточної пісні, до 200 МБ. Використовує інтернет. iOS може звільнити цей кеш. Для тривалого зберігання виберіть «Завантажити».") }
+            } footer: { Text("Від поточної пісні, до 200 МБ. Використовує інтернет. iOS може звільнити цей кеш. Для тривалого зберігання виберіть «Завантажити».") }.phoneRows()
             Section {
                 LabeledContent("Обкладинки й тимчасові файли", value: ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
                 Button(role: .destructive) { confirm = true } label: {
@@ -275,7 +282,7 @@ struct CacheOptions: View {
                     }
                 }.disabled(cache.busy || clearing)
                 if let error { Text(error).font(.footnote) }
-            } footer: { Text("Завантаження, власні обкладинки, плейлисти й історія залишаться.") }
+            } footer: { Text("Завантаження, власні обкладинки, плейлисти й історія залишаться.") }.phoneRows()
         }
         .phoneSurface().navigationTitle("У дорогу й кеш").navigationBarTitleDisplayMode(.inline)
         .task(id: cache.busy) { await refresh() }
@@ -307,7 +314,7 @@ struct CacheOptions: View {
                 }
             }.value
             withAnimation(.easeOut(duration: 0.2)) { done = true }
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = error.userMessage }
         await refresh()
         clearing = false
     }

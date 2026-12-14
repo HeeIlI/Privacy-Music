@@ -221,7 +221,15 @@ struct PhonePlayerLyrics: View {
                 lyrics = saved
                 imported = true
             } else if !Task.isCancelled, !PhonePolicy.offline, let id = track.videoId {
-                let result = try await PhoneLyrics.load(id)
+                var result: PhoneLyrics?
+                if LRCLib.enabled {
+                    let length = player.duration > 0 ? player.duration : track.duration
+                    result = await LRCLib.shared.lyrics(id: id, title: track.title, artist: track.displayArtist,
+                                                        album: track.album, duration: length)
+                }
+                if result == nil {
+                    result = try await PhoneLyrics.load(id)
+                }
                 if !Task.isCancelled { lyrics = result }
             }
         } catch { if !Task.isCancelled { failed = true } }
@@ -279,7 +287,7 @@ struct PhonePlayerLyrics: View {
         let active = timed ? song.active(at: position, duration: player.duration) : nil
         return ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: 18) {
+                LazyVStack(alignment: .leading, spacing: 22) {
                     ForEach(song.lines.indices, id: \.self) { i in
                         if timed {
                             Button {
@@ -287,26 +295,39 @@ struct PhonePlayerLyrics: View {
                                 follow = true
                             } label: {
                                 lyric(song, i, active: i == active)
-                                    .font(.title2.bold()).multilineTextAlignment(.leading)
+                                    .font(.system(.title, design: .default, weight: .bold)).multilineTextAlignment(.leading)
+                                    .scaleEffect(i == active ? 1 : 0.97, anchor: .leading)
+                                    .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: active)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .contentShape(Rectangle())
                             }
                             .disabled(song.estimated && player.duration <= 0)
                             .id(i)
                         } else {
-                            Text(verbatim: song.lines[i].text).font(.title2.bold())
+                            Text(verbatim: song.lines[i].text).font(.system(.title, design: .default, weight: .bold))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                     if !song.source.isEmpty { Text(song.source).font(.caption).foregroundStyle(.secondary) }
+                    if !LRCLib.enabled && song.estimated && !PhonePolicy.offline {
+                        Button(T("Синхронізовані тексти (LRCLIB)")) {
+                            UserDefaults.standard.set(true, forKey: "phone.lrclib")
+                            attempt += 1
+                        }.font(.subheadline.bold()).buttonStyle(.bordered)
+                        Text(T("LRCLIB (тексти в такт): отримує назву, виконавця й тривалість пісні, текст якої ви відкриваєте."))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }.padding(.vertical, 24)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.08),
+                                         .init(color: .black, location: 0.9), .init(color: .clear, location: 1)],
+                                 startPoint: .top, endPoint: .bottom))
             .simultaneousGesture(DragGesture(minimumDistance: 15).onChanged { _ in follow = false })
             .onChange(of: active, initial: true) { _, index in
                 guard follow, let index else { return }
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.24)) {
-                    proxy.scrollTo(index, anchor: UnitPoint(x: 0.5, y: 0.35))
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.45)) {
+                    proxy.scrollTo(index, anchor: UnitPoint(x: 0.5, y: 0.3))
                 }
             }
             .overlay(alignment: .bottomTrailing) {
@@ -325,7 +346,7 @@ struct PhonePlayerLyrics: View {
 
     private func lyric(_ song: PhoneLyrics, _ index: Int, active: Bool) -> Text {
         let text = song.lines[index].text
-        if !active { return Text(verbatim: text).foregroundColor(.secondary) }
+        if !active { return Text(verbatim: text).foregroundColor(.primary.opacity(0.35)) }
         if !progressive { return Text(verbatim: text) }
         let fraction = song.fraction(index, at: position, duration: player.duration)
         let split = text.index(text.startIndex, offsetBy: Int(fraction * Double(text.count)))

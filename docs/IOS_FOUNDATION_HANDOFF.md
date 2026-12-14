@@ -89,3 +89,18 @@
 | Знімки PNG + UI smoke у CI | PhoneLayoutTests, PrivacyMusicUITests, project.yml, ios.yml | артефакт PrivacyMusic-ios-screens-N |
 
 Відкладено: переклади ~170 рядків без каталогу, таймер «кінець пісні», швидкість, фон рядків Form (див. знімки).
+
+## Claude · цикл 3 (гілка `claude/ios-premium`, від `claude/ios-ui-polish`)
+
+Стан: очікує CI (на Linux Swift/Xcode немає, збірка й тести не запускались; перевіряє `ios.yml`).
+
+| Що | Файли | Перевірка | Стан |
+|---|---|---|---|
+| Буферизація, резолв наперед, кросфейд, кільце буферизації | `Music/PhonePolicy.swift`, `Music/StreamResolver.swift`, `Player/PlayerController.swift`, `UI/PlayerViews.swift`, `UI/PhonePlayer.swift` | `sync_i18n.py`; `PhonePolicyTests` | очікує CI |
+| Статистика: ключ, «Почати заново», рідший запис | `Music/StatsVault.swift`, `Music/MusicLibrary.swift`, `UI/LibraryMusicViews.swift` | `MusicLibraryStorageTests.testStartOverKeepsTheUnreadableFile` | очікує CI; крок ключа у файл (2.1) не зроблено, чекає відповіді на Q1 |
+| Тексти в такт (LRCLIB) | `Music/LRCLib.swift`, `Music/Net.swift`, `UI/PhonePlayerLyrics.swift`, `UI/SettingsView.swift` | `LRCLibTests` | очікує CI; вимкнено за замовчуванням |
+| Світла тема, токени, знімки | `UI/PhoneDesign.swift`, `UI/PhoneAppearance.swift`, `PhoneLayoutTests` | знімки світлої теми | очікує CI |
+| Дизайн: плеєр, міні-плеєр, плейлист, Черга, Пошук | `UI/PhonePlayer.swift`, `UI/PlayerViews.swift`, `UI/LibraryMusicViews.swift`, `UI/MusicViews.swift` | знімки | очікує CI |
+| Профіль, холодний старт, енергія | `UI/ProfilesView.swift`, `UI/PhoneTasteHome.swift`, `Music/HomeSnapshot.swift`, `UI/RootView.swift` | знімки | очікує CI |
+
+Причина F2 (статистика «0» після оновлення): ключ у Keychain прив'язаний до Team ID. Перепідписувати IPA тим самим Apple ID, що й попередню збірку, щоб повернути статистику.

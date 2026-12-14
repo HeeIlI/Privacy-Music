@@ -226,7 +226,7 @@ final class PhoneTaste: ObservableObject {
     }
 }
 
-struct TasteMix: Identifiable {
+struct TasteMix: Identifiable, Codable {
     let artist: TasteArtist
     let songs: [Song]
     let related: [TasteArtist]

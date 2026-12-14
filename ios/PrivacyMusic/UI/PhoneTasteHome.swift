@@ -17,7 +17,6 @@ struct PhoneTasteHome: View {
     private struct Request: Equatable {
         let profile: String
         let offline: Bool
-        let paused: Bool
         let region: String
         let artists: [TasteArtist]
         let refresh: Int
@@ -34,7 +33,6 @@ struct PhoneTasteHome: View {
     var body: some View {
         let blocked = Set(taste.hidden.map(\.id))
         let request = Request(profile: taste.profileID, offline: offline,
-                              paused: phase == .background || hot,
                               region: region, artists: taste.artists, refresh: refresh + retry)
         let recent = TasteMix.weave([history], excluding: blocked, limit: 12)
         let repeatSongs = TasteMix.weave([frequent], excluding: blocked, limit: 12)
@@ -71,7 +69,7 @@ struct PhoneTasteHome: View {
                 artistRow(T("Ваші виконавці"), editable: true, taste.artists.map { artist in
                     choices.first(where: { $0.id == artist.id })?.artist ?? artist
                 })
-                if !offline && !request.paused && !loading && choices.allSatisfy({ $0.songs.isEmpty }) {
+                if !offline && !loading && choices.allSatisfy({ $0.songs.isEmpty }) {
                     Button(T("Спробувати ще раз")) { retry += 1 }.padding(.horizontal)
                 }
             }
@@ -82,6 +80,8 @@ struct PhoneTasteHome: View {
             HomeTrackShelf(title: T("Нещодавно додані"), tracks: Array(library.tracks.reversed().prefix(8)))
         }
         .task(id: request) { await fetch(request) }
+        .onChange(of: phase) { _, new in if new == .active && loaded == nil { retry += 1 } }
+        .onAppear { if mixes.isEmpty, let saved = HomeSnapshot.load(profile: taste.profileID) { mixes = saved } }
         .onChange(of: music.plays, initial: true) { _, plays in
             // Player position changes several times a second. Only rank when the play log changes.
             history = music.history
@@ -254,7 +254,7 @@ struct PhoneTasteHome: View {
             mixes = []
             loaded = nil
         }
-        guard !request.paused, !PhonePolicy.offline, !PhonePolicy.deferExtras else { loading = false; return }
+        guard phase != .background, !hot, !PhonePolicy.offline, !PhonePolicy.deferExtras else { loading = false; return }
         let selection = artists
         var fetched: [TasteMix] = []
         await withTaskGroup(of: TasteMix.self) { tasks in
@@ -265,15 +265,16 @@ struct PhoneTasteHome: View {
             for await mix in tasks {
                 guard !Task.isCancelled, !PhonePolicy.deferExtras, artists == taste.artists else { tasks.cancelAll(); return }
                 fetched.append(mix)
-                if fetched.count > mixes.count && (fetched.count == 1 || fetched.count % 4 == 0) { mixes = fetched }
+                if mixes.isEmpty && fetched.count == 2 { mixes = fetched }
                 if let artist = pending.next() { tasks.addTask { await TasteMix.fetch(artist) } }
             }
         }
         guard !Task.isCancelled, artists == taste.artists else { return }
         guard !PhonePolicy.deferExtras else { loading = false; return }
-        mixes = fetched
-        let options = fetched.flatMap(\.songs).filter { !taste.isHidden($0.id) }
-        if !options.isEmpty && PhonePolicy.canPrepare { player.preheat(options) }
+        var quiet = Transaction()
+        quiet.disablesAnimations = true
+        withTransaction(quiet) { mixes = fetched }
+        HomeSnapshot.save(fetched, profile: taste.profileID)
         loaded = request
         loading = false
     }

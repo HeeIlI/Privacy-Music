@@ -268,6 +268,28 @@ final class MusicLibrary: ObservableObject {
         return true
     }
 
+    var canStartStatsOver: Bool { statsUnavailable && canSaveLibrary }
+
+    @discardableResult
+    func startStatsOver() -> Bool {
+        guard canStartStatsOver else { return false }
+        // The Keychain may have been locked only for a moment (launch before first unlock): if the file reads now, keep it.
+        if let contents = try? vault.load() {
+            plays = contents.plays; songs = contents.songs; searches = contents.searches
+            activePlay = nil
+            statsUnavailable = false
+            return true
+        }
+        do {
+            try vault.setAside()
+            try vault.save(.init())
+        } catch { return false }
+        plays = []; songs = [:]; searches = []
+        activePlay = nil
+        statsUnavailable = false
+        return true
+    }
+
     /// Removes every play of one song from history and statistics (Android: "Видалити з історії").
     @discardableResult
     func removeFromHistory(_ songID: String) -> Bool {

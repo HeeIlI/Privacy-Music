@@ -5,6 +5,9 @@ import PhotosUI
 struct ProfilesView: View {
     @ObservedObject private var store = ProfileStore.shared
     @EnvironmentObject private var player: PlayerController
+    @EnvironmentObject private var music: MusicLibrary
+    @State private var month: StatsView.Calc?
+    private var palette = PhonePalette()
     @State private var naming = false
     @State private var editing: String?
     @State private var name = ""
@@ -22,17 +25,15 @@ struct ProfilesView: View {
     }
 
     private func avatar(_ id: String, size: CGFloat) -> some View {
-        let url = avatarURL(id)
-        return Circle().fill(LinearGradient(colors: [.orange, .pink], startPoint: .topLeading, endPoint: .bottomTrailing))
-            .frame(width: size, height: size)
-            .overlay {
-                if let image = UIImage(contentsOfFile: url.path) {
-                    Image(uiImage: image).resizable().scaledToFill()
-                } else {
-                    Image(systemName: "person.fill").font(.system(size: size * 0.52)).foregroundStyle(.white)
-                }
-            }
-            .clipShape(Circle()).id(revision).accessibilityHidden(true)
+        ProfileAvatar(id: id, size: size, revision: revision)
+    }
+
+    private func profileStat(_ title: String, _ value: String, _ symbol: String) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: symbol).font(.subheadline).foregroundStyle(palette.tint)
+            Text(value).font(.title3.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+            Text(title).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+        }.frame(maxWidth: .infinity).padding(.vertical, 12).background(PhoneCardFill(radius: 16))
     }
 
     private var profileHeader: some View {
@@ -43,18 +44,44 @@ struct ProfilesView: View {
                     .overlay(alignment: .bottomTrailing) {
                         Image(systemName: "camera.fill").padding(9).background(.regularMaterial, in: Circle())
                     }
-            }.buttonStyle(.borderless).accessibilityLabel("Вибрати фото профілю")
+            }.buttonStyle(.borderless).accessibilityLabel(T("Фото профілю"))
             Button { editing = store.active; name = store.currentName; naming = true } label: {
-                Label(store.currentName, systemImage: "pencil").font(.title2.bold()).multilineTextAlignment(.center)
+                HStack(spacing: 6) {
+                    Text(store.currentName).font(.title.bold()).multilineTextAlignment(.center)
+                    Image(systemName: "pencil.circle.fill").font(.system(size: 24)).foregroundStyle(palette.tint)
+                }
             }.buttonStyle(.borderless)
+            if !music.statsUnavailable, let month {
+                HStack(spacing: PD.gap) {
+                    profileStat(T("Цього місяця"), T("{0} хв", month.minutes), "clock.fill")
+                    profileStat(T("Прослуховувань"), "\(month.streams)", "play.fill")
+                    profileStat(T("Днів поспіль"), "\(month.streak)", "flame.fill")
+                }
+                if let artist = month.artists.first {
+                    NavigationLink { StatsView().phoneBack() } label: {
+                        HStack(spacing: PD.gap) {
+                            Image(systemName: "star.fill").foregroundStyle(palette.tint)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(T("Топ виконавців")).font(.caption).foregroundStyle(.secondary)
+                                Text(artist.0).font(.headline).lineLimit(1)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(.secondary)
+                        }.padding(14).background(PhoneCardFill(radius: 16))
+                    }.buttonStyle(.plain)
+                }
+            }
             if FileManager.default.fileExists(atPath: avatarURL(store.active).path) {
-                Button("Прибрати фото", role: .destructive) {
+                Button(T("Прибрати фото"), role: .destructive) {
                     do { try FileManager.default.removeItem(at: avatarURL(store.active)); revision = UUID() }
-                    catch { store.error = error.localizedDescription }
+                    catch { store.error = error.userMessage }
                 }.buttonStyle(.borderless).font(.footnote)
             }
         }
         .frame(maxWidth: .infinity)
+        .task(id: music.plays.count) {
+            month = StatsView.calc(plays: music.plays, songs: music.songs, days: 30)
+        }
         .task(id: photo) {
             guard let photo else { return }
             let profile = store.active
@@ -70,7 +97,7 @@ struct ProfilesView: View {
                 guard !Task.isCancelled, profile == store.active else { return }
                 try Storage.write(data, to: avatarURL(profile))
                 revision = UUID()
-            } catch { if !Task.isCancelled { store.error = error.localizedDescription } }
+            } catch { if !Task.isCancelled { store.error = error.userMessage } }
         }
     }
 
@@ -96,7 +123,7 @@ struct ProfilesView: View {
                 Button { editing = nil; name = ""; naming = true } label: {
                     Label(T("Новий профіль"), systemImage: "person.badge.plus")
                 }
-            } footer: { Text(T("Файли й завантаження спільні. Історія окрема.")) }
+            } footer: { Text(T("Файли й завантаження спільні. Історія окрема.")) }.phoneRows()
             if store.profiles.count > 1 {
                 Section {
                     Picker(T("Профілі"), selection: $other) {
@@ -121,7 +148,7 @@ struct ProfilesView: View {
                     Text("Обмін між профілями на цьому пристрої")
                 } footer: {
                     Text("Лише вибрані пісні й плейлисти доповнять інший профіль. Видалення, фото й історія не переносяться.")
-                }
+                }.phoneRows()
             }
         }
         .onChange(of: store.active) { _, _ in other = nil; photo = nil; confirm = false }
@@ -158,6 +185,26 @@ struct ProfilesView: View {
             if direction != 2 { try ProfileStore.transfer(from: store.library, to: peer, likes: likes, lists: lists) }
             if direction != 0 { try ProfileStore.transfer(from: peer, to: store.library, likes: likes, lists: lists) }
             done = true
-        } catch { store.error = error.localizedDescription }
+        } catch { store.error = error.userMessage }
+    }
+}
+
+/// The profile picture, or a placeholder. Shared by Profiles and Settings.
+struct ProfileAvatar: View {
+    let id: String
+    let size: CGFloat
+    var revision = UUID()
+    var body: some View {
+        let url = PhoneProfile.directory(for: id).appendingPathComponent("avatar.jpg")
+        Circle().fill(LinearGradient(colors: [.orange, .pink], startPoint: .topLeading, endPoint: .bottomTrailing))
+            .frame(width: size, height: size)
+            .overlay {
+                if let image = UIImage(contentsOfFile: url.path) {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    Image(systemName: "person.fill").font(.system(size: size * 0.5)).foregroundStyle(.white)
+                }
+            }
+            .clipShape(Circle()).id(revision).accessibilityHidden(true)
     }
 }

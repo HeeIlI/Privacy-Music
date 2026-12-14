@@ -406,5 +406,101 @@
     "pt": "Reduzir silêncio no fim dos arquivos",
     "tr": "Dosya sonundaki sessizliği kısalt",
     "zh": "缩短文件末尾的静音"
+  },
+  "Почати заново": {
+    "de": "Neu beginnen",
+    "en": "Start over",
+    "es": "Empezar de nuevo",
+    "fr": "Recommencer",
+    "it": "Ricomincia",
+    "ja": "最初からやり直す",
+    "pl": "Zacznij od nowa",
+    "pt": "Começar de novo",
+    "tr": "Baştan başla",
+    "zh": "重新开始"
+  },
+  "Стара статистика залишиться у файлі на пристрої, нова почнеться з нуля.": {
+    "de": "Die alte Statistik bleibt als Datei auf diesem Gerät, die neue beginnt bei null.",
+    "en": "The old statistics stay in a file on this device; new statistics start from zero.",
+    "es": "Las estadísticas antiguas se quedan en un archivo de este dispositivo; las nuevas empiezan desde cero.",
+    "fr": "Les anciennes statistiques restent dans un fichier sur cet appareil ; les nouvelles repartent de zéro.",
+    "it": "Le vecchie statistiche restano in un file su questo dispositivo; le nuove ripartono da zero.",
+    "ja": "古い統計はこのデバイスのファイルに残り、新しい統計はゼロから始まります。",
+    "pl": "Stare statystyki zostaną w pliku na tym urządzeniu, nowe zaczną się od zera.",
+    "pt": "As estatísticas antigas ficam num arquivo neste dispositivo; as novas começam do zero.",
+    "tr": "Eski istatistikler bu cihazda bir dosyada kalır, yenileri sıfırdan başlar.",
+    "zh": "旧统计数据会保留在此设备上的文件中，新统计将从零开始。"
+  },
+  "Пісень: {0}": {
+    "de": "Songs: {0}",
+    "en": "Songs: {0}",
+    "es": "Canciones: {0}",
+    "fr": "Titres : {0}",
+    "it": "Brani: {0}",
+    "ja": "曲数: {0}",
+    "pl": "Utwory: {0}",
+    "pt": "Músicas: {0}",
+    "tr": "Şarkı: {0}",
+    "zh": "歌曲：{0}"
+  },
+  "Фото профілю": {
+    "de": "Profilfoto",
+    "en": "Profile photo",
+    "es": "Foto de perfil",
+    "fr": "Photo de profil",
+    "it": "Foto del profilo",
+    "ja": "プロフィール写真",
+    "pl": "Zdjęcie profilowe",
+    "pt": "Foto do perfil",
+    "tr": "Profil fotoğrafı",
+    "zh": "个人资料照片"
+  },
+  "Прибрати фото": {
+    "de": "Foto entfernen",
+    "en": "Remove photo",
+    "es": "Quitar foto",
+    "fr": "Supprimer la photo",
+    "it": "Rimuovi foto",
+    "ja": "写真を削除",
+    "pl": "Usuń zdjęcie",
+    "pt": "Remover foto",
+    "tr": "Fotoğrafı kaldır",
+    "zh": "移除照片"
+  },
+  "Цього місяця": {
+    "de": "Diesen Monat",
+    "en": "This month",
+    "es": "Este mes",
+    "fr": "Ce mois-ci",
+    "it": "Questo mese",
+    "ja": "今月",
+    "pl": "W tym miesiącu",
+    "pt": "Este mês",
+    "tr": "Bu ay",
+    "zh": "本月"
+  },
+  "Прослуховувань": {
+    "de": "Wiedergaben",
+    "en": "Plays",
+    "es": "Reproducciones",
+    "fr": "Écoutes",
+    "it": "Ascolti",
+    "ja": "再生回数",
+    "pl": "Odtworzenia",
+    "pt": "Reproduções",
+    "tr": "Dinlenme",
+    "zh": "播放次数"
+  },
+  "Днів поспіль": {
+    "de": "Tage in Folge",
+    "en": "Day streak",
+    "es": "Días seguidos",
+    "fr": "Jours d'affilée",
+    "it": "Giorni di fila",
+    "ja": "連続日数",
+    "pl": "Dni z rzędu",
+    "pt": "Dias seguidos",
+    "tr": "Art arda gün",
+    "zh": "连续天数"
   }
 }
