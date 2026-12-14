@@ -45,7 +45,7 @@ struct MiniPlayer: View {
 
     private var phoneContent: some View {
         content
-            .padding(.horizontal, accessory ? 2 : 10).padding(.vertical, accessory ? 0 : (compact ? 2 : 4))
+            .padding(.leading, accessory ? 6 : 10).padding(.trailing, accessory ? 4 : 6).padding(.vertical, accessory ? 0 : (compact ? 2 : 4))
             .buttonStyle(.plain)
             .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
                 let delta = drag.translation
@@ -63,10 +63,10 @@ struct MiniPlayer: View {
         HStack(spacing: phone ? 1 : 8) {
             Button(action: open) {
                 HStack(spacing: inline ? 6 : 10) {
-                    CoverView(track: player.current, size: compact ? 30 : 36)
+                    CoverView(track: player.current, size: compact ? 32 : 40)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(player.current?.displayTitle ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
-                        if !compact {
+                        if !inline {
                             Text(player.current?.displayArtist ?? "")
                                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
@@ -81,8 +81,8 @@ struct MiniPlayer: View {
                     Image(systemName: "backward.end.fill").font(.system(size: 19)).frame(width: 44, height: 44)
                 }.accessibilityLabel(T("Попередня"))
             }
-            PlayPauseButton(size: 22)
-            Button { player.next() } label: { Image(systemName: phone && palette.dense ? "forward.end.fill" : "forward.fill").font(.system(size: 20)).frame(width: 44, height: 44) }
+            PlayPauseButton(size: 20)
+            Button { player.next() } label: { Image(systemName: phone && palette.dense ? "forward.end.fill" : "forward.fill").font(.system(size: 18)).frame(width: 40, height: 40) }
                 .disabled(!player.hasNext)
                 .accessibilityLabel(T("Наступна"))
         }
