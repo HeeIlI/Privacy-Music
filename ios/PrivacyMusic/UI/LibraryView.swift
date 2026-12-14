@@ -6,6 +6,7 @@ struct LibraryView: View {
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var player: PlayerController
     @State private var importing = false
+    @State private var importingHere = false
     @EnvironmentObject private var music: MusicLibrary
     @EnvironmentObject private var downloads: Downloads
 
@@ -24,12 +25,8 @@ struct LibraryView: View {
                     .disabled(library.isImporting)
             }
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
-            switch result {
-            case .success(let urls): Task { await library.importFiles(urls) }
-            case .failure(let error): library.importErrors = [error.localizedDescription]
-            }
-        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.audio], allowsMultipleSelection: true,
+                      onCompletion: handleImport)
         .overlay {
             if library.isImporting {
                 ProgressView(T("Імпорт…"))
@@ -45,6 +42,13 @@ struct LibraryView: View {
     }
 
     var palette = PhonePalette()
+
+    private func handleImport(_ result: Result<[URL], Error>) {
+        switch result {
+        case .success(let urls): Task { await library.importFiles(urls) }
+        case .failure(let error): library.importErrors = [error.localizedDescription]
+        }
+    }
 
     private var collection: [Track] {
         var seen = Set<String>()
@@ -92,9 +96,6 @@ struct LibraryView: View {
         .buttonStyle(.plain)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                NavigationLink { StatsView().phoneBack() } label: {
-                    Label(T("Статистика"), systemImage: "chart.bar.fill")
-                }
                 NavigationLink { SettingsView().phoneBack() } label: {
                     Label(T("Налаштування"), systemImage: "gearshape")
                 }
@@ -111,10 +112,22 @@ struct LibraryView: View {
         category(T("Історія"), "clock.fill") { HistoryView() }
         category(T("На цьому пристрої"), "iphone", library.tracks.count) {
             List {
-                if library.tracks.isEmpty { emptyState }
+                if library.tracks.isEmpty { emptyState { importingHere = true } }
                 importedTracks
             }.navigationTitle(T("На цьому пристрої"))
-                .toolbar { Button { importing = true } label: { Label(T("Додати музику"), systemImage: "plus") } }
+                .toolbar {
+                    Button { importingHere = true } label: { Label(T("Додати музику"), systemImage: "plus") }
+                        .disabled(library.isImporting)
+                }
+                // Presented from this screen: the Library root underneath is not on screen while this is open.
+                .fileImporter(isPresented: $importingHere, allowedContentTypes: [.audio], allowsMultipleSelection: true,
+                              onCompletion: handleImport)
+                .overlay {
+                    if library.isImporting {
+                        ProgressView(T("Імпорт…")).padding()
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                }
         }
     }
 
@@ -153,7 +166,7 @@ struct LibraryView: View {
             }
             if library.tracks.isEmpty {
                 Section {
-                    emptyState
+                    emptyState { importing = true }
                 }
             }
             if !library.tracks.isEmpty {
@@ -212,11 +225,11 @@ struct LibraryView: View {
         }
     }
 
-    private var emptyState: some View {
+    private func emptyState(_ add: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Label(T("Медіатека порожня"), systemImage: "music.note.house")
                 .font(.headline)
-            Button { importing = true } label: { Label(T("Додати музику"), systemImage: "plus.circle.fill") }
+            Button(action: add) { Label(T("Додати музику"), systemImage: "plus.circle.fill") }
                 .buttonStyle(.borderedProminent)
         }
         .padding(.vertical, 8)

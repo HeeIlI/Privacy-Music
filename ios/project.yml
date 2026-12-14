@@ -103,6 +103,7 @@ targets:
     scheme:
       testTargets:
         - PrivacyMusicTests
+        - PrivacyMusicUITests
       gatherCoverageData: false
 
   # The Live Activity (Dynamic Island + lock screen). Needs no App Group: the app sends everything, including a small
@@ -147,3 +148,17 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.ceooffameindustry.privacymusic.tests
         GENERATE_INFOPLIST_FILE: YES
+
+  # Taps through the app like a person (XCUITest). Privacy mode keeps it off the network.
+  PrivacyMusicUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: PrivacyMusicUITests
+    dependencies:
+      - target: PrivacyMusic
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.ceooffameindustry.privacymusic.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: PrivacyMusic

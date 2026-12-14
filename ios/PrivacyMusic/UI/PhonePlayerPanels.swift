@@ -4,6 +4,7 @@ struct PhonePlayerQueue: View {
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var music: MusicLibrary
     @State private var editing = EditMode.inactive
+    @State private var clearing = false
     let showSuggestions: () -> Void
 
     var body: some View {
@@ -26,10 +27,11 @@ struct PhonePlayerQueue: View {
                         Image(systemName: "text.badge.plus").frame(width: 44, height: 44)
                     }.accessibilityLabel(T("Зберегти чергу як плейлист"))
                 }
-                Button { player.toggleShuffle() } label: {
-                    Image(systemName: player.shuffled ? "shuffle.circle.fill" : "shuffle")
-                        .frame(width: 44, height: 44)
-                }.accessibilityLabel(player.shuffled ? T("Перемішування увімкнено") : T("Перемішування вимкнено"))
+                Button(role: .destructive) { clearing = true } label: {
+                    Image(systemName: "text.badge.xmark").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(T("Очистити наступні"))
+                .disabled(player.index + 1 >= player.queue.count)
                 Button(editing.isEditing ? T("Готово") : T("Змінити")) {
                     editing = editing.isEditing ? .inactive : .active
                 }.font(.subheadline).frame(minHeight: 44)
@@ -41,6 +43,16 @@ struct PhonePlayerQueue: View {
                             TrackRow(track: track, isCurrent: index == player.index).contentShape(Rectangle())
                         }
                         .id(index)
+                        .contextMenu {
+                            if index != player.index {
+                                Button { player.move(from: IndexSet(integer: index), to: player.index + 1) } label: {
+                                    Label(T("Відтворити наступною в черзі"), systemImage: "text.insert")
+                                }
+                                Button(role: .destructive) { player.remove(at: IndexSet(integer: index)) } label: {
+                                    Label(T("Видалити з черги"), systemImage: "minus.circle")
+                                }
+                            }
+                        }
                         .deleteDisabled(index == player.index)
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
@@ -56,6 +68,12 @@ struct PhonePlayerQueue: View {
             }
         }
         .environment(\.editMode, $editing)
+        .confirmationDialog(T("Очистити наступні"), isPresented: $clearing, titleVisibility: .visible) {
+            Button(T("Очистити наступні"), role: .destructive) {
+                let next = player.index + 1
+                if next < player.queue.count { player.remove(at: IndexSet(integersIn: next..<player.queue.count)) }
+            }
+        }
     }
 }
 

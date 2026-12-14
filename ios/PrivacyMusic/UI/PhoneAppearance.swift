@@ -266,7 +266,7 @@ struct PhoneSettings: View {
             }
             Toggle("Градієнт фону", isOn: palette.$gradient)
             Text("Насиченість акценту").font(.headline)
-            Slider(value: palette.$intensity, in: 0.3...1).accessibilityLabel("Насиченість")
+            Slider(value: palette.$intensity, in: 0.3...1).accessibilityLabel(T("Насиченість"))
             Toggle(T("Фон з обкладинки"), isOn: palette.$ambient)
             Toggle(T("Компактний мініплеєр"), isOn: palette.$compact)
             Text(T("Розмір тексту")).font(.headline)

@@ -93,9 +93,49 @@ jobs:
             -destination "id=$UDID" \
             -derivedDataPath build/DerivedData-test \
             -skip-testing:PrivacyMusicTests/YouTubeMusicLiveTests \
+            -skip-testing:PrivacyMusicUITests \
             -resultBundlePath build/logs/tests.xcresult \
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee build/logs/test.log
+
+      - name: UI smoke tests (simulator)
+        # Taps through tabs, Library and Settings in Privacy mode (no network). Not blocking yet: the first runs show
+        # whether the selectors are stable on the runner. Failures are in ui-test.log and ui-tests.xcresult.
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          UDID=$(grep -Eo '[A-F0-9-]{36}' build/logs/simulator.txt | head -1)
+          xcodebuild test \
+            -project PrivacyMusic.xcodeproj -scheme PrivacyMusic \
+            -destination "id=$UDID" \
+            -derivedDataPath build/DerivedData-test \
+            -only-testing:PrivacyMusicUITests \
+            -resultBundlePath build/logs/ui-tests.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build/logs/ui-test.log
+
+      - name: Export screenshots
+        # PhoneLayoutTests and the UI smoke test attach screenshots; this turns them into plain PNG files.
+        if: always()
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          mkdir -p build/screens
+          for bundle in tests ui-tests; do
+            if [ -d "build/logs/$bundle.xcresult" ]; then
+              xcrun xcresulttool export attachments --path "build/logs/$bundle.xcresult" --output-path "build/screens/$bundle"
+            fi
+          done
+          find build/screens -type f | sort | tee build/logs/screens.txt
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PrivacyMusic-ios-screens-${{ github.run_number }}
+          path: ios/build/screens
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Build unsigned Release IPA
         run: |

@@ -174,7 +174,7 @@ struct PlaybackOptions: View {
             }
             Section {
                 Toggle(T("Скорочувати тишу в кінці файлів"), isOn: $trimTail)
-                LabeledContent("Перехід до", value: duration == 0 ? "Вимкнено" : String(format: "%.1f с", duration))
+                LabeledContent("Перехід до", value: duration == 0 ? T("Вимкнено") : String(format: "%.1f с", duration))
                 Slider(value: $duration, in: 0...5, step: 0.5).accessibilityLabel("Тривалість переходу")
             } header: { Text("Розумні переходи") } footer: {
                 Text("Для файлів на iPhone. Поєднуємо лише тихе закінчення зі схожим ритмом. В одному альбомі зберігаємо оригінальні переходи.")
@@ -182,6 +182,12 @@ struct PlaybackOptions: View {
             Section("Тексти пісень") {
                 Toggle("Поступове підсвічування", isOn: $progressive)
                 Toggle("Оцінювати час без міток", isOn: $estimated)
+            }
+            Section {
+                // The opt-in startup measurements (Player/PlaybackDiagnostics) had no way in.
+                NavigationLink { PlaybackDiagnosticsView().phoneBack() } label: {
+                    Label("Діагностика", systemImage: "stethoscope")
+                }
             }
         }.phoneSurface().navigationTitle("Звук і переходи").navigationBarTitleDisplayMode(.inline)
     }
@@ -223,7 +229,7 @@ struct PrivacyOptions: View {
             } footer: { Text("Стандартний регіон не використовує регіон iPhone. У мережі YouTube бачить IP-адресу.") }
             .disabled(offline)
             Section {
-                Button("Очистити історію пошуку", role: .destructive) { music.clearSearches() }
+                Button(T("Очистити історію пошуку"), role: .destructive) { music.clearSearches() }
                 Button(T("Очистити історію прослуховування"), role: .destructive) { clear = true }
             }
         }.phoneSurface().navigationTitle(T("Приватність"))
@@ -263,7 +269,7 @@ struct CacheOptions: View {
                 LabeledContent("Обкладинки й тимчасові файли", value: ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
                 Button(role: .destructive) { confirm = true } label: {
                     HStack {
-                        Label(done ? "Кеш очищено" : "Очистити кеш", systemImage: done ? "checkmark.circle.fill" : "trash")
+                        Label(done ? T("Кеш очищено") : T("Очистити кеш"), systemImage: done ? "checkmark.circle.fill" : "trash")
                             .contentTransition(.symbolEffect(.replace))
                         if clearing { ProgressView() }
                     }

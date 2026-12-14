@@ -135,7 +135,6 @@ struct UserPlaylistView: View {
         .navigationTitle(playlist?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: phoneText("Пісня, виконавець або альбом", "Song, artist or album"))
-        .musicDestinations()
     }
 
     private func content(_ list: UserPlaylist) -> some View {
@@ -450,7 +449,7 @@ struct DownloadsView: View {
                 Section(T("Завантажується")) {
                     ForEach(downloads.progress.sorted(by: { $0.key < $1.key }), id: \.key) { id, p in
                         HStack {
-                            ProgressView(value: p) { Text(id).font(.caption.monospaced()) }
+                            ProgressView(value: p) { Text(downloads.titles[id] ?? id).font(.subheadline).lineLimit(1) }
                             Button { downloads.cancel(id) } label: {
                                 Image(systemName: "xmark.circle").frame(width: 44, height: 44)
                             }
@@ -479,6 +478,12 @@ private func historyTrack(_ song: Song, library: LibraryStore) -> Track? {
     song.id.hasPrefix("local:") ? library.track(id: String(song.id.dropFirst(6))) : song.track
 }
 
+private struct HistoryEntry: Identifiable {
+    let song: Song
+    let track: Track
+    var id: String { track.id }
+}
+
 struct HistoryView: View {
     @EnvironmentObject private var music: MusicLibrary
     @EnvironmentObject private var player: PlayerController
@@ -486,14 +491,20 @@ struct HistoryView: View {
     @State private var confirm = false
 
     var body: some View {
-        let tracks = music.history.prefix(300).compactMap { historyTrack($0, library: library) }
+        let entries = music.history.prefix(300).compactMap { song in
+            historyTrack(song, library: library).map { HistoryEntry(song: song, track: $0) }
+        }
+        let tracks = entries.map(\.track)
         List {
             if music.statsUnavailable { Label(T("Дані недоступні"), systemImage: "lock.fill") }
             else if tracks.isEmpty { ContentUnavailableView(T("Історія порожня"), systemImage: "clock") }
-            ForEach(Array(tracks.enumerated()), id: \.element.id) { i, track in
+            ForEach(Array(entries.enumerated()), id: \.element.id) { i, entry in
                 Button { player.play(tracks, startAt: i) } label: {
-                    TrackRow(track: track, isCurrent: player.current?.id == track.id)
+                    TrackRow(track: entry.track, isCurrent: player.current?.id == entry.track.id)
                 }.buttonStyle(.plain)
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    Button(T("Видалити з історії"), role: .destructive) { music.removeFromHistory(entry.song.id) }
+                }
             }
         }
         .navigationTitle(T("Історія"))

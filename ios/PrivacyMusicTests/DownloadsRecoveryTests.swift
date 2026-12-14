@@ -45,4 +45,12 @@ final class DownloadsRecoveryTests: XCTestCase {
         XCTAssertTrue(exists("aaaaaaaaaaa.m4a"))
         XCTAssertFalse(exists("bbbbbbbbbbb.m4a.part"))
     }
+
+    @MainActor
+    func testQueuedDownloadKeepsItsTitleForTheProgressRow() {
+        let downloads = Downloads()
+        downloads.download([Song(id: "aaaaaaaaaaa", title: "Song A")])
+        XCTAssertEqual(downloads.titles["aaaaaaaaaaa"], "Song A")
+        downloads.cancelPending()
+    }
 }
