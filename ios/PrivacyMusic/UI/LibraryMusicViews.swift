@@ -632,8 +632,11 @@ struct StatsView: View {
         return c
     }
 
+    /// Recomputed when the play log or the period changes, not on every redraw.
+    private struct TaskKey: Equatable { let days: Int; let count: Int }
+    @State private var c = StatsView.Calc()
+
     var body: some View {
-        let c = Self.calc(plays: music.plays, songs: music.songs, days: days)
         let peak = c.hours.indices.max { c.hours[$0] < c.hours[$1] } ?? 21
         let persona: (String, String) = peak >= 5 && peak <= 11 ? (T("Ранкова пташка"), "sun.max.fill")
             : peak >= 12 && peak <= 17 ? (T("Денний слухач"), "bolt.fill")
@@ -679,6 +682,9 @@ struct StatsView: View {
         }
         .navigationTitle(T("Статистика"))
         .phoneSurface()
+        .task(id: TaskKey(days: days, count: music.plays.count)) {
+            c = Self.calc(plays: music.plays, songs: music.songs, days: days)
+        }
     }
 
     @ViewBuilder private var profileCounts: some View {
