@@ -229,6 +229,27 @@ actor StreamResolver {
         return code
     }
 
+    private func preprocessedFile(_ playerURL: String) -> URL {
+        let name = ImageCache.file(for: playerURL).deletingPathExtension().lastPathComponent
+        return Storage.playerJSCache.appendingPathComponent(name + ".pre.js")
+    }
+
+    /// The solved form of the player script survives relaunches (it changes every few weeks with the script).
+    private func loadPreprocessed(_ playerURL: String) {
+        guard preprocessed?.url != playerURL,
+              let text = try? String(contentsOf: preprocessedFile(playerURL), encoding: .utf8), !text.isEmpty else { return }
+        preprocessed = (playerURL, text)
+    }
+
+    /// Called once the first screen is visible. Prepares the player script, its solved form and JavaScriptCore,
+    /// so the first tap does not pay for them. No song address is requested here.
+    func warmUp() async {
+        guard !PhonePolicy.offline, PhonePolicy.canResolveAhead else { return }
+        guard let info = try? await playerInfo() else { return }
+        loadPreprocessed(info.url)
+        _ = try? makeContext()
+    }
+
     private func resolve(_ videoId: String, quality: String) async throws -> Resolved {
         try Task.checkCancellation()
         let began = ProcessInfo.processInfo.systemUptime
@@ -273,9 +294,18 @@ actor StreamResolver {
         }
         let n = URLComponents(string: address)?.queryItems?.first(where: { $0.name == "n" })?.value
         if n != nil || sig != nil {
+            loadPreprocessed(info.url)
             let code = preprocessed?.url == info.url ? "" : try await playerCode(info.url)
             try Task.checkCancellation()
-            let solved = try solve(playerURL: info.url, code: code, n: n, sig: sig?.value)
+            let solved: (n: String?, sig: String?)
+            do {
+                solved = try solve(playerURL: info.url, code: code, n: n, sig: sig?.value)
+            } catch where preprocessed?.url == info.url && code.isEmpty {
+                // A damaged saved form must not break playback: drop it and solve from the full script once.
+                try? FileManager.default.removeItem(at: preprocessedFile(info.url))
+                preprocessed = nil
+                solved = try solve(playerURL: info.url, code: try await playerCode(info.url), n: n, sig: sig?.value)
+            }
             if preprocessed?.url == info.url { pendingCode = nil }
             guard var parts = URLComponents(string: address) else { throw Failure(message: T("YouTube не віддав цю пісню.")) }
             var items = parts.queryItems ?? []
@@ -377,7 +407,10 @@ actor StreamResolver {
             throw Failure(message: T("Не вдалося розшифрувати адресу звуку."))
         }
         guard json.s("type") == "result" else { throw Failure(message: T("Не вдалося розшифрувати адресу звуку.")) }
-        if let pre = json.s("preprocessed_player") { preprocessed = (playerURL, pre) }
+        if let pre = json.s("preprocessed_player") {
+            preprocessed = (playerURL, pre)
+            try? pre.write(to: preprocessedFile(playerURL), atomically: true, encoding: .utf8)
+        }
         var result: (n: String?, sig: String?) = (nil, nil)
         for (i, r) in json.a("responses").enumerated() where i < requests.count {
             guard r.s("type") == "result", let data = r["data"] as? [String: String] else { continue }

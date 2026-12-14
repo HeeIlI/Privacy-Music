@@ -614,6 +614,22 @@ final class PlayerController: ObservableObject {
         }
     }
 
+    private var warmed = false
+    /// After launch: ready the solver, and the address of the restored current song, before the first tap.
+    func warmUp() {
+        guard !warmed, dependencies == nil, UIDevice.current.userInterfaceIdiom == .phone else { return }
+        warmed = true
+        let id = isPlaying ? nil : current?.videoId
+        Task(priority: .utility) {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            await StreamResolver.shared.warmUp()
+            if let id, Downloads.localFile(id) == nil, TripCache.local(id) == nil,
+               await StreamResolver.shared.preparationAllowed() {
+                _ = try? await StreamResolver.shared.stream(for: id)
+            }
+        }
+    }
+
     func preheat(_ songs: [Song]) {
         guard !resolving, !isPlaying else { return }
         guard let song = songs.first(where: { !$0.isVideo }) else { clearPreloading(); return }

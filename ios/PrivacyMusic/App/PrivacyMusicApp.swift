@@ -57,6 +57,7 @@ struct PrivacyMusicApp: App {
             if phase == .active {
                 // Starts the Live Activity if playback began while the app was in the background.
                 player.publishState()
+                player.warmUp()
             } else {
                 player.saveState()
                 Equalizer.shared.flush()
