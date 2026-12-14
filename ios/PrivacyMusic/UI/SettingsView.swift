@@ -22,7 +22,7 @@ struct SettingsView: View {
             Section {
                 NavigationLink { ProfilesView().phoneBack() } label: {
                     HStack(spacing: 14) {
-                        Image(systemName: "person.crop.circle.fill").font(.system(size: 40)).foregroundStyle(palette.tint)
+                        ProfileAvatar(id: ProfileStore.shared.active, size: 56)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(ProfileStore.shared.currentName).font(.headline)
                             Text(T("Профілі")).font(.subheadline).foregroundStyle(.secondary)
