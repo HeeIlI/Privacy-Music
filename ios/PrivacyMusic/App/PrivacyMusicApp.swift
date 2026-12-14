@@ -14,6 +14,7 @@ struct PrivacyMusicApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        UserDefaults.standard.register(defaults: ["phone.transition": 3.0])
         Storage.prepare()
         let library = LibraryStore()
         // Created right away (not lazily by StateObject): a Live Activity button can launch the app in the

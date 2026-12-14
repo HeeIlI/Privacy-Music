@@ -177,7 +177,7 @@ struct PlaybackOptions: View {
                 LabeledContent("Перехід до", value: duration == 0 ? T("Вимкнено") : String(format: "%.1f с", duration))
                 Slider(value: $duration, in: 0...5, step: 0.5).accessibilityLabel("Тривалість переходу")
             } header: { Text("Розумні переходи") } footer: {
-                Text("Для файлів на iPhone. Поєднуємо лише тихе закінчення зі схожим ритмом. В одному альбомі зберігаємо оригінальні переходи.")
+                Text(T("Кінець однієї пісні м'яко перетікає в наступну. Наступна пісня завантажується заздалегідь, тож перемикання миттєве"))
             }
             Section("Тексти пісень") {
                 Toggle("Поступове підсвічування", isOn: $progressive)

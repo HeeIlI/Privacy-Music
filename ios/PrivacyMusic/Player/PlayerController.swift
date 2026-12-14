@@ -39,6 +39,7 @@ final class PlayerController: ObservableObject {
     private var transitionPoint: Any?
     private var fade: Task<Void, Never>?
     private var outgoing: AVPlayer?
+    private var fadeIn: Double?
     private var mixTask: Task<Void, Never>?
     private var privateQueue = PhonePolicy.offline
     private var queueDirty = true
@@ -463,6 +464,7 @@ final class PlayerController: ObservableObject {
             item = AVPlayerItem(url: url)
         }
         let promoted = player.currentItem === item
+        if fadeIn != nil && promoted { player.volume = 0 } else { player.volume = 1; fadeIn = nil }
         #if DEBUG
         usedPreparedAudio = promoted
         #endif
@@ -673,7 +675,9 @@ final class PlayerController: ObservableObject {
             }
             return
         }
-        if let item = player.currentItem, item.status == .readyToPlay { planTransition(item) }
+        if let item = player.currentItem, item.status == .readyToPlay {
+            if current?.isRemote == true { planStreamTransition(item) } else { planTransition(item) }
+        }
         let next = repeatMode == .one ? current : (index + 1 < queue.count ? queue[index + 1] : (repeatMode == .all ? queue.first : nil))
         guard let next else { clearPreloading(); return }
         // Buffer the next song early (≈10 s of audio, ~160 KB): skips and transitions start at once.
@@ -689,10 +693,61 @@ final class PlayerController: ObservableObject {
     }
 
     private func stopFade() {
+        player.volume = 1
+        fadeIn = nil
         fade?.cancel()
         outgoing?.pause()
         outgoing = nil
         fade = nil
+    }
+
+    /// Streamed songs: when the next song's audio is already buffered (standby), overlap the two with an
+    /// equal-power fade. Same album: no fade (keeps live albums and DJ mixes seamless).
+    private func planStreamTransition(_ item: AVPlayerItem) {
+        let seconds = UserDefaults.standard.double(forKey: "phone.transition")
+        guard seconds >= 0.5, !PhonePolicy.energySaving, !externalRoute, isPlaying, repeatMode != .one,
+              index + 1 < queue.count, let current, current.isRemote else { return }
+        let next = queue[index + 1]
+        guard let nextID = next.videoId, current.album == nil || current.album != next.album else { return }
+        let length = duration
+        guard length > seconds + 5, position < length - seconds else { return }
+        let point = NSValue(time: CMTime(seconds: length - seconds, preferredTimescale: 600))
+        transitionPoint = player.addBoundaryTimeObserver(forTimes: [point], queue: .main) { [weak self] in
+            Task { @MainActor in
+                guard let self, self.isPlaying, !self.externalRoute, self.player.currentItem === item,
+                      self.pendingSeek == nil, self.index + 1 < self.queue.count, self.queue[self.index + 1] == next,
+                      let standby = self.standby, standby.id == nextID,
+                      standby.player.currentItem?.status == .readyToPlay else { return }
+                self.cancelTransition()
+                let old = self.player
+                if let observer = self.timeObserver { old.removeTimeObserver(observer) }
+                self.controlObservation = nil
+                self.player = AVPlayer()
+                self.observePlayer()
+                self.fadeIn = seconds
+                self.index += 1
+                self.loadCurrent(autoplay: true)
+                self.outgoing = old
+                self.fade = Task { [weak self] in
+                    for _ in 0..<100 {
+                        guard !Task.isCancelled, self?.outgoing === old else { return }
+                        if self?.player.timeControlStatus == .playing { break }
+                        do { try await Task.sleep(nanoseconds: 20_000_000) } catch { return }
+                    }
+                    guard self?.player.timeControlStatus == .playing else { self?.stopFade(); return }
+                    let steps = 30
+                    for step in 1...steps {
+                        do { try await Task.sleep(nanoseconds: UInt64(seconds * 1e9 / Double(steps))) } catch { return }
+                        let t = Double(step) / Double(steps)
+                        old.volume = Float(cos(t * .pi / 2))
+                        self?.player.volume = Float(sin(t * .pi / 2))
+                    }
+                    old.pause()
+                    self?.outgoing = nil
+                    self?.fadeIn = nil
+                }
+            }
+        }
     }
 
     private func planTransition(_ item: AVPlayerItem) {
