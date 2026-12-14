@@ -263,6 +263,7 @@ struct PhoneAudioRoutePicker: UIViewRepresentable {
 
 struct QueueView: View {
     @EnvironmentObject private var player: PlayerController
+    @State private var editMode: EditMode = .inactive
 
     var body: some View {
         Group {
@@ -272,7 +273,7 @@ struct QueueView: View {
             } else {
                 List {
                     ForEach(Array(player.queue.enumerated()), id: \.offset) { i, track in
-                        TrackRow(track: track, isCurrent: i == player.index)
+                        TrackRow(track: track, isCurrent: i == player.index, showsDuration: false)
                             .contentShape(Rectangle())
                             .onTapGesture { player.jump(to: i) }
                             .deleteDisabled(i == player.index)
@@ -281,7 +282,15 @@ struct QueueView: View {
                     .onMove { player.move(from: $0, to: $1) }
                     .phoneRows()
                 }
-                .toolbar { EditButton() }
+                .safeAreaPadding(.bottom, 72)
+                .environment(\.editMode, $editMode)
+                .toolbar {
+                    if editMode == .active {
+                        ToolbarItem(placement: .confirmationAction) { Button(T("Готово")) { editMode = .inactive } }
+                    } else {
+                        ToolbarItem(placement: .primaryAction) { Button(T("Редагувати")) { editMode = .active } }
+                    }
+                }
             }
         }
         .navigationTitle(T("Черга"))

@@ -243,6 +243,7 @@ struct LibraryView: View {
 struct TrackRow: View {
     let track: Track
     let isCurrent: Bool
+    var showsDuration = true
 
     var body: some View {
         HStack(spacing: 12) {
@@ -258,7 +259,7 @@ struct TrackRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
-            if let duration = track.duration {
+            if showsDuration, let duration = track.duration {
                 Text(formatTime(duration))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
