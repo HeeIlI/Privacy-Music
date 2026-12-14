@@ -273,6 +273,13 @@ final class MusicLibrary: ObservableObject {
     @discardableResult
     func startStatsOver() -> Bool {
         guard canStartStatsOver else { return false }
+        // The Keychain may have been locked only for a moment (launch before first unlock): if the file reads now, keep it.
+        if let contents = try? vault.load() {
+            plays = contents.plays; songs = contents.songs; searches = contents.searches
+            activePlay = nil
+            statsUnavailable = false
+            return true
+        }
         do {
             try vault.setAside()
             try vault.save(.init())
