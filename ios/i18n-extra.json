@@ -466,5 +466,41 @@
     "pt": "Remover foto",
     "tr": "Fotoğrafı kaldır",
     "zh": "移除照片"
+  },
+  "Цього місяця": {
+    "de": "Diesen Monat",
+    "en": "This month",
+    "es": "Este mes",
+    "fr": "Ce mois-ci",
+    "it": "Questo mese",
+    "ja": "今月",
+    "pl": "W tym miesiącu",
+    "pt": "Este mês",
+    "tr": "Bu ay",
+    "zh": "本月"
+  },
+  "Прослуховувань": {
+    "de": "Wiedergaben",
+    "en": "Plays",
+    "es": "Reproducciones",
+    "fr": "Écoutes",
+    "it": "Ascolti",
+    "ja": "再生回数",
+    "pl": "Odtworzenia",
+    "pt": "Reproduções",
+    "tr": "Dinlenme",
+    "zh": "播放次数"
+  },
+  "Днів поспіль": {
+    "de": "Tage in Folge",
+    "en": "Day streak",
+    "es": "Días seguidos",
+    "fr": "Jours d'affilée",
+    "it": "Giorni di fila",
+    "ja": "連続日数",
+    "pl": "Dni z rzędu",
+    "pt": "Dias seguidos",
+    "tr": "Art arda gün",
+    "zh": "连续天数"
   }
 }

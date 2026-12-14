@@ -5,6 +5,9 @@ import PhotosUI
 struct ProfilesView: View {
     @ObservedObject private var store = ProfileStore.shared
     @EnvironmentObject private var player: PlayerController
+    @EnvironmentObject private var music: MusicLibrary
+    @State private var month: StatsView.Calc?
+    private var palette = PhonePalette()
     @State private var naming = false
     @State private var editing: String?
     @State private var name = ""
@@ -25,6 +28,14 @@ struct ProfilesView: View {
         ProfileAvatar(id: id, size: size, revision: revision)
     }
 
+    private func profileStat(_ title: String, _ value: String, _ symbol: String) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: symbol).font(.subheadline).foregroundStyle(palette.tint)
+            Text(value).font(.title3.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+            Text(title).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+        }.frame(maxWidth: .infinity).padding(.vertical, 12).background(PhoneCardFill(radius: 16))
+    }
+
     private var profileHeader: some View {
         let portrait = avatar(store.active, size: 108)
         return VStack(spacing: 12) {
@@ -35,8 +46,31 @@ struct ProfilesView: View {
                     }
             }.buttonStyle(.borderless).accessibilityLabel(T("Фото профілю"))
             Button { editing = store.active; name = store.currentName; naming = true } label: {
-                Label(store.currentName, systemImage: "pencil").font(.title2.bold()).multilineTextAlignment(.center)
+                HStack(spacing: 6) {
+                    Text(store.currentName).font(.title.bold()).multilineTextAlignment(.center)
+                    Image(systemName: "pencil.circle.fill").font(.system(size: 24)).foregroundStyle(palette.tint)
+                }
             }.buttonStyle(.borderless)
+            if !music.statsUnavailable, let month {
+                HStack(spacing: PD.gap) {
+                    profileStat(T("Цього місяця"), T("{0} хв", month.minutes), "clock.fill")
+                    profileStat(T("Прослуховувань"), "\(month.streams)", "play.fill")
+                    profileStat(T("Днів поспіль"), "\(month.streak)", "flame.fill")
+                }
+                if let artist = month.artists.first {
+                    NavigationLink { StatsView().phoneBack() } label: {
+                        HStack(spacing: PD.gap) {
+                            Image(systemName: "star.fill").foregroundStyle(palette.tint)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(T("Топ виконавців")).font(.caption).foregroundStyle(.secondary)
+                                Text(artist.0).font(.headline).lineLimit(1)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(.secondary)
+                        }.padding(14).background(PhoneCardFill(radius: 16))
+                    }.buttonStyle(.plain)
+                }
+            }
             if FileManager.default.fileExists(atPath: avatarURL(store.active).path) {
                 Button(T("Прибрати фото"), role: .destructive) {
                     do { try FileManager.default.removeItem(at: avatarURL(store.active)); revision = UUID() }
@@ -45,6 +79,9 @@ struct ProfilesView: View {
             }
         }
         .frame(maxWidth: .infinity)
+        .task(id: music.plays.count) {
+            month = StatsView.calc(plays: music.plays, songs: music.songs, days: 30)
+        }
         .task(id: photo) {
             guard let photo else { return }
             let profile = store.active
