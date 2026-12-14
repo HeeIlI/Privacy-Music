@@ -61,6 +61,7 @@ struct PrivacyMusicApp: App {
                 player.warmUp()
             } else {
                 player.saveState()
+                player.flushListening()
                 Equalizer.shared.flush()
             }
         }

@@ -287,7 +287,7 @@ final class PlayerController: ObservableObject {
             if duration > 0, duration < 604800 { song.duration = Int(duration.rounded()) }
             listen!.record = MusicLibrary.shared.startPlay(song)
         }
-        if let r = listen!.record, before / 30_000 != listen!.heard / 30_000 {
+        if let r = listen!.record, before / 300_000 != listen!.heard / 300_000 {
             MusicLibrary.shared.updatePlay(r, ms: listen!.heard, final: true)
         }
     }
@@ -295,6 +295,11 @@ final class PlayerController: ObservableObject {
     private func finishListening() {
         if let l = listen, let r = l.record { MusicLibrary.shared.updatePlay(r, ms: l.heard, final: true) }
         listen = nil
+    }
+
+    /// Called when the app leaves the screen: the open play is saved without waiting for the 5-minute mark.
+    func flushListening() {
+        if let l = listen, let r = l.record { MusicLibrary.shared.updatePlay(r, ms: l.heard, final: true) }
     }
 
     private func noteFirstProgress() {
