@@ -263,7 +263,6 @@ struct HomeView: View {
         .navigationTitle(T("Головна"))
         .refreshable { refresh += 1; await load() }
         .task { if shelves.isEmpty { await load() } }
-        .musicDestinations()
     }
 
     var palette = PhonePalette()
@@ -506,7 +505,6 @@ struct SearchView: View {
             guard completedRequest != retry else { return }
             await run(submitted)
         }
-        .musicDestinations()
     }
 
     private var filteredItems: [Item] {

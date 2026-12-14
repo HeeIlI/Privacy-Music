@@ -135,7 +135,6 @@ struct UserPlaylistView: View {
         .navigationTitle(playlist?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: phoneText("Пісня, виконавець або альбом", "Song, artist or album"))
-        .musicDestinations()
     }
 
     private func content(_ list: UserPlaylist) -> some View {
