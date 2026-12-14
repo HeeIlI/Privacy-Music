@@ -686,6 +686,8 @@ struct BrowsePageView: View {
     @State private var page: Page?
     @State private var error: String?
     @State private var starting = false
+    @State private var collecting = false
+    @State private var notice: String?
 
     var body: some View {
         ScrollView {
@@ -719,6 +721,25 @@ struct BrowsePageView: View {
         .navigationTitle(UIDevice.current.userInterfaceIdiom == .phone ? "" : (page?.header?.title ?? ""))
         .navigationBarTitleDisplayMode(.inline)
         .task { if page == nil { await load() } }
+        .toolbar {
+            if let h = page?.header, h.kind == .album || h.kind == .playlist {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button { Task { await saveCopy(h) } } label: {
+                            Label(T("Зберегти копію на пристрої"), systemImage: "square.and.arrow.down.on.square")
+                        }
+                        Button { Task { await downloadAll(h) } } label: {
+                            Label(T("Завантажити"), systemImage: "arrow.down.circle")
+                        }.disabled(PhonePolicy.offline)
+                    } label: { Image(systemName: "ellipsis.circle") }
+                    .accessibilityLabel(T("Більше"))
+                    .disabled(collecting)
+                }
+            }
+        }
+        .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
+            Button(T("Закрити"), role: .cancel) {}
+        }
     }
 
     @MainActor private func load() async {
@@ -892,6 +913,30 @@ struct BrowsePageView: View {
             }
         }
         .padding(.horizontal)
+    }
+
+    /// The whole album or playlist, not only the rows the page shows.
+    @MainActor private func allSongs(_ h: PageHeader) async -> [Song] {
+        let shown = page?.songs ?? []
+        guard let pid = h.playlistId else { return shown }
+        collecting = true
+        defer { collecting = false }
+        let all = (try? await YTMusic.shared.playlistSongs(pid)) ?? []
+        return all.isEmpty ? shown : all
+    }
+
+    @MainActor private func saveCopy(_ h: PageHeader) async {
+        let songs = await allSongs(h)
+        guard !songs.isEmpty else { return }
+        _ = music.createPlaylist(h.title, songs: songs, description: h.description ?? "")
+        notice = T("Створено локальну копію")
+    }
+
+    @MainActor private func downloadAll(_ h: PageHeader) async {
+        let songs = await allSongs(h)
+        guard !songs.isEmpty else { return }
+        Downloads.shared.download(songs)
+        notice = T("Завантаження розпочато")
     }
 
     /// Plays the whole album / playlist (all of it, not only what the page shows), or the artist's radio.
