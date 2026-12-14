@@ -34,8 +34,8 @@ final class Downloads: ObservableObject {
 
     init() {
         do {
-            let list = try Storage.read([Song].self, from: Storage.downloadsFile) ?? []
-            songs = list.filter { Self.validID($0.id) && FileManager.default.fileExists(atPath: Self.file(for: $0.id).path) }
+            let saved = try Storage.read([Song].self, from: Storage.downloadsFile)
+            songs = Self.reconcile(saved ?? [], in: Storage.downloads, catalogueExists: saved != nil)
         } catch {
             writable = false
             lastError = T("Не вдалося зберегти медіатеку: {0}", error.localizedDescription)
@@ -49,6 +49,30 @@ final class Downloads: ObservableObject {
         guard validID(id) else { return nil }
         let f = file(for: id)
         return FileManager.default.fileExists(atPath: f.path) ? f : nil
+    }
+
+    /// Brings the catalogue and the Downloads folder back in step after a crash or a failed write.
+    /// Unfinished `.part` files are removed and catalogue entries without audio are dropped. Audio the catalogue
+    /// does not list is removed only when a catalogue file was actually read, so a lost catalogue never wipes audio.
+    nonisolated static func reconcile(_ list: [Song], in directory: URL, catalogueExists: Bool,
+                                      fileManager: FileManager = .default) -> [Song] {
+        var seen = Set<String>()
+        let kept = list.filter { song in
+            validID(song.id) && seen.insert(song.id).inserted &&
+                fileManager.fileExists(atPath: directory.appendingPathComponent(song.id + ".m4a").path)
+        }
+        let listed = Set(kept.map(\.id))
+        let names = (try? fileManager.contentsOfDirectory(atPath: directory.path)) ?? []
+        for name in names {
+            let url = directory.appendingPathComponent(name)
+            if name.hasSuffix(".m4a.part") {
+                try? fileManager.removeItem(at: url)
+            } else if catalogueExists, name.hasSuffix(".m4a") {
+                let id = String(name.dropLast(4))
+                if validID(id), !listed.contains(id) { try? fileManager.removeItem(at: url) }
+            }
+        }
+        return kept
     }
 
     func isDownloaded(_ id: String) -> Bool { songs.contains { $0.id == id } }
@@ -124,17 +148,25 @@ final class Downloads: ObservableObject {
             closed = true
             try Task.checkCancellation()
             guard total == offset else { throw URLError(.badServerResponse) }
-            let destination = Self.file(for: song.id)
-            if FileManager.default.fileExists(atPath: destination.path) {
-                _ = try FileManager.default.replaceItemAt(destination, withItemAt: tmp)
-            } else {
-                try FileManager.default.moveItem(at: tmp, to: destination)
-            }
             var saved = song
             if let seconds = source.duration, seconds < Double(Int.max) {
                 saved.duration = Int(seconds.rounded(.up))
             }
-            try persist([saved] + songs)
+            // Catalogue first: a crash after this line leaves an entry whose file is missing, which the next launch
+            // drops (reconcile). The reverse order could leave audio that no screen lists or can delete.
+            let previous = songs
+            try persist([saved] + previous.filter { $0.id != song.id })
+            let destination = Self.file(for: song.id)
+            do {
+                if FileManager.default.fileExists(atPath: destination.path) {
+                    _ = try FileManager.default.replaceItemAt(destination, withItemAt: tmp)
+                } else {
+                    try FileManager.default.moveItem(at: tmp, to: destination)
+                }
+            } catch {
+                try? persist(previous)
+                throw error
+            }
             progress[song.id] = nil
             if let thumb = song.thumbnail { _ = await ImageCache.shared.load(YTParser.resize(thumb, 544) ?? thumb) }
         } catch {
