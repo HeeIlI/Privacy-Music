@@ -268,6 +268,22 @@ final class MusicLibrary: ObservableObject {
         return true
     }
 
+    /// Removes every play of one song from history and statistics (Android: "Видалити з історії").
+    @discardableResult
+    func removeFromHistory(_ songID: String) -> Bool {
+        guard plays.contains(where: { $0.song == songID }) else { return true }
+        let previous = (plays, songs, activePlay)
+        // The open play record is always the last one; drop the token if it belongs to this song.
+        if plays.last?.song == songID { activePlay = nil }
+        plays.removeAll { $0.song == songID }
+        songs[songID] = nil
+        guard persistPrivateData() else {
+            (plays, songs, activePlay) = previous
+            return false
+        }
+        return true
+    }
+
     @discardableResult
     private func persistPrivateData(clearing: Bool = false, queries: [String]? = nil) -> Bool {
         guard !statsUnavailable else { return false }
