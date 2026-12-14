@@ -221,7 +221,15 @@ struct PhonePlayerLyrics: View {
                 lyrics = saved
                 imported = true
             } else if !Task.isCancelled, !PhonePolicy.offline, let id = track.videoId {
-                let result = try await PhoneLyrics.load(id)
+                var result: PhoneLyrics?
+                if LRCLib.enabled {
+                    let length = player.duration > 0 ? player.duration : track.duration
+                    result = await LRCLib.shared.lyrics(id: id, title: track.title, artist: track.displayArtist,
+                                                        album: track.album, duration: length)
+                }
+                if result == nil {
+                    result = try await PhoneLyrics.load(id)
+                }
                 if !Task.isCancelled { lyrics = result }
             }
         } catch { if !Task.isCancelled { failed = true } }
@@ -299,6 +307,14 @@ struct PhonePlayerLyrics: View {
                         }
                     }
                     if !song.source.isEmpty { Text(song.source).font(.caption).foregroundStyle(.secondary) }
+                    if !LRCLib.enabled && song.estimated && !PhonePolicy.offline {
+                        Button(T("Синхронізовані тексти (LRCLIB)")) {
+                            UserDefaults.standard.set(true, forKey: "phone.lrclib")
+                            attempt += 1
+                        }.font(.subheadline.bold()).buttonStyle(.bordered)
+                        Text(T("LRCLIB (тексти в такт): отримує назву, виконавця й тривалість пісні, текст якої ви відкриваєте."))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }.padding(.vertical, 24)
             }
             .scrollBounceBehavior(.basedOnSize)

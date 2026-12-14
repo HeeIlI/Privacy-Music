@@ -150,6 +150,7 @@ struct PlaybackOptions: View {
     @AppStorage("phone.official") private var official = false
     @AppStorage("phone.lyrics.estimate") private var estimated = false
     @AppStorage("phone.lyrics.progressive") private var progressive = false
+    @AppStorage("phone.lrclib") private var lrclib = false
 
     var body: some View {
         Form {
@@ -179,9 +180,15 @@ struct PlaybackOptions: View {
             } header: { Text("Розумні переходи") } footer: {
                 Text(T("Кінець однієї пісні м'яко перетікає в наступну. Наступна пісня завантажується заздалегідь, тож перемикання миттєве"))
             }
-            Section("Тексти пісень") {
+            Section {
+                Toggle(T("Синхронізовані тексти (LRCLIB)"), isOn: $lrclib)
+                    .onChange(of: lrclib) { _, _ in Task { await LRCLib.shared.clear() } }
                 Toggle("Поступове підсвічування", isOn: $progressive)
                 Toggle("Оцінювати час без міток", isOn: $estimated)
+            } header: {
+                Text("Тексти пісень")
+            } footer: {
+                Text(T("Вимкнено: тексти лише з YouTube Music. Увімкнено: назва й виконавець надсилаються на lrclib.net"))
             }
             Section {
                 // The opt-in startup measurements (Player/PlaybackDiagnostics) had no way in.
