@@ -305,6 +305,8 @@ final class PlayerController: ObservableObject {
     private func tick(_ seconds: Double) {
         guard pendingSeek == nil, seconds.isFinite, !resolving else { return }
         if seconds > position && player.timeControlStatus == .playing {
+            // Small buffer for a fast start, then a larger one: fewer radio wake-ups and fewer stalls.
+            if let item = player.currentItem, item.preferredForwardBufferDuration < 30 { item.preferredForwardBufferDuration = 30 }
             if startup != nil { noteFirstProgress() }
             countListening(delta: seconds - position)
         }
@@ -470,7 +472,7 @@ final class PlayerController: ObservableObject {
             startup.attaching(prepared: ready)
             if item.status == .readyToPlay { startup.ready() }
         }
-        item.preferredForwardBufferDuration = 1.5
+        if !promoted { item.preferredForwardBufferDuration = 1.5 }
         let generation = loadGeneration
         if integrated, let setup = Equalizer.shared.bind(item, song: track.videoId ?? track.id) {
             startup?.event("EQ installation")
@@ -585,7 +587,7 @@ final class PlayerController: ObservableObject {
 
     private func buffer(_ id: String, url: URL) {
         let item = AVPlayerItem(url: url)
-        item.preferredForwardBufferDuration = 1.5
+        item.preferredForwardBufferDuration = 10
         let silent = AVPlayer()
         silent.isMuted = true
         silent.allowsExternalPlayback = false
@@ -674,7 +676,8 @@ final class PlayerController: ObservableObject {
         if let item = player.currentItem, item.status == .readyToPlay { planTransition(item) }
         let next = repeatMode == .one ? current : (index + 1 < queue.count ? queue[index + 1] : (repeatMode == .all ? queue.first : nil))
         guard let next else { clearPreloading(); return }
-        let delay = duration.isFinite && duration > 0 ? max(0, min(3600, duration - position - 24)) : 2
+        // Buffer the next song early (≈10 s of audio, ~160 KB): skips and transitions start at once.
+        let delay = 8.0
         schedulePreparation(next, delay: delay, queued: true)
     }
 
