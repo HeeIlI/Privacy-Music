@@ -9,6 +9,8 @@ final class Downloads: ObservableObject {
     @Published private(set) var songs: [Song] = []
     /// Songs being downloaded → progress 0…1.
     @Published private(set) var progress: [String: Double] = [:]
+    /// Titles of songs in `progress`, for the Downloads screen (the row otherwise shows only the video id).
+    @Published private(set) var titles: [String: String] = [:]
     @Published var lastError: String?
 
     nonisolated static func validID(_ id: String) -> Bool {
@@ -92,6 +94,7 @@ final class Downloads: ObservableObject {
         guard writable, !PhonePolicy.offline else { return }
         for s in list where Self.validID(s.id) && !isDownloaded(s.id) && progress[s.id] == nil && !s.isVideo {
             progress[s.id] = 0
+            titles[s.id] = s.title
             pending.append(s)
         }
         guard !draining, !pending.isEmpty else { return }

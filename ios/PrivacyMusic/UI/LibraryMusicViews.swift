@@ -449,7 +449,7 @@ struct DownloadsView: View {
                 Section(T("Завантажується")) {
                     ForEach(downloads.progress.sorted(by: { $0.key < $1.key }), id: \.key) { id, p in
                         HStack {
-                            ProgressView(value: p) { Text(id).font(.caption.monospaced()) }
+                            ProgressView(value: p) { Text(downloads.titles[id] ?? id).font(.subheadline).lineLimit(1) }
                             Button { downloads.cancel(id) } label: {
                                 Image(systemName: "xmark.circle").frame(width: 44, height: 44)
                             }
