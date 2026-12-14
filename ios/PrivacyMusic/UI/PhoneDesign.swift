@@ -70,3 +70,20 @@ extension View {
         if #available(iOS 26.0, *) { scrollEdgeEffectStyle(.soft, for: .all) } else { self }
     }
 }
+
+struct ZoomSource: ViewModifier {
+    let id: String
+    let namespace: Namespace.ID
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) { content.matchedTransitionSource(id: id, in: namespace) } else { content }
+    }
+}
+
+struct ZoomDestination: ViewModifier {
+    let id: String
+    let namespace: Namespace.ID
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *), !reduceMotion { content.navigationTransition(.zoom(sourceID: id, in: namespace)) } else { content }
+    }
+}

@@ -9,6 +9,7 @@ struct RootView: View {
     @Environment(\.dynamicTypeSize) private var size
     @AppStorage("phone.tasteComplete") private var complete = false
     @State private var showNowPlaying = false
+    @Namespace private var playerZoom
     @State private var selection = Tab.home
     var palette = PhonePalette()
     private var phone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
@@ -28,6 +29,7 @@ struct RootView: View {
         }
         .sheet(isPresented: $showNowPlaying) {
             NowPlayingView().environment(\.dynamicTypeSize, type).tint(phone ? palette.tint : nil).modifier(PhonePower())
+                .modifier(ZoomDestination(id: "player", namespace: playerZoom))
                 .modifier(PlaybackFailureAlert(enabled: true))
         }
         .sheet(item: Binding(get: { showNowPlaying ? nil : music.addToPlaylist }, set: { music.addToPlaylist = $0 })) { pick in AddToPlaylistSheet(songs: pick.songs) }
@@ -51,10 +53,12 @@ struct RootView: View {
                 .tabBarMinimizeBehavior(reduceMotion || type.isAccessibilitySize ? .never : .onScrollDown)
                 .tabViewBottomAccessory(isEnabled: player.current != nil) {
                     PlayerAccessory { showNowPlaying = true }
+                        .modifier(ZoomSource(id: "player", namespace: playerZoom))
                 }
         } else if phone, #available(iOS 26.0, *) {
             tabs.tabViewBottomAccessory {
-                if player.current != nil { PlayerAccessory { showNowPlaying = true } }
+                if player.current != nil { PlayerAccessory { showNowPlaying = true }
+                        .modifier(ZoomSource(id: "player", namespace: playerZoom)) }
             }
         } else {
             VStack(spacing: 0) {
@@ -104,7 +108,7 @@ private struct PhoneBack: ViewModifier {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.layoutDirection) private var direction
-    private func back() { withAnimation(reduced ? nil : .smooth(duration: 0.2)) { dismiss() } }
+    private func back() { dismiss() }
 
     func body(content: Content) -> some View {
         if UIDevice.current.userInterfaceIdiom == .phone {

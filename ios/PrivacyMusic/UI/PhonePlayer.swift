@@ -181,6 +181,8 @@ struct PhonePlayer: View {
                     }
                 } label: {
                     cover(side)
+                        .id(player.current?.id).transition(.opacity.combined(with: .scale(scale: 0.96)))
+                        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: player.current?.id)
                         .scaleEffect(player.isPlaying || reduceMotion ? 1 : 0.86)
                         .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.75), value: player.isPlaying)
                         .shadow(color: .black.opacity(player.isPlaying ? 0.32 : 0.18), radius: player.isPlaying ? 24 : 12, y: 12)
@@ -314,7 +316,7 @@ struct PhonePlayer: View {
     }
 
     private func show(_ next: Panel?) {
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { panel = next }
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { panel = next }
     }
 }
 
