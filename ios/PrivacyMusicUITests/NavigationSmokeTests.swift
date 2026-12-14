@@ -1,0 +1,102 @@
+import XCTest
+
+/// Opens the tabs, every Library category and the Settings screens with Privacy mode on (no network), checks that
+/// each screen appears and keeps a screenshot of it. Labels are the Ukrainian source strings (ui_lang = uk).
+final class NavigationSmokeTests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUpWithError() throws {
+        continueAfterFailure = true
+        app = XCUIApplication()
+        app.launchArguments += ["-phone.tasteComplete", "YES", "-phone.offline", "YES", "-ui_lang", "uk"]
+        app.launch()
+    }
+
+    private func button(_ label: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
+    }
+
+    private func shows(_ title: String) -> Bool {
+        app.navigationBars[title].waitForExistence(timeout: 6) || app.navigationBars.staticTexts[title].exists
+    }
+
+    private func snapshot(_ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "UI-" + name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    private func back() {
+        let back = app.navigationBars.buttons["Назад"].firstMatch
+        if back.waitForExistence(timeout: 3) { back.tap() }
+    }
+
+    /// Taps a row (scrolling once if it is below the fold), checks the title, keeps a screenshot, goes back.
+    private func visit(_ row: String, title: String) {
+        let target = button(row)
+        if !target.waitForExistence(timeout: 4) {
+            app.swipeUp()
+            _ = target.waitForExistence(timeout: 3)
+        }
+        XCTAssertTrue(target.exists, "Немає кнопки «\(row)»")
+        guard target.exists else { return }
+        target.tap()
+        XCTAssertTrue(shows(title), "Не відкрився екран «\(title)» після «\(row)»")
+        snapshot(title)
+        back()
+    }
+
+    private func openSettings() {
+        app.tabBars.buttons["Головна"].tap()
+        let gear = app.navigationBars.buttons["Налаштування"].firstMatch
+        XCTAssertTrue(gear.waitForExistence(timeout: 10), "Немає кнопки налаштувань на Головній")
+        gear.tap()
+        XCTAssertTrue(shows("Налаштування"), "Не відкрилися Налаштування")
+    }
+
+    func testTabsOpen() {
+        for tab in ["Головна", "Медіатека", "Пошук"] {
+            let item = app.tabBars.buttons[tab]
+            XCTAssertTrue(item.waitForExistence(timeout: 10), "Немає вкладки «\(tab)»")
+            item.tap()
+            snapshot("Tab-" + tab)
+        }
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 6), "Немає поля пошуку")
+    }
+
+    func testLibraryCategoriesOpen() {
+        app.tabBars.buttons["Медіатека"].tap()
+        for row in ["Плейлисти", "Вподобані", "Альбоми", "Виконавці", "Завантажено", "Історія", "На цьому пристрої"] {
+            visit(row, title: row)
+        }
+        visit("Черга", title: "Черга")
+    }
+
+    func testSettingsScreensOpen() {
+        openSettings()
+        snapshot("Налаштування")
+        visit("Кольори, фон і обкладинки", title: "Оформлення")
+        visit("Звук і переходи", title: "Звук і переходи")
+        visit("У дорогу й кеш", title: "У дорогу й кеш")
+        visit("Приватний режим увімкнено", title: "Приватність")
+        visit("Статистика", title: "Статистика")
+        visit("Резервні копії", title: "Резервні копії")
+        let equalizer = button("Еквалайзер")
+        if !equalizer.waitForExistence(timeout: 4) { app.swipeDown() }
+        XCTAssertTrue(equalizer.waitForExistence(timeout: 4), "Немає кнопки «Еквалайзер»")
+        equalizer.tap()
+        XCTAssertTrue(shows("Еквалайзер"), "Не відкрився еквалайзер")
+        snapshot("Еквалайзер")
+        app.buttons["Готово"].firstMatch.tap()
+    }
+
+    func testDiagnosticsIsReachable() {
+        openSettings()
+        let sound = button("Звук і переходи")
+        XCTAssertTrue(sound.waitForExistence(timeout: 6))
+        sound.tap()
+        XCTAssertTrue(shows("Звук і переходи"))
+        visit("Діагностика", title: "Діагностика")
+    }
+}
