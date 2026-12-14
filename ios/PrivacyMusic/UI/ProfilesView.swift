@@ -74,7 +74,7 @@ struct ProfilesView: View {
             if FileManager.default.fileExists(atPath: avatarURL(store.active).path) {
                 Button(T("Прибрати фото"), role: .destructive) {
                     do { try FileManager.default.removeItem(at: avatarURL(store.active)); revision = UUID() }
-                    catch { store.error = error.localizedDescription }
+                    catch { store.error = error.userMessage }
                 }.buttonStyle(.borderless).font(.footnote)
             }
         }
@@ -97,7 +97,7 @@ struct ProfilesView: View {
                 guard !Task.isCancelled, profile == store.active else { return }
                 try Storage.write(data, to: avatarURL(profile))
                 revision = UUID()
-            } catch { if !Task.isCancelled { store.error = error.localizedDescription } }
+            } catch { if !Task.isCancelled { store.error = error.userMessage } }
         }
     }
 
@@ -185,7 +185,7 @@ struct ProfilesView: View {
             if direction != 2 { try ProfileStore.transfer(from: store.library, to: peer, likes: likes, lists: lists) }
             if direction != 0 { try ProfileStore.transfer(from: peer, to: store.library, likes: likes, lists: lists) }
             done = true
-        } catch { store.error = error.localizedDescription }
+        } catch { store.error = error.userMessage }
     }
 }
 

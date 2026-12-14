@@ -329,7 +329,7 @@ struct HomeView: View {
             shelves = try await YTMusic.shared.home().shelves
             error = nil
         } catch {
-            if !Task.isCancelled { self.error = error.localizedDescription }
+            if !Task.isCancelled { self.error = error.userMessage }
         }
     }
 }
@@ -667,7 +667,7 @@ struct SearchView: View {
             if phone && !playlistRequest { PlayerController.shared?.preheat(shelves.flatMap(\.items).compactMap(\.song)) }
         } catch {
             guard !Task.isCancelled, submitted == q else { return }
-            self.error = error.localizedDescription
+            self.error = error.userMessage
         }
         completedRequest = retry
         loading = false
@@ -768,7 +768,7 @@ struct BrowsePageView: View {
             if UIDevice.current.userInterfaceIdiom == .phone {
                 PlayerController.shared?.preheat(result.shelves.flatMap(\.items).compactMap(\.song))
             }
-        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        } catch { if !Task.isCancelled { self.error = error.userMessage } }
     }
 
     private func artistHeader(_ header: PageHeader, songs: [Song]) -> some View {

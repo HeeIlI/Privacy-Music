@@ -46,7 +46,7 @@ struct LibraryView: View {
     private func handleImport(_ result: Result<[URL], Error>) {
         switch result {
         case .success(let urls): Task { await library.importFiles(urls) }
-        case .failure(let error): library.importErrors = [error.localizedDescription]
+        case .failure(let error): library.importErrors = [error.userMessage]
         }
     }
 

@@ -72,3 +72,17 @@ enum PhonePolicy {
     /// Old name kept for callers outside the player.
     static var canPrepare: Bool { canBufferAhead }
 }
+
+extension Error {
+    /// What a person should read: never a raw system code such as -1009.
+    var userMessage: String {
+        if let url = self as? URLError {
+            switch url.code {
+            case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff:
+                return T("Немає з'єднання з мережею")
+            default: break
+            }
+        }
+        return localizedDescription
+    }
+}

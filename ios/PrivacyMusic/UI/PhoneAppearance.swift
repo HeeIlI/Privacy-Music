@@ -235,7 +235,7 @@ struct PhoneSettings: View {
             do {
                 guard let data = try await photo.loadTransferable(type: Data.self), !Task.isCancelled else { return }
                 try wallpaper.replace(data)
-            } catch { self.error = error.localizedDescription }
+            } catch { self.error = error.userMessage }
             self.photo = nil
         }
     }
@@ -328,7 +328,7 @@ struct PhoneSettings: View {
     }
 
     private func resetImage() {
-        do { try wallpaper.replace(nil) } catch { self.error = error.localizedDescription }
+        do { try wallpaper.replace(nil) } catch { self.error = error.userMessage }
     }
 
     private var styleOptions: some View {

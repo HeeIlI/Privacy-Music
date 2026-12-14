@@ -314,7 +314,7 @@ struct CacheOptions: View {
                 }
             }.value
             withAnimation(.easeOut(duration: 0.2)) { done = true }
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = error.userMessage }
         await refresh()
         clearing = false
     }

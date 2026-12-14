@@ -170,6 +170,6 @@ struct PlaylistArtPicker: View {
         do {
             try PlaylistArt.save(image, for: playlist.id)
             dismiss()
-        } catch { failure = error.localizedDescription }
+        } catch { failure = error.userMessage }
     }
 }

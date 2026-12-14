@@ -84,7 +84,7 @@ struct BackupImportView: View {
         .fileImporter(isPresented: $picking, allowedContentTypes: [.data]) { result in
             switch result {
             case .success(let url): load(url)
-            case .failure(let e): error = e.localizedDescription
+            case .failure(let e): error = e.userMessage
             }
         }
     }
@@ -111,7 +111,7 @@ struct BackupImportView: View {
                 }
                 fileData = data
                 fileName = url.lastPathComponent
-            } catch { self.error = error.localizedDescription }
+            } catch { self.error = error.userMessage }
         }
     }
 
@@ -131,7 +131,7 @@ struct BackupImportView: View {
                 }.value
                 fileData = nil
                 keyText = ""
-            } catch { self.error = error.localizedDescription }
+            } catch { self.error = error.userMessage }
         }
     }
 
@@ -140,6 +140,6 @@ struct BackupImportView: View {
             try music.restore(library)
             restored = true
             error = nil
-        } catch { self.error = T("Не вдалося зберегти медіатеку: {0}", error.localizedDescription) }
+        } catch { self.error = T("Не вдалося зберегти медіатеку: {0}", error.userMessage) }
     }
 }

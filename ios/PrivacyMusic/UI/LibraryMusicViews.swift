@@ -371,7 +371,7 @@ struct ImportPlaylistSheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(T("Скасувати")) { dismiss() } } }
             .fileImporter(isPresented: $picking, allowedContentTypes: [.json, .data]) { result in
                 do { load(try result.get()) }
-                catch { self.error = error.localizedDescription }
+                catch { self.error = error.userMessage }
             }
         }
     }
@@ -403,7 +403,7 @@ struct ImportPlaylistSheet: View {
                 } else {
                     error = phoneText("Для копії медіатеки відкрийте «Резервні копії». Тут можна імпортувати один плейлист.", "To restore a library, open Backups. You can import a single playlist here.")
                 }
-            } catch { self.error = error.localizedDescription }
+            } catch { self.error = error.userMessage }
         }
     }
 
@@ -416,7 +416,7 @@ struct ImportPlaylistSheet: View {
                 let songs = try await YTMusic.shared.songs(ids: list.ids)
                 if songs.isEmpty { error = T("Не вдалося отримати пісні. Перевірте з'єднання.") }
                 else { found = (list.name, "", songs) }
-            } catch { self.error = error.localizedDescription }
+            } catch { self.error = error.userMessage }
         }
     }
 
@@ -436,7 +436,7 @@ struct ImportPlaylistSheet: View {
                 } else {
                     error = T("Невідоме посилання")
                 }
-            } catch { self.error = error.localizedDescription }
+            } catch { self.error = error.userMessage }
         }
     }
 }

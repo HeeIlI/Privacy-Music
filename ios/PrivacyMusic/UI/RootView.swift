@@ -198,7 +198,7 @@ private struct AlternativeView: View {
                         !$0.isVideo && $0.id != track.videoId && seen.insert($0.id).inserted
                     }
                     player.preheat(songs)
-                } catch { self.error = error.localizedDescription }
+                } catch { self.error = error.userMessage }
             }
         }
     }
