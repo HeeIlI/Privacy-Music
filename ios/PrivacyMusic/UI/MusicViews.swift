@@ -78,6 +78,7 @@ struct SongRow: View {
 /// Long-press menu of a song.
 struct SongMenu: View {
     @ObservedObject private var taste = PhoneTaste.shared
+    @ObservedObject private var downloads = Downloads.shared
     let song: Song
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var music: MusicLibrary
@@ -87,7 +88,13 @@ struct SongMenu: View {
         Button { player.enqueue(song.track) } label: { Label(T("Додати в чергу"), systemImage: "text.append") }
         Button { player.playRadio(song) } label: { Label(T("Радіо"), systemImage: "dot.radiowaves.left.and.right") }
         Button { music.addToPlaylist = MusicLibrary.Pick(songs: [song]) } label: { Label(T("Додати до плейлиста"), systemImage: "text.badge.plus") }
-        Button { Downloads.shared.download([song]) } label: { Label(T("Завантажити"), systemImage: "arrow.down.circle") }
+        if downloads.progress[song.id] != nil {
+            Button { downloads.cancel(song.id) } label: { Label(T("Скасувати завантаження"), systemImage: "xmark.circle") }
+        } else if downloads.isDownloaded(song.id) {
+            Button(role: .destructive) { downloads.remove(song.id) } label: { Label(T("Видалити завантаження"), systemImage: "trash") }
+        } else {
+            Button { downloads.download([song]) } label: { Label(T("Завантажити"), systemImage: "arrow.down.circle") }
+        }
         Button {
             if UIDevice.current.userInterfaceIdiom == .phone, !music.isLiked(song.id), taste.isHidden(song.id) {
                 taste.toggleHidden(song)
