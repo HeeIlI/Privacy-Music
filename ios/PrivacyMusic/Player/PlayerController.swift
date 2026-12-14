@@ -737,9 +737,10 @@ final class PlayerController: ObservableObject {
                 self.controlObservation = nil
                 self.player = AVPlayer()
                 self.observePlayer()
-                self.fadeIn = seconds
                 self.index += 1
                 self.loadCurrent(autoplay: true)
+                // Set after loadCurrent: it stops any fade and would clear this value.
+                self.fadeIn = seconds
                 self.outgoing = old
                 self.fade = Task { [weak self] in
                     for _ in 0..<100 {
