@@ -117,6 +117,7 @@ struct PhonePlayerActions: View {
     @State private var credit: PlayerCredit?
     let track: Track
     var palette = PhonePalette()
+    var showInfo: (() -> Void)? = nil
 
     private var song: Song? { MusicLibrary.song(from: track) }
 
@@ -126,6 +127,9 @@ struct PhonePlayerActions: View {
                 VStack(spacing: 0) {
                     shortcuts.padding(.bottom, 14)
                     Divider()
+                    if let showInfo {
+                        action(T("Про пісню"), "info.circle") { showInfo() }
+                    }
                     if let song {
                         action(T("Почати радіо"), "dot.radiowaves.left.and.right") { player.playRadio(song) }
                     }
