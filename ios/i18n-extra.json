@@ -442,5 +442,29 @@
     "pt": "Músicas: {0}",
     "tr": "Şarkı: {0}",
     "zh": "歌曲：{0}"
+  },
+  "Фото профілю": {
+    "de": "Profilfoto",
+    "en": "Profile photo",
+    "es": "Foto de perfil",
+    "fr": "Photo de profil",
+    "it": "Foto del profilo",
+    "ja": "プロフィール写真",
+    "pl": "Zdjęcie profilowe",
+    "pt": "Foto do perfil",
+    "tr": "Profil fotoğrafı",
+    "zh": "个人资料照片"
+  },
+  "Прибрати фото": {
+    "de": "Foto entfernen",
+    "en": "Remove photo",
+    "es": "Quitar foto",
+    "fr": "Supprimer la photo",
+    "it": "Rimuovi foto",
+    "ja": "写真を削除",
+    "pl": "Usuń zdjęcie",
+    "pt": "Remover foto",
+    "tr": "Fotoğrafı kaldır",
+    "zh": "移除照片"
   }
 }

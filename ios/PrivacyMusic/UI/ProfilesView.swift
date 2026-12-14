@@ -22,17 +22,7 @@ struct ProfilesView: View {
     }
 
     private func avatar(_ id: String, size: CGFloat) -> some View {
-        let url = avatarURL(id)
-        return Circle().fill(LinearGradient(colors: [.orange, .pink], startPoint: .topLeading, endPoint: .bottomTrailing))
-            .frame(width: size, height: size)
-            .overlay {
-                if let image = UIImage(contentsOfFile: url.path) {
-                    Image(uiImage: image).resizable().scaledToFill()
-                } else {
-                    Image(systemName: "person.fill").font(.system(size: size * 0.52)).foregroundStyle(.white)
-                }
-            }
-            .clipShape(Circle()).id(revision).accessibilityHidden(true)
+        ProfileAvatar(id: id, size: size, revision: revision)
     }
 
     private var profileHeader: some View {
@@ -43,12 +33,12 @@ struct ProfilesView: View {
                     .overlay(alignment: .bottomTrailing) {
                         Image(systemName: "camera.fill").padding(9).background(.regularMaterial, in: Circle())
                     }
-            }.buttonStyle(.borderless).accessibilityLabel("Вибрати фото профілю")
+            }.buttonStyle(.borderless).accessibilityLabel(T("Фото профілю"))
             Button { editing = store.active; name = store.currentName; naming = true } label: {
                 Label(store.currentName, systemImage: "pencil").font(.title2.bold()).multilineTextAlignment(.center)
             }.buttonStyle(.borderless)
             if FileManager.default.fileExists(atPath: avatarURL(store.active).path) {
-                Button("Прибрати фото", role: .destructive) {
+                Button(T("Прибрати фото"), role: .destructive) {
                     do { try FileManager.default.removeItem(at: avatarURL(store.active)); revision = UUID() }
                     catch { store.error = error.localizedDescription }
                 }.buttonStyle(.borderless).font(.footnote)
@@ -159,5 +149,25 @@ struct ProfilesView: View {
             if direction != 0 { try ProfileStore.transfer(from: peer, to: store.library, likes: likes, lists: lists) }
             done = true
         } catch { store.error = error.localizedDescription }
+    }
+}
+
+/// The profile picture, or a placeholder. Shared by Profiles and Settings.
+struct ProfileAvatar: View {
+    let id: String
+    let size: CGFloat
+    var revision = UUID()
+    var body: some View {
+        let url = PhoneProfile.directory(for: id).appendingPathComponent("avatar.jpg")
+        Circle().fill(LinearGradient(colors: [.orange, .pink], startPoint: .topLeading, endPoint: .bottomTrailing))
+            .frame(width: size, height: size)
+            .overlay {
+                if let image = UIImage(contentsOfFile: url.path) {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    Image(systemName: "person.fill").font(.system(size: size * 0.5)).foregroundStyle(.white)
+                }
+            }
+            .clipShape(Circle()).id(revision).accessibilityHidden(true)
     }
 }
