@@ -19,7 +19,6 @@ actor LRCLib {
         let name = Self.clean(title)
         var get = URLComponents(string: "https://lrclib.net/api/get")!
         get.queryItems = [URLQueryItem(name: "track_name", value: name), URLQueryItem(name: "artist_name", value: artist)]
-        if let album, !album.isEmpty { get.queryItems?.append(URLQueryItem(name: "album_name", value: album)) }
         if let duration, duration > 0 { get.queryItems?.append(URLQueryItem(name: "duration", value: String(Int(duration.rounded())))) }
         var found: PhoneLyrics?
         if let url = get.url, let hit: Hit = await fetch(url) { found = Self.synced(hit) }
