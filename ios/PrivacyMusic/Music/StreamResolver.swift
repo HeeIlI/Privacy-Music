@@ -51,7 +51,7 @@ actor StreamResolver {
 
     private var blockedUntil = Date.distantPast
 
-    func preparationAllowed() -> Bool { Date() >= blockedUntil && PhonePolicy.canPrepare }
+    func preparationAllowed() -> Bool { Date() >= blockedUntil && PhonePolicy.canResolveAhead }
 
     private var initialization = SingleFlight<(url: String, sts: Int, visitor: String?)>()
     private var cache: [String: Resolved] = [:]

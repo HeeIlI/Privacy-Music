@@ -12,6 +12,8 @@ final class PhoneResources: @unchecked Sendable {
     private var background = false
     var limited: Bool { lock.withLock { constrained || background } }
     var inactive: Bool { lock.withLock { background } }
+    /// Low Data Mode or no network. The app being in the background is not a reason to stop preparing music.
+    var constrainedNetwork: Bool { lock.withLock { constrained } }
 
     private init() {
         paths.pathUpdateHandler = { [weak self] path in
@@ -48,7 +50,25 @@ enum PhonePolicy {
         let state = ProcessInfo.processInfo.thermalState
         return PhoneResources.shared.inactive || state == .serious || state == .critical
     }
-    static var canPrepare: Bool {
-        !offline && !UserDefaults.standard.bool(forKey: "phone.official") && !energySaving && UserDefaults.standard.object(forKey: "phone.preheat") as? Bool != false
+    /// A few KB (one JSON request and a solved address): removes the wait before the next song.
+    /// Allowed with the screen locked and on a warm phone — that is exactly when the next song is needed.
+    static var canResolveAhead: Bool {
+        !offline && !UserDefaults.standard.bool(forKey: "phone.official")
+            && UserDefaults.standard.object(forKey: "phone.preheat") as? Bool != false
+            && !PhoneResources.shared.constrainedNetwork
     }
+
+    /// About 10 s of the next song's audio. Skipped only when iOS asks to save energy hard.
+    static var canBufferAhead: Bool {
+        bufferAllowed(base: canResolveAhead, eco: UserDefaults.standard.bool(forKey: "phone.eco"),
+                      lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+                      state: ProcessInfo.processInfo.thermalState)
+    }
+
+    static func bufferAllowed(base: Bool, eco: Bool, lowPower: Bool, state: ProcessInfo.ThermalState) -> Bool {
+        base && !eco && !lowPower && state != .serious && state != .critical
+    }
+
+    /// Old name kept for callers outside the player.
+    static var canPrepare: Bool { canBufferAhead }
 }

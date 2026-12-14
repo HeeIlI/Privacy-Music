@@ -509,7 +509,7 @@ final class PlayerController: ObservableObject {
         publishState()
     }
 
-    private var fastStart: Bool { PhonePolicy.canPrepare }
+    private var fastStart: Bool { PhonePolicy.canBufferAhead }
 
     func changePrivacy(_ enabled: Bool) {
         clearPreloading()
@@ -539,7 +539,8 @@ final class PlayerController: ObservableObject {
     }
 
     func powerChanged() {
-        if !fastStart { clearPreloading() }
+        if !PhonePolicy.canBufferAhead { standby = nil }
+        if !PhonePolicy.canResolveAhead { cancelPreparation() }
         guard limitedPower != PhonePolicy.energySaving else { return }
         if PhonePolicy.energySaving {
             cancelTransition()
@@ -564,7 +565,7 @@ final class PlayerController: ObservableObject {
     }
 
     private func schedulePreparation(_ track: Track, delay: Double, queued: Bool) {
-        guard fastStart, let id = track.videoId, !externalRoute,
+        guard PhonePolicy.canResolveAhead, let id = track.videoId, !externalRoute,
               Downloads.localFile(id) == nil, TripCache.local(id) == nil else { clearPreloading(); return }
         if standby?.id == id { return }
         clearPreloading()
@@ -574,8 +575,9 @@ final class PlayerController: ObservableObject {
             guard !Task.isCancelled, self?.isPlaying == queued, self?.resolving == false,
                   await StreamResolver.shared.preparationAllowed(),
                   let resolved = try? await StreamResolver.shared.stream(for: id),
-                  !Task.isCancelled, let self, self.fastStart, !self.externalRoute,
+                  !Task.isCancelled, let self, PhonePolicy.canResolveAhead, !self.externalRoute,
                   self.isPlaying == queued, !self.resolving else { return }
+            guard PhonePolicy.canBufferAhead else { return }
             self.buffer(id, url: resolved.url)
         }
     }
