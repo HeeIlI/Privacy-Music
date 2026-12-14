@@ -560,7 +560,7 @@ final class PlayerController: ObservableObject {
         if !PhonePolicy.canBufferAhead { standby = nil }
         if !PhonePolicy.canResolveAhead { cancelPreparation(); aheadTask?.cancel() }
         guard limitedPower != PhonePolicy.energySaving || observedBackground != PhoneResources.shared.inactive else { return }
-        if PhonePolicy.energySaving {
+        if !PhonePolicy.canBufferAhead {
             cancelTransition()
             stopFade()
             tailTask?.cancel()
@@ -718,7 +718,8 @@ final class PlayerController: ObservableObject {
     /// equal-power fade. Same album: no fade (keeps live albums and DJ mixes seamless).
     private func planStreamTransition(_ item: AVPlayerItem) {
         let seconds = UserDefaults.standard.double(forKey: "phone.transition")
-        guard seconds >= 0.5, !PhonePolicy.energySaving, !externalRoute, isPlaying, repeatMode != .one,
+        // Allowed with the screen locked: only hard saving (Low Power, eco, serious heat) stops it.
+        guard seconds >= 0.5, PhonePolicy.canBufferAhead, !externalRoute, isPlaying, repeatMode != .one,
               index + 1 < queue.count, let current, current.isRemote else { return }
         let next = queue[index + 1]
         guard let nextID = next.videoId, current.album == nil || current.album != next.album else { return }
