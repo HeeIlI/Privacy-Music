@@ -12,7 +12,7 @@ enum Net {
         var errorDescription: String? { T("Помилка сервера: {0}", code) }
     }
 
-    enum Purpose { case catalogue, player, artwork, media }
+    enum Purpose { case catalogue, player, artwork, media, lyrics }
 
     static func allowed(_ url: URL, for purpose: Purpose) -> Bool {
         guard url.scheme?.lowercased() == "https", url.user == nil, url.password == nil,
@@ -21,6 +21,7 @@ enum Net {
         let path = url.path.lowercased()
         if ["/api/stats", "/ptracking", "/pagead", "/generate_204", "/youtubei/v1/log_event", "/youtubei/v1/att"].contains(where: { path.hasPrefix($0) }) { return false }
         switch purpose {
+        case .lyrics: return host == "lrclib.net"
         case .catalogue: return host == "music.youtube.com"
         case .player: return host == "www.youtube.com"
         case .media: return host.range(of: #"^[a-z0-9-]+(\.[a-z0-9-]+)*\.googlevideo\.com$"#, options: .regularExpression) != nil
