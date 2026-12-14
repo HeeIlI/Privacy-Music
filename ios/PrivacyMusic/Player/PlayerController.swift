@@ -209,9 +209,11 @@ final class PlayerController: ObservableObject {
     // MARK: Observing AVPlayer
 
     private var limitedPower = false
+    private var observedBackground = false
     private func observePlayer() {
         limitedPower = PhonePolicy.energySaving
-        let interval = CMTime(seconds: limitedPower ? 0.75 : 0.25, preferredTimescale: 600)
+        observedBackground = PhoneResources.shared.inactive
+        let interval = CMTime(seconds: observedBackground ? 1.0 : (limitedPower ? 0.75 : 0.25), preferredTimescale: 600)
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 guard let self, let item = self.player.currentItem else { return }
@@ -557,7 +559,7 @@ final class PlayerController: ObservableObject {
     func powerChanged() {
         if !PhonePolicy.canBufferAhead { standby = nil }
         if !PhonePolicy.canResolveAhead { cancelPreparation(); aheadTask?.cancel() }
-        guard limitedPower != PhonePolicy.energySaving else { return }
+        guard limitedPower != PhonePolicy.energySaving || observedBackground != PhoneResources.shared.inactive else { return }
         if PhonePolicy.energySaving {
             cancelTransition()
             stopFade()
