@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreImage
 import PhotosUI
 import ImageIO
 
@@ -47,7 +48,26 @@ final class PhoneWallpaper: ObservableObject {
     static let shared = PhoneWallpaper()
     private let file = Storage.root.appendingPathComponent("wallpaper.jpg")
     @Published private(set) var image: UIImage?
+    /// The wallpaper blurred once, so the backdrop does not blur the full screen on every frame.
+    @Published private(set) var blurred: UIImage?
     private init() { image = UIImage(contentsOfFile: file.path) }
+
+    func rebuild(radius: Double) {
+        guard let image else { blurred = nil; return }
+        Task.detached(priority: .utility) {
+            let side: CGFloat = 400
+            let scale = side / max(image.size.width, image.size.height)
+            let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+            let small = UIGraphicsImageRenderer(size: size).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+            guard let input = CIImage(image: small) else { return }
+            let filter = CIFilter(name: "CIGaussianBlur", parameters: [kCIInputImageKey: input.clampedToExtent(),
+                                                                      kCIInputRadiusKey: radius * scale])
+            guard let output = filter?.outputImage?.cropped(to: input.extent),
+                  let cg = CIContext().createCGImage(output, from: input.extent) else { return }
+            let result = UIImage(cgImage: cg)
+            await MainActor.run { self.blurred = result }
+        }
+    }
 
     func replace(_ data: Data?) throws {
         guard let data else {
@@ -64,6 +84,8 @@ final class PhoneWallpaper: ObservableObject {
         }
         try Storage.write(result, to: file)
         image = UIImage(cgImage: thumb)
+        blurred = nil
+        rebuild(radius: (UserDefaults.standard.object(forKey: "phone.blur") as? Double) ?? 10)
     }
 }
 
@@ -75,11 +97,12 @@ struct PhoneBackdrop: View {
     var body: some View {
         ZStack {
             palette.base
-            if !solid, !limited, let image = wallpaper.image {
+                .task(id: palette.blur) { wallpaper.rebuild(radius: palette.blur) }
+            if !solid, !limited, let image = wallpaper.blurred ?? wallpaper.image {
                 GeometryReader { geo in
                     Image(uiImage: image).resizable().scaledToFill()
                         .frame(width: geo.size.width, height: geo.size.height)
-                        .blur(radius: palette.blur).opacity(palette.dark ? 0.35 : 0.10).clipped()
+                        .blur(radius: wallpaper.blurred == nil ? palette.blur : 0).opacity(palette.dark ? 0.35 : 0.10).clipped()
                 }
             }
             if palette.paper != 0 && !solid && !limited && palette.gradient {
