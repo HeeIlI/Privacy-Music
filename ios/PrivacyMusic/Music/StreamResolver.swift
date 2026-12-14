@@ -231,7 +231,9 @@ actor StreamResolver {
 
     private func preprocessedFile(_ playerURL: String) -> URL {
         let name = ImageCache.file(for: playerURL).deletingPathExtension().lastPathComponent
-        return Storage.playerJSCache.appendingPathComponent(name + ".pre.js")
+        // Tied to the app build: the solver that produced the saved form ships inside the app.
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
+        return Storage.playerJSCache.appendingPathComponent(name + "-" + build + ".pre.js")
     }
 
     /// The solved form of the player script survives relaunches (it changes every few weeks with the script).
