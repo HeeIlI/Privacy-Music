@@ -513,6 +513,7 @@ final class PlayerController: ObservableObject {
 
     func changePrivacy(_ enabled: Bool) {
         clearPreloading()
+        aheadTask?.cancel()
         if enabled {
             PlaybackDiagnostics.shared.enabled = false
             privateQueue = true
@@ -540,7 +541,7 @@ final class PlayerController: ObservableObject {
 
     func powerChanged() {
         if !PhonePolicy.canBufferAhead { standby = nil }
-        if !PhonePolicy.canResolveAhead { cancelPreparation() }
+        if !PhonePolicy.canResolveAhead { cancelPreparation(); aheadTask?.cancel() }
         guard limitedPower != PhonePolicy.energySaving else { return }
         if PhonePolicy.energySaving {
             cancelTransition()
@@ -636,9 +637,34 @@ final class PlayerController: ObservableObject {
         schedulePreparation(song.track, delay: 0.22, queued: false)
     }
 
+    private var aheadTask: Task<Void, Never>?
+
+    /// Addresses for the next songs, one at a time, so a skip or the end of a song starts without the 5–7 s wait.
+    /// Only addresses (a few KB each, cached for hours by StreamResolver); audio is buffered for one song only.
+    private func resolveAhead() {
+        aheadTask?.cancel()
+        guard dependencies == nil, PhonePolicy.canResolveAhead, !queue.isEmpty else { return }
+        var ids: [String] = []
+        for step in 1...3 {
+            var i = index + step
+            if i >= queue.count { guard repeatMode == .all else { break }; i -= queue.count }
+            guard queue.indices.contains(i), let id = queue[i].videoId, !ids.contains(id),
+                  Downloads.localFile(id) == nil, TripCache.local(id) == nil else { continue }
+            ids.append(id)
+        }
+        guard !ids.isEmpty else { return }
+        aheadTask = Task(priority: .utility) {
+            for id in ids {
+                guard !Task.isCancelled, await StreamResolver.shared.preparationAllowed() else { return }
+                _ = try? await StreamResolver.shared.stream(for: id)
+            }
+        }
+    }
+
     private func prepareNext() {
         cancelTransition()
         guard isPlaying, started, !resolving, repeatMode != .one else { clearPreloading(); return }
+        resolveAhead()
         if let dependencies {
             if index + 1 < queue.count, let id = queue[index + 1].videoId, dependencies.downloadedFile(id) == nil {
                 dependencies.prefetch(id)
@@ -863,6 +889,7 @@ final class PlayerController: ObservableObject {
         stopFade()
         cancelTransition()
         clearPreloading()
+        aheadTask?.cancel()
         loadTask?.cancel()
         loadTask = nil
         startup?.cancel()
@@ -1005,6 +1032,7 @@ final class PlayerController: ObservableObject {
         finishListening()
         radioRequest = UUID()
         clearPreloading()
+        aheadTask?.cancel()
         resetShuffle()
         setSleepTimer(0)
         loadToken = nil
@@ -1036,6 +1064,7 @@ final class PlayerController: ObservableObject {
         guard queue.indices.contains(i) else { return }
         index = i
         loadCurrent(autoplay: true)
+        if isPlaying { resolveAhead() }
     }
 
     func playNext(_ track: Track) {
@@ -1052,6 +1081,7 @@ final class PlayerController: ObservableObject {
         resetShuffle()
         queue.append(track)
         if index + 2 == queue.count { prepareNext() }
+        if isPlaying { resolveAhead() }
         saveState()
         publishState()
     }
