@@ -382,14 +382,12 @@ private struct PhonePlayerTimeline: View {
             HStack {
                 Text(formatTime(position))
                 Spacer()
-                if player.isBuffering { Text(T("Буферизація…")).font(.caption).lineLimit(1) }
-                Spacer()
                 Text("−" + formatTime(duration - position))
             }.font(.subheadline.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.72)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(T("Позиція"))
-        .accessibilityValue(formatTime(position) + " / " + formatTime(duration))
+        .accessibilityValue(formatTime(position) + " / " + formatTime(duration) + (player.isBuffering ? ", " + T("Буферизація…") : ""))
         .accessibilityAdjustableAction { direction in
             guard duration > 0 else { return }
             player.seek(to: min(duration, max(0, position + (direction == .increment ? 10 : -10))))

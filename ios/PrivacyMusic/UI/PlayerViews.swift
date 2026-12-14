@@ -67,7 +67,7 @@ struct MiniPlayer: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(player.current?.displayTitle ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
                         if !compact {
-                            Text(player.isBuffering ? T("Буферизація…") : (player.current?.displayArtist ?? ""))
+                            Text(player.current?.displayArtist ?? "")
                                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
@@ -89,7 +89,25 @@ struct MiniPlayer: View {
     }
 }
 
-/// Play/pause with a spinner while the player waits for data.
+/// Centered, so the transport row stays symmetric while waiting for data.
+struct BufferingRing: View {
+    var lineWidth: CGFloat = 2.5
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var spin = false
+    var body: some View {
+        if reduceMotion {
+            ProgressView()
+        } else {
+            Circle().trim(from: 0, to: 0.28)
+                .stroke(style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(spin ? 360 : 0))
+                .animation(.linear(duration: 0.9).repeatForever(autoreverses: false), value: spin)
+                .onAppear { spin = true }
+        }
+    }
+}
+
+/// Play/pause with a ring while the player waits for data.
 struct PlayPauseButton: View {
     @EnvironmentObject private var player: PlayerController
     let size: CGFloat
@@ -99,9 +117,10 @@ struct PlayPauseButton: View {
             ZStack {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: size))
+                    .opacity(player.isBuffering ? 0.4 : 1)
                 if player.isBuffering {
-                    ProgressView().controlSize(.mini)
-                        .offset(x: size * 0.72, y: -size * 0.65)
+                    BufferingRing(lineWidth: max(2, size / 11))
+                        .frame(width: size * 1.75, height: size * 1.75)
                         .accessibilityHidden(true)
                 }
             }
@@ -169,8 +188,6 @@ struct NowPlayingView: View {
                 .accessibilityLabel(T("Позиція"))
                 HStack {
                     Text(formatTime(scrub ?? player.position))
-                    Spacer()
-                    if player.isBuffering { Text(T("Буферизація…")) }
                     Spacer()
                     Text(formatTime(player.duration))
                 }
