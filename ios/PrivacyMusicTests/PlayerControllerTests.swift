@@ -196,6 +196,23 @@ final class PlayerControllerTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file), original)
     }
 
+    /// A failed queue write is retried by the next save instead of being replaced by a bookmark only.
+    func testFailedQueueWriteIsRetriedOnNextSave() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let file = dir.appendingPathComponent("player.json")
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        // The folder does not exist yet, so the first write fails.
+        let player = makePlayer(stateFile: file)
+        player.enqueue(song("A"))
+        player.saveState()
+        try await eventually("write failure noted") { player.stateWriteFailures > 0 }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        player.saveState()
+        try await eventually("queue written") { FileManager.default.fileExists(atPath: file.path) }
+        let saved = try JSONDecoder().decode(SavedStateFixture.self, from: Data(contentsOf: file))
+        XCTAssertEqual(saved.trackIDs, ["yt:A"])
+    }
+
     private struct SavedStateFixture: Codable {
         var trackIDs: [String]
         var index: Int
