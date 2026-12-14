@@ -69,3 +69,23 @@
 | Хронологія переходів у мережевому тесті | PrivacyMusicTests/YouTubeMusicLiveTests.swift | запуск з live=true | очікує ручного запуску |
 
 Гіпотеза щодо ~26 с перед четвертим треком: 15 с без руху позиції + повторне отримання адреси. Підтвердити або спростувати журналом `Timeline …` з live-запуску. Збірку і тести на Linux не запускали; результати — лише з CI.
+
+## Claude · цикл 2 (гілка `claude/ios-ui-polish`, draft PR у форку в `claude/ios-070-completion`)
+
+План: PLAN-ios-ui-polish.md (файли проєкту). Статус кожного пункту: **очікує CI**. Збірку і тести на Linux не запускали.
+
+| Що | Файли | Перевірка |
+|---|---|---|
+| Переходи на альбом/виконавця з усіх вкладок | RootView, MusicViews, LibraryMusicViews | UI: testLibraryCategoriesOpen (частково), знімки |
+| Імпорт з «На цьому пристрої» | LibraryView | знімок; ручна перевірка на iPhone |
+| Діагностика з Налаштувань → Звук | SettingsView | UI: testDiagnosticsIsReachable |
+| Перемикач Live Activity на iPhone | — | **не зроблено**: LiveActivity.isEnabled вимкнено на iPhone за задумом (`Player/LiveActivity.swift`), перемикач без ефекту |
+| Назви в «Завантажується» | Downloads, LibraryMusicViews | testQueuedDownloadKeepsItsTitleForTheProgressRow |
+| Прогрес мініплеєра, тулбар Медіатеки, переклади, закриття плеєра | PlayerViews, LibraryView, SettingsView, PhoneAppearance, PhonePlayer | знімки |
+| Черга: очистити наступні, дії рядка | PhonePlayerPanels | ручна перевірка |
+| Видалити з історії | MusicLibrary, LibraryMusicViews | HistoryRemovalTests |
+| Меню пісні: стан завантаження | MusicViews | ручна перевірка |
+| Зберегти копію / завантажити альбом | MusicViews | ручна перевірка (мережа) |
+| Знімки PNG + UI smoke у CI | PhoneLayoutTests, PrivacyMusicUITests, project.yml, ios.yml | артефакт PrivacyMusic-ios-screens-N |
+
+Відкладено: переклади ~170 рядків без каталогу, таймер «кінець пісні», швидкість, фон рядків Form (див. знімки).
