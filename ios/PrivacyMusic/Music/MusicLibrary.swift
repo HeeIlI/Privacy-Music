@@ -313,6 +313,18 @@ final class MusicLibrary: ObservableObject {
         return true
     }
 
+    private var countCache: (key: String, value: Int)?
+    /// Plays of at least 30 s (or 90 % of a shorter song). Remembered until the play log changes.
+    func playCount(_ id: String, durationMs: Double) -> Int {
+        let key = "\(id)|\(playsVersion)|\(Int(durationMs))"
+        if let countCache, countCache.key == key { return countCache.value }
+        let value = plays.lazy.filter {
+            $0.song == id && ($0.ms >= 30_000 || (durationMs > 0 && durationMs < 30_000 && Double($0.ms) >= 0.9 * durationMs))
+        }.count
+        countCache = (key, value)
+        return value
+    }
+
     /// Removes every play of one song from history and statistics (Android: "Видалити з історії").
     @discardableResult
     func removeFromHistory(_ songID: String) -> Bool {

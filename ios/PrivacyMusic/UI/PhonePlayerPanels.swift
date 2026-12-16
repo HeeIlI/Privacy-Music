@@ -217,9 +217,7 @@ struct PhonePlayerInfo: View {
                     if let id = track.videoId {
                         if music.statsOn && !music.statsUnavailable {
                             let duration = (track.duration ?? player.duration) * 1000
-                            let count = music.plays.lazy.filter {
-                                $0.song == id && ($0.ms >= 30_000 || (duration > 0 && duration < 30_000 && Double($0.ms) >= 0.9 * duration))
-                            }.count
+                            let count = music.playCount(id, durationMs: duration)
                             field(phoneText("Кількість прослуховувань", "Play count"), count.formatted())
                         }
                         if downloads.isDownloaded(id) {
