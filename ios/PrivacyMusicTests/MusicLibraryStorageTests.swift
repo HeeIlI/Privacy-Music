@@ -125,6 +125,8 @@ extension MusicLibraryStorageTests {
             music.statsOn = false
             music.updatePlay(current, ms: 120_000, final: true)
             XCTAssertEqual(music.plays.map(\.ms), [30_000])
+            // A final update is written after a quiet moment (step 7.0); leaving the screen writes it at once.
+            music.flushStats()
             XCTAssertEqual(try vault.load()?.plays, music.plays)
             var damaged = try Data(contentsOf: vault.file)
             damaged[damaged.count - 1] ^= 1
