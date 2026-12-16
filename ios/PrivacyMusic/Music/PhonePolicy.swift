@@ -85,15 +85,21 @@ enum PhonePolicy {
             && !PhoneResources.shared.constrainedNetwork
     }
 
-    /// About 10 s of the next song's audio. Skipped only when iOS asks to save energy hard.
+    /// About 10 s of the next song's audio (≈160 KB, fetched seconds earlier rather than extra).
+    /// Low Power Mode does not stop it; only the app's own saving switch and serious heat do.
     static var canBufferAhead: Bool {
         bufferAllowed(base: canResolveAhead, eco: UserDefaults.standard.bool(forKey: "phone.eco"),
-                      lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
                       state: ProcessInfo.processInfo.thermalState)
     }
 
-    static func bufferAllowed(base: Bool, eco: Bool, lowPower: Bool, state: ProcessInfo.ThermalState) -> Bool {
-        base && !eco && !lowPower && state != .serious && state != .critical
+    static func bufferAllowed(base: Bool, eco: Bool, state: ProcessInfo.ThermalState) -> Bool {
+        base && !eco && state != .serious && state != .critical
+    }
+
+    /// Crossfades and silence trimming of saved files: a little decoding, fine with the screen locked.
+    static var canMix: Bool {
+        bufferAllowed(base: true, eco: UserDefaults.standard.bool(forKey: "phone.eco"),
+                      state: ProcessInfo.processInfo.thermalState)
     }
 
     /// Old name kept for callers outside the player.
