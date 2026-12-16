@@ -63,6 +63,7 @@ struct PrivacyMusicApp: App {
                 player.saveState()
                 player.flushListening()
                 Equalizer.shared.flush()
+                LibrarySnapshots.saveIfDue(MusicLibrary.shared)
             }
         }
     }

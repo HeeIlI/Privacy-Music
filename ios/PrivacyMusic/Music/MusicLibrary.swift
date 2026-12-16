@@ -269,6 +269,7 @@ final class MusicLibrary: ObservableObject {
     }
 
     var canStartStatsOver: Bool { statsUnavailable && canSaveLibrary }
+    var libraryWritable: Bool { canSaveLibrary }
 
     @discardableResult
     func startStatsOver() -> Bool {

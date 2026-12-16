@@ -33,6 +33,19 @@ struct PhoneBackupView: View {
                     Label(T("Відновити з файлу"), systemImage: "arrow.down.doc")
                 }
             }.phoneRows()
+            let snapshots = LibrarySnapshots.list()
+            if !snapshots.isEmpty {
+                Section(T("Відновити копію")) {
+                    ForEach(snapshots) { snapshot in
+                        NavigationLink {
+                            BackupImportView(initialFile: snapshot.url).phoneBack()
+                        } label: {
+                            Label { Text(snapshot.date, format: .dateTime.day().month().year().hour().minute()) }
+                                icon: { Image(systemName: "clock.arrow.circlepath") }
+                        }
+                    }
+                }.phoneRows()
+            }
         }
         .phoneSurface()
         .navigationTitle(T("Резервні копії"))

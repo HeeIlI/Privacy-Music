@@ -4,6 +4,9 @@ import UniformTypeIdentifiers
 /// Read in memory, show the transferable subset, and merge only after explicit confirmation.
 struct BackupImportView: View {
     @EnvironmentObject private var music: MusicLibrary
+    private let initialFile: URL?
+    init(initialFile: URL? = nil) { self.initialFile = initialFile }
+
     @State private var picking = false
     @State private var fileName: String?
     @State private var fileData: Data?
@@ -81,6 +84,7 @@ struct BackupImportView: View {
         }
         .phoneSurface()
         .navigationTitle(T("Відновити з файлу"))
+        .task { if let initialFile, fileData == nil, preview == nil, !restored { load(initialFile) } }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.data]) { result in
             switch result {
             case .success(let url): load(url)
