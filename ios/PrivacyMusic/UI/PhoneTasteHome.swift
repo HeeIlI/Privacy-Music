@@ -82,10 +82,10 @@ struct PhoneTasteHome: View {
         .task(id: request) { await fetch(request) }
         .onChange(of: phase) { _, new in if new == .active && loaded == nil { retry += 1 } }
         .onAppear { if mixes.isEmpty, let saved = HomeSnapshot.load(profile: taste.profileID) { mixes = saved } }
-        .onChange(of: music.plays, initial: true) { _, plays in
-            // Player position changes several times a second. Only rank when the play log changes.
+        .onChange(of: music.playsVersion, initial: true) { _, _ in
+            // Rank only when the play log changes; comparing the log itself costs more than ranking.
             history = music.history
-            frequent = HomeRecommendations.frequentSongs(plays: plays, songs: music.songs, limit: 24)
+            frequent = HomeRecommendations.frequentSongs(plays: music.plays, songs: music.songs, limit: 24)
         }
         .fullScreenCover(isPresented: $selecting) { PhoneTastePicker() }
     }

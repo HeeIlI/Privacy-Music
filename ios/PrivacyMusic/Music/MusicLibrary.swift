@@ -50,7 +50,9 @@ final class MusicLibrary: ObservableObject {
     }
     private var likedIDs = Set<String>()
     @Published private(set) var playlists: [UserPlaylist] = []
-    @Published private(set) var plays: [PlayRecord] = []
+    @Published private(set) var plays: [PlayRecord] = [] { didSet { playsVersion &+= 1 } }
+    /// Changes whenever the play log changes. Cheap to compare, unlike the log itself (up to 20 000 records).
+    private(set) var playsVersion = 0
     @Published private(set) var searches: [String] = []
     @Published private(set) var statsUnavailable = false
     @Published var storageError: String?
