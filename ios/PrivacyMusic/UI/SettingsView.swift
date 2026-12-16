@@ -252,29 +252,66 @@ struct CacheOptions: View {
     @EnvironmentObject private var player: PlayerController
     @ObservedObject private var cache = TripCache.shared
     @State private var count = 5
+    @State private var chosen: Set<String>?
     @State private var bytes = 0
+    @State private var usage = (downloads: 0, trip: 0, cache: 0, free: 0)
     @State private var clearing = false
     @State private var done = false
     @State private var confirm = false
     @State private var error: String?
     private static let directories = [Storage.imageCache, Storage.playerJSCache, TripCache.directory, AheadCache.directory]
 
+    private var upcoming: [Track] {
+        var seen = Set<String>()
+        let rest = player.queue.dropFirst(player.index).filter { track in
+            guard let id = track.videoId, PlaylistShare.isID(id) else { return false }
+            return seen.insert(id).inserted
+        }
+        return Array(rest.prefix(TripCache.maxSongs))
+    }
+
+    private var selected: [Track] {
+        if let chosen { return upcoming.filter { chosen.contains($0.id) } }
+        return Array(upcoming.prefix(count))
+    }
+
+    /// ≈128 kbit/s AAC; 3.5 min when YouTube did not give a length.
+    private func megabytes(_ tracks: [Track]) -> Int {
+        Int((tracks.reduce(0) { $0 + ($1.duration ?? 210) } * 16_000 / 1_000_000).rounded())
+    }
+
     var body: some View {
         Form {
             Section {
-                Stepper("Пісень із черги · \(count)", value: $count, in: 1...20)
+                Picker("Пісень із черги", selection: $count) {
+                    ForEach([5, 10, 20, TripCache.maxSongs], id: \.self) { Text("\($0)").tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: count) { _, _ in chosen = nil }
+                NavigationLink {
+                    TripPicker(songs: upcoming, chosen: Binding(get: { chosen ?? Set(upcoming.prefix(count).map(\.id)) },
+                                                                set: { chosen = $0 })).phoneBack()
+                } label: {
+                    LabeledContent(T("Вибрати"), value: T("Вибрано: {0}", selected.count))
+                }.disabled(upcoming.isEmpty)
+                if !selected.isEmpty {
+                    Text(T("{0} пісень • {1} МБ", selected.count, megabytes(selected))).font(.footnote).foregroundStyle(.secondary)
+                }
                 if cache.busy {
                     Button("Зупинити", role: .cancel) { cache.cancel() }
                 } else {
                     Button {
-                        cache.prepare(Array(player.queue.dropFirst(player.index)), count: count)
+                        cache.prepare(selected, count: selected.count)
                         done = false
                     } label: { Label("Підготувати в дорогу", systemImage: "suitcase.fill") }
-                        .disabled(PhonePolicy.offline || clearing || player.queue.isEmpty)
+                        .disabled(PhonePolicy.offline || clearing || selected.isEmpty)
                 }
                 if !cache.message.isEmpty && !done { Text(cache.message).font(.footnote) }
-            } footer: { Text("Від поточної пісні, до 200 МБ. Використовує інтернет. iOS може звільнити цей кеш. Для тривалого зберігання виберіть «Завантажити».") }.phoneRows()
+            } header: { Text("Пісень із черги") } footer: {
+                Text("Від поточної пісні, до 400 МБ. Використовує інтернет. iOS може звільнити цей кеш. Для тривалого зберігання виберіть «Завантажити».")
+            }.phoneRows()
             Section {
+                StorageBar(downloads: usage.downloads, trip: usage.trip, cache: usage.cache, free: usage.free)
                 LabeledContent("Обкладинки й тимчасові файли", value: ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
                 Button(role: .destructive) { confirm = true } label: {
                     HStack {
@@ -295,7 +332,17 @@ struct CacheOptions: View {
 
     private func refresh() async {
         let folders = Self.directories
-        bytes = await Task.detached(priority: .utility) { folders.reduce(0) { $0 + TripCache.bytes($1) } }.value
+        let result = await Task.detached(priority: .utility) { () -> (Int, Int, Int, Int, Int) in
+            let all = folders.reduce(0) { $0 + TripCache.bytes($1) }
+            let trip = TripCache.bytes(TripCache.directory)
+            let downloads = TripCache.bytes(Storage.downloads)
+            let free = (try? URL(fileURLWithPath: NSHomeDirectory())
+                .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+                .volumeAvailableCapacityForImportantUsage).map { Int($0) } ?? 0
+            return (all, downloads, trip, all - trip, free)
+        }.value
+        bytes = result.0
+        usage = (downloads: result.1, trip: result.2, cache: result.3, free: result.4)
     }
 
     private func purge() async {
@@ -349,5 +396,93 @@ struct LanguageList: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(language == code ? .isSelected : [])
+    }
+}
+
+/// Where the app's space goes, and what iPhone still has free.
+private struct StorageBar: View {
+    let downloads: Int, trip: Int, cache: Int, free: Int
+    var palette = PhonePalette()
+
+    var body: some View {
+        let total = max(1, downloads + trip + cache)
+        VStack(alignment: .leading, spacing: 10) {
+            Text(T("Сховище")).font(.headline)
+            GeometryReader { geo in
+                HStack(spacing: 2) {
+                    bar(downloads, total, geo.size.width, palette.tint)
+                    bar(trip, total, geo.size.width, .orange)
+                    bar(cache, total, geo.size.width, .teal)
+                }
+            }
+            .frame(height: 10).background(Color.primary.opacity(0.1), in: Capsule()).clipShape(Capsule())
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) { legend }
+                VStack(alignment: .leading, spacing: 6) { legend }
+            }
+            if free > 0 {
+                Text(T("Вільно на iPhone: {0}", ByteCountFormatter.string(fromByteCount: Int64(free), countStyle: .file)))
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var legend: some View {
+        item(palette.tint, T("Завантажено"), downloads)
+        item(.orange, T("У дорогу"), trip)
+        item(.teal, T("Кеш"), cache)
+    }
+
+    private func item(_ color: Color, _ title: String, _ value: Int) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 8, height: 8)
+            Text(title).font(.caption)
+            Text(ByteCountFormatter.string(fromByteCount: Int64(value), countStyle: .file))
+                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        }
+    }
+
+    private func bar(_ value: Int, _ total: Int, _ width: CGFloat, _ color: Color) -> some View {
+        Rectangle().fill(color).frame(width: value == 0 ? 0 : max(3, width * CGFloat(value) / CGFloat(total)))
+    }
+}
+
+/// Pick exactly which upcoming songs go on the trip. Starts with the first N ticked.
+struct TripPicker: View {
+    let songs: [Track]
+    @Binding var chosen: Set<String>
+    var palette = PhonePalette()
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(songs) { track in
+                    let on = chosen.contains(track.id)
+                    Button {
+                        if on { chosen.remove(track.id) } else { chosen.insert(track.id) }
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                                .font(.title3).foregroundStyle(on ? palette.tint : Color.secondary)
+                                .contentTransition(.symbolEffect(.replace))
+                            TrackRow(track: track, isCurrent: false)
+                        }.contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            } header: { Text(T("Вибрано: {0}", chosen.count)) }.phoneRows()
+        }
+        .phoneSurface()
+        .navigationTitle(T("Вибрати")).navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(chosen.count == songs.count ? T("Очистити") : T("Усе")) {
+                    chosen = chosen.count == songs.count ? [] : Set(songs.map(\.id))
+                }
+            }
+        }
     }
 }

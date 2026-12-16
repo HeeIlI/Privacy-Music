@@ -5,6 +5,8 @@ import Foundation
 final class TripCache: ObservableObject {
     static let shared = TripCache()
     nonisolated static let directory = Storage.imageCache.deletingLastPathComponent().appendingPathComponent("Trip", isDirectory: true)
+    nonisolated static let maxSongs = 50
+    nonisolated static let limit = 400_000_000
     @Published private(set) var busy = false
     @Published private(set) var message = ""
     private var job: Task<Void, Never>?
@@ -25,7 +27,7 @@ final class TripCache: ObservableObject {
         guard !busy, !PhonePolicy.offline else { return }
         var seen = Set<String>()
         let ids = tracks.compactMap(\.videoId).filter { PlaylistShare.isID($0) && seen.insert($0).inserted }
-            .prefix(min(20, max(0, count)))
+            .prefix(min(Self.maxSongs, max(0, count)))
         guard !ids.isEmpty else { message = "Додайте пісні в чергу"; return }
         busy = true
         job = Task {
@@ -39,7 +41,7 @@ final class TripCache: ObservableObject {
                     message = "Готово \(ready) з \(ids.count)"
                     if Downloads.localFile(id) == nil, Self.local(id) == nil, let file = Self.file(id) {
                         let url = try await StreamResolver.shared.url(for: id)
-                        try await Self.fetch(url, to: file)
+                        try await Self.fetch(url, to: file, cap: Self.limit)
                     }
                     ready += 1
                 }
@@ -55,7 +57,7 @@ final class TripCache: ObservableObject {
     }
 
     nonisolated static func fetch(_ url: URL, to file: URL, directory: URL = TripCache.directory,
-                                  cap: Int = 200_000_000) async throws {
+                                  cap: Int = TripCache.limit) async throws {
         let tmp = file.appendingPathExtension("part")
         let room = min(40_000_000, cap - bytes(directory))
         guard room > 0 else { throw CocoaError(.fileWriteOutOfSpace) }
