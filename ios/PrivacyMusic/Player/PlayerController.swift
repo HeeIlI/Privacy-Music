@@ -517,7 +517,7 @@ final class PlayerController: ObservableObject {
         itemObservers.append(center.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.player.currentItem === item else { return }
-                self.streamFailure(track)
+                self.streamFailure(track, allowRetry: true)
             }
         })
         if !promoted { player.replaceCurrentItem(with: item) }
@@ -873,7 +873,7 @@ final class PlayerController: ObservableObject {
                 else { self.publishState() }
             }
         case .failed:
-            streamFailure(track)
+            streamFailure(track, allowRetry: true)
         default:
             break
         }
