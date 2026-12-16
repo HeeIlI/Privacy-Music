@@ -846,7 +846,7 @@ private struct MusicAgeGame: View {
     }
 }
 
-private struct StatsUnavailableRow: View {
+struct StatsUnavailableRow: View {
     @EnvironmentObject private var music: MusicLibrary
     @State private var confirm = false
     var body: some View {

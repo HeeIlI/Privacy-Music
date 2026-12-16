@@ -81,6 +81,11 @@ struct ProfilesView: View {
                 profileStat(T("Плейлисти"), "\(music.playlists.count)", "music.note.list")
                 profileStat(T("Завантажено"), "\(downloads.songs.count)", "arrow.down.circle.fill")
             }
+            if music.statsUnavailable {
+                StatsUnavailableRow()
+                    .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(PhoneCardFill(radius: 16))
+            }
             if !music.statsUnavailable, let month {
                 HStack(spacing: PD.gap) {
                     profileStat(T("Цього місяця"), T("{0} хв", month.minutes), "clock.fill")
