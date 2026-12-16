@@ -502,5 +502,29 @@
     "pt": "Dias seguidos",
     "tr": "Art arda gün",
     "zh": "连续天数"
+  },
+  "У дорогу": {
+    "de": "Für unterwegs",
+    "en": "For the road",
+    "es": "Para el camino",
+    "fr": "Pour la route",
+    "it": "Per il viaggio",
+    "ja": "おでかけ用",
+    "pl": "Na drogę",
+    "pt": "Para a viagem",
+    "tr": "Yol için",
+    "zh": "旅途备用"
+  },
+  "Вільно на iPhone: {0}": {
+    "de": "Frei auf dem iPhone: {0}",
+    "en": "Free on iPhone: {0}",
+    "es": "Libre en el iPhone: {0}",
+    "fr": "Libre sur l’iPhone : {0}",
+    "it": "Libero su iPhone: {0}",
+    "ja": "iPhoneの空き容量: {0}",
+    "pl": "Wolne na iPhonie: {0}",
+    "pt": "Livre no iPhone: {0}",
+    "tr": "iPhone’da boş: {0}",
+    "zh": "iPhone 可用空间：{0}"
   }
 }

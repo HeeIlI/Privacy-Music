@@ -40,9 +40,7 @@ struct PhonePlayerArt: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(T("Готово")) { dismiss() }
-                }
+                ToolbarItem(placement: .topBarTrailing) { SheetCloseButton { dismiss() } }
             }
             .alert(phoneText("Не вдалося зберегти обкладинку", "Could not save artwork"), isPresented: $saveError) {
                 if denied, let url = URL(string: UIApplication.openSettingsURLString) {

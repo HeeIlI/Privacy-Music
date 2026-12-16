@@ -52,6 +52,9 @@ final class ProfileStore: ObservableObject {
         guard id != active, profiles.contains(where: { $0.id == id }) else { return }
         let defaults = UserDefaults.standard
         player.leaveProfile()
+        // Each profile keeps its own choice: the computer must never receive another profile's library.
+        defaults.set(Link.shared.enabled, forKey: "link_on." + active)
+        defaults.set(Link.shared.syncOn, forKey: "link_sync." + active)
         Link.shared.syncOn = false
         Link.shared.enabled = false
         defaults.set(defaults.bool(forKey: "phone.tasteComplete"), forKey: "tasteDone." + active)
@@ -61,6 +64,8 @@ final class ProfileStore: ObservableObject {
         library = MusicLibrary.shared
         PhoneTaste.shared.reload()
         active = id
+        Link.shared.syncOn = defaults.object(forKey: "link_sync." + id) as? Bool ?? false
+        Link.shared.enabled = defaults.bool(forKey: "link_on." + id)
         player.enterProfile()
     }
 

@@ -133,6 +133,8 @@ struct PhonePlayerLyrics: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("phone.lyrics.progressive") private var progressive = false
     @AppStorage("phone.lyrics.estimate") private var estimate = false
+    @State private var showOffset = false
+    var palette = PhonePalette()
     @State private var lyrics: PhoneLyrics?
     @State private var importing = false
     @State private var selectedFile: URL?
@@ -143,16 +145,15 @@ struct PhonePlayerLyrics: View {
     @State private var failed = false
     @State private var attempt = 0
     @State private var follow = true
-    @ObservedObject var clock: PlaybackClock
+    @State private var active: Int?
+    let clock: PlaybackClock
     @Binding var tenths: Int
     let track: Track
 
     private var offset: Double { Double(tenths) / 10 }
-    private var position: Double { clock.position - offset }
 
     var body: some View {
         VStack(spacing: 8) {
-            controls
             if let lyrics {
                 lines(lyrics).id(imported)
             } else if loading {
@@ -169,6 +170,8 @@ struct PhonePlayerLyrics: View {
                 }
             }
         }
+        .overlay(alignment: .topTrailing) { controls }
+        .overlay(alignment: .bottom) { if showOffset && timed { offsetStrip } }
         .fileImporter(isPresented: $importing, allowedContentTypes: [
             UTType(filenameExtension: "lrc") ?? .data, .plainText
         ]) { result in
@@ -241,28 +244,45 @@ struct PhonePlayerLyrics: View {
     }
 
     private var controls: some View {
-        HStack(spacing: 0) {
-            Menu {
-                if lyrics?.estimated == true {
-                    Toggle(phoneText("Приблизне підсвічування", "Estimated highlighting"), isOn: $estimate)
+        Menu {
+            if lyrics?.estimated == true {
+                Toggle(phoneText("Приблизне підсвічування", "Estimated highlighting"), isOn: $estimate)
+            }
+            Picker(T("Точність підсвічування тексту"), selection: $progressive) {
+                Text(T("Рядками")).tag(false)
+                Text(T("Поступово")).tag(true)
+            }.disabled(!timed)
+            if timed {
+                Button { withAnimation(.smooth(duration: 0.25)) { showOffset = true } } label: {
+                    Label(T("Зсув тексту"), systemImage: "timer")
                 }
-                Picker(T("Точність підсвічування тексту"), selection: $progressive) {
-                    Text(T("Рядками")).tag(false)
-                    Text(T("Поступово")).tag(true)
-                }.disabled(!timed)
-                if imported {
-                    Button(phoneText("Видалити LRC", "Remove LRC"), role: .destructive) { confirmRemove = true }
-                }
-            } label: {
-                Image(systemName: "textformat").frame(width: 44, height: 44)
-            }.accessibilityLabel(T("Точність підсвічування тексту"))
+            }
             Button { importing = true } label: {
-                Label("LRC", systemImage: "square.and.arrow.down").font(.subheadline)
-                    .frame(minWidth: 44, minHeight: 44)
-            }.accessibilityLabel(phoneText("Імпортувати LRC", "Import LRC"))
-            Spacer(minLength: 0)
-            if timed { offsetControls }
-        }.padding(.horizontal, 6).phoneGlass(radius: 22)
+                Label(phoneText("Імпортувати LRC", "Import LRC"), systemImage: "square.and.arrow.down")
+            }
+            if imported {
+                Button(phoneText("Видалити LRC", "Remove LRC"), role: .destructive) { confirmRemove = true }
+            }
+        } label: {
+            Image(systemName: "textformat.size").font(.headline).frame(width: 44, height: 44)
+                .overlay(alignment: .topTrailing) {
+                    if tenths != 0 { Circle().fill(palette.tint).frame(width: 8, height: 8).padding(6) }
+                }
+                .phoneGlass(radius: 22, interactive: true)
+        }
+        .accessibilityLabel(T("Точність підсвічування тексту"))
+        .padding(.trailing, 12).padding(.top, 4)
+    }
+
+    private var offsetStrip: some View {
+        HStack(spacing: 0) {
+            offsetControls
+            Button { withAnimation(.smooth(duration: 0.25)) { showOffset = false } } label: {
+                Image(systemName: "xmark").font(.footnote.bold()).frame(width: 44, height: 44)
+            }.accessibilityLabel(T("Закрити"))
+        }
+        .padding(.horizontal, 6).phoneGlass(radius: 22).padding(.bottom, 8)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
     private var offsetControls: some View {
@@ -284,17 +304,24 @@ struct PhonePlayerLyrics: View {
     }
 
     private func lines(_ song: PhoneLyrics) -> some View {
-        let active = timed ? song.active(at: position, duration: player.duration) : nil
         return ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 22) {
                     ForEach(song.lines.indices, id: \.self) { i in
                         if timed {
                             Button {
                                 player.seek(to: max(0, song.time(i, duration: player.duration) + offset))
                                 follow = true
                             } label: {
-                                lyric(song, i, active: i == active)
+                                Group {
+                                    if i == active && progressive {
+                                        ProgressiveLine(clock: clock, text: song.lines[i].text, offset: offset) {
+                                            song.fraction(i, at: $0, duration: player.duration)
+                                        }
+                                    } else {
+                                        lyric(song, i, active: i == active)
+                                    }
+                                }
                                     .font(.system(.title, design: .default, weight: .bold)).multilineTextAlignment(.leading)
                                     .scaleEffect(i == active ? 1 : 0.97, anchor: .leading)
                                     .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: active)
@@ -320,10 +347,13 @@ struct PhonePlayerLyrics: View {
                 }.padding(.vertical, 24)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .contentMargins(.top, 52, for: .scrollContent)
+            .background(LyricClock(clock: clock, song: song, offset: offset, duration: player.duration,
+                                   enabled: timed, playing: player.isPlaying && !player.isBuffering, active: $active))
             .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.08),
                                          .init(color: .black, location: 0.9), .init(color: .clear, location: 1)],
                                  startPoint: .top, endPoint: .bottom))
-            .simultaneousGesture(DragGesture(minimumDistance: 15).onChanged { _ in follow = false })
+            .modifier(StopFollowingOnScroll(follow: $follow))
             .onChange(of: active, initial: true) { _, index in
                 guard follow, let index else { return }
                 withAnimation(reduceMotion ? nil : .smooth(duration: 0.45)) {
@@ -347,9 +377,59 @@ struct PhonePlayerLyrics: View {
     private func lyric(_ song: PhoneLyrics, _ index: Int, active: Bool) -> Text {
         let text = song.lines[index].text
         if !active { return Text(verbatim: text).foregroundColor(.primary.opacity(0.35)) }
-        if !progressive { return Text(verbatim: text) }
-        let fraction = song.fraction(index, at: position, duration: player.duration)
-        let split = text.index(text.startIndex, offsetBy: Int(fraction * Double(text.count)))
+        return Text(verbatim: text)
+    }
+}
+
+/// Follows the playback clock for the lyrics without rebuilding the list on every tick: it reports only
+/// a change of the active line, and switches exactly on time between the clock's ticks.
+private struct LyricClock: View {
+    @ObservedObject var clock: PlaybackClock
+    let song: PhoneLyrics
+    let offset: Double
+    let duration: Double
+    let enabled: Bool
+    let playing: Bool
+    @Binding var active: Int?
+
+    private var current: Int? { enabled ? song.active(at: clock.position - offset, duration: duration) : nil }
+
+    var body: some View {
+        Color.clear.allowsHitTesting(false).accessibilityHidden(true)
+            .onChange(of: current, initial: true) { _, value in if active != value { active = value } }
+            .task(id: "\(active ?? -1)|\(playing)|\(enabled)") {
+                guard enabled, playing else { return }
+                let next = (active ?? -1) + 1
+                guard song.lines.indices.contains(next) else { return }
+                let wait = song.time(next, duration: duration) - (clock.position - offset)
+                guard wait > 0, wait < 10 else { return }
+                do { try await Task.sleep(nanoseconds: UInt64(wait * 1e9)) } catch { return }
+                active = next
+            }
+    }
+}
+
+/// The active line filled as it is sung (the "progressive" setting). Only this one line follows the clock.
+private struct ProgressiveLine: View {
+    @ObservedObject var clock: PlaybackClock
+    let text: String
+    let offset: Double
+    let fraction: (Double) -> Double
+    var body: some View {
+        let f = min(1, max(0, fraction(clock.position - offset)))
+        let split = text.index(text.startIndex, offsetBy: Int(f * Double(text.count)))
         return Text(verbatim: String(text[..<split])) + Text(verbatim: String(text[split...])).foregroundColor(.secondary)
+    }
+}
+
+/// Stops following the song when the person scrolls the lyrics themselves (not when the app scrolls them).
+private struct StopFollowingOnScroll: ViewModifier {
+    @Binding var follow: Bool
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollPhaseChange { _, phase in if phase == .interacting { follow = false } }
+        } else {
+            content.simultaneousGesture(DragGesture(minimumDistance: 15).onChanged { _ in follow = false })
+        }
     }
 }

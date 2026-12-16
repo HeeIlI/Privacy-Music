@@ -61,8 +61,14 @@ struct LibraryView: View {
             VStack(alignment: .leading, spacing: 22) {
                 if palette.dense {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) { categories }.padding(.horizontal)
-                    }
+                        Group {
+                            if #available(iOS 26.0, *), palette.glass {
+                                GlassEffectContainer(spacing: 10) { HStack(spacing: 10) { categories } }
+                            } else {
+                                HStack(spacing: 10) { categories }
+                            }
+                        }.padding(.horizontal).padding(.vertical, 4)
+                    }.scrollClipDisabled()
                 } else {
                     VStack(spacing: 0) { categories }
                         .padding(.horizontal, 14).padding(.vertical, 6)
@@ -147,7 +153,7 @@ struct LibraryView: View {
             }
             .padding(.horizontal, palette.dense ? 14 : 2)
             .frame(minHeight: palette.dense || palette.compact ? 46 : 54)
-            .background { if palette.dense { Capsule().fill(.thinMaterial) } }
+            .modifier(LibraryChip(on: palette.dense))
             .contentShape(Rectangle())
         }
     }
@@ -315,5 +321,13 @@ private struct LibraryGroups: View {
 
     private func title(_ track: Track?) -> String {
         (albums ? track?.album : track?.artist) ?? ""
+    }
+}
+
+/// Library categories as Liquid Glass chips in the dense layout; rows otherwise.
+private struct LibraryChip: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        if on { content.phoneGlass(radius: 23, interactive: true) } else { content }
     }
 }

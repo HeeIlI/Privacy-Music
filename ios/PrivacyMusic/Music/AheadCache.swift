@@ -1,0 +1,88 @@
+import Foundation
+
+/// A saved copy of a YouTube Music song, wherever it is: downloads, then the trip cache, then songs saved ahead.
+enum OfflineAudio {
+    nonisolated static func file(_ id: String) -> URL? {
+        Downloads.localFile(id) ?? TripCache.local(id) ?? AheadCache.local(id)
+    }
+}
+
+/// The next songs of the queue, saved whole while on Wi‑Fi: they start at once, mix without the network and
+/// survive a short loss of connection. Evictable (Caches), least recently used first, at most 300 MB.
+/// Follows the "Fast start" switch (phone.preheat) and stops under any energy saving.
+@MainActor
+final class AheadCache {
+    static let shared = AheadCache()
+    nonisolated static let directory = Storage.imageCache.deletingLastPathComponent()
+        .appendingPathComponent("Ahead", isDirectory: true)
+    nonisolated static let limit = 300_000_000
+    private var job: Task<Void, Never>?
+    private var wanted: [String] = []
+
+    nonisolated static func file(_ id: String) -> URL? {
+        guard PlaylistShare.isID(id) else { return nil }
+        return directory.appendingPathComponent(id + ".m4a")
+    }
+
+    nonisolated static func local(_ id: String) -> URL? {
+        guard let url = file(id), FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return url
+    }
+
+    nonisolated static var allowed: Bool {
+        PhonePolicy.canBufferAhead && PhoneResources.shared.unmetered && !ProcessInfo.processInfo.isLowPowerModeEnabled
+    }
+
+    func prefetch(_ ids: [String]) {
+        let ids = ids.filter { PlaylistShare.isID($0) && OfflineAudio.file($0) == nil }
+        guard ids != wanted else { return }
+        job?.cancel()
+        wanted = ids
+        guard Self.allowed, !ids.isEmpty else { job = nil; return }
+        job = Task(priority: .utility) {
+            for id in ids {
+                guard !Task.isCancelled, Self.allowed else { return }
+                guard OfflineAudio.file(id) == nil, let file = Self.file(id) else { continue }
+                do {
+                    try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
+                    await Task.detached(priority: .utility) { AheadCache.trim(to: AheadCache.limit - 40_000_000) }.value
+                    guard await StreamResolver.shared.preparationAllowed() else { return }
+                    let url = try await StreamResolver.shared.url(for: id)
+                    try await TripCache.fetch(url, to: file, directory: Self.directory, cap: Self.limit)
+                } catch is CancellationError {
+                    return
+                } catch {
+                    continue
+                }
+            }
+        }
+    }
+
+    func cancel() {
+        job?.cancel()
+        job = nil
+        wanted = []
+    }
+
+    /// Playing a saved song keeps it longer: the least recently used files go first.
+    nonisolated static func touch(_ file: URL) {
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path)
+    }
+
+    /// Deletes the least recently used songs until the folder holds at most `limit` bytes.
+    nonisolated static func trim(in folder: URL = AheadCache.directory, to limit: Int) {
+        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
+        let files = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys)) ?? [])
+            .filter { $0.pathExtension == "m4a" }
+        var entries = files.map { url -> (url: URL, size: Int, date: Date) in
+            let values = try? url.resourceValues(forKeys: Set(keys))
+            return (url, values?.fileSize ?? 0, values?.contentModificationDate ?? .distantPast)
+        }.sorted { $0.date < $1.date }
+        var total = entries.reduce(0) { $0 + $1.size }
+        while total > limit, !entries.isEmpty {
+            let oldest = entries.removeFirst()
+            try? FileManager.default.removeItem(at: oldest.url)
+            total -= oldest.size
+        }
+    }
+}

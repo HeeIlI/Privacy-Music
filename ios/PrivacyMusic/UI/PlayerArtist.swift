@@ -76,9 +76,7 @@ struct PlayerCreditPage: View {
             .phoneSurface()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(T("Готово")) { dismiss() }
-                }
+                ToolbarItem(placement: .topBarTrailing) { SheetCloseButton { dismiss() } }
             }
             .musicDestinations()
         }

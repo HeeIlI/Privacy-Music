@@ -430,6 +430,22 @@ final class PlayerControllerTests: XCTestCase {
         XCTAssertEqual(calls, ["A"], "the local file needs no resolver")
         player.pause()
     }
+
+    /// An address from another network fails once: exactly one fresh lookup follows, never a loop.
+    func testFailedItemIsResolvedAgainOnce() async throws {
+        let player = makePlayer()
+        try FileManager.default.createDirectory(at: toneDirectory, withIntermediateDirectories: true)
+        let broken = toneDirectory.appendingPathComponent("broken.m4a")
+        try Data("not audio".utf8).write(to: broken)
+        player.play([song("A")], startAt: 0)
+        try await resolver.waitForRequests("A")
+        await resolver.complete("A", with: .success(broken))
+        try await resolver.waitForRequests("A")
+        await resolver.complete("A", with: .success(broken))
+        try await eventually("failure shown") { player.failure != nil }
+        let calls = await resolver.calls
+        XCTAssertEqual(calls, ["A", "A"])
+    }
 }
 
 /// The resolver's single-flight: one lookup per key, shared by every waiting caller.

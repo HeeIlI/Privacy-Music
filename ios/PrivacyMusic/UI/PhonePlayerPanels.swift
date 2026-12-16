@@ -5,37 +5,35 @@ struct PhonePlayerQueue: View {
     @EnvironmentObject private var music: MusicLibrary
     @State private var editing = EditMode.inactive
     @State private var clearing = false
-    let showSuggestions: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                if player.current?.isRemote == true && !PhonePolicy.offline {
-                    Button(action: showSuggestions) {
-                        Label(phoneText("Пропозиції", "Suggestions"), systemImage: "sparkles")
-                            .font(.subheadline.bold()).lineLimit(1).frame(minHeight: 44)
-                    }
-                } else {
-                    Text(T("Черга")).font(.headline)
+            HStack(spacing: 8) {
+                Text(T("Далі")).font(.headline)
+                let upcoming = max(0, player.queue.count - player.index - 1)
+                if upcoming > 0 {
+                    Text("\(upcoming)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
                 }
                 Spacer()
-                if !player.queue.isEmpty && player.queue.allSatisfy(\.isRemote) {
-                    Button {
-                        let songs = player.queue.compactMap { MusicLibrary.song(from: $0) }
-                        music.addToPlaylist = MusicLibrary.Pick(songs: songs)
+                if editing.isEditing {
+                    Button(T("Готово")) { editing = .inactive }.font(.subheadline.bold()).frame(minHeight: 44)
+                } else {
+                    Menu {
+                        if !player.queue.isEmpty && player.queue.allSatisfy(\.isRemote) {
+                            Button {
+                                let songs = player.queue.compactMap { MusicLibrary.song(from: $0) }
+                                music.addToPlaylist = MusicLibrary.Pick(songs: songs)
+                            } label: { Label(T("Зберегти чергу як плейлист"), systemImage: "text.badge.plus") }
+                        }
+                        Button { editing = .active } label: { Label(T("Змінити"), systemImage: "arrow.up.arrow.down") }
+                        Button(role: .destructive) { clearing = true } label: {
+                            Label(T("Очистити наступні"), systemImage: "text.badge.xmark")
+                        }.disabled(player.index + 1 >= player.queue.count)
                     } label: {
-                        Image(systemName: "text.badge.plus").frame(width: 44, height: 44)
-                    }.accessibilityLabel(T("Зберегти чергу як плейлист"))
+                        Image(systemName: "ellipsis").font(.headline).frame(width: 44, height: 44)
+                    }.accessibilityLabel(T("Більше"))
                 }
-                Button(role: .destructive) { clearing = true } label: {
-                    Image(systemName: "text.badge.xmark").frame(width: 44, height: 44)
-                }
-                .accessibilityLabel(T("Очистити наступні"))
-                .disabled(player.index + 1 >= player.queue.count)
-                Button(editing.isEditing ? T("Готово") : T("Змінити")) {
-                    editing = editing.isEditing ? .inactive : .active
-                }.font(.subheadline).frame(minHeight: 44)
-            }
+            }.padding(.horizontal, 4)
             ScrollViewReader { proxy in
                 List {
                     ForEach(Array(player.queue.enumerated()), id: \.offset) { index, track in
@@ -43,6 +41,7 @@ struct PhonePlayerQueue: View {
                             TrackRow(track: track, isCurrent: index == player.index).contentShape(Rectangle())
                         }
                         .id(index)
+                        .opacity(index < player.index ? 0.5 : 1)
                         .contextMenu {
                             if index != player.index {
                                 Button { player.move(from: IndexSet(integer: index), to: player.index + 1) } label: {
@@ -217,9 +216,7 @@ struct PhonePlayerInfo: View {
                     if let id = track.videoId {
                         if music.statsOn && !music.statsUnavailable {
                             let duration = (track.duration ?? player.duration) * 1000
-                            let count = music.plays.lazy.filter {
-                                $0.song == id && ($0.ms >= 30_000 || (duration > 0 && duration < 30_000 && Double($0.ms) >= 0.9 * duration))
-                            }.count
+                            let count = music.playCount(id, durationMs: duration)
                             field(phoneText("Кількість прослуховувань", "Play count"), count.formatted())
                         }
                         if downloads.isDownloaded(id) {

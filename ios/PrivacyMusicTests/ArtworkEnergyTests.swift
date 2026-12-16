@@ -74,4 +74,12 @@ final class ArtworkEnergyTests: XCTestCase {
         XCTAssertTrue(PhonePolicy.limited(state: .nominal, forced: true, low: false))
         XCTAssertTrue(PhonePolicy.limited(state: .nominal, forced: false, low: true))
     }
+
+    func testBufferAheadIgnoresLowPowerButNotHeatOrEco() {
+        XCTAssertTrue(PhonePolicy.bufferAllowed(base: true, eco: false, state: .nominal))
+        XCTAssertTrue(PhonePolicy.bufferAllowed(base: true, eco: false, state: .fair))
+        XCTAssertFalse(PhonePolicy.bufferAllowed(base: true, eco: true, state: .nominal))
+        XCTAssertFalse(PhonePolicy.bufferAllowed(base: true, eco: false, state: .serious))
+        XCTAssertFalse(PhonePolicy.bufferAllowed(base: false, eco: false, state: .nominal))
+    }
 }

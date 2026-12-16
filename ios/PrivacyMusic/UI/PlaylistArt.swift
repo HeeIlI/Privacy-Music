@@ -49,6 +49,7 @@ enum PlaylistArt {
 struct PlaylistCover: View {
     let playlist: UserPlaylist
     @State private var image: UIImage?
+    @State private var version = 0
 
     var body: some View {
         let url = PlaylistArt.file(playlist.id)
@@ -63,9 +64,15 @@ struct PlaylistCover: View {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .onAppear { image = UIImage(contentsOfFile: url.path) }
+        .task(id: "\(playlist.id)|\(version)") {
+            guard let date = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date else {
+                image = nil; return
+            }
+            // 660 px covers the largest place it is shown (220 pt on a 3× screen).
+            image = await CoverMemory.picture("playlist:\(playlist.id):\(date.timeIntervalSince1970)", local: url, side: 660)
+        }
         .onReceive(NotificationCenter.default.publisher(for: PlaylistArt.changed)) { note in
-            if note.object as? URL == url { image = UIImage(contentsOfFile: url.path) }
+            if note.object as? URL == url { version += 1 }
         }
         .accessibilityHidden(true)
     }
