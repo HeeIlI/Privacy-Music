@@ -32,7 +32,7 @@ struct PhonePlayer: View {
     @State private var lyricOffset = 0
     @State private var dragX: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var textSize
-    private var palette = PhonePalette()
+    var palette = PhonePalette()
     private var dense: Bool { palette.dense }
     @AppStorage("phone.offline") private var offline = false
     private var remote: Bool { player.current?.isRemote == true }

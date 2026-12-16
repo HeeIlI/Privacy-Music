@@ -12,7 +12,7 @@ struct ProfilesView: View {
     @State private var ringShown = false
     @EnvironmentObject private var downloads: Downloads
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private var palette = PhonePalette()
+    var palette = PhonePalette()
     @State private var naming = false
     @State private var editing: String?
     @State private var name = ""

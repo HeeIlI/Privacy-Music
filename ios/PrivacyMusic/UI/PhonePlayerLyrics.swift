@@ -134,7 +134,7 @@ struct PhonePlayerLyrics: View {
     @AppStorage("phone.lyrics.progressive") private var progressive = false
     @AppStorage("phone.lyrics.estimate") private var estimate = false
     @State private var showOffset = false
-    private var palette = PhonePalette()
+    var palette = PhonePalette()
     @State private var lyrics: PhoneLyrics?
     @State private var importing = false
     @State private var selectedFile: URL?
