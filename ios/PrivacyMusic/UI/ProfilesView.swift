@@ -269,19 +269,29 @@ struct ProfilesView: View {
 struct ProfileAvatar: View {
     let id: String
     let size: CGFloat
-    var revision = UUID()
+    var revision: UUID? = nil
+    @State private var image: UIImage?
+    @Environment(\.displayScale) private var scale
+
     var body: some View {
-        let url = PhoneProfile.directory(for: id).appendingPathComponent("avatar.jpg")
         Circle().fill(LinearGradient(colors: [.orange, .pink], startPoint: .topLeading, endPoint: .bottomTrailing))
             .frame(width: size, height: size)
             .overlay {
-                if let image = UIImage(contentsOfFile: url.path) {
+                if let image {
                     Image(uiImage: image).resizable().scaledToFill()
                 } else {
                     Image(systemName: "person.fill").font(.system(size: size * 0.5)).foregroundStyle(.white)
                 }
             }
-            .clipShape(Circle()).id(revision).accessibilityHidden(true)
+            .clipShape(Circle()).accessibilityHidden(true)
+            .task(id: "\(id)|\(revision?.uuidString ?? "")|\(Int(size))") {
+                let url = PhoneProfile.directory(for: id).appendingPathComponent("avatar.jpg")
+                guard let date = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date else {
+                    image = nil; return
+                }
+                let side = CoverMemory.pixels(size, scale: scale)
+                image = await CoverMemory.picture("avatar:\(id):\(date.timeIntervalSince1970):\(side)", local: url, side: side)
+            }
     }
 }
 
