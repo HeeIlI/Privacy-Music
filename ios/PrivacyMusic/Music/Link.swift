@@ -207,7 +207,8 @@ final class Link: ObservableObject {
                 Task { [weak self] in
                     var last = ""
                     while !Task.isCancelled {
-                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        // Screen off: nothing on the phone shows this state; the computer still gets it within 10 s.
+                        try? await Task.sleep(nanoseconds: PhoneResources.shared.inactive ? 10_000_000_000 : 2_000_000_000)
                         guard !Task.isCancelled, let self, let s = self.session else { continue }
                         let msg = self.stateMessage()
                         let key = "\(msg["song"].map { "\($0)" } ?? "")|\(msg["playing"] ?? "")|\(msg["idx"] ?? "")"
