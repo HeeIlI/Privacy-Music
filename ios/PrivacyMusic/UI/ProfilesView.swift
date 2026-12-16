@@ -106,7 +106,7 @@ struct ProfilesView: View {
                     }.buttonStyle(.plain)
                 }
                 if let top = month.songs.first {
-                    Button { player.playSongs(month.songs.prefix(20).map(\.0), startAt: 0) } label: {
+                    Button { player.playSongs(month.songs.prefix(20).map { $0.0 }, startAt: 0) } label: {
                         HStack(spacing: PD.gap) {
                             CoverView(track: top.0.track, size: 56).clipShape(RoundedRectangle(cornerRadius: 10))
                             VStack(alignment: .leading, spacing: 2) {

@@ -45,7 +45,7 @@ final class AheadCache {
                 guard OfflineAudio.file(id) == nil, let file = Self.file(id) else { continue }
                 do {
                     try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
-                    await Task.detached(priority: .utility) { Self.trim(to: Self.limit - 40_000_000) }.value
+                    await Task.detached(priority: .utility) { AheadCache.trim(to: AheadCache.limit - 40_000_000) }.value
                     guard await StreamResolver.shared.preparationAllowed() else { return }
                     let url = try await StreamResolver.shared.url(for: id)
                     try await TripCache.fetch(url, to: file, directory: Self.directory, cap: Self.limit)
