@@ -255,7 +255,7 @@ struct CacheOptions: View {
     @State private var done = false
     @State private var confirm = false
     @State private var error: String?
-    private static let directories = [Storage.imageCache, Storage.playerJSCache, TripCache.directory]
+    private static let directories = [Storage.imageCache, Storage.playerJSCache, TripCache.directory, AheadCache.directory]
 
     var body: some View {
         Form {
@@ -301,6 +301,7 @@ struct CacheOptions: View {
         error = nil
         done = false
         player.clearPreloading()
+        AheadCache.shared.cancel()
         await ImageCache.shared.clear()
         await StreamResolver.shared.clear()
         let folders = Self.directories

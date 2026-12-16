@@ -54,9 +54,10 @@ final class TripCache: ObservableObject {
         return files.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
     }
 
-    private nonisolated static func fetch(_ url: URL, to file: URL) async throws {
+    nonisolated static func fetch(_ url: URL, to file: URL, directory: URL = TripCache.directory,
+                                  cap: Int = 200_000_000) async throws {
         let tmp = file.appendingPathExtension("part")
-        let room = min(40_000_000, 200_000_000 - bytes(directory))
+        let room = min(40_000_000, cap - bytes(directory))
         guard room > 0 else { throw CocoaError(.fileWriteOutOfSpace) }
         try Data().write(to: tmp, options: .completeFileProtectionUntilFirstUserAuthentication)
         defer { try? FileManager.default.removeItem(at: tmp) }
