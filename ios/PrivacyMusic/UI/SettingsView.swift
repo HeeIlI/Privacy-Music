@@ -29,39 +29,41 @@ struct SettingsView: View {
                         }
                     }.padding(.vertical, 6)
                 }
-                Button { taste = true } label: { Label(T("Ваші виконавці"), systemImage: "person.2.fill") }
+                Button { taste = true } label: { SettingsLabel(T("Ваші виконавці"), "person.2.fill", .mint) }
                     .foregroundStyle(.primary)
             }.phoneRows()
             Section(T("Оформлення")) {
                 NavigationLink { PhoneSettings().phoneBack() } label: {
-                    Label(T("Кольори, фон і обкладинки"), systemImage: "paintpalette.fill")
+                    SettingsLabel(T("Кольори, фон і обкладинки"), "paintpalette.fill", .orange)
                 }
-                Picker(selection: $language) {
-                    Text(T("Як у системі")).tag("system")
-                    ForEach(I18n.languages) { Text($0.name).tag($0.code) }
-                } label: { Label(T("Мова"), systemImage: "globe") }
+                NavigationLink { LanguageList(language: $language).phoneBack() } label: {
+                    LabeledContent {
+                        Text(language == "system" ? T("Як у системі")
+                             : I18n.languages.first(where: { $0.code == language })?.name ?? language)
+                    } label: { SettingsLabel(T("Мова"), "globe", .blue) }
+                }
             }.phoneRows()
             Section("Музика") {
                 NavigationLink { PlaybackOptions().phoneBack() } label: {
-                    Label("Звук і переходи", systemImage: "waveform")
+                    SettingsLabel("Звук і переходи", "waveform", .pink)
                 }
                 NavigationLink { CacheOptions().phoneBack() } label: {
-                    Label("У дорогу й кеш", systemImage: "externaldrive.fill")
+                    SettingsLabel("У дорогу й кеш", "suitcase.fill", .indigo)
                 }
                 NavigationLink { DevicesView().phoneSurface().phoneBack() } label: {
-                    Label(T("Пристрої поруч"), systemImage: "laptopcomputer.and.iphone")
+                    SettingsLabel(T("Пристрої поруч"), "laptopcomputer.and.iphone", .teal)
                 }.disabled(offline)
-                Button { showEq = true } label: { Label(T("Еквалайзер"), systemImage: "slider.vertical.3") }
+                Button { showEq = true } label: { SettingsLabel(T("Еквалайзер"), "slider.vertical.3", .red) }
             }.phoneRows()
             Section("Дані й доступ") {
                 NavigationLink { PrivacyOptions().phoneBack() } label: {
-                    Label(offline ? "Приватний режим увімкнено" : "Приватність і регіон", systemImage: "hand.raised.fill")
+                    SettingsLabel(offline ? "Приватний режим увімкнено" : "Приватність і регіон", "hand.raised.fill", .blue)
                 }
                 NavigationLink { StatsView().phoneBack() } label: {
-                    Label(T("Статистика"), systemImage: "chart.bar.fill")
+                    SettingsLabel(T("Статистика"), "chart.bar.fill", .purple)
                 }
                 NavigationLink { PhoneBackupView().phoneBack() } label: {
-                    Label(T("Резервні копії"), systemImage: "lock.doc.fill")
+                    SettingsLabel(T("Резервні копії"), "lock.doc.fill", .gray)
                 }
             }.phoneRows()
             Section {
@@ -318,5 +320,34 @@ struct CacheOptions: View {
         } catch { self.error = error.userMessage }
         await refresh()
         clearing = false
+    }
+}
+
+/// The app language as a plain list with a checkmark, instead of a menu picker.
+struct LanguageList: View {
+    @Binding var language: String
+    var palette = PhonePalette()
+
+    var body: some View {
+        List {
+            Section {
+                row("system", T("Як у системі"))
+                ForEach(I18n.languages) { row($0.code, $0.name) }
+            }.phoneRows()
+        }
+        .phoneSurface()
+        .navigationTitle(T("Мова")).navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func row(_ code: String, _ name: String) -> some View {
+        Button { language = code } label: {
+            HStack {
+                Text(name).foregroundStyle(.primary)
+                Spacer()
+                if language == code { Image(systemName: "checkmark").font(.body.bold()).foregroundStyle(palette.tint) }
+            }.contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(language == code ? .isSelected : [])
     }
 }

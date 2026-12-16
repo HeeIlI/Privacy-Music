@@ -96,3 +96,24 @@ struct SheetCloseButton: View {
             .accessibilityLabel(T("Закрити"))
     }
 }
+
+/// iOS Settings look: a white symbol on a small coloured tile, one fixed colour per row.
+struct SettingsLabel: View {
+    let title: String
+    let symbol: String
+    let color: Color
+    var palette = PhonePalette()
+    init(_ title: String, _ symbol: String, _ color: Color) { self.title = title; self.symbol = symbol; self.color = color }
+
+    var body: some View {
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: 30, height: 30)
+                .background((palette.mono ? Color.gray : color).gradient, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .accessibilityHidden(true)
+        }
+    }
+}

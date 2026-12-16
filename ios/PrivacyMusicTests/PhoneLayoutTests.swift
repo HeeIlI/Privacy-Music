@@ -60,6 +60,7 @@ final class PhoneLayoutTests: XCTestCase {
             ("LibraryLight", AnyView(NavigationStack { LibraryView().phoneSurface() }), 393, 852),
             ("PlayerLight", AnyView(NowPlayingView()), 393, 790),
             ("Settings", AnyView(NavigationStack { SettingsView() }), 393, 852),
+            ("Languages", AnyView(NavigationStack { LanguageList(language: .constant("uk")) }), 393, 852),
             ("light-settings", AnyView(NavigationStack { SettingsView() }), 393, 852),
             ("light-playlist", AnyView(NavigationStack { UserPlaylistView(id: weekend.id).phoneSurface() }), 393, 852),
             ("light-queue", AnyView(NavigationStack { QueueView().phoneSurface() }), 393, 852),
