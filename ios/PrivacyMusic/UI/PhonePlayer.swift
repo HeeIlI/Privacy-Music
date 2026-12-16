@@ -30,6 +30,7 @@ struct PhonePlayer: View {
     }
     @State private var preview: Preview?
     @State private var lyricOffset = 0
+    @State private var dragX: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var textSize
     private var palette = PhonePalette()
     private var dense: Bool { palette.dense }
@@ -185,16 +186,24 @@ struct PhonePlayer: View {
                         .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: player.current?.id)
                         .scaleEffect(player.isPlaying || reduceMotion ? 1 : 0.86)
                         .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.75), value: player.isPlaying)
-                        .shadow(color: .black.opacity(player.isPlaying ? 0.32 : 0.18), radius: player.isPlaying ? 24 : 12, y: 12)
+                        .offset(x: dragX)
+                        .shadow(color: .black.opacity(0.26), radius: 18, y: 12)
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel(phoneText("Збільшити обкладинку", "Zoom artwork"))
                 .accessibilityHidden(artworkImage == nil)
-                .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
-                    let delta = drag.translation
-                    guard abs(delta.width) > abs(delta.height), abs(delta.width) > 50 else { return }
-                    if delta.width < 0 { player.next() } else { player.previous() }
-                })
+                .simultaneousGesture(DragGesture(minimumDistance: 24)
+                    .onChanged { drag in
+                        guard !reduceMotion, abs(drag.translation.width) > abs(drag.translation.height) else { return }
+                        dragX = drag.translation.width * 0.55
+                    }
+                    .onEnded { drag in
+                        let delta = drag.translation
+                        if abs(delta.width) > abs(delta.height), abs(delta.width) > 50 {
+                            if delta.width < 0 { player.next() } else { player.previous() }
+                        }
+                        withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.82)) { dragX = 0 }
+                    })
                 .position(x: box.size.width / 2, y: box.size.height / 2)
             }
             if let track = player.current {
