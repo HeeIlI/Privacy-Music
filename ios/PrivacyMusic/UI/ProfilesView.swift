@@ -8,6 +8,7 @@ struct ProfilesView: View {
     @EnvironmentObject private var music: MusicLibrary
     @State private var month: StatsView.Calc?
     @State private var week: StatsView.Calc?
+    @State private var shareCard: Image?
     @EnvironmentObject private var downloads: Downloads
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var palette = PhonePalette()
@@ -38,6 +39,14 @@ struct ProfilesView: View {
             Text(value).font(.title3.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
             Text(title).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
         }.frame(maxWidth: .infinity).padding(.vertical, 12).background(PhoneCardFill(radius: 16))
+    }
+
+    private func renderShareCard() {
+        guard !music.statsUnavailable, let month, month.streams > 0 else { shareCard = nil; return }
+        let avatar = UIImage(contentsOfFile: PhoneProfile.directory(for: store.active).appendingPathComponent("avatar.jpg").path)
+        let renderer = ImageRenderer(content: ProfileShareCard(name: store.currentName, avatar: avatar, month: month))
+        renderer.scale = 3
+        shareCard = renderer.uiImage.map { Image(uiImage: $0) }
     }
 
     private var profileHeader: some View {
@@ -113,6 +122,11 @@ struct ProfilesView: View {
                     }
                     .padding(14).frame(maxWidth: .infinity, alignment: .leading).background(PhoneCardFill(radius: 16))
                 }
+                if let shareCard {
+                    ShareLink(item: shareCard, preview: SharePreview(store.currentName, image: shareCard)) {
+                        Label(T("Поділитися підсумком"), systemImage: "square.and.arrow.up")
+                    }.buttonStyle(.borderless)
+                }
             }
             if FileManager.default.fileExists(atPath: avatarURL(store.active).path) {
                 Button(T("Прибрати фото"), role: .destructive) {
@@ -125,6 +139,10 @@ struct ProfilesView: View {
         .task(id: music.plays.count) {
             month = StatsView.calc(plays: music.plays, songs: music.songs, days: 30)
             week = StatsView.calc(plays: music.plays, songs: music.songs, days: 7)
+        }
+        .task(id: "\(music.plays.count)|\(store.currentName)|\(revision)") {
+            if month == nil { month = StatsView.calc(plays: music.plays, songs: music.songs, days: 30) }
+            renderShareCard()
         }
         .task(id: photo) {
             guard let photo else { return }
@@ -250,5 +268,47 @@ struct ProfileAvatar: View {
                 }
             }
             .clipShape(Circle()).id(revision).accessibilityHidden(true)
+    }
+}
+
+/// A picture of this month in music. Made on the phone; it leaves only through the share sheet the person opens.
+struct ProfileShareCard: View {
+    let name: String
+    let avatar: UIImage?
+    let month: StatsView.Calc
+
+    private func figure(_ value: String, _ title: String) -> some View {
+        VStack(spacing: 2) {
+            Text(value).font(.title2.bold().monospacedDigit())
+            Text(title).font(.caption)
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 16) {
+            // Not ProfileAvatar: ImageRenderer draws once and does not wait for its async loading.
+            Circle().fill(.white.opacity(0.25)).frame(width: 96, height: 96)
+                .overlay {
+                    if let avatar { Image(uiImage: avatar).resizable().scaledToFill() }
+                    else { Image(systemName: "person.fill").font(.system(size: 44)) }
+                }
+                .clipShape(Circle())
+            Text(name).font(.title.bold())
+            HStack(spacing: 20) {
+                figure(T("{0} хв", month.minutes), T("Цього місяця"))
+                figure("\(month.streams)", T("Прослуховувань"))
+                figure("\(month.streak)", T("Днів поспіль"))
+            }
+            if let artist = month.artists.first {
+                VStack(spacing: 2) { Text(T("Топ виконавців")).font(.caption); Text(artist.0).font(.headline) }
+            }
+            if let song = month.songs.first {
+                VStack(spacing: 2) { Text(T("Топ пісень")).font(.caption); Text(song.0.title).font(.headline) }
+            }
+            Text(verbatim: "Privacy Music").font(.footnote.bold()).opacity(0.75)
+        }
+        .foregroundStyle(.white).multilineTextAlignment(.center).lineLimit(2)
+        .padding(28).frame(width: 360)
+        .background(LinearGradient(colors: [.orange, .pink, .purple], startPoint: .topLeading, endPoint: .bottomTrailing))
     }
 }
