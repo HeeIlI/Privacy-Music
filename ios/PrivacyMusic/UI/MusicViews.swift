@@ -400,6 +400,7 @@ struct SearchView: View {
     var palette = PhonePalette()
     @ScaledMetric(relativeTo: .headline) private var tileWidth: CGFloat = 140
     @State private var playlistRequest = false
+    @ObservedObject private var genreArt = GenreArt.shared
     @State private var filter = Filter.all
     @State private var retry = 0
     @State private var completedRequest: Int?
@@ -575,7 +576,7 @@ struct SearchView: View {
                             Spacer()
                             Button(T("Очистити")) { music.clearSearches() }.font(.subheadline)
                         }
-                        searchRows(Array(music.searches.prefix(6)), symbol: "clock.arrow.circlepath")
+                        recentChips(Array(music.searches.prefix(10)))
                     }
                     Text(T("Плейлисти") + " · " + T("Жанри й настрій")).font(.title3.bold())
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: PD.gap), GridItem(.flexible(), spacing: PD.gap)],
@@ -584,14 +585,23 @@ struct SearchView: View {
                             Button { submit(genre, playlists: true) } label: {
                                 let accent = palette.mono ? Color.secondary : genreColor(genre)
                                 ZStack(alignment: .topLeading) {
-                                    LinearGradient(colors: [accent.opacity(0.55), accent.opacity(0.85)],
-                                                   startPoint: .topLeading, endPoint: .bottomTrailing)
-                                    Image(systemName: "opticaldisc").font(.system(size: 58))
-                                        .foregroundStyle(.white.opacity(0.22))
-                                        .rotationEffect(.degrees(18))
-                                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                                        .offset(x: 14, y: 14)
-                                    Text(genre).font(.headline).foregroundStyle(.white).padding(14)
+                                    if let art = genreArt.covers[genre], !palette.mono {
+                                        RemoteImage(url: art)
+                                        LinearGradient(colors: [accent.opacity(0.92), accent.opacity(0.35), .clear],
+                                                       startPoint: .bottomLeading, endPoint: .topTrailing)
+                                    } else {
+                                        LinearGradient(colors: [accent.opacity(0.55), accent.opacity(0.85)],
+                                                       startPoint: .topLeading, endPoint: .bottomTrailing)
+                                        Image(systemName: "opticaldisc").font(.system(size: 58))
+                                            .foregroundStyle(.white.opacity(0.22))
+                                            .rotationEffect(.degrees(18))
+                                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                                            .offset(x: 14, y: 14)
+                                    }
+                                    Text(genre).font(.headline).foregroundStyle(.white)
+                                        .shadow(color: .black.opacity(0.35), radius: 4, y: 1)
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                                        .padding(14)
                                 }
                                 .frame(height: palette.dense ? 72 : 96)
                                 .clipShape(RoundedRectangle(cornerRadius: palette.dense ? 12 : 16, style: .continuous))
@@ -614,6 +624,7 @@ struct SearchView: View {
             }.padding(.horizontal, PD.margin).padding(.top, PD.tight)
         }
         .safeAreaPadding(.bottom, 80)
+        .task { genreArt.refreshIfNeeded() }
         .phoneSoftEdges()
         .scrollDismissesKeyboard(.interactively)
     }
@@ -621,6 +632,19 @@ struct SearchView: View {
     private func genreColor(_ genre: String) -> Color {
         let hue = genre.utf8.reduce(0) { ($0 + Int($1)) % 37 }
         return Color(hue: Double(hue) / 37, saturation: 0.69, brightness: 0.85)
+    }
+
+    private func recentChips(_ rows: [String]) -> some View {
+        ChipFlow(spacing: 8) {
+            ForEach(rows, id: \.self) { row in
+                Button { submit(row) } label: {
+                    Label(row, systemImage: "clock.arrow.circlepath")
+                        .font(.subheadline.weight(.medium)).lineLimit(1)
+                        .padding(.horizontal, 14).frame(minHeight: 40)
+                        .phoneGlass(radius: 20, interactive: true)
+                }.buttonStyle(.plain)
+            }
+        }
     }
 
     private func searchRows(_ rows: [String], symbol: String) -> some View {
