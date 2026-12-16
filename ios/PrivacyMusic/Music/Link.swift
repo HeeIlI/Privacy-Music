@@ -37,6 +37,7 @@ final class Link: ObservableObject {
     private var reconnect: Task<Void, Never>?
     private var pendingSession: Session?
     private var timers: [Task<Void, Never>] = []
+    private var failedAttempts = 0
 
     init() {
         do {
@@ -54,6 +55,10 @@ final class Link: ObservableObject {
         enabled = UserDefaults.standard.bool(forKey: "link_on")
         syncOn = UserDefaults.standard.object(forKey: "link_sync") as? Bool ?? true
         if enabled && !PhonePolicy.offline { connect() }
+        _ = NotificationCenter.default.addObserver(forName: PhoneResources.networkChanged, object: nil,
+                                                   queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.networkChanged() }
+        }
     }
 
     @discardableResult private func saveIdent() -> Bool {
@@ -69,6 +74,9 @@ final class Link: ObservableObject {
     }
 
     static var deviceName: String { "iPhone" }
+
+    /// 20, 40, 80, 160, then every 300 s: the computer may be asleep or on another network.
+    nonisolated static func retryDelay(after failures: Int) -> Double { min(300, 20 * pow(2, Double(min(failures, 4)))) }
 
     // MARK: - UI actions
 
@@ -92,6 +100,15 @@ final class Link: ObservableObject {
         status = .connecting
         reconnect?.cancel()
         attempt = Task { await run(host: peer.host, expect: peer) }
+    }
+
+    /// Back on a network: try the computer at once instead of waiting out the pause.
+    func networkChanged() {
+        guard enabled, session == nil, !PhonePolicy.offline, !peers.isEmpty else { return }
+        failedAttempts = 0
+        reconnect?.cancel()
+        if status == .connecting { return }
+        connect()
     }
 
     func disconnect() {
@@ -180,6 +197,7 @@ final class Link: ObservableObject {
             pendingSession = nil
             session = s
             status = .connected
+            failedAttempts = 0
             s.send(["t": "info", "name": Self.deviceName])
             s.send(stateMessage())
             s.send(SyncDirsIOS.message())
@@ -212,8 +230,10 @@ final class Link: ObservableObject {
                 status = .failed(T("Не вдалося з'єднатися: {0}", error.localizedDescription))
                 // Try again later while the link is on (the computer may be asleep or on another network).
                 if expect != nil, enabled {
+                    let delay = Self.retryDelay(after: failedAttempts)
+                    failedAttempts += 1
                     reconnect = Task { [weak self] in
-                        do { try await Task.sleep(for: .seconds(20)) } catch { return }
+                        do { try await Task.sleep(for: .seconds(delay)) } catch { return }
                         guard !Task.isCancelled else { return }
                         self?.connect()
                     }
