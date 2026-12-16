@@ -104,6 +104,9 @@ actor StreamResolver {
         running = running.filter { !$0.key.hasSuffix(":" + videoId) }
     }
 
+    /// Song addresses belong to the network they were issued on. After a move, ask again.
+    func dropAddresses() { cache.removeAll() }
+
     nonisolated static func accessReason(_ reason: String?) -> String {
         if let reason, ["Sign in to confirm you’re not a bot", "Sign in to confirm your age",
                         "Увійдіть, щоб підтвердити, що ви не бот"].contains(reason) { return reason }

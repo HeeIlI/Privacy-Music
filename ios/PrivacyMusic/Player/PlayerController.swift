@@ -162,6 +162,10 @@ final class PlayerController: ObservableObject {
         if !integrated { repeatMode = .off; restoreState(); return }
         configureSession()
         observePlayer()
+        sessionObservers.append(NotificationCenter.default.addObserver(forName: PhoneResources.networkChanged, object: nil,
+                                                                       queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.networkChanged() }
+        })
         restoreState()
         Self.shared = self
         NowPlaying.registerCommands(for: self)
@@ -569,6 +573,16 @@ final class PlayerController: ObservableObject {
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         controlObservation = nil
         observePlayer()
+    }
+
+    /// Wi‑Fi ↔ mobile: addresses from the old network may be refused. Forget them and prepare the next songs again.
+    func networkChanged() {
+        if let entry = standby, !entry.url.isFileURL { standby = nil }
+        Task { [weak self] in
+            await StreamResolver.shared.dropAddresses()
+            guard let self, self.isPlaying, self.started, !self.resolving else { return }
+            self.prepareNext()
+        }
     }
 
     private func cancelPreparation() {
