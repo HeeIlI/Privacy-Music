@@ -87,3 +87,12 @@ struct ZoomDestination: ViewModifier {
         if #available(iOS 18.0, *), !reduceMotion { content.navigationTransition(.zoom(sourceID: id, in: namespace)) } else { content }
     }
 }
+
+/// Sheets close with a round ✕ in the corner (iOS 26 glass), not with a word in a capsule.
+struct SheetCloseButton: View {
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) { Image(systemName: "xmark").font(.body.weight(.semibold)) }
+            .accessibilityLabel(T("Закрити"))
+    }
+}

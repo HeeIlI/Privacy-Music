@@ -153,7 +153,7 @@ struct PhonePlayerActions: View {
                     Button { equalizer = true } label: {
                         PhoneActionRow(title: T("Еквалайзер"), symbol: "slider.horizontal.3")
                     }
-                    NavigationLink { DevicesView() } label: {
+                    NavigationLink { DevicesView().phoneSurface() } label: {
                         PhoneActionRow(title: T("Пристрої поруч"), symbol: "laptopcomputer.and.iphone")
                     }
                     HStack(spacing: 8) {

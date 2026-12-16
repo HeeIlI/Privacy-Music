@@ -225,6 +225,8 @@ struct LoadError: View {
         } actions: {
             Button(T("Спробувати ще раз"), action: retry).buttonStyle(.bordered)
         }
+        // Some containers propose almost no width; without this the title wrapped one letter per line.
+        .frame(minWidth: 260, maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

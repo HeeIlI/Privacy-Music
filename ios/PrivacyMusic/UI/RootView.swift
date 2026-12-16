@@ -8,6 +8,7 @@ struct RootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var size
     @AppStorage("phone.tasteComplete") private var complete = false
+    @AppStorage(I18n.defaultsKey) private var language = I18n.defaultLanguage
     @State private var showNowPlaying = false
     @Namespace private var playerZoom
     @State private var selection = Tab.home
@@ -24,6 +25,8 @@ struct RootView: View {
         .modifier(PhonePower())
         .tint(phone ? palette.tint : nil)
         .preferredColorScheme(phone ? palette.mode : nil)
+        // Dates and numbers follow the app language, not the iPhone region ("13 грудня 2026", not "13 December 2026").
+        .environment(\.locale, language == "system" ? Locale.autoupdatingCurrent : Locale(identifier: I18n.current))
         .fullScreenCover(isPresented: Binding(get: { phone && !complete }, set: { _ in })) {
             PhoneTastePicker().modifier(PhonePower()).environment(\.dynamicTypeSize, type).interactiveDismissDisabled()
         }

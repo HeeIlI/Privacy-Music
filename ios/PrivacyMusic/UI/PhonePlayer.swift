@@ -94,15 +94,14 @@ struct PhonePlayer: View {
             case .devices:
                 NavigationStack {
                     DevicesView()
+                        .phoneSurface()
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             ToolbarItem(placement: .topBarLeading) {
                                 PhoneAudioRoutePicker().frame(width: 44, height: 44)
                                     .accessibilityLabel(T("Пристрій виводу звуку"))
                             }
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button(T("Готово")) { sheet = nil }
-                            }
+                            ToolbarItem(placement: .topBarTrailing) { SheetCloseButton { sheet = nil } }
                         }
                 }
                 .presentationDetents([.medium, .large])
