@@ -790,8 +790,9 @@ final class PlayerController: ObservableObject {
                 self.loadCurrent(autoplay: true)
                 // Set after loadCurrent: it stops any fade and would clear this value.
                 self.fadeIn = seconds
-                // A buffer attaches at once inside loadCurrent, before fadeIn was set: start it silent here.
-                if self.player.timeControlStatus != .playing { self.player.volume = 0 }
+                // A buffer attaches at once inside loadCurrent (volume 1, fadeIn was nil): start it silent here.
+                // Always: a prerolled player may already report .playing; the fade below raises it.
+                self.player.volume = 0
                 self.outgoing = old
                 self.fade = Task { [weak self] in
                     for _ in 0..<100 {
