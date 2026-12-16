@@ -17,17 +17,25 @@ struct PlaylistsView: View {
     @State private var query = ""
     @AppStorage("playlist.order") private var order = PlaylistOrder.updated
     @State private var deleting: UserPlaylist?
+    @State private var backups = false
 
     var body: some View {
         let lists = order.sorted(music.playlists.filter { $0.matches(query) })
         let likes = music.likedPlaylist
         List {
             Section {
-                PlaylistActionButtons(create: { naming = true }, importPlaylist: { importing = true })
-                NavigationLink { PhoneBackupView().phoneBack() } label: {
-                    Label(T("Резервні копії"), systemImage: "externaldrive")
+                HStack(spacing: 10) {
+                    Button { naming = true } label: { Label(T("Створити"), systemImage: "plus").frame(maxWidth: .infinity) }
+                        .phoneAction()
+                    Button { importing = true } label: {
+                        Label(T("Імпорт"), systemImage: "square.and.arrow.down").frame(maxWidth: .infinity)
+                    }.phoneAction()
                 }
-            }.phoneRows()
+                .font(.subheadline.bold())
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+            }
+            Section {
             Section {
                 if likes.matches(query) { link(likes) }
                 ForEach(lists) { list in
@@ -36,14 +44,23 @@ struct PlaylistsView: View {
                     }
                 }
                 if !likes.matches(query) && lists.isEmpty { ContentUnavailableView.search(text: query) }
-            } header: {
-                Picker(T("Сортування"), selection: $order) {
-                    ForEach(PlaylistOrder.allCases, id: \.self) { Text(T($0.rawValue)).tag($0) }
-                }.pickerStyle(.menu).textCase(nil)
             }.phoneRows()
         }
         .navigationTitle(T("Плейлисти"))
         .searchable(text: $query, prompt: phoneText("Плейлист, пісня або виконавець", "Playlist, song or artist"))
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker(T("Сортування"), selection: $order) {
+                        ForEach(PlaylistOrder.allCases, id: \.self) { Text(T($0.rawValue)).tag($0) }
+                    }
+                    Divider()
+                    Button { backups = true } label: { Label(T("Резервні копії"), systemImage: "externaldrive") }
+                } label: { Image(systemName: "ellipsis") }
+                .accessibilityLabel(T("Більше"))
+            }
+        }
+        .navigationDestination(isPresented: $backups) { PhoneBackupView().phoneBack() }
         .modifier(PlaylistActionPresentation(naming: $naming, importing: $importing))
         .alert(T("Видалити плейлист?"), isPresented: Binding(get: { deleting != nil },
                set: { if !$0 { deleting = nil } }), presenting: deleting) { list in
