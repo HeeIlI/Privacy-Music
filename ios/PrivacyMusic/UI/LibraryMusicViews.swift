@@ -36,7 +36,6 @@ struct PlaylistsView: View {
                 .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
             }
             Section {
-            Section {
                 if likes.matches(query) { link(likes) }
                 ForEach(lists) { list in
                     link(list).swipeActions(allowsFullSwipe: false) {
