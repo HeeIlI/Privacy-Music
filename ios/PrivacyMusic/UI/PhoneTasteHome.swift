@@ -108,7 +108,6 @@ struct PhoneTasteHome: View {
                 HStack {
                     Text(T("Мікси для вас")).font(.headline.bold()).accessibilityAddTraits(.isHeader)
                     Spacer()
-                    if loading { ProgressView() }
                 }.padding(.horizontal)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 12) {
@@ -142,7 +141,7 @@ struct PhoneTasteHome: View {
             }.buttonStyle(.plain).accessibilityHint(T("Відтворити"))
             if let song = tracks.first {
                 Menu { SongMenu(song: song) } label: {
-                    Image(systemName: "ellipsis").frame(width: 44, height: 44)
+                    Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 44, height: 44)
                 }.accessibilityLabel(T("Більше") + ", " + song.title)
             }
         }
@@ -206,7 +205,7 @@ struct PhoneTasteHome: View {
                                         SongRow(song: song)
                                     }.buttonStyle(.plain)
                                     Menu { SongMenu(song: song) } label: {
-                                        Image(systemName: "ellipsis").frame(width: 44, height: 44)
+                                        Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 44, height: 44)
                                     }.accessibilityLabel(T("Більше") + ", " + song.title)
                                 }
                             }

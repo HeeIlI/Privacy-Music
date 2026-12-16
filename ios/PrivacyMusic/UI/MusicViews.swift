@@ -296,9 +296,9 @@ struct HomeView: View {
                     }
                 }
             }
-            .padding(.vertical)
+            .padding(.top, 4).padding(.bottom)
         }
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(.large)
     }
 
     private var visibleShelves: [Shelf] {
@@ -493,7 +493,7 @@ struct SearchView: View {
             }
         }
         .navigationTitle(T("Пошук"))
-        .navigationBarTitleDisplayMode(phone ? .inline : .large)
+        .navigationBarTitleDisplayMode(.large)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: T("Що хочете послухати?"))
         .onSubmit(of: .search) { submit(query) }
         .onChange(of: query) { _, q in
