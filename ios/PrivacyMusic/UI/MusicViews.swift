@@ -706,7 +706,7 @@ struct BrowsePageView: View {
     @ObservedObject private var taste = PhoneTaste.shared
     @State private var expanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private var palette = PhonePalette()
+    var palette = PhonePalette()
     let browseId: String
     var expectedArtist: TasteArtist? = nil
     @EnvironmentObject private var music: MusicLibrary
