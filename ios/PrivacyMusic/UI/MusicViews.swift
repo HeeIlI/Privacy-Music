@@ -705,6 +705,8 @@ struct SearchView: View {
 struct BrowsePageView: View {
     @ObservedObject private var taste = PhoneTaste.shared
     @State private var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var palette = PhonePalette()
     let browseId: String
     var expectedArtist: TasteArtist? = nil
     @EnvironmentObject private var music: MusicLibrary
@@ -726,7 +728,7 @@ struct BrowsePageView: View {
                         artistHeader(header, songs: page.songs.filter { !$0.isVideo })
                         ForEach(artistShelves(page.shelves)) { ShelfView(shelf: $0) }
                     }
-                    .padding(.vertical, 16)
+                    .padding(.bottom, 16)
                 } else {
                     VStack(alignment: .leading, spacing: 24) {
                         if let h = page.header { header(h, songs: page.songs) }
@@ -802,62 +804,74 @@ struct BrowsePageView: View {
                                  thumbnail: header.thumbnail ?? expectedArtist?.thumbnail)
         let selected = taste.artists.contains { $0.matches(artist) }
         let metadata = [header.secondSubtitle, header.subtitle].filter { !$0.isEmpty }
-        return VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 8) {
-                Spacer(minLength: 130)
-                if let localRank {
-                    Label(T("Ваш топ") + "  №\(localRank) · " + T("4 тижні"), systemImage: "chart.bar.fill")
-                        .font(.subheadline.bold())
-                }
-                Text(header.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                if !metadata.isEmpty {
-                    Text(metadata.joined(separator: " · ")).font(.subheadline)
-                }
-            }
-            .foregroundStyle(.white)
-            .padding(20).frame(maxWidth: .infinity, minHeight: 252, alignment: .bottomLeading)
-            .background {
+        return VStack(alignment: .leading, spacing: 16) {
+            ZStack(alignment: .bottomLeading) {
                 RemoteImage(url: YTParser.resize(artist.thumbnail, 900))
-                    .background(Color.indigo)
+                    .frame(maxWidth: .infinity).frame(height: 320).clipped()
                     .overlay {
-                        LinearGradient(colors: [.clear, .black.opacity(0.38), .black.opacity(0.95)],
+                        LinearGradient(colors: [.clear, .clear, palette.base.opacity(0.7), palette.base],
                                        startPoint: .top, endPoint: .bottom)
                     }
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 6) {
+                    if let localRank {
+                        Label(T("Ваш топ") + "  №\(localRank) · " + T("4 тижні"), systemImage: "chart.bar.fill")
+                            .font(.footnote.bold()).padding(.horizontal, 10).padding(.vertical, 5)
+                            .phoneGlass(radius: 14)
+                    }
+                    Text(header.title).font(.largeTitle.weight(.heavy)).lineLimit(2).minimumScaleFactor(0.6)
+                        .accessibilityAddTraits(.isHeader)
+                    if !metadata.isEmpty {
+                        Text(metadata.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                }.padding(.horizontal, PD.margin).padding(.bottom, 4)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
 
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Button {
                     if selected { taste.setArtists(taste.artists.filter { !$0.matches(artist) }) }
                     else { taste.setArtists(taste.artists + [artist]) }
                 } label: {
                     Label(selected ? T("Ви підписані") : T("Підписатися"), systemImage: selected ? "checkmark" : "plus")
-                        .font(.subheadline.bold()).frame(minHeight: 44)
+                        .font(.subheadline.bold()).padding(.horizontal, 16).frame(minHeight: 44)
+                        .phoneGlass(radius: 22, interactive: true)
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel(selected ? T("Відписатися") : T("Підписатися"))
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 Spacer(minLength: 0)
                 Group {
                     Button { play(header, songs: songs, shuffled: true) } label: {
-                        Image(systemName: "shuffle").font(.headline).frame(width: 44, height: 44)
+                        Image(systemName: "shuffle").font(.headline).frame(width: 48, height: 48)
+                            .phoneGlass(radius: 24, interactive: true)
                     }.accessibilityLabel(T("Перемішати"))
                     Button { play(header, songs: songs, shuffled: false) } label: {
                         Group {
-                            if starting { ProgressView() }
-                            else { Image(systemName: "play.fill").font(.title3) }
-                        }.frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(.borderedProminent).buttonBorderShape(.circle)
-                    .accessibilityLabel(T("Відтворити"))
+                            if starting { ProgressView().tint(.white) }
+                            else { Image(systemName: "play.fill").font(.title2) }
+                        }
+                        .foregroundStyle(.white).frame(width: 56, height: 56)
+                        .background(palette.tint, in: Circle())
+                    }.accessibilityLabel(T("Відтворити"))
                 }
+                .buttonStyle(.plain)
                 .disabled(starting || (songs.isEmpty && header.playlistId == nil && header.radioPlaylistId == nil))
-            }
+            }.padding(.horizontal, PD.margin)
+
             if let description = header.description, !description.isEmpty {
-                DisclosureGroup(T("Про виконавця"), isExpanded: $expanded) {
-                    Text(description).font(.body).foregroundStyle(.secondary).padding(.vertical, 8)
+                Button { withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { expanded.toggle() } } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(T("Про виконавця")).font(.headline)
+                        Text(description).font(.subheadline).foregroundStyle(.secondary)
+                            .lineLimit(expanded ? nil : 3).multilineTextAlignment(.leading)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(16)
+                    .phoneGlass(radius: PD.cardRadius)
                 }
+                .buttonStyle(.plain).padding(.horizontal, PD.margin)
+                .accessibilityAddTraits(expanded ? .isSelected : [])
             }
-        }.padding(.horizontal)
+        }
     }
 
     private enum ArtistShelfKind: CaseIterable {
