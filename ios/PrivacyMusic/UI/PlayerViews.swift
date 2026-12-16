@@ -46,7 +46,7 @@ struct MiniPlayer: View {
 
     private var phoneContent: some View {
         content
-            .padding(.leading, accessory ? 6 : 10).padding(.trailing, accessory ? 4 : 6).padding(.vertical, accessory ? 0 : (compact ? 2 : 4))
+            .padding(.leading, accessory ? 12 : 10).padding(.trailing, accessory ? 8 : 6).padding(.vertical, accessory ? 0 : (compact ? 2 : 4))
             .buttonStyle(.plain)
             .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
                 let delta = drag.translation
@@ -64,7 +64,7 @@ struct MiniPlayer: View {
         HStack(spacing: phone ? 1 : 8) {
             Button(action: open) {
                 HStack(spacing: inline ? 6 : 10) {
-                    CoverView(track: player.current, size: compact ? 32 : 40)
+                    CoverView(track: player.current, size: accessory || compact ? 32 : 40)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(player.current?.displayTitle ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
                         if !inline {
@@ -77,7 +77,7 @@ struct MiniPlayer: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if phone && palette.dense && !inline {
+            if phone && palette.dense && !inline && !accessory {
                 Button { player.previous() } label: {
                     Image(systemName: "backward.end.fill").font(.system(size: 19)).frame(width: 44, height: 44)
                 }.accessibilityLabel(T("Попередня"))
