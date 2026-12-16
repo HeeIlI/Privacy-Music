@@ -71,6 +71,7 @@ final class MusicLibrary: ObservableObject {
     private let musicFile: URL
     private let vault: StatsVault
     private(set) var activePlay: Int?
+    private var statsFlush: Task<Void, Never>?
     private var initialized = false
     private var canSaveLibrary = true
 
@@ -250,7 +251,26 @@ final class MusicLibrary: ObservableObject {
     func updatePlay(_ token: Int, ms: Int64, final: Bool) {
         guard !PhonePolicy.offline, statsOn, !statsUnavailable, token == activePlay, let last = plays.indices.last, ms >= plays[last].ms else { return }
         if plays[last].ms != ms { plays[last].ms = ms }
-        if final { persistPrivateData() }
+        if final { scheduleStatsSave() }
+    }
+
+    /// A track change must not wait for an encrypted write of the whole play log: one write after 15 quiet seconds.
+    private func scheduleStatsSave() {
+        statsFlush?.cancel()
+        statsFlush = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: 15_000_000_000) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.statsFlush = nil
+            _ = self.persistPrivateData()
+        }
+    }
+
+    /// Leaving the screen or the profile: write a pending change now.
+    func flushStats() {
+        guard let pending = statsFlush else { return }
+        pending.cancel()
+        statsFlush = nil
+        _ = persistPrivateData()
     }
 
     /// Recently played songs, newest first, each once.
@@ -309,6 +329,7 @@ final class MusicLibrary: ObservableObject {
 
     @discardableResult
     private func persistPrivateData(clearing: Bool = false, queries: [String]? = nil) -> Bool {
+        statsFlush?.cancel(); statsFlush = nil
         guard !statsUnavailable else { return false }
         do {
             try vault.save(.init(plays: clearing ? [] : plays, songs: clearing ? [:] : songs, searches: queries ?? searches))

@@ -1154,6 +1154,7 @@ final class PlayerController: ObservableObject {
         Equalizer.shared.bind(nil, song: nil)
         pause()
         finishListening()
+        MusicLibrary.shared.flushStats()
         radioRequest = UUID()
         clearPreloading()
         aheadTask?.cancel()
