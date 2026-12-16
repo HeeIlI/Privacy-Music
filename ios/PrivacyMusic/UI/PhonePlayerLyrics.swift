@@ -133,6 +133,8 @@ struct PhonePlayerLyrics: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("phone.lyrics.progressive") private var progressive = false
     @AppStorage("phone.lyrics.estimate") private var estimate = false
+    @State private var showOffset = false
+    private var palette = PhonePalette()
     @State private var lyrics: PhoneLyrics?
     @State private var importing = false
     @State private var selectedFile: URL?
@@ -152,7 +154,6 @@ struct PhonePlayerLyrics: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            controls
             if let lyrics {
                 lines(lyrics).id(imported)
             } else if loading {
@@ -169,6 +170,8 @@ struct PhonePlayerLyrics: View {
                 }
             }
         }
+        .overlay(alignment: .topTrailing) { controls }
+        .overlay(alignment: .bottom) { if showOffset && timed { offsetStrip } }
         .fileImporter(isPresented: $importing, allowedContentTypes: [
             UTType(filenameExtension: "lrc") ?? .data, .plainText
         ]) { result in
@@ -241,28 +244,45 @@ struct PhonePlayerLyrics: View {
     }
 
     private var controls: some View {
-        HStack(spacing: 0) {
-            Menu {
-                if lyrics?.estimated == true {
-                    Toggle(phoneText("Приблизне підсвічування", "Estimated highlighting"), isOn: $estimate)
+        Menu {
+            if lyrics?.estimated == true {
+                Toggle(phoneText("Приблизне підсвічування", "Estimated highlighting"), isOn: $estimate)
+            }
+            Picker(T("Точність підсвічування тексту"), selection: $progressive) {
+                Text(T("Рядками")).tag(false)
+                Text(T("Поступово")).tag(true)
+            }.disabled(!timed)
+            if timed {
+                Button { withAnimation(.smooth(duration: 0.25)) { showOffset = true } } label: {
+                    Label(T("Зсув тексту"), systemImage: "timer")
                 }
-                Picker(T("Точність підсвічування тексту"), selection: $progressive) {
-                    Text(T("Рядками")).tag(false)
-                    Text(T("Поступово")).tag(true)
-                }.disabled(!timed)
-                if imported {
-                    Button(phoneText("Видалити LRC", "Remove LRC"), role: .destructive) { confirmRemove = true }
-                }
-            } label: {
-                Image(systemName: "textformat").frame(width: 44, height: 44)
-            }.accessibilityLabel(T("Точність підсвічування тексту"))
+            }
             Button { importing = true } label: {
-                Label("LRC", systemImage: "square.and.arrow.down").font(.subheadline)
-                    .frame(minWidth: 44, minHeight: 44)
-            }.accessibilityLabel(phoneText("Імпортувати LRC", "Import LRC"))
-            Spacer(minLength: 0)
-            if timed { offsetControls }
-        }.padding(.horizontal, 6).phoneGlass(radius: 22)
+                Label(phoneText("Імпортувати LRC", "Import LRC"), systemImage: "square.and.arrow.down")
+            }
+            if imported {
+                Button(phoneText("Видалити LRC", "Remove LRC"), role: .destructive) { confirmRemove = true }
+            }
+        } label: {
+            Image(systemName: "textformat.size").font(.headline).frame(width: 44, height: 44)
+                .overlay(alignment: .topTrailing) {
+                    if tenths != 0 { Circle().fill(palette.tint).frame(width: 8, height: 8).padding(6) }
+                }
+                .phoneGlass(radius: 22, interactive: true)
+        }
+        .accessibilityLabel(T("Точність підсвічування тексту"))
+        .padding(.trailing, 12).padding(.top, 4)
+    }
+
+    private var offsetStrip: some View {
+        HStack(spacing: 0) {
+            offsetControls
+            Button { withAnimation(.smooth(duration: 0.25)) { showOffset = false } } label: {
+                Image(systemName: "xmark").font(.footnote.bold()).frame(width: 44, height: 44)
+            }.accessibilityLabel(T("Закрити"))
+        }
+        .padding(.horizontal, 6).phoneGlass(radius: 22).padding(.bottom, 8)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
     private var offsetControls: some View {
@@ -327,6 +347,7 @@ struct PhonePlayerLyrics: View {
                 }.padding(.vertical, 24)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .contentMargins(.top, 52, for: .scrollContent)
             .background(LyricClock(clock: clock, song: song, offset: offset, duration: player.duration,
                                    enabled: timed, playing: player.isPlaying && !player.isBuffering, active: $active))
             .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.08),
