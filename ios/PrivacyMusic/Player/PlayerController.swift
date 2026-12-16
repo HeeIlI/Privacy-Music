@@ -817,7 +817,7 @@ final class PlayerController: ObservableObject {
 
     private func planTransition(_ item: AVPlayerItem) {
         let maximum = UserDefaults.standard.double(forKey: "phone.transition")
-        guard maximum >= 0.5, !PhonePolicy.energySaving, !externalRoute, isPlaying, repeatMode != .one,
+        guard maximum >= 0.5, PhonePolicy.canMix, !externalRoute, isPlaying, repeatMode != .one,
               index + 1 < queue.count, let current, !current.isBundled,
               let url = (item.asset as? AVURLAsset)?.url, url.isFileURL else { return }
         let next = queue[index + 1]
@@ -835,7 +835,7 @@ final class PlayerController: ObservableObject {
             let point = NSValue(time: CMTime(seconds: length - seconds, preferredTimescale: 600))
             self.transitionPoint = self.player.addBoundaryTimeObserver(forTimes: [point], queue: .main) { [weak self] in
                 Task { @MainActor in
-                    guard let self, self.isPlaying, !self.externalRoute, !PhonePolicy.energySaving,
+                    guard let self, self.isPlaying, !self.externalRoute, PhonePolicy.canMix,
                           self.player.currentItem === item, self.repeatMode != .one, self.pendingSeek == nil,
                           self.index + 1 < self.queue.count, self.queue[self.index + 1] == next,
                           UserDefaults.standard.double(forKey: "phone.transition") >= seconds,
@@ -870,7 +870,7 @@ final class PlayerController: ObservableObject {
     }
 
     private func checkTail(_ item: AVPlayerItem, track: Track) {
-        guard !PhonePolicy.energySaving, UIDevice.current.userInterfaceIdiom == .phone, hasNext, repeatMode != .one,
+        guard PhonePolicy.canMix, UIDevice.current.userInterfaceIdiom == .phone, hasNext, repeatMode != .one,
               UserDefaults.standard.object(forKey: "phone.trimTail") as? Bool != false,
               let url = (item.asset as? AVURLAsset)?.url, url.isFileURL, !track.isBundled else { return }
         let next = queue[index + 1 < queue.count ? index + 1 : 0]
