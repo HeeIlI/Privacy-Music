@@ -9,6 +9,7 @@ struct ProfilesView: View {
     @State private var month: StatsView.Calc?
     @State private var week: StatsView.Calc?
     @State private var shareCard: Image?
+    @State private var ringShown = false
     @EnvironmentObject private var downloads: Downloads
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var palette = PhonePalette()
@@ -53,10 +54,21 @@ struct ProfilesView: View {
         let portrait = avatar(store.active, size: 108)
         return VStack(spacing: 12) {
             PhotosPicker(selection: $photo, matching: .images) {
-                portrait
-                    .overlay(alignment: .bottomTrailing) {
-                        Image(systemName: "camera.fill").padding(9).background(.regularMaterial, in: Circle())
-                    }
+                let days = week?.weekdays.filter { $0 > 0 }.count ?? 0
+                ZStack {
+                    Circle().stroke(palette.tint.opacity(0.15), lineWidth: 6)
+                    Circle().trim(from: 0, to: ringShown ? CGFloat(days) / 7 : 0)
+                        .stroke(AngularGradient(colors: [.orange, .pink, .purple, .orange], center: .center),
+                                style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .animation(reduceMotion ? nil : .spring(response: 0.9, dampingFraction: 0.85), value: ringShown)
+                    portrait
+                        .overlay(alignment: .bottomTrailing) {
+                            Image(systemName: "camera.fill").padding(9).background(.regularMaterial, in: Circle())
+                        }
+                }
+                .frame(width: 126, height: 126)
+                .onAppear { ringShown = true }
             }.buttonStyle(.borderless).accessibilityLabel(T("Фото профілю"))
             Button { editing = store.active; name = store.currentName; naming = true } label: {
                 HStack(spacing: 6) {
@@ -135,6 +147,8 @@ struct ProfilesView: View {
                 }.buttonStyle(.borderless).font(.footnote)
             }
         }
+        .padding(.vertical, 20).padding(.horizontal, 4)
+        .background { ProfileHeroBackground(tint: palette.tint) }
         .frame(maxWidth: .infinity)
         .task(id: music.plays.count) {
             month = StatsView.calc(plays: music.plays, songs: music.songs, days: 30)
@@ -310,5 +324,29 @@ struct ProfileShareCard: View {
         .foregroundStyle(.white).multilineTextAlignment(.center).lineLimit(2)
         .padding(28).frame(width: 360)
         .background(LinearGradient(colors: [.orange, .pink, .purple], startPoint: .topLeading, endPoint: .bottomTrailing))
+    }
+}
+
+/// The profile header's backdrop: a still mesh of the theme colour (iOS 18), a gradient before that. Never animated.
+private struct ProfileHeroBackground: View {
+    let tint: Color
+    var body: some View {
+        Group {
+            if #available(iOS 18.0, *) {
+                MeshGradient(width: 3, height: 3, points: [
+                    [0, 0], [0.5, 0], [1, 0],
+                    [0, 0.5], [0.55, 0.45], [1, 0.5],
+                    [0, 1], [0.5, 1], [1, 1]
+                ], colors: [
+                    tint.opacity(0.55), .pink.opacity(0.35), .purple.opacity(0.4),
+                    .orange.opacity(0.3), tint.opacity(0.25), .indigo.opacity(0.3),
+                    .clear, .clear, .clear
+                ])
+            } else {
+                LinearGradient(colors: [tint.opacity(0.5), .pink.opacity(0.3), .clear], startPoint: .top, endPoint: .bottom)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .accessibilityHidden(true)
     }
 }
