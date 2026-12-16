@@ -17,6 +17,7 @@ struct DevicesView: View {
             if link.enabled {
                 statusSection
                 if let peer = link.peers.first {
+                    Section { LinkHero(peer: peer) }.phoneRows()
                     Section(T("Комп'ютер")) {
                         LabeledContent(peer.name, value: peer.host)
                         if link.status == .connected {
@@ -26,7 +27,6 @@ struct DevicesView: View {
                             if link.remotePlaying {
                                 Button { link.listenHere() } label: { Label(T("Слухати тут"), systemImage: "iphone") }
                             }
-                            if let s = link.remoteSong { Text(T("Грає: {0}", s.title)).font(.footnote).foregroundStyle(.secondary) }
                         } else {
                             Button(T("З'єднатися")) { link.connect() }
                         }
@@ -119,5 +119,56 @@ private struct DirectionRow: View {
         case "off": return T("Не синхронізується")
         default: return T("В обидва боки")
         }
+    }
+}
+
+/// The link at a glance: iPhone ⟷ computer, its state, the last exchange, what is shared and what plays there.
+private struct LinkHero: View {
+    @EnvironmentObject private var link: Link
+    @EnvironmentObject private var music: MusicLibrary
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let peer: Link.Peer
+
+    private var color: Color {
+        switch link.status {
+        case .connected: return .green
+        case .connecting, .pairing: return .orange
+        default: return .secondary
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 14) {
+                Image(systemName: "iphone").font(.system(size: 34))
+                Capsule().fill(color.gradient).frame(height: 4)
+                    .overlay { if link.status == .connecting { ProgressView().controlSize(.small) } }
+                Image(systemName: "laptopcomputer").font(.system(size: 34))
+                    .symbolEffect(.pulse, isActive: link.remotePlaying && !reduceMotion)
+            }
+            .accessibilityHidden(true)
+            Text(peer.name).font(.headline)
+            if let d = link.lastSync {
+                Text(T("Останній обмін: {0}", d.formatted(date: .omitted, time: .shortened)))
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            if link.syncOn {
+                HStack(spacing: 16) {
+                    Label("\(music.liked.count)", systemImage: "heart.fill")
+                    Label("\(music.playlists.count)", systemImage: "music.note.list")
+                    Label("\(Equalizer.shared.state.presets.count)", systemImage: "slider.vertical.3")
+                }
+                .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                .accessibilityElement(children: .combine)
+            }
+            if let song = link.remoteSong {
+                HStack(spacing: 10) {
+                    CoverView(track: song.track, size: 44).clipShape(RoundedRectangle(cornerRadius: 8))
+                    Text(T("Грає: {0}", song.title)).font(.footnote).lineLimit(1)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, 8)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: link.status)
     }
 }
