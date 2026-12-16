@@ -239,7 +239,7 @@ struct PhonePlayer: View {
                     }.pickerStyle(.segmented)
                 }
                 if panel == .related { PhonePlayerRelated(track: track).id(track.id) }
-                else { PhonePlayerQueue { show(.related) } }
+                else { PhonePlayerQueue() }
             }
         case .lyrics: PhonePlayerLyrics(clock: player.clock, tenths: $lyricOffset, track: track).id(track.id)
         case .about: PhonePlayerInfo(track: track, open: { sheet = .credit($0) }).id(track.id)
