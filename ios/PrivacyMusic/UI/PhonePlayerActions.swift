@@ -124,44 +124,50 @@ struct PhonePlayerActions: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 0) {
-                    shortcuts.padding(.bottom, 14)
-                    Divider()
-                    if let showInfo {
-                        action(T("Про пісню"), "info.circle") { showInfo() }
+                VStack(spacing: 14) {
+                    shortcuts
+                    actionCard {
+                        if let showInfo { action(T("Про пісню"), "info.circle") { showInfo() } }
+                        if let song {
+                            action(T("Почати радіо"), "dot.radiowaves.left.and.right") { player.playRadio(song) }
+                        }
+                        action(T("Додати в чергу"), "text.append") { player.enqueue(track) }
                     }
-                    if let song {
-                        action(T("Почати радіо"), "dot.radiowaves.left.and.right") { player.playRadio(song) }
-                    }
-                    action(T("Додати в чергу"), "text.append") { player.enqueue(track) }
-                    if let song { songActions(song) }
-                    if let album = PlayerCredit(.album, track: track) {
-                        Button { credit = album } label: {
-                            PhoneActionRow(title: T("Перейти до альбому"), symbol: "opticaldisc")
+                    if let song { actionCard { songActions(song) } }
+                    let album = PlayerCredit(.album, track: track)
+                    let artist = PlayerCredit(.artist, track: track)
+                    if album != nil || artist != nil {
+                        actionCard {
+                            if let album {
+                                Button { credit = album } label: {
+                                    PhoneActionRow(title: T("Перейти до альбому"), symbol: "opticaldisc")
+                                }
+                            }
+                            if let artist {
+                                Button { credit = artist } label: {
+                                    PhoneActionRow(title: T("До виконавця: {0}", track.displayArtist), symbol: "person.fill")
+                                }
+                            }
                         }
                     }
-                    if let artist = PlayerCredit(.artist, track: track) {
-                        Button { credit = artist } label: {
-                            PhoneActionRow(title: T("До виконавця: {0}", track.displayArtist), symbol: "person.fill")
+                    actionCard {
+                        Button { player.toggleShuffle() } label: {
+                            PhoneActionRow(title: T("Перемішати"), symbol: player.shuffled ? "shuffle.circle.fill" : "shuffle")
+                        }.disabled(player.queue.count < 2)
+                        PhoneSleepMenu(asRow: true)
+                        Button { equalizer = true } label: {
+                            PhoneActionRow(title: T("Еквалайзер"), symbol: "slider.horizontal.3")
                         }
+                        NavigationLink { DevicesView().phoneSurface() } label: {
+                            PhoneActionRow(title: T("Пристрої поруч"), symbol: "laptopcomputer.and.iphone")
+                        }
+                        HStack(spacing: 8) {
+                            PhoneAudioRoutePicker().frame(width: 44, height: 44)
+                                .accessibilityLabel(T("Пристрій виводу звуку"))
+                            Text("AirPlay")
+                            Spacer()
+                        }.frame(minHeight: 48)
                     }
-                    Divider()
-                    Button { player.toggleShuffle() } label: {
-                        PhoneActionRow(title: T("Перемішати"), symbol: player.shuffled ? "shuffle.circle.fill" : "shuffle")
-                    }.disabled(player.queue.count < 2)
-                    PhoneSleepMenu(asRow: true)
-                    Button { equalizer = true } label: {
-                        PhoneActionRow(title: T("Еквалайзер"), symbol: "slider.horizontal.3")
-                    }
-                    NavigationLink { DevicesView().phoneSurface() } label: {
-                        PhoneActionRow(title: T("Пристрої поруч"), symbol: "laptopcomputer.and.iphone")
-                    }
-                    HStack(spacing: 8) {
-                        PhoneAudioRoutePicker().frame(width: 44, height: 44)
-                            .accessibilityLabel(T("Пристрій виводу звуку"))
-                        Text("AirPlay")
-                        Spacer()
-                    }.frame(minHeight: 48)
                 }
                 .padding(.horizontal, 20).padding(.top, 4)
                 .buttonStyle(.plain)
@@ -219,7 +225,11 @@ struct PhonePlayerActions: View {
             Text(title).font(.caption).lineLimit(2).minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, minHeight: 72)
-        .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+        .phoneGlass(radius: 16, interactive: true)
+    }
+
+    private func actionCard<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(spacing: 0) { content() }.padding(.horizontal, 6).phoneGlass(radius: PD.cardRadius)
     }
 
     private func action(_ title: String, _ symbol: String, perform: @escaping () -> Void) -> some View {
