@@ -679,8 +679,19 @@ final class PlayerController: ObservableObject {
     }
 
     func preheat(_ songs: [Song]) {
-        guard !resolving, !isPlaying else { return }
-        guard let song = songs.first(where: { !$0.isVideo }) else { clearPreloading(); return }
+        guard let song = songs.first(where: { !$0.isVideo }) else {
+            if !isPlaying && !resolving { clearPreloading() }
+            return
+        }
+        if isPlaying || resolving {
+            // Music is on: keep the next song's buffer and only learn this song's address (a few KB, cached 5 h).
+            guard dependencies == nil, let id = song.track.videoId, OfflineAudio.file(id) == nil else { return }
+            Task(priority: .utility) {
+                guard await StreamResolver.shared.preparationAllowed() else { return }
+                _ = try? await StreamResolver.shared.stream(for: id)
+            }
+            return
+        }
         schedulePreparation(song.track, delay: 0.22, queued: false)
     }
 
