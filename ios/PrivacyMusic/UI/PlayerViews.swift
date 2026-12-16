@@ -1,4 +1,5 @@
 import AVKit
+import MediaPlayer
 import SwiftUI
 
 @available(iOS 26.0, *)
@@ -111,14 +112,15 @@ struct BufferingRing: View {
 struct PlayPauseButton: View {
     @EnvironmentObject private var player: PlayerController
     let size: CGFloat
+    var ring = true
 
     var body: some View {
         Button { player.togglePlayPause() } label: {
             ZStack {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: size))
-                    .opacity(player.isBuffering ? 0.4 : 1)
-                if player.isBuffering {
+                    .opacity(player.isBuffering && ring ? 0.4 : 1)
+                if player.isBuffering && ring {
                     BufferingRing(lineWidth: max(2, size / 11))
                         .frame(width: size * 1.75, height: size * 1.75)
                         .accessibilityHidden(true)
@@ -305,5 +307,38 @@ private struct MiniClock: View {
             Capsule().fill(.primary)
                 .frame(width: proxy.size.width * CGFloat(min(1, max(0, clock.position / max(1, duration)))))
         }.frame(height: 2).accessibilityHidden(true)
+    }
+}
+
+/// The system volume, as in Apple Music. MPVolumeView keeps the slider and the hardware buttons in step.
+struct PhoneVolumeSlider: UIViewRepresentable {
+    func makeUIView(context: Context) -> MPVolumeView {
+        let view = MPVolumeView(frame: .zero)
+        view.showsRouteButton = false // AirPlay lives in the devices sheet; deprecated but still hides the button
+        view.setVolumeThumbImage(Self.thumb, for: .normal)
+        for case let slider as UISlider in view.subviews {
+            slider.minimumTrackTintColor = .label
+            slider.maximumTrackTintColor = UIColor.label.withAlphaComponent(0.22)
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: MPVolumeView, context: Context) {}
+
+    private static let thumb: UIImage = UIGraphicsImageRenderer(size: CGSize(width: 14, height: 14)).image { _ in
+        UIColor.white.setFill()
+        UIBezierPath(ovalIn: CGRect(x: 0, y: 0, width: 14, height: 14)).fill()
+    }
+}
+
+struct PhoneVolumeRow: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "speaker.fill").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+            PhoneVolumeSlider().frame(height: 34)
+            Image(systemName: "speaker.wave.3.fill").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(T("Гучність"))
     }
 }

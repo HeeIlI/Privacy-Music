@@ -47,16 +47,21 @@ struct PhonePlayer: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .padding(.horizontal, 16)
                 } else {
-                    artwork
+                    artwork(side: coverSide(proxy.size)).padding(.top, 8)
+                    Spacer(minLength: 12)
+                    if let track = player.current { title(track).padding(.horizontal, PD.margin + 4) }
                 }
                 PhonePlayerTimeline(clock: player.clock)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, PD.margin + 8)
+                    .padding(.horizontal, PD.margin + 4)
                     .id(player.current?.id)
-                transport
-                    .padding(.horizontal, PD.margin + 8)
-                    .padding(.vertical, panel == nil && !dense && proxy.size.height > 660 ? 18 : 4)
-                tabs.padding(.horizontal, 12).padding(.bottom, 4)
+                transport.padding(.horizontal, PD.margin + 4)
+                if panel == nil && showsVolume(proxy.size) {
+                    Spacer(minLength: 8)
+                    PhoneVolumeRow().padding(.horizontal, PD.margin + 4)
+                }
+                Spacer(minLength: panel == nil ? 8 : 4).frame(maxHeight: panel == nil ? 28 : 8)
+                tabs.padding(.horizontal, 12).padding(.bottom, 6)
             }
             .buttonStyle(.plain)
             .background { backdrop }
@@ -136,26 +141,34 @@ struct PhonePlayer: View {
         .ignoresSafeArea().allowsHitTesting(false)
     }
 
+    /// Volume only where it fits without squeezing the artwork.
+    private func showsVolume(_ size: CGSize) -> Bool { size.height > 700 && !textSize.isAccessibilitySize && !dense }
+
+    /// The artwork takes what the controls leave: full width on tall phones, smaller on SE and with large text.
+    private func coverSide(_ size: CGSize) -> CGFloat {
+        let controls: CGFloat = textSize.isAccessibilitySize ? 380 : 290
+        let reserved = 56 + controls + (showsVolume(size) ? 52 : 0)
+        return max(120, min(size.width - 2 * (PD.margin + 4), size.height - reserved))
+    }
+
     @ViewBuilder private var header: some View {
         if let track = player.current, panel != nil {
-            HStack {
+            HStack(spacing: 4) {
                 PhonePlayerHeading(track: track, showCover: { show(nil) }, open: { sheet = .credit($0) })
-                Button { dismiss() } label: { icon("chevron.down") }
-                    .accessibilityLabel(T("Закрити"))
-            }.padding(.horizontal, 16).padding(.vertical, 6)
-        } else {
-            HStack(spacing: 0) {
-                Button { dismiss() } label: { icon("chevron.down") }.accessibilityLabel(T("Закрити"))
-                VStack(spacing: 1) {
-                    Text(T("Зараз грає")).font(.caption2.weight(.semibold)).textCase(.uppercase)
-                        .tracking(0.6).foregroundStyle(.secondary)
-                    if let track = player.current {
-                        Text(remote ? (track.album ?? track.displayArtist) : T("На пристрої"))
-                            .font(.footnote.weight(.semibold)).lineLimit(1)
-                    }
-                }.frame(maxWidth: .infinity)
+                if let song = MusicLibrary.song(from: track) {
+                    PhonePlayerRating(song: song, negative: false).frame(width: 44, height: 44)
+                }
                 more
-            }.padding(.horizontal, 8).padding(.top, 6)
+            }.padding(.leading, 16).padding(.trailing, 8).padding(.top, 10).padding(.bottom, 6)
+        } else {
+            ZStack {
+                Capsule().fill(Color.secondary.opacity(0.5)).frame(width: 36, height: 5).accessibilityHidden(true)
+                HStack {
+                    Button { dismiss() } label: { icon("chevron.down") }.accessibilityLabel(T("Закрити"))
+                    Spacer()
+                    more
+                }
+            }.frame(height: 48).padding(.horizontal, 8)
         }
     }
 
@@ -170,53 +183,43 @@ struct PhonePlayer: View {
         }
     }
 
-    /// Give the title its intrinsic height and let only the artwork flex.
-    private var artwork: some View {
-        VStack(spacing: 12) {
-            GeometryReader { box in
-                let side = max(0, min(box.size.width, box.size.height))
-                Button {
-                    if let image = artworkImage, let track = player.current {
-                        preview = Preview(title: track.displayTitle, image: image)
-                    }
-                } label: {
-                    cover(side)
-                        .id(player.current?.id).transition(.opacity.combined(with: .scale(scale: 0.96)))
-                        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: player.current?.id)
-                        .scaleEffect(player.isPlaying || reduceMotion ? 1 : 0.86)
-                        .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.75), value: player.isPlaying)
-                        .offset(x: dragX)
-                        .shadow(color: .black.opacity(0.26), radius: 18, y: 12)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel(phoneText("Збільшити обкладинку", "Zoom artwork"))
-                .accessibilityHidden(artworkImage == nil)
-                .simultaneousGesture(DragGesture(minimumDistance: 24)
-                    .onChanged { drag in
-                        guard !reduceMotion, abs(drag.translation.width) > abs(drag.translation.height) else { return }
-                        dragX = drag.translation.width * 0.55
-                    }
-                    .onEnded { drag in
-                        let delta = drag.translation
-                        if abs(delta.width) > abs(delta.height), abs(delta.width) > 50 {
-                            if delta.width < 0 { player.next() } else { player.previous() }
-                        }
-                        withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.82)) { dragX = 0 }
-                    })
-                .position(x: box.size.width / 2, y: box.size.height / 2)
+    private func artwork(side: CGFloat) -> some View {
+        Button {
+            if let image = artworkImage, let track = player.current {
+                preview = Preview(title: track.displayTitle, image: image)
             }
-            if let track = player.current {
-                title(track).fixedSize(horizontal: false, vertical: true)
-            }
+        } label: {
+            cover(side)
+                .id(player.current?.id).transition(.opacity.combined(with: .scale(scale: 0.96)))
+                .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: player.current?.id)
+                .scaleEffect(player.isPlaying || reduceMotion ? 1 : 0.86)
+                .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.75), value: player.isPlaying)
+                .offset(x: dragX)
+                .shadow(color: .black.opacity(0.26), radius: 18, y: 12)
+                .contentShape(Rectangle())
         }
-        .padding(.horizontal, PD.margin + 8)
+        .accessibilityLabel(phoneText("Збільшити обкладинку", "Zoom artwork"))
+        .accessibilityHidden(artworkImage == nil)
+        .simultaneousGesture(DragGesture(minimumDistance: 24)
+            .onChanged { drag in
+                guard !reduceMotion, abs(drag.translation.width) > abs(drag.translation.height) else { return }
+                dragX = drag.translation.width * 0.55
+            }
+            .onEnded { drag in
+                let delta = drag.translation
+                if abs(delta.width) > abs(delta.height), abs(delta.width) > 50 {
+                    if delta.width < 0 { player.next() } else { player.previous() }
+                }
+                withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.82)) { dragX = 0 }
+            })
+        .frame(maxWidth: .infinity)
     }
 
     private func title(_ track: Track) -> some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(track.displayTitle).font(.title2.bold()).lineLimit(1)
-                PhonePlayerByline(track: track) { sheet = .credit($0) }
+                PhonePlayerByline(track: track, album: remote ? track.album : nil) { sheet = .credit($0) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let song = MusicLibrary.song(from: track) {
@@ -244,15 +247,21 @@ struct PhonePlayer: View {
     }
 
     private var transport: some View {
-        HStack(spacing: 0) {
+        let big = panel == nil
+        return HStack(spacing: 0) {
             shuffle.frame(maxWidth: .infinity)
-            Button { player.previous() } label: { icon("backward.fill", size: 30) }
+            Button { player.previous() } label: { icon("backward.fill", size: big ? 30 : 24) }
                 .accessibilityLabel(T("Попередня")).frame(maxWidth: .infinity)
-            PlayPauseButton(size: panel == nil ? 30 : 24)
+            PlayPauseButton(size: big ? 30 : 22, ring: false)
                 .foregroundStyle(palette.base).tint(palette.base)
                 .background(Color.primary, in: Circle())
+                .overlay {
+                    if player.isBuffering {
+                        BufferingRing(lineWidth: 2.5).foregroundStyle(palette.tint).padding(-6).accessibilityHidden(true)
+                    }
+                }
                 .frame(maxWidth: .infinity)
-            Button { player.next() } label: { icon("forward.fill", size: 30) }
+            Button { player.next() } label: { icon("forward.fill", size: big ? 30 : 24) }
                 .disabled(!player.hasNext).accessibilityLabel(T("Наступна")).frame(maxWidth: .infinity)
             repeatButton.frame(maxWidth: .infinity)
         }
@@ -330,15 +339,14 @@ struct PhonePlayer: View {
 
 private struct PhonePlayerByline: View {
     let track: Track
+    var album: String? = nil
     let open: (PlayerCredit) -> Void
 
     var body: some View {
         if let target = PlayerCredit(.artist, track: track) {
             Button { open(target) } label: {
-                HStack(spacing: 5) {
-                    Text(track.displayArtist).font(.subheadline.weight(.medium)).lineLimit(1)
-                    Image(systemName: "chevron.forward").font(.caption2.bold()).accessibilityHidden(true)
-                }
+                Text(album.map { track.displayArtist + " — " + $0 } ?? track.displayArtist)
+                    .font(.subheadline.weight(.medium)).lineLimit(1)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
@@ -347,7 +355,7 @@ private struct PhonePlayerByline: View {
             .accessibilityLabel(T("До виконавця: {0}", track.displayArtist))
             .accessibilityIdentifier("player.artist")
         } else {
-            Text(track.displayArtist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            Text(album.map { track.displayArtist + " — " + $0 } ?? track.displayArtist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
         }
     }
 }
