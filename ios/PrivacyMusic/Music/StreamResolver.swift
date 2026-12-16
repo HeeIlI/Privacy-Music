@@ -250,6 +250,11 @@ actor StreamResolver {
         guard let info = try? await playerInfo() else { return }
         loadPreprocessed(info.url)
         _ = try? makeContext()
+        // A new app build or a new player script has no saved solved form yet. Make it now (≈4 s of work once),
+        // not on the first tap. Any 16-character value works as the challenge; its answer is ignored.
+        guard preprocessed?.url != info.url, let code = try? await playerCode(info.url), !Task.isCancelled else { return }
+        _ = try? solve(playerURL: info.url, code: code, n: "PrivacyMusicWarm", sig: nil)
+        if preprocessed?.url == info.url { pendingCode = nil }
     }
 
     private func resolve(_ videoId: String, quality: String) async throws -> Resolved {
