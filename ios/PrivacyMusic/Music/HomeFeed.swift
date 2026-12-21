@@ -117,8 +117,11 @@ final class HomeFeed: ObservableObject {
         // The mixes are already in the order of the artists they were made from.
         let weights = TasteEngine.weights(TasteSignals(seeds: inputs.artists, seededAt: inputs.seededAt, plays: inputs.plays,
                                                        songs: inputs.songs, liked: inputs.liked, hidden: blocked), now: now)
-        let candidates = mixes.flatMap(\.songs) + mixes.flatMap(\.discoveries) + Array(inputs.songs.values)
-            + inputs.liked + inputs.pins
+        var candidates: [Song] = mixes.flatMap(\.songs)
+        candidates += mixes.flatMap(\.discoveries)
+        candidates += Array(inputs.songs.values)
+        candidates += inputs.liked
+        candidates += inputs.pins
         let cutoff = Int64(now.timeIntervalSince1970 * 1000) - 3 * 86_400_000
         let lately = Set(inputs.plays.filter { $0.at >= cutoff }.map(\.song))
         picks = TasteEngine.quickPicks(candidates, weights: weights, recent: lately,
