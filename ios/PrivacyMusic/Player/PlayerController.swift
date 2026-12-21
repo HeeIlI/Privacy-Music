@@ -37,6 +37,19 @@ final class PlayerController: ObservableObject {
         }
     }
     @Published var officialTrack: Track?
+    /// How late the sound is heard (headphones add to it). Read on route changes, not on every frame.
+    private(set) var outputLatency = 0.0
+    private func refreshLatency() {
+        let value = AVAudioSession.sharedInstance().outputLatency
+        outputLatency = value.isFinite && value > 0 ? min(value, 1) : 0
+    }
+    /// The player's own time, finer than the clock's ticks.
+    var preciseTime: Double {
+        guard !resolving, pendingSeek == nil, let time = player.currentItem?.currentTime().seconds, time.isFinite else {
+            return clock.position
+        }
+        return time
+    }
     private var transitionPoint: Any?
     private var fade: Task<Void, Never>?
     private var outgoing: AVPlayer?
@@ -210,6 +223,7 @@ final class PlayerController: ObservableObject {
         let center = NotificationCenter.default
         sessionObservers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
             guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt else { return }
+            Task { @MainActor in self?.refreshLatency() }
             guard AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else {
                 Task { @MainActor in self?.refreshClock(); self?.publishState() }
                 return
@@ -233,6 +247,7 @@ final class PlayerController: ObservableObject {
             do { try AVAudioSession.sharedInstance().setActive(true) }
             catch { report(track, T("Не вдалося відтворити")); return }
         }
+        if integrated { refreshLatency() }
         startup?.event("Play requested")
         started = true
         player.playImmediately(atRate: 1)

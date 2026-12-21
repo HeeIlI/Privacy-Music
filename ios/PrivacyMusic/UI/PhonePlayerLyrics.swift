@@ -315,7 +315,7 @@ struct PhonePlayerLyrics: View {
                             } label: {
                                 Group {
                                     if i == active && progressive {
-                                        ProgressiveLine(clock: clock, text: song.lines[i].text, offset: offset) {
+                                        ProgressiveLine(clock: clock, text: song.lines[i].text, offset: offset + player.outputLatency) {
                                             song.fraction(i, at: $0, duration: player.duration)
                                         }
                                     } else {
@@ -348,7 +348,7 @@ struct PhonePlayerLyrics: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .contentMargins(.top, 52, for: .scrollContent)
-            .background(LyricClock(clock: clock, song: song, offset: offset, duration: player.duration,
+            .background(LyricClock(clock: clock, player: player, song: song, offset: offset, duration: player.duration,
                                    enabled: timed, playing: player.isPlaying && !player.isBuffering, active: $active))
             .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.08),
                                          .init(color: .black, location: 0.9), .init(color: .clear, location: 1)],
@@ -385,6 +385,7 @@ struct PhonePlayerLyrics: View {
 /// a change of the active line, and switches exactly on time between the clock's ticks.
 private struct LyricClock: View {
     @ObservedObject var clock: PlaybackClock
+    let player: PlayerController
     let song: PhoneLyrics
     let offset: Double
     let duration: Double
@@ -392,7 +393,14 @@ private struct LyricClock: View {
     let playing: Bool
     @Binding var active: Int?
 
-    private var current: Int? { enabled ? song.active(at: clock.position - offset, duration: duration) : nil }
+    /// What is heard now, in the lyrics' time.
+    private var heard: Double { player.preciseTime - offset - player.outputLatency }
+
+    private var current: Int? {
+        // `clock.position` is read so that every tick of the clock recomputes this.
+        _ = clock.position
+        return enabled ? song.active(at: heard, duration: duration) : nil
+    }
 
     var body: some View {
         Color.clear.allowsHitTesting(false).accessibilityHidden(true)
@@ -401,7 +409,7 @@ private struct LyricClock: View {
                 guard enabled, playing else { return }
                 let next = (active ?? -1) + 1
                 guard song.lines.indices.contains(next) else { return }
-                let wait = song.time(next, duration: duration) - (clock.position - offset)
+                let wait = song.time(next, duration: duration) - heard
                 guard wait > 0, wait < 10 else { return }
                 do { try await Task.sleep(nanoseconds: UInt64(wait * 1e9)) } catch { return }
                 active = next
