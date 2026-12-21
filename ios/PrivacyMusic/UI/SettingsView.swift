@@ -144,6 +144,7 @@ struct PlaybackOptions: View {
     @EnvironmentObject private var player: PlayerController
     @AppStorage("phone.preheat") private var preheat = true
     @AppStorage("phone.quality") private var quality = "auto"
+    @AppStorage("phone.queueEnd") private var queueEnd = "similar"
     @AppStorage("phone.trimTail") private var trimTail = true
     @AppStorage("phone.transition") private var duration = 0.0
     @AppStorage("phone.eco") private var eco = false
@@ -172,6 +173,16 @@ struct PlaybackOptions: View {
                 Toggle("Енергозбереження", isOn: $eco)
                 Text("Коли iPhone починає нагріватися або економить заряд, застосунок автоматично вимикає підготовку пісень і спрощує ефекти.")
                     .font(.footnote).foregroundStyle(.secondary)
+            }.phoneRows()
+            Section {
+                Picker(T("Коли черга закінчилась"), selection: $queueEnd) {
+                    Text(T("Схожі пісні")).tag("similar")
+                    Text(T("Почати спочатку")).tag("restart")
+                    Text(T("Зупинитись")).tag("stop")
+                }
+                .onChange(of: queueEnd) { _, value in
+                    player.setQueueEnd(PlayerController.QueueEnd(rawValue: value) ?? .similar)
+                }
             }.phoneRows()
             Section {
                 Toggle(T("Скорочувати тишу в кінці файлів"), isOn: $trimTail)
