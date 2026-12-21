@@ -30,6 +30,7 @@ struct PhonePlayer: View {
     }
     @State private var preview: Preview?
     @State private var lyricOffset = 0
+    private var lyricKey: String? { player.current.map { $0.videoId ?? $0.id } }
     @State private var dragX: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var textSize
     var palette = PhonePalette()
@@ -81,8 +82,11 @@ struct PhonePlayer: View {
                   !Task.isCancelled else { return }
             artworkImage = image
         }
-        .onChange(of: player.current?.id) { _, _ in
-            lyricOffset = 0
+        .onChange(of: lyricOffset) { _, value in
+            if let key = lyricKey { LyricOffsets.save(value, for: key) }
+        }
+        .onChange(of: player.current?.id, initial: true) { _, _ in
+            lyricOffset = lyricKey.map { LyricOffsets.load($0) } ?? 0
             // The actions sheet was opened for the previous song.
             if case .actions? = sheet { sheet = nil }
         }

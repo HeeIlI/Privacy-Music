@@ -128,6 +128,30 @@ struct PhoneLyrics {
     }
 }
 
+/// The lyrics shift set for a song is remembered (at most 300 songs, the oldest are dropped).
+enum LyricOffsets {
+    private struct Entry: Codable { let id: String; let tenths: Int }
+    private static let key = "phone.lyricOffsets"
+    static let limit = 300
+
+    private static func all(_ defaults: UserDefaults) -> [Entry] {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([Entry].self, from: $0) } ?? []
+    }
+
+    static func load(_ id: String, defaults: UserDefaults = .standard) -> Int {
+        all(defaults).first { $0.id == id }?.tenths ?? 0
+    }
+
+    static func save(_ tenths: Int, for id: String, defaults: UserDefaults = .standard) {
+        var entries = all(defaults)
+        guard entries.first(where: { $0.id == id })?.tenths ?? 0 != tenths else { return }
+        entries.removeAll { $0.id == id }
+        if tenths != 0 { entries.append(Entry(id: id, tenths: tenths)) }
+        if entries.count > limit { entries.removeFirst(entries.count - limit) }
+        if let data = try? JSONEncoder().encode(entries) { defaults.set(data, forKey: key) }
+    }
+}
+
 struct PhonePlayerLyrics: View {
     @EnvironmentObject private var player: PlayerController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
