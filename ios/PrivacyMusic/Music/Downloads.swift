@@ -30,6 +30,8 @@ final class Downloads: ObservableObject {
     }
 
     private var pending: [Song] = []
+    /// Downloads that failed since launch: the automatic ones do not retry them in a loop.
+    private var failed = Set<String>()
     private var draining = false
     private var active: (id: String, task: Task<Void, Never>)?
     private var writable = true
@@ -93,6 +95,8 @@ final class Downloads: ObservableObject {
     func download(_ list: [Song]) {
         guard writable, !PhonePolicy.offline else { return }
         for s in list where Self.validID(s.id) && !isDownloaded(s.id) && progress[s.id] == nil && !s.isVideo {
+            failed.remove(s.id)
+            setExcluded(s.id, false)
             progress[s.id] = 0
             titles[s.id] = s.title
             pending.append(s)
@@ -176,6 +180,7 @@ final class Downloads: ObservableObject {
         } catch {
             try? FileManager.default.removeItem(at: Self.file(for: song.id).appendingPathExtension("part"))
             if !Task.isCancelled, !PhonePolicy.offline {
+                failed.insert(song.id)
                 lastError = T("Не вдалося завантажити «{0}»: {1}", song.title, error.localizedDescription)
             }
         }
@@ -193,10 +198,79 @@ final class Downloads: ObservableObject {
     func remove(_ id: String) {
         guard writable, Self.validID(id), isDownloaded(id) else { return }
         cancel(id)
+        // A song removed by hand must not come back just because its playlist is kept offline.
+        setExcluded(id, true)
         do {
             try persist(songs.filter { $0.id != id })
             try FileManager.default.removeItem(at: Self.file(for: id))
         } catch { lastError = error.localizedDescription }
+    }
+
+    // MARK: playlists kept offline
+
+    /// The id of "Liked songs" among the playlists kept offline.
+    nonisolated static let likedID = "liked"
+    static let autoLimit = 2000
+    static let minimumFree: Int64 = 500_000_000
+    static var wifiOnly: Bool { UserDefaults.standard.object(forKey: "phone.offlineWifiOnly") as? Bool ?? true }
+
+    private var offlineKey: String { "phone.offlinePlaylists." + PhoneProfile.currentID }
+    private var excludedKey: String { "phone.offlineExcluded" }
+    var offlinePlaylists: Set<String> { Set(UserDefaults.standard.stringArray(forKey: offlineKey) ?? []) }
+    private var excluded: Set<String> { Set(UserDefaults.standard.stringArray(forKey: excludedKey) ?? []) }
+
+    private func setExcluded(_ id: String, _ on: Bool) {
+        var ids = excluded
+        guard ids.contains(id) != on else { return }
+        if on { ids.insert(id) } else { ids.remove(id) }
+        UserDefaults.standard.set(ids.sorted(), forKey: excludedKey)
+    }
+
+    static func songs(of id: String, in music: MusicLibrary) -> [Song] {
+        let list = id == likedID ? music.liked : music.playlist(id)?.songs ?? []
+        return list.filter { validID($0.id) && !$0.isVideo }
+    }
+
+    /// What the playlists kept offline still miss: each song once, never more than the limit allows.
+    static func missing(_ lists: [[Song]], known: Set<String>, room: Int) -> [Song] {
+        var seen = known
+        var result: [Song] = []
+        for song in lists.joined() where result.count < room && seen.insert(song.id).inserted { result.append(song) }
+        return result
+    }
+
+    func setOffline(_ id: String, _ on: Bool, music: MusicLibrary) {
+        var ids = offlinePlaylists
+        if on { ids.insert(id) } else { ids.remove(id) }
+        objectWillChange.send()
+        UserDefaults.standard.set(ids.sorted(), forKey: offlineKey)
+        guard on else { return }
+        // Turning it on again also brings back songs removed by hand.
+        for song in Self.songs(of: id, in: music) {
+            setExcluded(song.id, false)
+            failed.remove(song.id)
+        }
+        syncOffline(music)
+    }
+
+    var allowedNetwork: Bool { !Self.wifiOnly || PhoneResources.shared.unmetered }
+
+    nonisolated static func freeBytes() -> Int64 {
+        let values = try? URL(fileURLWithPath: NSHomeDirectory())
+            .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        return values?.volumeAvailableCapacityForImportantUsage ?? 0
+    }
+
+    /// Downloads what the playlists kept offline miss. Called on launch, on library changes and on a new network.
+    func syncOffline(_ music: MusicLibrary) {
+        let ids = offlinePlaylists
+        guard !ids.isEmpty, writable, !PhonePolicy.offline, allowedNetwork else { return }
+        let known = Set(songs.map(\.id)).union(progress.keys).union(excluded).union(failed)
+        let batch = Self.missing(ids.sorted().map { Self.songs(of: $0, in: music) }, known: known,
+                                 room: max(0, Self.autoLimit - songs.count - progress.count))
+        guard !batch.isEmpty else { return }
+        guard Self.freeBytes() >= Self.minimumFree else { lastError = T("Мало вільного місця"); return }
+        download(batch)
     }
 
     var bytesUsed: Int64 {

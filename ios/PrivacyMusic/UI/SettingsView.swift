@@ -47,8 +47,8 @@ struct SettingsView: View {
                 NavigationLink { PlaybackOptions().phoneBack() } label: {
                     SettingsLabel("Звук і переходи", "waveform", .pink)
                 }
-                NavigationLink { CacheOptions().phoneBack() } label: {
-                    SettingsLabel("У дорогу й кеш", "suitcase.fill", .indigo)
+                NavigationLink { OfflineMusicView().phoneBack() } label: {
+                    SettingsLabel(T("Офлайн-музика"), "arrow.down.circle.fill", .green)
                 }
                 NavigationLink { DevicesView(backups: true).phoneSurface().phoneBack() } label: {
                     SettingsLabel(T("Синхронізація"), "arrow.triangle.2.circlepath", .teal)
@@ -254,128 +254,6 @@ struct PrivacyOptions: View {
     }
 }
 
-struct CacheOptions: View {
-    @EnvironmentObject private var player: PlayerController
-    @ObservedObject private var cache = TripCache.shared
-    @State private var count = 5
-    @State private var chosen: Set<String>?
-    @State private var bytes = 0
-    @State private var usage = (downloads: 0, trip: 0, cache: 0, free: 0)
-    @State private var clearing = false
-    @State private var done = false
-    @State private var confirm = false
-    @State private var error: String?
-    private static let directories = [Storage.imageCache, Storage.playerJSCache, TripCache.directory, AheadCache.directory]
-
-    private var upcoming: [Track] {
-        var seen = Set<String>()
-        let rest = player.queue.dropFirst(player.index).filter { track in
-            guard let id = track.videoId, PlaylistShare.isID(id) else { return false }
-            return seen.insert(id).inserted
-        }
-        return Array(rest.prefix(TripCache.maxSongs))
-    }
-
-    private var selected: [Track] {
-        if let chosen { return upcoming.filter { chosen.contains($0.id) } }
-        return Array(upcoming.prefix(count))
-    }
-
-    /// ≈128 kbit/s AAC; 3.5 min when YouTube did not give a length.
-    private func megabytes(_ tracks: [Track]) -> Int {
-        Int((tracks.reduce(0) { $0 + ($1.duration ?? 210) } * 16_000 / 1_000_000).rounded())
-    }
-
-    var body: some View {
-        Form {
-            Section {
-                Picker("Пісень із черги", selection: $count) {
-                    ForEach([5, 10, 20, TripCache.maxSongs], id: \.self) { Text("\($0)").tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .onChange(of: count) { _, _ in chosen = nil }
-                NavigationLink {
-                    TripPicker(songs: upcoming, chosen: Binding(get: { chosen ?? Set(upcoming.prefix(count).map(\.id)) },
-                                                                set: { chosen = $0 })).phoneBack()
-                } label: {
-                    LabeledContent(T("Вибрати"), value: T("Вибрано: {0}", selected.count))
-                }.disabled(upcoming.isEmpty)
-                if !selected.isEmpty {
-                    Text(T("{0} пісень • {1} МБ", selected.count, megabytes(selected))).font(.footnote).foregroundStyle(.secondary)
-                }
-                if cache.busy {
-                    Button("Зупинити", role: .cancel) { cache.cancel() }
-                } else {
-                    Button {
-                        cache.prepare(selected, count: selected.count)
-                        done = false
-                    } label: { Label("Підготувати в дорогу", systemImage: "suitcase.fill") }
-                        .disabled(PhonePolicy.offline || clearing || selected.isEmpty)
-                }
-                if !cache.message.isEmpty && !done { Text(cache.message).font(.footnote) }
-            } header: { Text("Пісень із черги") } footer: {
-                Text("Від поточної пісні, до 400 МБ. Використовує інтернет. iOS може звільнити цей кеш. Для тривалого зберігання виберіть «Завантажити».")
-            }.phoneRows()
-            Section {
-                StorageBar(downloads: usage.downloads, trip: usage.trip, cache: usage.cache, free: usage.free)
-                LabeledContent("Обкладинки й тимчасові файли", value: ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
-                Button(role: .destructive) { confirm = true } label: {
-                    HStack {
-                        Label(done ? T("Кеш очищено") : T("Очистити кеш"), systemImage: done ? "checkmark.circle.fill" : "trash")
-                            .contentTransition(.symbolEffect(.replace))
-                        if clearing { ProgressView() }
-                    }
-                }.disabled(cache.busy || clearing)
-                if let error { Text(error).font(.footnote) }
-            } footer: { Text("Завантаження, власні обкладинки, плейлисти й історія залишаться.") }.phoneRows()
-        }
-        .phoneSurface().navigationTitle("У дорогу й кеш").navigationBarTitleDisplayMode(.inline)
-        .task(id: cache.busy) { await refresh() }
-        .confirmationDialog("Очистити кеш?", isPresented: $confirm) {
-            Button(T("Очистити"), role: .destructive) { Task { await purge() } }
-        }
-    }
-
-    private func refresh() async {
-        let folders = Self.directories
-        let result = await Task.detached(priority: .utility) { () -> (Int, Int, Int, Int, Int) in
-            let all = folders.reduce(0) { $0 + TripCache.bytes($1) }
-            let trip = TripCache.bytes(TripCache.directory)
-            let downloads = TripCache.bytes(Storage.downloads)
-            let free = (try? URL(fileURLWithPath: NSHomeDirectory())
-                .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-                .volumeAvailableCapacityForImportantUsage).map { Int($0) } ?? 0
-            return (all, downloads, trip, all - trip, free)
-        }.value
-        bytes = result.0
-        usage = (downloads: result.1, trip: result.2, cache: result.3, free: result.4)
-    }
-
-    private func purge() async {
-        clearing = true
-        error = nil
-        done = false
-        player.clearPreloading()
-        AheadCache.shared.cancel()
-        await ImageCache.shared.clear()
-        await StreamResolver.shared.clear()
-        let folders = Self.directories
-        do {
-            try await Task.detached(priority: .utility) {
-                let fm = FileManager.default
-                for folder in folders where fm.fileExists(atPath: folder.path) {
-                    for file in try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) {
-                        try fm.removeItem(at: file)
-                    }
-                }
-            }.value
-            withAnimation(.easeOut(duration: 0.2)) { done = true }
-        } catch { self.error = error.userMessage }
-        await refresh()
-        clearing = false
-    }
-}
-
 /// The app language as a plain list with a checkmark, instead of a menu picker.
 struct LanguageList: View {
     @Binding var language: String
@@ -406,7 +284,7 @@ struct LanguageList: View {
 }
 
 /// Where the app's space goes, and what iPhone still has free.
-private struct StorageBar: View {
+struct StorageBar: View {
     let downloads: Int, trip: Int, cache: Int, free: Int
     var palette = PhonePalette()
 
