@@ -107,6 +107,33 @@ final class PlayerControllerTests: XCTestCase {
     // MARK: 1–4: latest request wins, pause and clearing
 
     /// A → B → C: only C may become the item, whatever order the answers arrive in.
+    private func catalogueSong(_ id: String) -> Song { Song(id: id, title: id) }
+
+    func testLongPlaylistGetsTheRestWithoutRestarting() throws {
+        let player = makePlayer()
+        let all = (0..<6).map { catalogueSong("s\($0)") }
+        let shown = Array(all.prefix(3))
+        player.playSongs(shown, startAt: 1)
+        player.continueQueue(with: all, after: shown)
+        XCTAssertEqual(player.queue.compactMap(\.videoId), all.map(\.id))
+        XCTAssertEqual(player.index, 1)
+        XCTAssertEqual(player.current?.videoId, "s1")
+    }
+
+    func testRestIsNotAppendedToAnotherQueue() throws {
+        let player = makePlayer()
+        let all = (0..<6).map { catalogueSong("s\($0)") }
+        player.playSongs([catalogueSong("other")], startAt: 0)
+        player.continueQueue(with: all, after: Array(all.prefix(3)))
+        XCTAssertEqual(player.queue.compactMap(\.videoId), ["other"])
+    }
+
+    func testThousandSongPlaylistIsQueuedWhole() throws {
+        let player = makePlayer()
+        player.playSongs((0..<1000).map { catalogueSong("t\($0)") }, startAt: 0)
+        XCTAssertEqual(player.queue.count, 1000)
+    }
+
     func testOnlyLatestOfThreeLoadsBecomesCurrent() async throws {
         let player = makePlayer()
         player.play([song("A"), song("B"), song("C")], startAt: 0)
