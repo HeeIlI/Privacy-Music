@@ -75,7 +75,22 @@ final class YouTubeMusicLiveTests: XCTestCase {
         request.setValue(client.version, forHTTPHeaderField: "X-YouTube-Client-Version")
         let answer = try await Net.json(request, for: .player)
         XCTAssertEqual(answer.o("playabilityStatus")?.s("status"), "OK")
-        XCTAssertNotNil(StreamResolver.audioFormat(answer, quality: "auto"), "AAC audio")
+        let format = try XCTUnwrap(StreamResolver.audioFormat(answer, quality: "auto"), "AAC audio")
+        // The address must really serve sound, not only be listed (what the app does after a TV sign-in request).
+        let wait = StreamResolver.adWait(answer)
+        let address = format.s("url")
+        let challenge = address.flatMap { URLComponents(string: $0)?.queryItems?.first { $0.name == "n" } } != nil
+        print("visionOS: direct url \(address != nil), cipher \(format.s("signatureCipher") != nil), n \(challenge), window \(wait) s")
+        guard let address, !challenge, let url = URL(string: address) else {
+            throw XCTSkip("visionOS address needs the player script; the resolver solves it the same way as for TV")
+        }
+        if wait > 0 { try await Task.sleep(nanoseconds: UInt64((wait + 0.2) * 1_000_000_000)) }
+        var media = URLRequest(url: url)
+        for (k, v) in StreamResolver.mediaHeaders(for: url) { media.setValue(v, forHTTPHeaderField: k) }
+        media.setValue("bytes=0-99999", forHTTPHeaderField: "Range")
+        let (data, response) = try await Net.response(media, for: .media)
+        XCTAssertEqual(response.statusCode, 206, "visionOS audio bytes")
+        XCTAssertEqual(data.count, 100_000, "visionOS audio bytes")
     }
 
     @MainActor

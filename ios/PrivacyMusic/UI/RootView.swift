@@ -156,7 +156,7 @@ private struct PlaybackFailureAlert: ViewModifier {
                 Text(note)
                     .font(.footnote.weight(.semibold))
                     .padding(.horizontal, 14).padding(.vertical, 8)
-                    .background(.ultraThinMaterial, in: Capsule())
+                    .phoneGlass(radius: 18)
                     .padding(.bottom, 84)
             }
         }
@@ -226,7 +226,7 @@ private struct LoginFailureBanner: View {
             Button(T("Пропустити")) { held = true; skip() }
         }
         .padding(12)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .phoneGlass(radius: 16)
         .task(id: id) {
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             guard !Task.isCancelled, !held, player.hasNext, player.loadGeneration == id else { return }
