@@ -74,7 +74,7 @@ actor StreamResolver {
     private func isBlocked(_ client: Client) -> Bool { (blocked[client.key] ?? .distantPast) > Date() }
     private func block(_ client: Client) { blocked[client.key] = Date().addingTimeInterval(30 * 60) }
     /// The order to ask in: clients that recently asked for a sign-in go last.
-    private func order() -> [Client] { Client.all.filter { !isBlocked($0) } + Client.all.filter(isBlocked) }
+    private func order() -> [Client] { Client.all.filter { !isBlocked($0) } + Client.all.filter { isBlocked($0) } }
 
     func preparationAllowed() -> Bool { Client.all.contains { !isBlocked($0) } && PhonePolicy.canResolveAhead }
 
