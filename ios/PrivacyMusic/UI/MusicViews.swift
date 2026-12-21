@@ -16,6 +16,7 @@ struct RemoteImage: View {
     var thumbnail = false
     @Environment(\.scenePhase) private var phase
     @AppStorage("phone.offline") private var offline = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var imageKey: String? { url.map { thumbnail ? $0 + "#square150" : $0 } }
     @State private var picture: (String, UIImage)?
 
@@ -23,13 +24,11 @@ struct RemoteImage: View {
         Rectangle().fill(.quaternary)
             .overlay {
                 if let image = picture?.0 == imageKey ? picture?.1 : CoverMemory.hit(imageKey) {
-                    Image(uiImage: image).resizable().scaledToFill()
-                } else {
-                    LinearGradient(colors: [.indigo.opacity(0.4), .pink.opacity(0.28), .purple.opacity(0.2)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing)
-                    Image(systemName: "music.note").foregroundStyle(.secondary)
+                    Image(uiImage: image).resizable().scaledToFill().transition(.opacity)
                 }
             }
+            // Only a cover that arrives later fades in; one already in memory is there in the first frame.
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: picture?.0)
         .contentShape(Rectangle())
         .clipShape(round ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 8, style: .continuous)))
         .task(id: phase == .background ? nil : imageKey.map { $0 + (offline ? "#disk" : "") }) {
@@ -186,6 +185,14 @@ struct ShelfView: View {
     private var phone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
     let shelf: Shelf
 
+    /// Decodes the next four covers of a carousel before they scroll into view.
+    private func warm(after item: Item) {
+        guard !PhonePolicy.energySaving, let i = shelf.items.firstIndex(where: { $0.id == item.id }) else { return }
+        let urls = shelf.items.dropFirst(i + 1).prefix(4).map { YTParser.resize($0.thumbnail, 400) }
+        guard !urls.isEmpty else { return }
+        Task { await CoverWarmup.warm(urls) }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let title = shelf.title { Text(title).font(.title3.bold()).padding(.horizontal) }
@@ -197,6 +204,7 @@ struct ShelfView: View {
                             ItemLink(item: item, queue: songs) {
                                 ItemCard(item: item, width: phone ? (palette.dense ? 132 : 166) : 150)
                             }
+                            .onAppear { warm(after: item) }
                         }
                     }
                     .padding(.horizontal)
