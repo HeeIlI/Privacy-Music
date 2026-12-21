@@ -248,15 +248,18 @@ struct PhonePlayerLyrics: View {
                 lyrics = saved
                 imported = true
             } else if !Task.isCancelled, !PhonePolicy.offline, let id = track.videoId {
-                var result: PhoneLyrics?
-                if LRCLib.enabled {
+                // Synced YouTube (same recording) → synced LRCLIB → plain YouTube → plain LRCLIB.
+                var youtube: PhoneLyrics?
+                var youtubeError: Error?
+                do { youtube = try await PhoneLyrics.load(id) } catch { youtubeError = error }
+                var result = youtube
+                if youtube?.estimated != false, LRCLib.enabled, !Task.isCancelled {
                     let length = player.duration > 0 ? player.duration : track.duration
-                    result = await LRCLib.shared.lyrics(id: id, title: track.title, artist: track.displayArtist,
-                                                        album: track.album, duration: length)
+                    let found = await LRCLib.shared.lyrics(id: id, title: track.title, artist: track.displayArtist,
+                                                           album: track.album, duration: length)
+                    if let found, !found.estimated || youtube == nil { result = found }
                 }
-                if result == nil {
-                    result = try await PhoneLyrics.load(id)
-                }
+                if result == nil, let youtubeError { throw youtubeError }
                 if !Task.isCancelled { lyrics = result }
             }
         } catch { if !Task.isCancelled { failed = true } }
