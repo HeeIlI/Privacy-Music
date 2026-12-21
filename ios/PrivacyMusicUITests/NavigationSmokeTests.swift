@@ -83,7 +83,7 @@ final class NavigationSmokeTests: XCTestCase {
         visit("У дорогу й кеш", title: "У дорогу й кеш")
         visit("Приватний режим увімкнено", title: "Приватність")
         visit("Статистика", title: "Статистика")
-        visit("Резервні копії", title: "Резервні копії")
+        visit("Синхронізація", title: "Синхронізація")
         let equalizer = button("Еквалайзер")
         if !equalizer.waitForExistence(timeout: 4) { app.swipeDown() }
         XCTAssertTrue(equalizer.waitForExistence(timeout: 4), "Немає кнопки «Еквалайзер»")

@@ -4,7 +4,6 @@ import UniformTypeIdentifiers
 
 struct PhoneBackupView: View {
     @EnvironmentObject private var music: MusicLibrary
-    @State private var snapshots: [LibrarySnapshots.Entry] = []
 
     var body: some View {
         Form {
@@ -14,6 +13,20 @@ struct PhoneBackupView: View {
             } footer: {
                 Text(phoneText("У копію входять лише вподобані пісні та плейлисти YouTube Music. Аудіофайли, власні обкладинки, історія й статистика залишаються на пристрої.", "Only liked songs and YouTube Music playlists are backed up. Audio files, custom artwork, history and statistics stay on your device."))
             }.phoneRows()
+            BackupSections()
+        }
+        .phoneSurface()
+        .navigationTitle(T("Резервні копії"))
+    }
+}
+
+/// Make a copy in a file, restore from a file or from a copy kept on the iPhone.
+struct BackupSections: View {
+    @EnvironmentObject private var music: MusicLibrary
+    @State private var snapshots: [LibrarySnapshots.Entry] = []
+
+    var body: some View {
+        Group {
             Section(T("Створити копію")) {
                 NavigationLink {
                     BackupExportView(encrypted: true).phoneBack()
@@ -47,8 +60,6 @@ struct PhoneBackupView: View {
                 }.phoneRows()
             }
         }
-        .phoneSurface()
-        .navigationTitle(T("Резервні копії"))
         // onAppear also runs when returning from export or import, so the list refreshes after a new copy or a restore.
         .onAppear { snapshots = LibrarySnapshots.list() }
     }

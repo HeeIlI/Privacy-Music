@@ -50,9 +50,9 @@ struct SettingsView: View {
                 NavigationLink { CacheOptions().phoneBack() } label: {
                     SettingsLabel("У дорогу й кеш", "suitcase.fill", .indigo)
                 }
-                NavigationLink { DevicesView().phoneSurface().phoneBack() } label: {
-                    SettingsLabel(T("Пристрої поруч"), "laptopcomputer.and.iphone", .teal)
-                }.disabled(offline)
+                NavigationLink { DevicesView(backups: true).phoneSurface().phoneBack() } label: {
+                    SettingsLabel(T("Синхронізація"), "arrow.triangle.2.circlepath", .teal)
+                }
                 Button { showEq = true } label: { SettingsLabel(T("Еквалайзер"), "slider.vertical.3", .red) }
             }.phoneRows()
             Section("Дані й доступ") {
@@ -61,9 +61,6 @@ struct SettingsView: View {
                 }
                 NavigationLink { StatsView().phoneBack() } label: {
                     SettingsLabel(T("Статистика"), "chart.bar.fill", .purple)
-                }
-                NavigationLink { PhoneBackupView().phoneBack() } label: {
-                    SettingsLabel(T("Резервні копії"), "lock.doc.fill", .gray)
                 }
             }.phoneRows()
             Section {

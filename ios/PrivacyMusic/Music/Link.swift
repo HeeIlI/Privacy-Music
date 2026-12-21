@@ -563,8 +563,8 @@ enum LinkScan {
     }
 
     private static func probe(_ host: String) async -> Bool {
-        guard !Task.isCancelled, let port = NWEndpoint.Port(rawValue: port) else { return false }
-        let connection = NWConnection(host: NWEndpoint.Host(host), port: port, using: .tcp)
+        guard !Task.isCancelled, let endpoint = NWEndpoint.Port(rawValue: Self.port) else { return false }
+        let connection = NWConnection(host: NWEndpoint.Host(host), port: endpoint, using: .tcp)
         let queue = DispatchQueue(label: "link.scan")
         final class Once: @unchecked Sendable { var done = false }
         let once = Once()

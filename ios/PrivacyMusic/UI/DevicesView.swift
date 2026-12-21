@@ -6,11 +6,18 @@ struct DevicesView: View {
     @EnvironmentObject private var link: Link
     @EnvironmentObject private var player: PlayerController
     @State private var address = ""
+    @State private var searching = false
+    @State private var found: [String] = []
+    @State private var nothingFound = false
+    @State private var search: Task<Void, Never>?
+    /// The one "Sync" screen of Settings also holds the backup copies.
+    var backups = false
 
     var body: some View {
         Form {
             Section {
                 Toggle(T("Пристрої поруч"), isOn: $link.enabled)
+                    .disabled(PhonePolicy.offline)
             } footer: {
                 Text(T("Зв'язок із вашим комп'ютером у тій самій мережі Wi‑Fi, із наскрізним шифруванням. Жодних серверів."))
             }.phoneRows()
@@ -33,29 +40,65 @@ struct DevicesView: View {
                         Button(T("Забути"), role: .destructive) { link.forget() }
                     }.phoneRows()
                 }
-                Section {
-                    TextField(T("Адреса комп'ютера, напр. 192.168.1.20"), text: $address)
-                        .keyboardType(.numbersAndPunctuation).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Button(link.peers.isEmpty ? T("Під'єднати комп'ютер") : T("Під'єднати інший комп'ютер")) { link.pair(host: address) }
-                        .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
-                } header: {
-                    Text(T("Під'єднати комп'ютер"))
-                } footer: {
-                    Text(T("На комп'ютері в Privacy Music натисніть кнопку пристроїв біля гучності й увімкніть «Пристрої поруч» — там буде показано його адресу. iPhone попросить дозволу на доступ до локальної мережі."))
-                }.phoneRows()
+                findSection
                 Section {
                     Toggle(T("Синхронізація"), isOn: $link.syncOn)
                     if link.syncOn {
                         ForEach(rows.indices, id: \.self) { i in DirectionRow(cat: rows[i].0, title: rows[i].1, icon: rows[i].2) }
-                        Button(T("Синхронізувати зараз")) { link.syncNow() }.disabled(link.status != .connected)
+                        Button { link.syncNow() } label: {
+                            Text(T("Синхронізувати")).font(.headline).frame(maxWidth: .infinity, minHeight: 34)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(link.status != .connected)
                         if let d = link.lastSync { Text(T("Останній обмін: {0}", d.formatted(date: .omitted, time: .shortened))).font(.footnote).foregroundStyle(.secondary) }
                     }
                 } footer: {
                     Text(T("Вибір однаковий на обох пристроях: змінили тут — зміниться й на комп'ютері. Файли, що є лише на телефоні, не передаються."))
                 }.phoneRows()
             }
+            if backups { BackupSections() }
         }
-        .navigationTitle(T("Пристрої поруч"))
+        .navigationTitle(backups ? T("Синхронізація") : T("Пристрої поруч"))
+        .onDisappear { search?.cancel(); search = nil; searching = false }
+    }
+
+    private var findSection: some View {
+        Section {
+            Button {
+                searching = true
+                nothingFound = false
+                found = []
+                search = Task {
+                    let hosts = await link.discover()
+                    guard !Task.isCancelled else { return }
+                    searching = false
+                    found = hosts
+                    nothingFound = hosts.isEmpty
+                    if hosts.count == 1, link.status != .connected { link.open(host: hosts[0]) }
+                }
+            } label: {
+                HStack {
+                    Label(T("Знайти комп'ютер"), systemImage: "magnifyingglass")
+                    Spacer()
+                    if searching { ProgressView() }
+                }
+            }
+            .disabled(searching || PhonePolicy.offline)
+            if found.count > 1 {
+                ForEach(found, id: \.self) { host in
+                    Button { link.open(host: host) } label: { Label(host, systemImage: "laptopcomputer") }
+                }
+            }
+            if nothingFound { Text(T("Не знайдено")).font(.footnote).foregroundStyle(.secondary) }
+            DisclosureGroup(T("Ввести адресу")) {
+                TextField(T("Адреса комп'ютера, напр. 192.168.1.20"), text: $address)
+                    .keyboardType(.numbersAndPunctuation).textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button(link.peers.isEmpty ? T("Під'єднати комп'ютер") : T("Під'єднати інший комп'ютер")) { link.pair(host: address) }
+                    .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        } footer: {
+            Text(T("На комп'ютері в Privacy Music натисніть кнопку пристроїв біля гучності й увімкніть «Пристрої поруч» — там буде показано його адресу. iPhone попросить дозволу на доступ до локальної мережі."))
+        }.phoneRows()
     }
 
     private var rows: [(String, String, String)] {

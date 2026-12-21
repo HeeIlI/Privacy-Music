@@ -802,5 +802,53 @@
     "pt": "Não",
     "tr": "Hayır",
     "zh": "否"
+  },
+  "Синхронізувати": {
+    "de": "Synchronisieren",
+    "en": "Sync",
+    "es": "Sincronizar",
+    "fr": "Synchroniser",
+    "it": "Sincronizza",
+    "ja": "同期する",
+    "pl": "Synchronizuj",
+    "pt": "Sincronizar",
+    "tr": "Eşitle",
+    "zh": "同步"
+  },
+  "Знайти комп'ютер": {
+    "de": "Computer suchen",
+    "en": "Find computer",
+    "es": "Buscar ordenador",
+    "fr": "Trouver l’ordinateur",
+    "it": "Trova il computer",
+    "ja": "コンピュータを検索",
+    "pl": "Znajdź komputer",
+    "pt": "Procurar computador",
+    "tr": "Bilgisayarı bul",
+    "zh": "查找电脑"
+  },
+  "Не знайдено": {
+    "de": "Nicht gefunden",
+    "en": "Not found",
+    "es": "No encontrado",
+    "fr": "Introuvable",
+    "it": "Non trovato",
+    "ja": "見つかりません",
+    "pl": "Nie znaleziono",
+    "pt": "Não encontrado",
+    "tr": "Bulunamadı",
+    "zh": "未找到"
+  },
+  "Ввести адресу": {
+    "de": "Adresse eingeben",
+    "en": "Enter address",
+    "es": "Introducir dirección",
+    "fr": "Saisir l’adresse",
+    "it": "Inserisci l’indirizzo",
+    "ja": "アドレスを入力",
+    "pl": "Wpisz adres",
+    "pt": "Inserir endereço",
+    "tr": "Adres gir",
+    "zh": "输入地址"
   }
 }
