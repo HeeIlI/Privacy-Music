@@ -487,7 +487,7 @@ final class PlayerController: ObservableObject {
     }
 
     /// Puts a ready item into the player (a local file, or a YouTube Music song once its address is known).
-        private func attach(_ url: URL, track: Track, autoplay: Bool, startAt: Double) {
+    private func attach(_ url: URL, track: Track, autoplay: Bool, startAt: Double) {
         let item: AVPlayerItem
         let prepared = standby?.url == url ? standby : nil
         clearPreloading()
@@ -983,6 +983,7 @@ final class PlayerController: ObservableObject {
     func play(_ tracks: [Track], startAt start: Int) {
         guard tracks.indices.contains(start) else { return }
         radioRequest = UUID()
+        autoAlternatives.removeAll()
         resetShuffle()
         queue = tracks
         index = start

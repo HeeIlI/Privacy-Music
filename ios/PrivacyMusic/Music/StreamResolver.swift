@@ -101,7 +101,7 @@ actor StreamResolver {
         // A tap never waits for a background preparation of the same song (it may be sitting out an ad window).
         let joined = running[key].map { urgent == false || $0.urgent } ?? false
         let generation = joined ? running[key]!.id : UUID()
-        running[key] = (generation, (joined ? running[key]!.count : 0) + 1, urgent)
+        running[key] = (generation, (joined ? running[key]!.count : 0) + 1, urgent || (joined && running[key]!.urgent))
         defer {
             if running[key]?.id == generation {
                 running[key]?.count -= 1
