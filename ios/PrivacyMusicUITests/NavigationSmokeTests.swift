@@ -28,7 +28,9 @@ final class NavigationSmokeTests: XCTestCase {
     }
 
     private func back() {
-        let back = app.navigationBars.buttons["Назад"].firstMatch
+        // The system back button: its label follows the system, its identifier does not.
+        var back = app.navigationBars.buttons["BackButton"].firstMatch
+        if !back.exists { back = app.navigationBars.buttons.element(boundBy: 0) }
         if back.waitForExistence(timeout: 3) { back.tap() }
     }
 

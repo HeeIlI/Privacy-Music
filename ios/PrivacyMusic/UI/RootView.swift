@@ -106,29 +106,11 @@ struct RootView: View {
     }
 }
 
-/// Both gestures commit a single dismissal, independent of the speed of the finger.
+/// The system back button (with its edge swipe that follows the finger), shown as a chevron only.
 private struct PhoneBack: ViewModifier {
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    @Environment(\.layoutDirection) private var direction
-    private func back() { dismiss() }
-
     func body(content: Content) -> some View {
         if UIDevice.current.userInterfaceIdiom == .phone {
-            content.navigationBarBackButtonHidden(true)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button(action: back) { Image(systemName: "chevron.backward").font(.headline) }
-                            .accessibilityLabel(T("Назад"))
-                    }
-                }
-                .overlay(alignment: .leading) {
-                    Color.clear.frame(width: 18).contentShape(Rectangle()).accessibilityHidden(true)
-                        .gesture(DragGesture(minimumDistance: 16).onEnded { event in
-                            let x = event.translation.width * (direction == .rightToLeft ? -1 : 1)
-                            if x > 44 && x > abs(event.translation.height) { back() }
-                        })
-                }
+            content.toolbarRole(.editor)
         } else { content }
     }
 }
