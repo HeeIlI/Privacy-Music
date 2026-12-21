@@ -79,10 +79,10 @@ actor YTMusic {
     }
 
     /// All songs of a playlist or album (follows "load more" a few times).
-    func playlistSongs(_ playlistId: String, limit: Int = 300) async throws -> [Song] {
+    func playlistSongs(_ playlistId: String, limit: Int = 2000) async throws -> [Song] {
         var (songs, token) = try await queue(playlistId: playlistId)
         var rounds = 0
-        while let t = token, songs.count < limit, rounds < 6 {
+        while let t = token, songs.count < limit, rounds < 25 {
             let more = try await queueContinuation(t)
             if more.songs.isEmpty { break }
             songs += more.songs; token = more.continuation; rounds += 1

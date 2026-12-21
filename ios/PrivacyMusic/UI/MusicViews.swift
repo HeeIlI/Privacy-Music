@@ -960,10 +960,23 @@ struct BrowsePageView: View {
     private func trackList(_ songs: [Song], numbered: Bool) -> some View {
         VStack(spacing: 10) {
             ForEach(Array(songs.enumerated()), id: \.offset) { i, s in
-                Button { player.playSongs(songs, startAt: i) } label: { SongRow(song: s, index: numbered ? i : nil) }.buttonStyle(.plain)
+                Button {
+                    player.playSongs(songs, startAt: i)
+                    appendRest(after: songs)
+                } label: { SongRow(song: s, index: numbered ? i : nil) }.buttonStyle(.plain)
             }
         }
         .padding(.horizontal)
+    }
+
+    /// The page shows only the first songs of a long playlist: the rest join the queue once they are loaded.
+    private func appendRest(after shown: [Song]) {
+        guard let h = page?.header, h.kind != .artist, h.playlistId != nil else { return }
+        Task {
+            let all = await allSongs(h)
+            guard all.count > shown.count, all.first?.id == shown.first?.id else { return }
+            player.continueQueue(with: all, after: shown)
+        }
     }
 
     /// The whole album or playlist, not only the rows the page shows.
