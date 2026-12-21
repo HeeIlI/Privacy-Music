@@ -59,6 +59,25 @@ final class YouTubeMusicLiveTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(again), 0.5)
     }
 
+    func testVisionOSClientReturnsPlayableAudio() async throws {
+        try await online()
+        let client = StreamResolver.Client.vision
+        var context: JSONObj = ["clientName": client.name, "clientVersion": client.version, "userAgent": client.userAgent,
+                                "hl": "en", "gl": "US"]
+        for (key, value) in client.device { context[key] = value }
+        let body: JSONObj = ["context": ["client": context], "videoId": "dQw4w9WgXcQ", "contentCheckOk": true, "racyCheckOk": true]
+        var request = URLRequest(url: try XCTUnwrap(URL(string: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false")))
+        request.httpMethod = "POST"
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(client.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue(client.number, forHTTPHeaderField: "X-YouTube-Client-Name")
+        request.setValue(client.version, forHTTPHeaderField: "X-YouTube-Client-Version")
+        let answer = try await Net.json(request, for: .player)
+        XCTAssertEqual(answer.o("playabilityStatus")?.s("status"), "OK")
+        XCTAssertNotNil(StreamResolver.audioFormat(answer, quality: "auto"), "AAC audio")
+    }
+
     @MainActor
     func testTimeToFirstMediaProgress() async throws {
         try await online()
