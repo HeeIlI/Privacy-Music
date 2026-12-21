@@ -38,4 +38,12 @@ final class HomeFeedTests: XCTestCase {
     func testWarmingNothingReturns() async {
         await CoverWarmup.warm([nil, nil])
     }
+
+    func testShelvesSurviveEncoding() throws {
+        let album = AlbumItem(browseId: "b", playlistId: nil, title: "Album", subtitle: "", thumbnail: nil)
+        let shelf = Shelf(title: "T", items: [.album(album), .song(Song(id: "s", title: "S"))], style: .carousel)
+        let back = try JSONDecoder().decode([Shelf].self, from: JSONEncoder().encode([shelf]))
+        XCTAssertEqual(back.first?.items, shelf.items)
+        XCTAssertEqual(back.first?.style, .carousel)
+    }
 }

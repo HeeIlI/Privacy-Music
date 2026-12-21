@@ -278,7 +278,7 @@ struct HomeView: View {
             }
         }
         .navigationTitle(T("Головна"))
-        .refreshable { refresh += 1; await load() }
+        .refreshable { refresh += 1; await load(force: true) }
         .task { if shelves.isEmpty { await load() } }
     }
 
@@ -333,13 +333,22 @@ struct HomeView: View {
         }
     }
 
-    private func load() async {
+    /// Shows the saved shelves at once and asks the network only when they are old or the person pulled.
+    /// Shelves already on screen are not swapped under the person: the fresh ones show at the next launch.
+    private func load(force: Bool = false) async {
+        let key = HomeShelves.key
+        if !force, !PhonePolicy.offline, let saved = HomeShelves.load(key: key) {
+            if shelves.isEmpty { shelves = saved.shelves }
+            if Date().timeIntervalSince(saved.date) < HomeFeed.lifetime { return }
+        }
         loading = true; defer { loading = false }
         do {
-            shelves = try await YTMusic.shared.home().shelves
+            let fresh = try await YTMusic.shared.home().shelves
+            HomeShelves.save(fresh, key: key)
+            if force || shelves.isEmpty { shelves = fresh }
             error = nil
         } catch {
-            if !Task.isCancelled { self.error = error.userMessage }
+            if !Task.isCancelled, force || shelves.isEmpty { self.error = error.userMessage }
         }
     }
 }
