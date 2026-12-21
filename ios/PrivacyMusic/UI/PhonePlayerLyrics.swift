@@ -169,6 +169,8 @@ struct PhonePlayerLyrics: View {
     @State private var failed = false
     @State private var attempt = 0
     @State private var follow = true
+    /// Whether the person has already answered about LRCLIB (here or in Settings).
+    @State private var lrclibAnswered = UserDefaults.standard.object(forKey: "phone.lrclib") != nil
     @State private var active: Int?
     let clock: PlaybackClock
     @Binding var tenths: Int
@@ -178,6 +180,7 @@ struct PhonePlayerLyrics: View {
 
     var body: some View {
         VStack(spacing: 8) {
+            if askLRCLib { lrclibQuestion }
             if let lyrics {
                 lines(lyrics).id(imported)
             } else if loading {
@@ -219,6 +222,31 @@ struct PhonePlayerLyrics: View {
             }
         }
         .task(id: attempt) { await loadLyrics() }
+    }
+
+    private var askLRCLib: Bool {
+        !lrclibAnswered && !loading && !imported && !PhonePolicy.offline && track.videoId != nil && lyrics?.estimated != false
+    }
+
+    private var lrclibQuestion: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(T("Шукати синхронні тексти в LRCLIB? Сервіс отримує лише назву, виконавця й довжину пісні."))
+                .font(.subheadline)
+            HStack(spacing: 10) {
+                Button(T("Так")) { answerLRCLib(true) }.buttonStyle(.borderedProminent)
+                Button(T("Ні")) { answerLRCLib(false) }.buttonStyle(.bordered)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16).phoneGlass(radius: 22)
+        // Leaves room for the text-size button in the corner.
+        .padding(.top, 52)
+    }
+
+    private func answerLRCLib(_ yes: Bool) {
+        UserDefaults.standard.set(yes, forKey: "phone.lrclib")
+        lrclibAnswered = true
+        if yes { attempt += 1 }
     }
 
     @MainActor private func loadLyrics() async {
@@ -363,7 +391,7 @@ struct PhonePlayerLyrics: View {
                         }
                     }
                     if !song.source.isEmpty { Text(song.source).font(.caption).foregroundStyle(.secondary) }
-                    if !LRCLib.enabled && song.estimated && !PhonePolicy.offline {
+                    if !LRCLib.enabled && song.estimated && !PhonePolicy.offline && !askLRCLib {
                         Button(T("Синхронізовані тексти (LRCLIB)")) {
                             UserDefaults.standard.set(true, forKey: "phone.lrclib")
                             attempt += 1

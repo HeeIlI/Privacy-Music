@@ -766,5 +766,41 @@
     "pt": "Carro",
     "tr": "Araba",
     "zh": "汽车"
+  },
+  "Шукати синхронні тексти в LRCLIB? Сервіс отримує лише назву, виконавця й довжину пісні.": {
+    "de": "Synchronisierte Songtexte bei LRCLIB suchen? Der Dienst erhält nur Titel, Interpret und Länge des Songs.",
+    "en": "Search LRCLIB for synced lyrics? The service only receives the song's title, artist and length.",
+    "es": "¿Buscar letras sincronizadas en LRCLIB? El servicio solo recibe el título, el artista y la duración de la canción.",
+    "fr": "Chercher des paroles synchronisées sur LRCLIB ? Le service ne reçoit que le titre, l’artiste et la durée du morceau.",
+    "it": "Cercare i testi sincronizzati su LRCLIB? Il servizio riceve solo titolo, artista e durata del brano.",
+    "ja": "LRCLIBで同期歌詞を検索しますか？サービスに送られるのは曲名、アーティスト、長さのみです。",
+    "pl": "Szukać zsynchronizowanych tekstów w LRCLIB? Usługa otrzymuje tylko tytuł, wykonawcę i długość utworu.",
+    "pt": "Procurar letras sincronizadas no LRCLIB? O serviço recebe apenas o título, o artista e a duração da música.",
+    "tr": "Senkronize sözler LRCLIB’de aransın mı? Hizmete yalnızca şarkının adı, sanatçısı ve süresi gönderilir.",
+    "zh": "在 LRCLIB 中搜索同步歌词吗？该服务只会收到歌名、歌手和时长。"
+  },
+  "Так": {
+    "de": "Ja",
+    "en": "Yes",
+    "es": "Sí",
+    "fr": "Oui",
+    "it": "Sì",
+    "ja": "はい",
+    "pl": "Tak",
+    "pt": "Sim",
+    "tr": "Evet",
+    "zh": "是"
+  },
+  "Ні": {
+    "de": "Nein",
+    "en": "No",
+    "es": "No",
+    "fr": "Non",
+    "it": "No",
+    "ja": "いいえ",
+    "pl": "Nie",
+    "pt": "Não",
+    "tr": "Hayır",
+    "zh": "否"
   }
 }
