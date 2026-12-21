@@ -57,7 +57,30 @@ final class PlayerController: ObservableObject {
     @Published private(set) var repeatMode: RepeatMode = RepeatMode(rawValue: UserDefaults.standard.integer(forKey: "repeatMode")) ?? .off
 
     var current: Track? { queue.indices.contains(index) ? queue[index] : nil }
-    var hasNext: Bool { index + 1 < queue.count || (repeatMode == .all && !queue.isEmpty) }
+    var hasNext: Bool { index + 1 < queue.count || (wraps && !queue.isEmpty) }
+
+    /// What happens after the last song of the queue (Settings → Sound and transitions). The repeat button wins.
+    enum QueueEnd: String { case similar, restart, stop }
+    var queueEnd: QueueEnd { QueueEnd(rawValue: UserDefaults.standard.string(forKey: "phone.queueEnd") ?? "") ?? .similar }
+    var autoplayOn: Bool { queueEnd == .similar }
+    private var wraps: Bool { repeatMode == .all || queueEnd == .restart }
+
+    func setQueueEnd(_ value: QueueEnd) {
+        objectWillChange.send()
+        UserDefaults.standard.set(value.rawValue, forKey: "phone.queueEnd")
+        prepareNext()
+        publishState()
+    }
+
+    /// Where the songs the app added by itself begin (nil = none). The queue panel shows them as "Autoplay".
+    @Published private(set) var autoplayFrom: Int?
+    /// The song the person started the queue with.
+    private(set) var seedID: String?
+    private var autoplayTask: Task<Void, Never>?
+    private var autoplayRun = UUID()
+    private var autoplayRounds = 0
+    /// Set while a radio queue is still being loaded, so autoplay does not add songs before it.
+    private var radioPending: UUID?
 
     /// The controller the Live Activity buttons drive (see PlaybackIntentHandler).
     private(set) static weak var shared: PlayerController?
@@ -726,7 +749,7 @@ final class PlayerController: ObservableObject {
         var ids: [String] = []
         for step in 1...max(1, count) {
             var i = index + step
-            if i >= queue.count { guard repeatMode == .all else { break }; i -= queue.count }
+            if i >= queue.count { guard wraps else { break }; i -= queue.count }
             guard queue.indices.contains(i), let id = queue[i].videoId, !ids.contains(id),
                   OfflineAudio.file(id) == nil else { continue }
             ids.append(id)
@@ -749,6 +772,7 @@ final class PlayerController: ObservableObject {
 
     private func prepareNext() {
         cancelTransition()
+        extendIfNeeded()
         guard isPlaying, started, !resolving, repeatMode != .one else { clearPreloading(); return }
         resolveAhead()
         if let dependencies {
@@ -761,7 +785,7 @@ final class PlayerController: ObservableObject {
         if let item = player.currentItem, item.status == .readyToPlay {
             if current?.isRemote == true { planStreamTransition(item) } else { planTransition(item) }
         }
-        let next = repeatMode == .one ? current : (index + 1 < queue.count ? queue[index + 1] : (repeatMode == .all ? queue.first : nil))
+        let next = repeatMode == .one ? current : (index + 1 < queue.count ? queue[index + 1] : (wraps ? queue.first : nil))
         guard let next else { clearPreloading(); return }
         // Buffer the next song early (≈10 s of audio, ~160 KB): skips and transitions start at once.
         let delay = 8.0
@@ -987,6 +1011,8 @@ final class PlayerController: ObservableObject {
         resetShuffle()
         queue = tracks
         index = start
+        resetAutoplay()
+        seedID = tracks[start].videoId
         loadCurrent(autoplay: true)
     }
 
@@ -995,7 +1021,10 @@ final class PlayerController: ObservableObject {
         play([song.track], startAt: 0)
         let first = song.id
         let token = radioRequest
+        let pending = UUID()
+        radioPending = pending
         radioTask = Task { [weak self] in
+            defer { if self?.radioPending == pending { self?.radioPending = nil } }
             guard let more = try? await YTMusic.shared.radio(first) else { return }
             guard let self, self.radioRequest == token, self.current?.videoId == first, self.queue.count == 1 else { return }
             self.queue += more.filter { $0.id != first && !$0.isVideo && !PhoneTaste.shared.isHidden($0.id) }.prefix(40).map(\.track)
@@ -1003,6 +1032,59 @@ final class PlayerController: ObservableObject {
             self.publishState()
             self.prepareNext()
         }
+    }
+
+    private func resetAutoplay() {
+        autoplayTask?.cancel()
+        autoplayTask = nil
+        autoplayRun = UUID()
+        autoplayRounds = 0
+        autoplayFrom = nil
+        radioPending = nil
+    }
+
+    /// When two songs or fewer are left, adds 25 similar ones: from the song the person started with, then from the
+    /// one playing now, in turn, so the mix follows where the listening goes. Never with repeat, offline or local files.
+    private func extendIfNeeded() {
+        guard dependencies == nil, autoplayOn, repeatMode == .off, !PhonePolicy.offline, autoplayTask == nil,
+              radioPending == nil, current?.videoId != nil, queue.count - index - 1 <= 2 else { return }
+        let seeds = [seedID, current?.videoId].compactMap { $0 }
+        guard !seeds.isEmpty else { return }
+        let seed = seeds[autoplayRounds % seeds.count]
+        autoplayRounds += 1
+        // Not `radioRequest`: that one changes with every song, and a song may change while this loads.
+        let run = autoplayRun
+        autoplayTask = Task { [weak self] in
+            let more = (try? await YTMusic.shared.radio(seed)) ?? []
+            guard let self, self.autoplayRun == run, !Task.isCancelled else { return }
+            self.autoplayTask = nil
+            let known = Set(self.queue.compactMap(\.videoId))
+            let fresh = more.filter { !$0.isVideo && !known.contains($0.id) && !PhoneTaste.shared.isHidden($0.id) }.prefix(25)
+            guard !fresh.isEmpty else { return }
+            let before = self.queue.count
+            if self.autoplayFrom == nil { self.autoplayFrom = before }
+            self.queue += fresh.map(\.track)
+            // Shuffle keeps a map back to the original order; the new songs stay where they were added.
+            if self.order != nil { self.order?.append(contentsOf: before..<self.queue.count) }
+            self.saveState()
+            self.publishState()
+            if before == self.index + 1 { self.prepareNext() } else { self.resolveAhead() }
+        }
+    }
+
+    /// A long playlist started from its first page: appends the rest once it is loaded, without restarting the song.
+    func continueQueue(with full: [Song], after shown: [Song]) {
+        let shownIDs = shown.map(\.id)
+        guard !shuffled, index < shownIDs.count, queue.count >= shownIDs.count,
+              Array(queue.prefix(shownIDs.count).compactMap(\.videoId)) == shownIDs else { return }
+        let known = Set(shownIDs)
+        let rest = full.filter { !$0.isVideo && !known.contains($0.id) }.map(\.track)
+        guard !rest.isEmpty else { return }
+        queue.insert(contentsOf: rest, at: shownIDs.count)
+        if let from = autoplayFrom { autoplayFrom = from + rest.count }
+        saveState()
+        publishState()
+        resolveAhead()
     }
 
     func playSongs(_ songs: [Song], startAt start: Int, shuffled: Bool = false) {
@@ -1167,6 +1249,7 @@ final class PlayerController: ObservableObject {
             index = 0
             shuffled = true
         }
+        autoplayFrom = nil
         prepareNext()
         saveState()
         publishState()
@@ -1183,6 +1266,8 @@ final class PlayerController: ObservableObject {
         clearPreloading()
         aheadTask?.cancel()
         resetShuffle()
+        resetAutoplay()
+        seedID = nil
         setSleepTimer(0)
         loadToken = nil
         loadGeneration = UUID()
@@ -1249,6 +1334,7 @@ final class PlayerController: ObservableObject {
     func playNext(_ track: Track) {
         if queue.isEmpty { play([track], startAt: 0); return }
         resetShuffle()
+        if let from = autoplayFrom, from > index { autoplayFrom = from + 1 }
         queue.insert(track, at: index + 1)
         prepareNext()
         saveState()
@@ -1270,6 +1356,7 @@ final class PlayerController: ObservableObject {
         resetShuffle()
         let removable = offsets.filter { $0 != index }
         let before = removable.filter { $0 < index }.count
+        if let from = autoplayFrom { autoplayFrom = from - removable.filter { $0 < from }.count }
         queue.remove(atOffsets: IndexSet(removable))
         index -= before
         prepareNext()
@@ -1279,6 +1366,7 @@ final class PlayerController: ObservableObject {
 
     func move(from offsets: IndexSet, to destination: Int) {
         resetShuffle()
+        autoplayFrom = nil
         let currentID = current?.id
         let currentIndex = index
         var order = Array(queue.indices)
@@ -1300,6 +1388,7 @@ final class PlayerController: ObservableObject {
         }
         resetShuffle()
         let wasCurrent = current?.id == track.id
+        autoplayFrom = nil
         let before = queue[..<min(index, queue.count)].filter { $0.id == track.id }.count
         queue.removeAll { $0.id == track.id }
         index = max(0, index - before)
