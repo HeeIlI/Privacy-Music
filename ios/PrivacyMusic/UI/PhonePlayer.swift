@@ -70,6 +70,8 @@ struct PhonePlayer: View {
         .task(id: player.current?.id) {
             artworkImage = nil
             guard let track = player.current else { return }
+            // Show the small cover already in memory until the large one is read.
+            artworkImage = CoverMemory.hit(track.thumbnail)
             var path = track.coverURL
             if path == nil, !PhonePolicy.offline, let thumbnail = track.thumbnail {
                 path = await ImageCache.shared.load(thumbnail)

@@ -402,6 +402,8 @@ final class PlayerController: ObservableObject {
             publishState()
             return
         }
+        // Lock screen and Dynamic Island name the new song at once, not after its address is found.
+        publishState()
         if integrated, autoplay, !retry, startAt == 0, !PhonePolicy.offline, PlaybackDiagnostics.shared.enabled {
             startup = .shared
             startup?.begin()
