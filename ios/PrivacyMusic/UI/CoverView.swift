@@ -57,6 +57,22 @@ func formatTime(_ seconds: Double) -> String {
 
 import ImageIO
 
+enum CoverWarmup {
+    /// Reads covers from disk (or the network) and decodes them into memory before a new set is shown, so they
+    /// appear together with the cards instead of popping in one by one.
+    static func warm(_ urls: [String?], limit: Int = 16) async {
+        let list = Array(urls.compactMap { $0 }.prefix(limit))
+        await withTaskGroup(of: Void.self) { group in
+            for url in list {
+                group.addTask {
+                    guard CoverMemory.hit(url) == nil, let file = await ImageCache.shared.load(url) else { return }
+                    _ = await CoverMemory.picture(url, local: file, side: nil)
+                }
+            }
+        }
+    }
+}
+
 /// NSCache evicts decoded thumbnails on memory pressure. Never decode full-size JPEGs in a row body.
 enum CoverMemory {
     private static let cache: NSCache<NSString, UIImage> = {
