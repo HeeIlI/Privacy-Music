@@ -726,20 +726,28 @@ final class PlayerController: ObservableObject {
             return
         }
         if isPlaying || resolving {
-            // Music is on: learn the addresses of the first four visible songs, one at a time (a few KB each, cached 5 h).
-            guard dependencies == nil, !PhonePolicy.energySaving else { return }
-            let ids = songs.lazy.filter { !$0.isVideo }.prefix(4).compactMap { $0.track.videoId }
-                .filter { OfflineAudio.file($0) == nil }
-            guard !ids.isEmpty else { return }
-            Task(priority: .utility) {
-                for id in ids {
-                    guard !Task.isCancelled, await StreamResolver.shared.preparationAllowed() else { return }
-                    _ = try? await StreamResolver.shared.stream(for: id)
-                }
-            }
+            // Music is on: keep the next song's buffer and only learn the visible songs' addresses.
+            learnAddresses(songs)
             return
         }
         schedulePreparation(song.track, delay: 0.22, queued: false)
+        // The person may tap another visible song than the first: know its address too (the first is buffered above).
+        learnAddresses(songs, after: 0.8)
+    }
+
+    /// Learns the addresses of the first four visible songs, one at a time (a few KB each, cached 5 h).
+    private func learnAddresses(_ songs: [Song], after delay: Double = 0) {
+        guard dependencies == nil, !PhonePolicy.energySaving else { return }
+        let ids = songs.filter { !$0.isVideo }.prefix(4).compactMap { $0.track.videoId }
+            .filter { OfflineAudio.file($0) == nil }
+        guard !ids.isEmpty else { return }
+        Task(priority: .utility) {
+            if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+            for id in ids {
+                guard !Task.isCancelled, await StreamResolver.shared.preparationAllowed() else { return }
+                _ = try? await StreamResolver.shared.stream(for: id)
+            }
+        }
     }
 
     private var aheadTask: Task<Void, Never>?

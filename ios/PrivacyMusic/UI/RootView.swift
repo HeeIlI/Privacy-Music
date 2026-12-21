@@ -216,9 +216,11 @@ private struct LoginFailureBanner: View {
 
     var body: some View {
         HStack(spacing: 12) {
+            // Two lines: a long title must not cut off "unavailable" at the end.
             Text(T("{0} недоступна", track.displayTitle))
                 .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             if !PhonePolicy.offline, track.videoId != nil {
                 Button(T("Плеєр YouTube")) { held = true; watch() }

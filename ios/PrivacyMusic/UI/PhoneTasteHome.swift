@@ -57,15 +57,6 @@ struct PhoneTasteHome: View {
                 }.buttonStyle(.plain).padding(.horizontal)
             }
             if !taste.pins.isEmpty { songs(T("Закріплене"), taste.pins) }
-            if feed.freshReady {
-                Button {
-                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { update() }
-                } label: {
-                    Label(T("Оновити добірки"), systemImage: "arrow.clockwise")
-                        .font(.footnote.weight(.semibold))
-                        .padding(.horizontal, 14).frame(minHeight: 36).phoneGlass(radius: 18)
-                }.buttonStyle(.plain).padding(.horizontal)
-            }
             if !picks.isEmpty {
                 featured(choices, picks: picks, repeats: repeatSongs, blocked: blocked)
                 if picks.count > 1 { quickPicks(picks) }
@@ -94,6 +85,8 @@ struct PhoneTasteHome: View {
             frequent = HomeRecommendations.frequentSongs(plays: music.plays, songs: music.songs, limit: 24)
             feed.recompute(inputs)
             feed.applyPending()
+            // The first quick picks are what a tap here plays: have their addresses (and the first one's sound) ready.
+            player.preheat(Array(feed.picks.prefix(4)))
         }
         .onChange(of: music.playsVersion, initial: true) { _, _ in
             // Rank only when the play log changes; comparing the log itself costs more than ranking.
@@ -107,6 +100,22 @@ struct PhoneTasteHome: View {
     private var inputs: HomeFeed.Inputs {
         HomeFeed.Inputs(artists: taste.artists, rotation: refresh + retry, history: history, frequent: frequent,
                         liked: music.liked, pins: taste.pins, hidden: Set(taste.hidden.map(\.id)))
+    }
+
+    /// Shown at the end of the "Mixes for you" title once a fresh set is ready; the set on screen never changes by itself.
+    private var updateButton: some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { update() }
+        } label: {
+            Label(T("Оновити добірки"), systemImage: "arrow.clockwise")
+                .font(.footnote.weight(.semibold))
+                .lineLimit(1)
+                .padding(.horizontal, 14).frame(minHeight: 34).phoneGlass(radius: 17, interactive: true)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .transition(.opacity)
     }
 
     /// The person asked for the prepared set.
@@ -127,13 +136,17 @@ struct PhoneTasteHome: View {
         }
         let showRepeats = repeats.count > 1 && repeats != picks
         if otherMixes.isEmpty && !showRepeats {
+            if feed.freshReady {
+                HStack { Spacer(minLength: 0); updateButton }.padding(.horizontal)
+            }
             singleMix(picks)
         } else {
             VStack(alignment: .leading, spacing: 8) {
-                HStack {
+                HStack(alignment: .center) {
                     Text(T("Мікси для вас")).font(.headline.bold()).accessibilityAddTraits(.isHeader)
-                    Spacer()
-                }.padding(.horizontal)
+                    Spacer(minLength: 8)
+                    if feed.freshReady { updateButton }
+                }.frame(minHeight: 44).padding(.horizontal)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 12) {
                         mixCard(T("Для вас"), picks, mosaic: true)
