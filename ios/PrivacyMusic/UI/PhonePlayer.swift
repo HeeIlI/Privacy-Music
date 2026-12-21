@@ -84,7 +84,7 @@ struct PhonePlayer: View {
         .onChange(of: player.current?.id) { _, _ in
             lyricOffset = 0
             // The actions sheet was opened for the previous song.
-            if case .actions = sheet { sheet = nil }
+            if case .actions? = sheet { sheet = nil }
         }
         .onChange(of: player.current == nil) { _, empty in if empty { dismiss() } }
         .onChange(of: canSuggest) { _, online in
