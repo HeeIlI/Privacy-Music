@@ -92,6 +92,26 @@ final class Link: ObservableObject {
         attempt = Task { await run(host: host, expect: nil) }
     }
 
+    /// Finds the computer without typing its address: tries TCP 47719 on every address of this Wi‑Fi (/24),
+    /// 32 at a time with a 350 ms limit (about 3 s). Needs only the Local Network permission, no Apple entitlement.
+    /// The saved addresses are tried first and alone when one of them answers.
+    func discover() async -> [String] {
+        guard !PhonePolicy.offline else { return [] }
+        let saved = await LinkScan.reachable(peers.map(\.host))
+        if !saved.isEmpty || Task.isCancelled { return saved }
+        guard let own = LinkScan.ownIPv4() else { return [] }
+        return await LinkScan.reachable(LinkScan.neighbours(of: own))
+    }
+
+    /// Connects to an address found on the network: the paired computer is checked by its key, a new one is paired.
+    func open(host: String) {
+        guard let peer = peers.first else { pair(host: host); return }
+        guard !PhonePolicy.offline, enabled, identityReadable else { return }
+        disconnect()
+        status = .connecting
+        attempt = Task { await run(host: host, expect: peer) }
+    }
+
     func confirmPairing(_ ok: Bool) { pairDecision?.resume(returning: ok); pairDecision = nil }
 
     func connect() {
@@ -494,4 +514,81 @@ final class Session: @unchecked Sendable {
     }
 
     func close() { conn.cancel() }
+}
+
+/// Which addresses of the local network accept a connection on the computer's port. Nothing is sent to them.
+enum LinkScan {
+    static let port: UInt16 = 47719
+    static let parallel = 32
+    static let timeout = 0.35
+
+    /// The other addresses of this /24 network.
+    static func neighbours(of address: String) -> [String] {
+        let parts = address.split(separator: ".")
+        guard parts.count == 4, let last = Int(parts[3]) else { return [] }
+        let base = parts.prefix(3).joined(separator: ".")
+        return (1...254).filter { $0 != last }.map { "\(base).\($0)" }
+    }
+
+    /// The iPhone's own IPv4 address on Wi‑Fi.
+    static func ownIPv4() -> String? {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0, let first = list else { return nil }
+        defer { freeifaddrs(list) }
+        for item in sequence(first: first, next: { $0.pointee.ifa_next }) {
+            guard let address = item.pointee.ifa_addr, address.pointee.sa_family == UInt8(AF_INET),
+                  String(cString: item.pointee.ifa_name) == "en0" else { continue }
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            guard getnameinfo(address, socklen_t(address.pointee.sa_len), &host, socklen_t(host.count),
+                              nil, 0, NI_NUMERICHOST) == 0 else { continue }
+            return String(cString: host)
+        }
+        return nil
+    }
+
+    /// The hosts that answer, in the order given. Never more than `parallel` connections at once.
+    static func reachable(_ hosts: [String]) async -> [String] {
+        var answered = Set<String>()
+        await withTaskGroup(of: (String, Bool).self) { group in
+            var waiting = hosts.makeIterator()
+            for _ in 0..<parallel {
+                if let host = waiting.next() { group.addTask { (host, await probe(host)) } }
+            }
+            for await (host, ok) in group {
+                if ok { answered.insert(host) }
+                if !Task.isCancelled, let next = waiting.next() { group.addTask { (next, await probe(next)) } }
+            }
+        }
+        return hosts.filter { answered.contains($0) }
+    }
+
+    private static func probe(_ host: String) async -> Bool {
+        guard !Task.isCancelled, let port = NWEndpoint.Port(rawValue: port) else { return false }
+        let connection = NWConnection(host: NWEndpoint.Host(host), port: port, using: .tcp)
+        let queue = DispatchQueue(label: "link.scan")
+        final class Once: @unchecked Sendable { var done = false }
+        let once = Once()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+                // Every caller runs on `queue`, so the flag needs no lock.
+                let finish: @Sendable (Bool) -> Void = { ok in
+                    guard !once.done else { return }
+                    once.done = true
+                    connection.cancel()
+                    continuation.resume(returning: ok)
+                }
+                connection.stateUpdateHandler = { state in
+                    switch state {
+                    case .ready: finish(true)
+                    case .failed, .waiting, .cancelled: finish(false)
+                    default: break
+                    }
+                }
+                connection.start(queue: queue)
+                queue.asyncAfter(deadline: .now() + timeout) { finish(false) }
+            }
+        } onCancel: {
+            connection.cancel()
+        }
+    }
 }
