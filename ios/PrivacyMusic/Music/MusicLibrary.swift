@@ -250,6 +250,14 @@ final class MusicLibrary: ObservableObject {
         save()
     }
 
+    /// Where the player's heart saves songs: nil = Liked songs (also when the chosen playlist is gone).
+    func heartPlaylist(_ id: String) -> UserPlaylist? { id.isEmpty ? nil : playlist(id) }
+    func inPlaylist(_ songID: String, _ id: String) -> Bool { playlist(id)?.songs.contains { $0.id == songID } ?? false }
+    func toggle(_ song: Song, in id: String) {
+        if inPlaylist(song.id, id) { edit(id) { $0.songs.removeAll { $0.id == song.id } } }
+        else { add([song], to: id) }
+    }
+
     // MARK: history and statistics (Spotify's rules: a play counts after 30 s)
 
     /// The token is valid only for this play. A late player callback cannot revive cleared history.

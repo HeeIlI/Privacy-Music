@@ -1006,5 +1006,41 @@
     "pt": "A partir da música atual, até 400 MB. Usa a internet. O iOS pode limpar este cache. Para guardar, escolha “Baixar”.",
     "tr": "Geçerli şarkıdan itibaren, en fazla 400 MB. İnternet kullanır. iOS bu önbelleği boşaltabilir. Kalıcı saklamak için “İndir”i seçin.",
     "zh": "从当前歌曲开始，最多 400 MB。需要联网。iOS 可能会清除此缓存。如需长期保存，请选择“下载”。"
+  },
+  "Сердечко зберігає в": {
+    "de": "Das Herz speichert in",
+    "en": "The heart saves to",
+    "es": "El corazón guarda en",
+    "fr": "Le cœur enregistre dans",
+    "it": "Il cuore salva in",
+    "ja": "ハートの保存先",
+    "pl": "Serce zapisuje do",
+    "pt": "O coração salva em",
+    "tr": "Kalp şuraya kaydeder",
+    "zh": "爱心保存到"
+  },
+  "Зберегти в «{0}»": {
+    "de": "In „{0}“ speichern",
+    "en": "Save to “{0}”",
+    "es": "Guardar en «{0}»",
+    "fr": "Enregistrer dans « {0} »",
+    "it": "Salva in “{0}”",
+    "ja": "「{0}」に保存",
+    "pl": "Zapisz w „{0}”",
+    "pt": "Salvar em “{0}”",
+    "tr": "“{0}” listesine kaydet",
+    "zh": "保存到“{0}”"
+  },
+  "Прибрати з «{0}»": {
+    "de": "Aus „{0}“ entfernen",
+    "en": "Remove from “{0}”",
+    "es": "Quitar de «{0}»",
+    "fr": "Retirer de « {0} »",
+    "it": "Rimuovi da “{0}”",
+    "ja": "「{0}」から削除",
+    "pl": "Usuń z „{0}”",
+    "pt": "Remover de “{0}”",
+    "tr": "“{0}” listesinden kaldır",
+    "zh": "从“{0}”中移除"
   }
 }

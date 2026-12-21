@@ -139,6 +139,10 @@ struct SettingsView: View {
 
 struct PlaybackOptions: View {
     @EnvironmentObject private var player: PlayerController
+    @EnvironmentObject private var music: MusicLibrary
+    @AppStorage("phone.heartTarget") private var heartTarget = ""
+    @State private var namingPlaylist = false
+    @State private var playlistName = ""
     @AppStorage("phone.preheat") private var preheat = true
     @AppStorage("phone.quality") private var quality = "auto"
     @AppStorage("phone.queueEnd") private var queueEnd = "similar"
@@ -182,6 +186,18 @@ struct PlaybackOptions: View {
                 }
             }.phoneRows()
             Section {
+                // A playlist that no longer exists shows as "Liked songs", which is what the heart does then.
+                Picker(T("Сердечко зберігає в"), selection: Binding(
+                    get: { music.heartPlaylist(heartTarget)?.id ?? "" }, set: { heartTarget = $0 })) {
+                    Text(T("Вподобані")).tag("")
+                    ForEach(music.playlists) { Text($0.name).tag($0.id) }
+                }
+                .pickerStyle(.menu)
+                Button { playlistName = ""; namingPlaylist = true } label: {
+                    Label(T("Новий плейлист"), systemImage: "plus")
+                }
+            }.phoneRows()
+            Section {
                 Toggle(T("Скорочувати тишу в кінці файлів"), isOn: $trimTail)
                 LabeledContent("Перехід до", value: duration == 0 ? T("Вимкнено") : String(format: "%.1f с", duration))
                 Slider(value: $duration, in: 0...5, step: 0.5).accessibilityLabel("Тривалість переходу")
@@ -205,6 +221,15 @@ struct PlaybackOptions: View {
                 }
             }.phoneRows()
         }.phoneSurface().navigationTitle("Звук і переходи").navigationBarTitleDisplayMode(.inline)
+        .alert(T("Новий плейлист"), isPresented: $namingPlaylist) {
+            TextField(T("Назва"), text: $playlistName)
+            Button(T("Скасувати"), role: .cancel) {}
+            Button(T("Створити")) {
+                if !playlistName.trimmingCharacters(in: .whitespaces).isEmpty {
+                    heartTarget = music.createPlaylist(playlistName).id
+                }
+            }
+        }
     }
 }
 
