@@ -706,5 +706,65 @@
     "pt": "Estatísticas temporariamente indisponíveis, tentando de novo…",
     "tr": "İstatistikler geçici olarak kullanılamıyor, yeniden deneniyor…",
     "zh": "统计暂时不可用，正在重试…"
+  },
+  "Вихід: {0}": {
+    "de": "Ausgabe: {0}",
+    "en": "Output: {0}",
+    "es": "Salida: {0}",
+    "fr": "Sortie : {0}",
+    "it": "Uscita: {0}",
+    "ja": "出力: {0}",
+    "pl": "Wyjście: {0}",
+    "pt": "Saída: {0}",
+    "tr": "Çıkış: {0}",
+    "zh": "输出：{0}"
+  },
+  "Окремо для кожного виходу": {
+    "de": "Getrennt für jede Ausgabe",
+    "en": "Separately for each output",
+    "es": "Por separado para cada salida",
+    "fr": "Séparément pour chaque sortie",
+    "it": "Separato per ogni uscita",
+    "ja": "出力ごとに別々",
+    "pl": "Osobno dla każdego wyjścia",
+    "pt": "Separadamente para cada saída",
+    "tr": "Her çıkış için ayrı",
+    "zh": "按输出设备分别设置"
+  },
+  "Динамік iPhone": {
+    "de": "iPhone-Lautsprecher",
+    "en": "iPhone speaker",
+    "es": "Altavoz del iPhone",
+    "fr": "Haut-parleur de l’iPhone",
+    "it": "Altoparlante iPhone",
+    "ja": "iPhoneのスピーカー",
+    "pl": "Głośnik iPhone’a",
+    "pt": "Alto-falante do iPhone",
+    "tr": "iPhone hoparlörü",
+    "zh": "iPhone 扬声器"
+  },
+  "Навушники": {
+    "de": "Kopfhörer",
+    "en": "Headphones",
+    "es": "Auriculares",
+    "fr": "Écouteurs",
+    "it": "Cuffie",
+    "ja": "ヘッドフォン",
+    "pl": "Słuchawki",
+    "pt": "Fones de ouvido",
+    "tr": "Kulaklık",
+    "zh": "耳机"
+  },
+  "Автомобіль": {
+    "de": "Auto",
+    "en": "Car",
+    "es": "Coche",
+    "fr": "Voiture",
+    "it": "Auto",
+    "ja": "車",
+    "pl": "Samochód",
+    "pt": "Carro",
+    "tr": "Araba",
+    "zh": "汽车"
   }
 }

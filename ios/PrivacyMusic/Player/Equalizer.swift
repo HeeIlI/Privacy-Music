@@ -2,6 +2,24 @@ import AVFoundation
 import Foundation
 import MediaToolbox
 
+/// Where the sound goes now, so that each output can keep its own equalizer setting.
+enum RouteKey {
+    static func current() -> (key: String, name: String) {
+        let output = AVAudioSession.sharedInstance().currentRoute.outputs.first
+        return from(output?.portType, name: output?.portName ?? "")
+    }
+
+    static func from(_ port: AVAudioSession.Port?, name: String) -> (key: String, name: String) {
+        switch port {
+        case .headphones?, .usbAudio?, .lineOut?: return ("wired", T("Навушники"))
+        case .bluetoothA2DP?, .bluetoothLE?, .bluetoothHFP?: return ("bt:" + name, name)
+        case .airPlay?: return ("airplay", "AirPlay")
+        case .carAudio?: return ("car", T("Автомобіль"))
+        default: return ("speaker", T("Динамік iPhone"))
+        }
+    }
+}
+
 /// The 10-band equalizer — the same bands, presets and rules as on the phone and the computer: one setting for all
 /// songs, its own setting for single songs, and presets of one's own. It runs inside the player (an audio tap only
 /// for non-flat curves), so changes are heard at once, for streamed and downloaded songs and files alike.
@@ -24,21 +42,57 @@ final class Equalizer: ObservableObject {
         ("Тихо вночі", [4, 3, 1, 0, 0, 0, 0, 1, 3, 4]),
     ]
 
+    struct RouteSetting: Codable, Equatable { var on: Bool; var gains: [Float] }
     struct State: Codable, Equatable {
         var on = false
         var gains = EqualizerFilter.flat
         var songs: [String: [Float]] = [:]
         var presets: [Preset] = []
+        // New fields must stay optional: settings saved by earlier versions have none of them.
+        var perRoute: Bool?                     // nil/false = one setting everywhere
+        var routes: [String: RouteSetting]?     // "speaker", "wired", "bt:<name>", "airplay", "car"
+        var routeNames: [String: String]?
     }
     struct Preset: Codable, Equatable, Hashable { var name: String; var gains: [Float] }
 
     @Published private(set) var state = State()
+    @Published private(set) var route: (key: String, name: String)
     private(set) var songID: String?
     private static let key = "eq"
+    private let defaults: UserDefaults
+    private let currentRoute: () -> (key: String, name: String)
+    private var routeObserver: NSObjectProtocol?
 
-    init() {
-        if let data = UserDefaults.standard.data(forKey: Self.key), let s = try? JSONDecoder().decode(State.self, from: data) { state = s }
+    init(defaults: UserDefaults = .standard, currentRoute: @escaping () -> (key: String, name: String) = RouteKey.current) {
+        self.defaults = defaults
+        self.currentRoute = currentRoute
+        route = currentRoute()
+        if let data = defaults.data(forKey: Self.key), let s = try? JSONDecoder().decode(State.self, from: data) { state = s }
         apply()
+        routeObserver = NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification,
+                                                               object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.routeChanged() }
+        }
+    }
+
+    deinit {
+        if let routeObserver { NotificationCenter.default.removeObserver(routeObserver) }
+    }
+
+    func routeChanged() {
+        let new = currentRoute()
+        guard new.key != route.key || new.name != route.name else { return }
+        route = new
+        apply()
+    }
+
+    var perRoute: Bool { state.perRoute == true }
+    /// The switch and curve of "all songs": the current output's own ones when each output has its own.
+    var generalOn: Bool { perRoute ? state.routes?[route.key]?.on ?? false : state.on }
+    var generalGains: [Float] { perRoute ? state.routes?[route.key]?.gains ?? Self.flat : state.gains }
+    /// What sounds now: the song's own curve, else the general one. Nil = no equalizer.
+    var effectiveGains: [Float]? {
+        songID.flatMap { state.songs[$0] } ?? (generalOn ? generalGains : nil)
     }
 
     private func update(_ change: (inout State) -> Void) {
@@ -56,7 +110,7 @@ final class Equalizer: ObservableObject {
         guard let pendingSave else { return }
         pendingSave.cancel()
         self.pendingSave = nil
-        if let data = try? JSONEncoder().encode(state) { UserDefaults.standard.set(data, forKey: Self.key) }
+        if let data = try? JSONEncoder().encode(state) { defaults.set(data, forKey: Self.key) }
         MusicLibrary.shared.touch()
     }
 
@@ -76,7 +130,7 @@ final class Equalizer: ObservableObject {
     }
 
     private func apply() {
-        let g = songID.flatMap { state.songs[$0] } ?? (state.on ? state.gains : nil)
+        let g = effectiveGains
         processor?.set(g)
         guard let item = boundItem else { return }
         guard let g, g.contains(where: { abs($0) > 0.05 }) else {
@@ -95,8 +149,45 @@ final class Equalizer: ObservableObject {
         }
     }
 
-    func setOn(_ on: Bool) { update { $0.on = on } }
-    func setGains(_ g: [Float]) { update { $0.gains = g; $0.on = true } }
+    func setOn(_ on: Bool) {
+        if perRoute { setRouteOn(on) } else { update { $0.on = on } }
+    }
+    func setGains(_ g: [Float]) {
+        if perRoute { setRouteGains(g) } else { update { $0.gains = g; $0.on = true } }
+    }
+
+    /// Turning it on keeps the sound as it is: the current output starts from the general setting, unless it
+    /// already has its own. Every other output is off until it is set.
+    func setPerRoute(_ on: Bool) {
+        let key = route.key, name = route.name
+        update { s in
+            s.perRoute = on
+            guard on else { return }
+            var routes = s.routes ?? [:]
+            if routes[key] == nil { routes[key] = RouteSetting(on: s.on, gains: s.gains) }
+            s.routes = routes
+            var names = s.routeNames ?? [:]
+            names[key] = name
+            s.routeNames = names
+        }
+    }
+
+    func setRouteOn(_ on: Bool) { changeRoute { $0.on = on } }
+    func setRouteGains(_ g: [Float]) { changeRoute { $0.gains = g; $0.on = true } }
+
+    private func changeRoute(_ change: (inout RouteSetting) -> Void) {
+        let key = route.key, name = route.name
+        update { s in
+            var routes = s.routes ?? [:]
+            var setting = routes[key] ?? RouteSetting(on: false, gains: Equalizer.flat)
+            change(&setting)
+            routes[key] = setting
+            s.routes = routes
+            var names = s.routeNames ?? [:]
+            names[key] = name
+            s.routeNames = names
+        }
+    }
     func setSong(_ id: String, _ g: [Float]) { update { $0.songs[id] = g } }
     func clearSong(_ id: String) { update { $0.songs[id] = nil } }
     func savePreset(_ name: String, _ g: [Float]) { update { s in s.presets.removeAll { $0.name == name }; s.presets.append(Preset(name: name, gains: g)) } }
