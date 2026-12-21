@@ -57,6 +57,8 @@ struct PrivacyMusicApp: App {
             }
             if phase == .active {
                 MusicLibrary.shared.retryStats()
+                // The computer may have come back while the app was away; syncing follows the connection.
+                if link.enabled { link.connect() }
                 // Starts the Live Activity if playback began while the app was in the background.
                 player.publishState()
                 player.warmUp()
