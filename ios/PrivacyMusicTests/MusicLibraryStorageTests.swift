@@ -179,3 +179,31 @@ extension MusicLibraryStorageTests {
         XCTAssertTrue(kept.contains { $0.hasPrefix("statistics.v1.unreadable-") })
     }
 }
+
+extension MusicLibraryStorageTests {
+    @MainActor
+    func testStatisticsOpenOnRetryWithoutRewritingThem() throws {
+        try withDirectory { directory in
+            let key = SymmetricKey(size: .bits256)
+            let writer = StatsVault(directory: directory) { _ in key }
+            var saved = StatsVault.Contents()
+            saved.searches = ["kept"]
+            try writer.save(saved)
+            let before = try Data(contentsOf: writer.file)
+
+            var locked = true
+            let vault = StatsVault(directory: directory) { _ in
+                if locked { throw StatsVault.Failure.unavailable }
+                return key
+            }
+            let library = MusicLibrary(directory: directory, vault: vault)
+            XCTAssertTrue(library.statsUnavailable)
+            XCTAssertFalse(library.retryStats())
+            locked = false
+            XCTAssertTrue(library.retryStats())
+            XCTAssertFalse(library.statsUnavailable)
+            XCTAssertEqual(library.searches, ["kept"])
+            XCTAssertEqual(try Data(contentsOf: writer.file), before)
+        }
+    }
+}

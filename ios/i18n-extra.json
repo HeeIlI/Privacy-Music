@@ -694,5 +694,17 @@
     "pt": "Ir para a atual",
     "tr": "Çalana git",
     "zh": "回到当前"
+  },
+  "Статистика тимчасово недоступна, пробуємо ще раз…": {
+    "de": "Statistik vorübergehend nicht verfügbar, neuer Versuch…",
+    "en": "Statistics are temporarily unavailable, trying again…",
+    "es": "Las estadísticas no están disponibles por ahora, reintentando…",
+    "fr": "Statistiques momentanément indisponibles, nouvel essai…",
+    "it": "Statistiche temporaneamente non disponibili, nuovo tentativo…",
+    "ja": "統計は一時的に利用できません。再試行しています…",
+    "pl": "Statystyki chwilowo niedostępne, próbuję ponownie…",
+    "pt": "Estatísticas temporariamente indisponíveis, tentando de novo…",
+    "tr": "İstatistikler geçici olarak kullanılamıyor, yeniden deneniyor…",
+    "zh": "统计暂时不可用，正在重试…"
   }
 }

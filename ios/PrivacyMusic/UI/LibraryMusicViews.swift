@@ -848,13 +848,16 @@ private struct MusicAgeGame: View {
 struct StatsUnavailableRow: View {
     @EnvironmentObject private var music: MusicLibrary
     @State private var confirm = false
+    @State private var retryFailed = false
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(T("Дані недоступні"), systemImage: "lock.fill")
-            if music.canStartStatsOver {
+            Label(T("Статистика тимчасово недоступна, пробуємо ще раз…"), systemImage: "lock.fill")
+            Button(T("Спробувати ще раз")) { retryFailed = !music.retryStats() }.font(.subheadline.bold())
+            if retryFailed && music.canStartStatsOver {
                 Button(T("Почати заново")) { confirm = true }.font(.subheadline.bold())
             }
         }
+        .task { music.retryStats() }
         .confirmationDialog(T("Почати заново"), isPresented: $confirm) {
             Button(T("Почати заново"), role: .destructive) { music.startStatsOver() }
             Button(T("Скасувати"), role: .cancel) {}

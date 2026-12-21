@@ -56,6 +56,7 @@ struct PrivacyMusicApp: App {
                 PhoneResources.shared.update(background: phase == .background)
             }
             if phase == .active {
+                MusicLibrary.shared.retryStats()
                 // Starts the Live Activity if playback began while the app was in the background.
                 player.publishState()
                 player.warmUp()
