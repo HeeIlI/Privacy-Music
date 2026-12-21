@@ -1,0 +1,47 @@
+import Foundation
+import XCTest
+@testable import PrivacyMusic
+
+final class StreamResolverClientTests: XCTestCase {
+    private func formats(_ items: [JSONObj]) -> JSONObj {
+        ["streamingData": ["adaptiveFormats": items]]
+    }
+
+    private func mp4(_ itag: Int, _ bitrate: Int) -> JSONObj {
+        ["itag": itag, "bitrate": bitrate, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\""]
+    }
+
+    func testStandardPicksItag140() throws {
+        let answer = formats([mp4(139, 48_000), mp4(140, 128_000), mp4(141, 256_000)])
+        let picked = try XCTUnwrap(StreamResolver.audioFormat(answer, quality: "auto"))
+        XCTAssertEqual(picked["itag"] as? Int, 140)
+    }
+
+    func testLowAndHighPickTheEnds() throws {
+        let answer = formats([mp4(139, 48_000), mp4(140, 128_000), mp4(141, 256_000)])
+        XCTAssertEqual(try XCTUnwrap(StreamResolver.audioFormat(answer, quality: "low"))["itag"] as? Int, 139)
+        XCTAssertEqual(try XCTUnwrap(StreamResolver.audioFormat(answer, quality: "high"))["itag"] as? Int, 141)
+    }
+
+    func testFallsBackToBestMP4WithoutItag140() throws {
+        let answer = formats([mp4(139, 48_000), mp4(141, 256_000)])
+        XCTAssertEqual(try XCTUnwrap(StreamResolver.audioFormat(answer, quality: "auto"))["itag"] as? Int, 141)
+    }
+
+    func testWebmOnlyHasNoPlayableFormat() {
+        let webm: JSONObj = ["itag": 251, "bitrate": 130_000, "mimeType": "audio/webm; codecs=\"opus\""]
+        XCTAssertNil(StreamResolver.audioFormat(formats([webm]), quality: "auto"))
+    }
+
+    func testVisionOSAddressGetsItsUserAgent() throws {
+        let url = try XCTUnwrap(URL(string: "https://rr1.googlevideo.com/videoplayback?expire=1&c=VISIONOS&itag=140"))
+        XCTAssertEqual(StreamResolver.mediaHeaders(for: url)["User-Agent"], StreamResolver.Client.vision.userAgent)
+    }
+
+    func testTVAndLocalFilesGetNoExtraHeaders() throws {
+        let tv = try XCTUnwrap(URL(string: "https://rr1.googlevideo.com/videoplayback?c=TVHTML5&itag=140"))
+        XCTAssertTrue(StreamResolver.mediaHeaders(for: tv).isEmpty)
+        let file = URL(fileURLWithPath: "/tmp/song.m4a")
+        XCTAssertTrue(StreamResolver.mediaHeaders(for: file).isEmpty)
+    }
+}

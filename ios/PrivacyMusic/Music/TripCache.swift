@@ -70,6 +70,7 @@ final class TripCache: ObservableObject {
             try Task.checkCancellation()
             guard !PhonePolicy.offline else { throw CancellationError() }
             var request = URLRequest(url: url)
+            for (k, v) in StreamResolver.mediaHeaders(for: url) { request.setValue(v, forHTTPHeaderField: k) }
             request.setValue("bytes=\(offset)-\(offset + 999999)", forHTTPHeaderField: "Range")
             let (data, http) = try await Net.response(request, for: .media)
             guard http.statusCode == 206, data.count <= 1_000_000,

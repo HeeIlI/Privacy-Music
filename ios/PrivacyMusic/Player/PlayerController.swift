@@ -47,6 +47,10 @@ final class PlayerController: ObservableObject {
     private let writer = DispatchQueue(label: "music.queue", qos: .utility)
     @Published private(set) var duration: Double = 0
     @Published var failure: Failure?
+    /// A short note for the user (for example, another version of the song is playing). Cleared after 3 s.
+    @Published private(set) var notice: String?
+    /// Songs for which an automatic alternative was already tried (at most three per session).
+    private var autoAlternatives = Set<String>()
 
     /// Repeat: off → the whole queue → this track (same order as on Android and the computer).
     enum RepeatMode: Int { case off, all, one }
@@ -432,7 +436,7 @@ final class PlayerController: ObservableObject {
                     if let dependencies {
                         source = .init(url: try await dependencies.resolve(videoId), expires: .distantFuture, duration: nil)
                     } else {
-                        source = try await StreamResolver.shared.stream(for: videoId)
+                        source = try await StreamResolver.shared.stream(for: videoId, urgent: true)
                     }
                     guard let self else { return }
                     guard self.loadToken == token else { self.staleResultsIgnored += 1; return }
@@ -451,6 +455,12 @@ final class PlayerController: ObservableObject {
                     self.resolving = false
                     if StreamResolver.kind(of: error) == .cancelled { self.pause(); return }
                     let login = (error as? StreamResolver.Failure)?.needsLogin == true
+                    // A sign-in request is not shown as an alert: another version of the same song is tried first.
+                    if login, track.videoId != nil, self.autoAlternatives.count < 3, !self.autoAlternatives.contains(track.id) {
+                        self.autoAlternatives.insert(track.id)
+                        self.tryAlternative(for: track)
+                        return
+                    }
                     if login { self.clearPreloading() }
                     self.report(track, error.localizedDescription, login: login)
                 }
@@ -469,8 +479,15 @@ final class PlayerController: ObservableObject {
         attach(url, track: track, autoplay: autoplay, startAt: startAt)
     }
 
+    /// Media requests carry the user agent of the player client that issued the address (visionOS addresses need it).
+    private func makeItem(_ url: URL) -> AVPlayerItem {
+        let headers = StreamResolver.mediaHeaders(for: url)
+        guard !headers.isEmpty else { return AVPlayerItem(url: url) }
+        return AVPlayerItem(asset: AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers]))
+    }
+
     /// Puts a ready item into the player (a local file, or a YouTube Music song once its address is known).
-    private func attach(_ url: URL, track: Track, autoplay: Bool, startAt: Double) {
+        private func attach(_ url: URL, track: Track, autoplay: Bool, startAt: Double) {
         let item: AVPlayerItem
         let prepared = standby?.url == url ? standby : nil
         clearPreloading()
@@ -489,7 +506,7 @@ final class PlayerController: ObservableObject {
             item = buffered
             observePlayer()
         } else {
-            item = AVPlayerItem(url: url)
+            item = makeItem(url)
         }
         let promoted = player.currentItem === item
         if fadeIn != nil && promoted { player.volume = 0 } else { player.volume = 1; fadeIn = nil }
@@ -631,7 +648,7 @@ final class PlayerController: ObservableObject {
     }
 
     private func buffer(_ id: String, url: URL, duration: Double?) {
-        let item = AVPlayerItem(url: url)
+        let item = makeItem(url)
         item.preferredForwardBufferDuration = 10
         let silent = AVPlayer()
         silent.isMuted = true
@@ -684,11 +701,16 @@ final class PlayerController: ObservableObject {
             return
         }
         if isPlaying || resolving {
-            // Music is on: keep the next song's buffer and only learn this song's address (a few KB, cached 5 h).
-            guard dependencies == nil, let id = song.track.videoId, OfflineAudio.file(id) == nil else { return }
+            // Music is on: learn the addresses of the first four visible songs, one at a time (a few KB each, cached 5 h).
+            guard dependencies == nil, !PhonePolicy.energySaving else { return }
+            let ids = songs.lazy.filter { !$0.isVideo }.prefix(4).compactMap { $0.track.videoId }
+                .filter { OfflineAudio.file($0) == nil }
+            guard !ids.isEmpty else { return }
             Task(priority: .utility) {
-                guard await StreamResolver.shared.preparationAllowed() else { return }
-                _ = try? await StreamResolver.shared.stream(for: id)
+                for id in ids {
+                    guard !Task.isCancelled, await StreamResolver.shared.preparationAllowed() else { return }
+                    _ = try? await StreamResolver.shared.stream(for: id)
+                }
             }
             return
         }
@@ -1177,6 +1199,36 @@ final class PlayerController: ObservableObject {
     }
 
     func enterProfile() { restoreState(); publishState() }
+
+    /// Looks for another YouTube version of a song that asked for a sign-in, and plays the first match.
+    private func tryAlternative(for track: Track) {
+        isBuffering = true
+        Task { [weak self] in
+            let query = [track.artist, track.title].compactMap { $0 }.joined(separator: " ")
+            let shelves = try? await YTMusic.shared.search(query)
+            let found = shelves?.flatMap(\.items).compactMap(\.song).first { song in
+                !song.isVideo && song.id != track.videoId
+                    && LRCLib.clean(song.title).lowercased() == LRCLib.clean(track.title).lowercased()
+                    && song.artists.contains { a in track.displayArtist.lowercased().contains(a.name.lowercased()) }
+            }
+            guard let self, self.current?.id == track.id else { return }
+            if let found {
+                self.playAlternative(found, for: track)
+                self.showNotice(T("Грає інша версія цієї пісні"))
+            } else {
+                self.report(track, T("YouTube не віддав цю пісню."), login: true)
+            }
+        }
+    }
+
+    /// A quiet line above the mini player for a few seconds.
+    private func showNotice(_ text: String) {
+        notice = text
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            if self?.notice == text { self?.notice = nil }
+        }
+    }
 
     func playAlternative(_ song: Song, for track: Track) {
         guard current?.id == track.id else { return }

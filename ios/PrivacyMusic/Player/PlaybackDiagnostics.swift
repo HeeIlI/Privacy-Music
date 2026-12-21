@@ -7,6 +7,9 @@ struct ResolverStages: Sendable {
     let catalog: Double
     let processing: Double
     let wait: Double
+    /// The player client whose answer was used (tv or visionos) and the window it asked for, in seconds.
+    let client: String
+    let window: Double
 }
 
 struct StartupSample {

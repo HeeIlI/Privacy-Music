@@ -129,6 +129,7 @@ final class Downloads: ObservableObject {
             repeat {
                 try Task.checkCancellation()
                 var r = URLRequest(url: url)
+                for (k, v) in StreamResolver.mediaHeaders(for: url) { r.setValue(v, forHTTPHeaderField: k) }
                 r.setValue("bytes=\(offset)-\(offset + chunk - 1)", forHTTPHeaderField: "Range")
                 if let validator { r.setValue(validator, forHTTPHeaderField: "If-Range") }
                 let (data, http) = try await Net.response(r, for: .media)

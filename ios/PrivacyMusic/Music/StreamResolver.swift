@@ -46,17 +46,42 @@ actor StreamResolver {
         var joined = false
     }
 
-    private static let userAgent = "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1"
-    private static let clientVersion = "5.20260707"
+    /// YouTube player clients, in the order yt-dlp (2026.12) tries them without an account: the TV app, then visionOS.
+    /// Update both from yt-dlp's INNERTUBE_CLIENTS ('tv_samsung', 'visionos') when YouTube changes them.
+    struct Client: Sendable, Equatable {
+        let key: String
+        let name: String
+        let version: String
+        let number: String
+        let userAgent: String
+        let device: [String: String]
+        /// Sends the player script's signature timestamp (the TV app does; visionOS needs no script for the request).
+        let usesScript: Bool
 
-    private var blockedUntil = Date.distantPast
+        static let tv = Client(key: "tv", name: "TVHTML5", version: "5.20260707", number: "7",
+            userAgent: "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1",
+            device: ["deviceMake": "Samsung", "deviceModel": "UKS9800", "osName": "Tizen", "osVersion": "2.4.0"], usesScript: true)
+        static let vision = Client(key: "visionos", name: "VISIONOS", version: "1.02", number: "101",
+            userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+            device: ["deviceMake": "Apple", "deviceModel": "RealityDevice17,1", "osName": "visionOS", "osVersion": "26.5.23O471"], usesScript: false)
+        static let all = [tv, vision]
+    }
 
-    func preparationAllowed() -> Bool { Date() >= blockedUntil && PhonePolicy.canResolveAhead }
+    private static let userAgent = Client.tv.userAgent
+
+    /// A client that recently asked for a sign-in is skipped for 30 minutes, the others are still tried.
+    private var blocked: [String: Date] = [:]
+    private func isBlocked(_ client: Client) -> Bool { (blocked[client.key] ?? .distantPast) > Date() }
+    private func block(_ client: Client) { blocked[client.key] = Date().addingTimeInterval(30 * 60) }
+    /// The order to ask in: clients that recently asked for a sign-in go last.
+    private func order() -> [Client] { Client.all.filter { !isBlocked($0) } + Client.all.filter(isBlocked) }
+
+    func preparationAllowed() -> Bool { Client.all.contains { !isBlocked($0) } && PhonePolicy.canResolveAhead }
 
     private var initialization = SingleFlight<(url: String, sts: Int, visitor: String?)>()
     private var cache: [String: Resolved] = [:]
     private var flights = SingleFlight<Resolved>()
-    private var running: [String: (id: UUID, count: Int)] = [:]
+    private var running: [String: (id: UUID, count: Int, urgent: Bool)] = [:]
     private var pendingCode: (url: String, text: String)?
     /// The TV player script (address, signature timestamp) and the guest visitor token, refreshed every few hours.
     private var player: (url: String, sts: Int, visitor: String?, fetched: Date)?
@@ -67,15 +92,16 @@ actor StreamResolver {
         try await stream(for: videoId).url
     }
 
-    func stream(for videoId: String) async throws -> Resolved {
+    func stream(for videoId: String, urgent: Bool = false) async throws -> Resolved {
         guard !PhonePolicy.offline else { throw URLError(.notConnectedToInternet) }
         let quality = UserDefaults.standard.string(forKey: "phone.quality") ?? "auto"
         let key = YTMusic.language + ":" + YTMusic.region + ":" + quality + ":" + videoId
         try Task.checkCancellation()
         if let hit = cache[key], hit.expires > Date().addingTimeInterval(120) { return hit }
-        let joined = running[key] != nil
-        let generation = running[key]?.id ?? UUID()
-        running[key] = (generation, (running[key]?.count ?? 0) + 1)
+        // A tap never waits for a background preparation of the same song (it may be sitting out an ad window).
+        let joined = running[key].map { urgent == false || $0.urgent } ?? false
+        let generation = joined ? running[key]!.id : UUID()
+        running[key] = (generation, (joined ? running[key]!.count : 0) + 1, urgent)
         defer {
             if running[key]?.id == generation {
                 running[key]?.count -= 1
@@ -83,7 +109,7 @@ actor StreamResolver {
             }
         }
         var resolved = try await flights.run(key + generation.uuidString) {
-            try await self.resolve(videoId, quality: quality)
+            try await self.resolve(videoId, quality: quality, urgent: urgent)
         }
         try Task.checkCancellation()
         guard running[key]?.id == generation, !PhonePolicy.offline else { throw CancellationError() }
@@ -102,6 +128,14 @@ actor StreamResolver {
     func forget(_ videoId: String) {
         cache = cache.filter { !$0.key.hasSuffix(":" + videoId) }
         running = running.filter { !$0.key.hasSuffix(":" + videoId) }
+    }
+
+    /// Media requests carry the user agent of the client that issued the address (as yt-dlp does).
+    nonisolated static func mediaHeaders(for url: URL) -> [String: String] {
+        guard !url.isFileURL, let c = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems?.first(where: { $0.name == "c" })?.value,
+              let client = Client.all.first(where: { $0.name == c }), client != .tv else { return [:] }
+        return ["User-Agent": client.userAgent]
     }
 
     /// Song addresses belong to the network they were issued on. After a move, ask again.
@@ -164,6 +198,7 @@ actor StreamResolver {
     }
 
     func clear() async {
+        blocked.removeAll()
         let active = flights, setup = initialization
         flights = SingleFlight()
         initialization = SingleFlight()
@@ -185,9 +220,10 @@ actor StreamResolver {
 
     // MARK: - steps
 
-    private func request(_ url: String, body: JSONObj? = nil, headers: [String: String] = [:]) -> URLRequest {
+    private func request(_ url: String, body: JSONObj? = nil, headers: [String: String] = [:],
+                         userAgent: String = Self.userAgent) -> URLRequest {
         var r = URLRequest(url: URL(string: url)!)
-        r.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        r.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
         if let body {
             r.httpMethod = "POST"
@@ -260,34 +296,110 @@ actor StreamResolver {
         if preprocessed?.url == info.url { pendingCode = nil }
     }
 
-    private func resolve(_ videoId: String, quality: String) async throws -> Resolved {
+    private struct Answer: Sendable {
+        let client: Client
+        let json: JSONObj
+        let setup: Double      // seconds before the answer was requested (player script, visitor token)
+        let catalog: Double    // seconds the catalog took to answer
+        let received: Double   // systemUptime when the answer arrived
+        let wait: Double       // seconds the address stays closed (the "ad" window); 0 = playable now
+    }
+
+    private func ask(_ client: Client, _ videoId: String, quality: String) async throws -> Answer {
         try Task.checkCancellation()
-        let began = ProcessInfo.processInfo.systemUptime
-        let info = try await playerInfo()
-        try Task.checkCancellation()
-        let prepared = ProcessInfo.processInfo.systemUptime
-        var client: JSONObj = ["clientName": "TVHTML5", "clientVersion": Self.clientVersion, "deviceMake": "Samsung", "deviceModel": "UKS9800",
-                               "userAgent": Self.userAgent, "osName": "Tizen", "osVersion": "2.4.0", "hl": YTMusic.language, "gl": YTMusic.region]
-        if let v = info.visitor { client["visitorData"] = v }
-        let body: JSONObj = ["context": ["client": client], "videoId": videoId, "contentCheckOk": true, "racyCheckOk": true,
-                             "playbackContext": ["contentPlaybackContext": ["html5Preference": "HTML5_PREF_WANTS", "signatureTimestamp": info.sts]]]
-        var headers = ["X-YouTube-Client-Name": "7", "X-YouTube-Client-Version": Self.clientVersion, "Origin": "https://www.youtube.com"]
-        if let v = info.visitor { headers["X-Goog-Visitor-Id"] = v }
-        let answer = try await Net.json(request("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", body: body, headers: headers), for: .player)
+        let started = ProcessInfo.processInfo.systemUptime
+        // The TV request needs the script's timestamp; visionOS only borrows the guest visitor token if already known.
+        var info: (url: String, sts: Int, visitor: String?)?
+        if client.usesScript {
+            info = try await playerInfo()
+        } else if let player {
+            info = (player.url, player.sts, player.visitor)
+        }
+        let sent = ProcessInfo.processInfo.systemUptime
+        var context: JSONObj = ["clientName": client.name, "clientVersion": client.version, "userAgent": client.userAgent,
+                                "hl": YTMusic.language, "gl": YTMusic.region]
+        for (key, value) in client.device { context[key] = value }
+        if let visitor = info?.visitor { context["visitorData"] = visitor }
+        var playback: JSONObj = ["html5Preference": "HTML5_PREF_WANTS"]
+        if client.usesScript, let sts = info?.sts { playback["signatureTimestamp"] = sts }
+        let body: JSONObj = ["context": ["client": context], "videoId": videoId, "contentCheckOk": true, "racyCheckOk": true,
+                             "playbackContext": ["contentPlaybackContext": playback]]
+        var headers = ["X-YouTube-Client-Name": client.number, "X-YouTube-Client-Version": client.version,
+                       "Origin": "https://www.youtube.com"]
+        if let visitor = info?.visitor { headers["X-Goog-Visitor-Id"] = visitor }
+        let json = try await Net.json(request("https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+                                              body: body, headers: headers, userAgent: client.userAgent), for: .player)
         try Task.checkCancellation()
         let received = ProcessInfo.processInfo.systemUptime
-
-        do { try Self.validatePlayback(answer) }
+        do { try Self.validatePlayback(json) }
         catch let failure as Failure {
-            if failure.needsLogin { blockedUntil = Date().addingTimeInterval(600) }
+            if failure.needsLogin { block(client) }
             throw failure
         }
+        guard Self.audioFormat(json, quality: quality) != nil else {
+            throw Failure(message: T("Для цієї пісні немає звуку у форматі, який підтримує iPhone."))
+        }
+        return Answer(client: client, json: json, setup: sent - started, catalog: received - sent,
+                      received: received, wait: Self.adWait(json))
+    }
+
+    /// AAC in MP4 (AVPlayer has no Opus/WebM): itag 140, else the best other MP4 audio; "low"/"high" pick the ends.
+    nonisolated static func audioFormat(_ answer: JSONObj, quality: String) -> JSONObj? {
         let formats = answer.o("streamingData")?.a("adaptiveFormats") ?? []
-        // AAC in MP4 (AVPlayer has no Opus/WebM): itag 140 (128 kbps), else the best other MP4 audio.
         let aac = formats.filter { ($0.s("mimeType") ?? "").hasPrefix("audio/mp4") }
         let ranked = aac.sorted { (($0["bitrate"] as? Int) ?? 0) < (($1["bitrate"] as? Int) ?? 0) }
         let standard = aac.first { ($0["itag"] as? Int) == 140 } ?? ranked.last
-        guard let format = quality == "low" ? ranked.first : (quality == "high" ? ranked.last : standard) else {
+        return quality == "low" ? ranked.first : (quality == "high" ? ranked.last : standard)
+    }
+
+    /// Background preparation asks one client after another (waiting costs nothing there). A tap asks the first client
+    /// and, after `hedge` seconds or at once if it fails, the second one too, and keeps the answer that plays soonest.
+    private func best(_ videoId: String, quality: String, urgent: Bool) async throws -> Answer {
+        let clients = order()
+        if !urgent {
+            var last: Error = Failure(message: T("YouTube не віддав цю пісню."))
+            for client in clients {
+                do { return try await ask(client, videoId, quality: quality) }
+                catch { if Self.kind(of: error) == .cancelled { throw error }; last = error }
+            }
+            throw last
+        }
+        let hedge: UInt64 = 600_000_000
+        return try await withThrowingTaskGroup(of: Answer?.self) { group in
+            var failures: [Error] = []
+            group.addTask { try await self.ask(clients[0], videoId, quality: quality) }
+            group.addTask {
+                try await Task.sleep(nanoseconds: hedge)
+                return try await self.ask(clients[1], videoId, quality: quality)
+            }
+            var held: Answer?
+            while true {
+                let next: Answer??
+                do { next = try await group.next() }
+                catch {
+                    if Self.kind(of: error) == .cancelled { group.cancelAll(); throw error }
+                    failures.append(error)
+                    if failures.count == clients.count { throw failures[0] }
+                    continue
+                }
+                guard let finished = next else { break }          // group empty
+                guard let answer = finished else { continue }
+                if answer.wait <= 0 { group.cancelAll(); return answer }
+                if let previous = held { group.cancelAll(); return previous.wait <= answer.wait ? previous : answer }
+                held = answer
+                if failures.count + 1 == clients.count { group.cancelAll(); return answer }
+            }
+            if let held { return held }
+            throw failures.first ?? Failure(message: T("YouTube не віддав цю пісню."))
+        }
+    }
+
+    private func resolve(_ videoId: String, quality: String, urgent: Bool) async throws -> Resolved {
+        try Task.checkCancellation()
+        let answer = try await best(videoId, quality: quality, urgent: urgent)
+        try Task.checkCancellation()
+        let received = answer.received
+        guard let format = Self.audioFormat(answer.json, quality: quality) else {
             throw Failure(message: T("Для цієї пісні немає звуку у форматі, який підтримує iPhone."))
         }
 
@@ -304,6 +416,7 @@ actor StreamResolver {
         }
         let n = URLComponents(string: address)?.queryItems?.first(where: { $0.name == "n" })?.value
         if n != nil || sig != nil {
+            let info = try await playerInfo()
             loadPreprocessed(info.url)
             let code = preprocessed?.url == info.url ? "" : try await playerCode(info.url)
             try Task.checkCancellation()
@@ -328,7 +441,7 @@ actor StreamResolver {
 
         try Task.checkCancellation()
         let solvedAt = ProcessInfo.processInfo.systemUptime
-        let deadline = received + Self.adWait(answer)
+        let deadline = received + answer.wait
         // Respect the provider window without an extra probe or repeated requests.
         let remaining = deadline - ProcessInfo.processInfo.systemUptime
         if remaining > 0 {
@@ -336,7 +449,7 @@ actor StreamResolver {
         }
         try Task.checkCancellation()
         #if DEBUG
-        print("Stream stages (s): setup", prepared - began, "catalog", received - prepared,
+        print("Stream stages (s): client", answer.client.key, "setup", answer.setup, "catalog", answer.catalog,
               "address", solvedAt - received, "availability", ProcessInfo.processInfo.systemUptime - solvedAt)
         #endif
 
@@ -344,11 +457,12 @@ actor StreamResolver {
         // Keep the selected audio representation's timebase alongside its URL, including
         // prefetched items. Some fragmented AAC containers report twice this length on iOS.
         let millis = format.s("approxDurationMs").flatMap(Double.init) ?? (format["approxDurationMs"] as? NSNumber)?.doubleValue
-        let seconds = millis.map { $0 / 1000 } ?? answer.o("videoDetails")?.s("lengthSeconds").flatMap(Double.init)
+        let seconds = millis.map { $0 / 1000 } ?? answer.json.o("videoDetails")?.s("lengthSeconds").flatMap(Double.init)
         let duration = seconds.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
-        let artist = answer.o("videoDetails")?.s("author")?.replacingOccurrences(of: " - Topic", with: "")
-        let stages = ResolverStages(setup: prepared - began, catalog: received - prepared,
-                                    processing: solvedAt - received, wait: ProcessInfo.processInfo.systemUptime - solvedAt)
+        let artist = answer.json.o("videoDetails")?.s("author")?.replacingOccurrences(of: " - Topic", with: "")
+        let stages = ResolverStages(setup: answer.setup, catalog: answer.catalog, processing: solvedAt - received,
+                                    wait: ProcessInfo.processInfo.systemUptime - solvedAt,
+                                    client: answer.client.key, window: answer.wait)
         return Resolved(url: url, expires: expire, duration: duration, artist: artist, stages: stages)
     }
 

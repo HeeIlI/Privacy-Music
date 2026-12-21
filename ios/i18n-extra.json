@@ -526,5 +526,65 @@
     "pt": "Livre no iPhone: {0}",
     "tr": "iPhone’da boş: {0}",
     "zh": "iPhone 可用空间：{0}"
+  },
+  "{0} недоступна": {
+    "de": "{0} nicht verfügbar",
+    "en": "{0} unavailable",
+    "es": "{0} no disponible",
+    "fr": "{0} indisponible",
+    "it": "{0} non disponibile",
+    "ja": "{0} は利用できません",
+    "pl": "{0} niedostępny",
+    "pt": "{0} indisponível",
+    "tr": "{0} kullanılamıyor",
+    "zh": "{0} 不可用"
+  },
+  "Вікно реклами": {
+    "de": "Werbefenster",
+    "en": "Ad window",
+    "es": "Ventana de anuncio",
+    "fr": "Fenêtre publicitaire",
+    "it": "Finestra pubblicitaria",
+    "ja": "広告の待ち時間",
+    "pl": "Okno reklamy",
+    "pt": "Janela de anúncio",
+    "tr": "Reklam penceresi",
+    "zh": "广告等待窗口"
+  },
+  "Грає інша версія цієї пісні": {
+    "de": "Eine andere Version dieses Songs wird abgespielt",
+    "en": "Another version of this song is playing",
+    "es": "Suena otra versión de esta canción",
+    "fr": "Une autre version de ce titre est lue",
+    "it": "Viene riprodotta un'altra versione di questo brano",
+    "ja": "この曲の別バージョンを再生中",
+    "pl": "Odtwarzana jest inna wersja tego utworu",
+    "pt": "Tocando outra versão desta música",
+    "tr": "Bu şarkının başka bir sürümü çalıyor",
+    "zh": "正在播放这首歌的另一个版本"
+  },
+  "Клієнт YouTube": {
+    "de": "YouTube-Client",
+    "en": "YouTube client",
+    "es": "Cliente de YouTube",
+    "fr": "Client YouTube",
+    "it": "Client YouTube",
+    "ja": "YouTube クライアント",
+    "pl": "Klient YouTube",
+    "pt": "Cliente do YouTube",
+    "tr": "YouTube istemcisi",
+    "zh": "YouTube 客户端"
+  },
+  "Плеєр YouTube": {
+    "de": "YouTube-Player",
+    "en": "YouTube player",
+    "es": "Reproductor de YouTube",
+    "fr": "Lecteur YouTube",
+    "it": "Player YouTube",
+    "ja": "YouTube プレーヤー",
+    "pl": "Odtwarzacz YouTube",
+    "pt": "Player do YouTube",
+    "tr": "YouTube oynatıcısı",
+    "zh": "YouTube 播放器"
   }
 }

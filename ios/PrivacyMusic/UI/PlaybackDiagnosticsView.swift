@@ -25,6 +25,8 @@ struct PlaybackDiagnosticsView: View {
                         LabeledContent("Запит до каталогу", value: milliseconds(stages.catalog))
                         LabeledContent("Обробка адреси", value: milliseconds(stages.processing))
                         LabeledContent("Очікування доступу", value: milliseconds(stages.wait))
+                        LabeledContent(T("Клієнт YouTube"), value: stages.client)
+                        LabeledContent(T("Вікно реклами"), value: milliseconds(stages.window))
                     }
                     LabeledContent("Підготовка AVPlayer", value: milliseconds(sample.ready - sample.attach))
                 }.phoneRows()

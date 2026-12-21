@@ -163,10 +163,26 @@ private struct PlaybackFailureAlert: ViewModifier {
             YouTubePlayback(track: track)
         }
         .sheet(item: $alternative) { track in AlternativeView(track: track) }
+        .overlay(alignment: .bottom) {
+            if enabled, let failure = player.failure, failure.needsLogin {
+                LoginFailureBanner(track: failure.track, id: failure.id,
+                                   watch: { embedded = failure.track },
+                                   skip: { if player.loadGeneration == failure.id { player.skipFailed() } })
+                    .padding(.horizontal, 16).padding(.bottom, 84)
+            }
+            if enabled, let note = player.notice {
+                Text(note)
+                    .font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .padding(.bottom, 84)
+            }
+        }
     }
 
     private var failureShown: Binding<Bool> {
-        Binding(get: { enabled && player.failure != nil }, set: { shown in if enabled && !shown { player.failure = nil } })
+        Binding(get: { enabled && player.failure != nil && player.failure?.needsLogin != true },
+                set: { shown in if enabled && !shown { player.failure = nil } })
     }
 }
 
@@ -203,6 +219,36 @@ private struct AlternativeView: View {
                     player.preheat(songs)
                 } catch { self.error = error.userMessage }
             }
+        }
+    }
+}
+
+/// Shown instead of an alert when YouTube asks for a sign-in. Moves on by itself after 4 s if the queue has a next song.
+private struct LoginFailureBanner: View {
+    @EnvironmentObject private var player: PlayerController
+    let track: Track
+    let id: UUID
+    let watch: () -> Void
+    let skip: () -> Void
+    @State private var held = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(T("{0} недоступна", track.displayTitle))
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            if !PhonePolicy.offline, track.videoId != nil {
+                Button(T("Плеєр YouTube")) { held = true; watch() }
+            }
+            Button(T("Пропустити")) { held = true; skip() }
+        }
+        .padding(12)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .task(id: id) {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard !Task.isCancelled, !held, player.hasNext, player.loadGeneration == id else { return }
+            skip()
         }
     }
 }
