@@ -38,7 +38,7 @@ struct PhoneTasteHome: View {
         let recent = TasteMix.weave([history], excluding: blocked, limit: 12)
         let repeatSongs = TasteMix.weave([frequent], excluding: blocked, limit: 12)
         let liked = TasteMix.weave([music.liked], excluding: blocked, limit: 30)
-        let choices = TasteMix.ordered(feed.mixes, for: taste.artists)
+        let choices = feed.mixes
         let picks = feed.picks.filter { !blocked.contains($0.id) }
         let discoveries = feed.discoveries.filter { !blocked.contains($0.id) }
         let related = TasteArtist.unique(choices.flatMap(\.related)).filter { a in !taste.artists.contains { $0.matches(a) } }
@@ -99,7 +99,29 @@ struct PhoneTasteHome: View {
 
     private var inputs: HomeFeed.Inputs {
         HomeFeed.Inputs(artists: taste.artists, rotation: refresh + retry, history: history, frequent: frequent,
-                        liked: music.liked, pins: taste.pins, hidden: Set(taste.hidden.map(\.id)))
+                        liked: music.liked, pins: taste.pins, hidden: Set(taste.hidden.map(\.id)),
+                        seededAt: taste.seededAt, plays: music.plays, songs: music.songs)
+    }
+
+    /// The artists the mixes are made from: the most listened to, with the chosen ones as the base, and one new one.
+    private func sources(_ seeds: [TasteArtist], round: Int) -> [TasteArtist] {
+        var known: [String: TasteArtist] = [:]
+        for song in Array(music.songs.values) + music.liked {
+            guard let key = TasteEngine.key(of: song), let ref = song.artists.first else { continue }
+            if known[key]?.browseID == nil { known[key] = TasteArtist(name: ref.name, browseID: ref.id) }
+        }
+        let weights = TasteEngine.weights(TasteSignals(seeds: seeds, seededAt: taste.seededAt, plays: music.plays,
+                                                       songs: music.songs, liked: music.liked,
+                                                       hidden: Set(taste.hidden.map(\.id))))
+        return TasteEngine.sources(weights: weights, seeds: seeds, related: feed.mixes.flatMap(\.related),
+                                   round: round, known: known)
+    }
+
+    /// Autoplay after a queue started here also continues from the leading artists.
+    private var tasteSeeds: [String] { feed.mixes.prefix(3).compactMap { $0.songs.first?.id } }
+
+    private func playHere(_ tracks: [Song], startAt index: Int, shuffled: Bool = false) {
+        player.playSongs(tracks, startAt: index, shuffled: shuffled, tasteSeeds: tasteSeeds)
     }
 
     /// Shown at the end of the "Mixes for you" title once a fresh set is ready; the set on screen never changes by itself.
@@ -161,7 +183,7 @@ struct PhoneTasteHome: View {
     // One mix fills the row instead of leaving half of a carousel blank.
     private func singleMix(_ tracks: [Song]) -> some View {
         HStack(spacing: 6) {
-            Button { player.playSongs(tracks, startAt: 0) } label: {
+            Button { playHere(tracks, startAt: 0) } label: {
                 HStack(spacing: 12) {
                     RemoteImage(url: YTParser.resize(tracks.first?.thumbnail, 240))
                         .frame(width: 76, height: 76)
@@ -188,7 +210,7 @@ struct PhoneTasteHome: View {
 
     private func mixCard(_ title: String, _ tracks: [Song], mosaic: Bool = false) -> some View {
         let width: CGFloat = type.isAccessibilitySize ? 184 : (palette.dense ? 122 : 144)
-        return Button { player.playSongs(tracks, startAt: 0) } label: {
+        return Button { playHere(tracks, startAt: 0) } label: {
             VStack(alignment: .leading, spacing: 8) {
                 ZStack(alignment: .bottomLeading) {
                     if mosaic && tracks.count >= 4 {
@@ -225,10 +247,15 @@ struct PhoneTasteHome: View {
 
     private func quickPicks(_ tracks: [Song]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            HStack(spacing: 8) {
                 Text(T("Швидкий вибір")).font(.headline.bold())
                 Spacer()
-                Button { player.playSongs(tracks, startAt: 0, shuffled: true) } label: {
+                Button {
+                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { feed.refreshPicks(inputs) }
+                } label: {
+                    Image(systemName: "arrow.clockwise").frame(width: 44, height: 44).phoneGlass(radius: 22)
+                }.accessibilityLabel(T("Оновити"))
+                Button { playHere(tracks, startAt: 0, shuffled: true) } label: {
                     Image(systemName: "shuffle").frame(width: 44, height: 44).phoneGlass(radius: 22)
                 }.accessibilityLabel(T("Перемішати"))
             }.padding(.horizontal)
@@ -239,7 +266,7 @@ struct PhoneTasteHome: View {
                             ForEach(start..<min(start + 4, tracks.count), id: \.self) { index in
                                 let song = tracks[index]
                                 HStack(spacing: 4) {
-                                    Button { player.playSongs(tracks, startAt: index) } label: {
+                                    Button { playHere(tracks, startAt: index) } label: {
                                         SongRow(song: song)
                                     }.buttonStyle(.plain)
                                     Menu { SongMenu(song: song) } label: {
@@ -293,12 +320,13 @@ struct PhoneTasteHome: View {
         }
         // A fresh saved set needs no network, unless the person pulled to refresh or an artist has no mix yet.
         let pulled = loaded.map { $0.refresh != request.refresh } ?? false
-        let missing = artists.contains { artist in !feed.mixes.contains { $0.id == artist.id } }
+        // A saved set that shares no artist with the chosen ones belongs to another choice.
+        let missing = !artists.isEmpty && !feed.mixes.contains { mix in artists.contains { $0.id == mix.id } }
         feed.recompute(inputs, force: pulled)
         guard feed.stale || pulled || missing else { loaded = request; loading = false; return }
         loading = true
         guard phase != .background, !hot, !PhonePolicy.offline, !PhonePolicy.deferExtras else { loading = false; return }
-        let selection = artists
+        let selection = sources(artists, round: request.refresh + feed.pickRound)
         var fetched: [TasteMix] = []
         await withTaskGroup(of: TasteMix.self) { tasks in
             var pending = selection.makeIterator()
@@ -314,7 +342,7 @@ struct PhoneTasteHome: View {
         guard !Task.isCancelled, artists == taste.artists else { return }
         guard !PhonePolicy.deferExtras else { loading = false; return }
         feed.recompute(inputs)
-        await feed.offer(fetched, visible: phase == .active)
+        await feed.offer(TasteMix.ordered(fetched, for: selection), visible: phase == .active)
         guard !Task.isCancelled else { return }
         if pulled { update() }
         loaded = request

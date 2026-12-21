@@ -15,6 +15,9 @@ final class HomeFeed: ObservableObject {
         var liked: [Song] = []
         var pins: [Song] = []
         var hidden: Set<String> = []
+        var seededAt = Date()
+        var plays: [PlayRecord] = []
+        var songs: [String: Song] = [:]
     }
 
     @Published private(set) var mixes: [TasteMix] = []
@@ -26,6 +29,8 @@ final class HomeFeed: ObservableObject {
     private var profile = ""
     private var inputs = Inputs()
     private var computedAt: Date?
+    /// How many times the person asked for other quick picks.
+    private(set) var pickRound = 0
 
     /// Six hours: Home does not hit the network on every launch.
     static let lifetime: TimeInterval = 6 * 3600
@@ -66,6 +71,13 @@ final class HomeFeed: ObservableObject {
         rank()
     }
 
+    /// "Update" next to the quick picks: the same data, another order among equals.
+    func refreshPicks(_ inputs: Inputs) {
+        self.inputs = inputs
+        pickRound += 1
+        rank()
+    }
+
     /// Keeps the latest listening data without moving anything on screen. Ranks only while there are no picks.
     func remember(_ inputs: Inputs) {
         self.inputs = inputs
@@ -101,15 +113,19 @@ final class HomeFeed: ObservableObject {
 
     private func rank() {
         let blocked = inputs.hidden
-        let recent = TasteMix.weave([inputs.history], excluding: blocked, limit: 12)
-        let repeats = TasteMix.weave([inputs.frequent], excluding: blocked, limit: 12)
-        let liked = TasteMix.weave([inputs.liked], excluding: blocked, limit: 30)
-        let choices = TasteMix.ordered(mixes, for: inputs.artists)
-        let offset = choices.isEmpty ? 0 : inputs.rotation % choices.count
-        let rotated = Array(choices.dropFirst(offset)) + Array(choices.prefix(offset))
-        picks = TasteMix.recommendations(from: rotated, familiar: [inputs.pins, liked, repeats, recent], hidden: blocked)
+        let now = Date()
+        // The mixes are already in the order of the artists they were made from.
+        let weights = TasteEngine.weights(TasteSignals(seeds: inputs.artists, seededAt: inputs.seededAt, plays: inputs.plays,
+                                                       songs: inputs.songs, liked: inputs.liked, hidden: blocked), now: now)
+        let candidates = mixes.flatMap(\.songs) + mixes.flatMap(\.discoveries) + Array(inputs.songs.values)
+            + inputs.liked + inputs.pins
+        let cutoff = Int64(now.timeIntervalSince1970 * 1000) - 3 * 86_400_000
+        let lately = Set(inputs.plays.filter { $0.at >= cutoff }.map(\.song))
+        picks = TasteEngine.quickPicks(candidates, weights: weights, recent: lately,
+                                       day: Int(now.timeIntervalSince1970 / 86_400), round: inputs.rotation + pickRound,
+                                       limit: max(40, mixes.count * 3), hidden: blocked)
         let heard = Set(inputs.history.map(\.id) + inputs.liked.map(\.id) + inputs.pins.map(\.id))
-        discoveries = TasteMix.weave(choices.map(\.discoveries), excluding: blocked.union(heard), limit: 12)
+        discoveries = TasteMix.weave(mixes.map(\.discoveries), excluding: blocked.union(heard), limit: 12)
         computedAt = picks.isEmpty ? nil : Date()
     }
 }

@@ -79,6 +79,8 @@ final class PlayerController: ObservableObject {
     private var autoplayTask: Task<Void, Never>?
     private var autoplayRun = UUID()
     private var autoplayRounds = 0
+    /// Songs of the leading artists, for a queue started on Home: autoplay takes turns with them too.
+    private var tasteSeeds: [String] = []
     /// Set while a radio queue is still being loaded, so autoplay does not add songs before it.
     private var radioPending: UUID?
 
@@ -1051,6 +1053,7 @@ final class PlayerController: ObservableObject {
         autoplayRounds = 0
         autoplayFrom = nil
         radioPending = nil
+        tasteSeeds = []
     }
 
     /// When two songs or fewer are left, adds 25 similar ones: from the song the person started with, then from the
@@ -1058,7 +1061,7 @@ final class PlayerController: ObservableObject {
     private func extendIfNeeded() {
         guard dependencies == nil, autoplayOn, repeatMode == .off, !PhonePolicy.offline, autoplayTask == nil,
               radioPending == nil, current?.videoId != nil, queue.count - index - 1 <= 2 else { return }
-        let seeds = [seedID, current?.videoId].compactMap { $0 }
+        let seeds = [seedID, current?.videoId].compactMap { $0 } + tasteSeeds
         guard !seeds.isEmpty else { return }
         let seed = seeds[autoplayRounds % seeds.count]
         autoplayRounds += 1
@@ -1097,11 +1100,12 @@ final class PlayerController: ObservableObject {
         resolveAhead()
     }
 
-    func playSongs(_ songs: [Song], startAt start: Int, shuffled: Bool = false) {
+    func playSongs(_ songs: [Song], startAt start: Int, shuffled: Bool = false, tasteSeeds: [String] = []) {
         var tracks = songs.map(\.track)
         var startIndex = start
         if shuffled { tracks.shuffle(); startIndex = 0 }
         play(tracks, startAt: startIndex)
+        self.tasteSeeds = tasteSeeds
     }
 
     func togglePlayPause() {

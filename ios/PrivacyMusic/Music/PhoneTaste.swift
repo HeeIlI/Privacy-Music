@@ -177,6 +177,9 @@ final class PhoneTaste: ObservableObject {
     private let defaults: UserDefaults
     private let currentProfile: () -> String
     private var key: String { "phone.taste." + profileID }
+    private var seededKey: String { "phone.tasteSeededAt." + profileID }
+    /// When this profile's artists were first chosen: their weight fades from this day.
+    var seededAt: Date { defaults.object(forKey: seededKey) as? Date ?? Date() }
     var artists: [TasteArtist] { preferences.artists }
     var pins: [Song] { preferences.pins }
     var hidden: [Song] { preferences.hidden }
@@ -190,6 +193,11 @@ final class PhoneTaste: ObservableObject {
     func reload() {
         profileID = currentProfile()
         preferences = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(Preferences.self, from: $0) } ?? Preferences()
+        markSeeded()
+    }
+
+    private func markSeeded() {
+        if !preferences.artists.isEmpty && defaults.object(forKey: seededKey) == nil { defaults.set(Date(), forKey: seededKey) }
     }
 
     private func save() {
@@ -200,6 +208,7 @@ final class PhoneTaste: ObservableObject {
         preferences.artists = TasteArtist.unique(updated)
         preferences.hidden.removeAll { ids.contains($0.id) }
         save()
+        markSeeded()
     }
 
     func isPinned(_ id: String) -> Bool { pins.contains { $0.id == id } }
