@@ -11,7 +11,8 @@ struct PhoneTasteHome: View {
     @AppStorage("phone.region") private var region = "global"
     @Environment(\.scenePhase) private var phase
     @Environment(\.phoneHot) private var hot
-    @State private var mixes: [TasteMix] = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var feed = HomeFeed.shared
     @State private var selecting = false
     @State private var loading = false
     private struct Request: Equatable {
@@ -37,12 +38,9 @@ struct PhoneTasteHome: View {
         let recent = TasteMix.weave([history], excluding: blocked, limit: 12)
         let repeatSongs = TasteMix.weave([frequent], excluding: blocked, limit: 12)
         let liked = TasteMix.weave([music.liked], excluding: blocked, limit: 30)
-        let choices = TasteMix.ordered(mixes, for: taste.artists)
-        let offset = choices.isEmpty ? 0 : request.refresh % choices.count
-        let rotated = Array(choices.dropFirst(offset)) + Array(choices.prefix(offset))
-        let picks = TasteMix.recommendations(from: rotated, familiar: [taste.pins, liked, repeatSongs, recent], hidden: blocked)
-        let heard = Set(history.map(\.id) + music.liked.map(\.id) + taste.pins.map(\.id))
-        let discoveries = TasteMix.weave(choices.map(\.discoveries), excluding: blocked.union(heard), limit: 12)
+        let choices = TasteMix.ordered(feed.mixes, for: taste.artists)
+        let picks = feed.picks.filter { !blocked.contains($0.id) }
+        let discoveries = feed.discoveries.filter { !blocked.contains($0.id) }
         let related = TasteArtist.unique(choices.flatMap(\.related)).filter { a in !taste.artists.contains { $0.matches(a) } }
         let quickIDs = Set(picks.prefix(4).map(\.id))
         let displayRecent = recent.filter { !quickIDs.contains($0.id) }
@@ -59,6 +57,15 @@ struct PhoneTasteHome: View {
                 }.buttonStyle(.plain).padding(.horizontal)
             }
             if !taste.pins.isEmpty { songs(T("Закріплене"), taste.pins) }
+            if feed.freshReady {
+                Button {
+                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { update() }
+                } label: {
+                    Label(T("Оновити добірки"), systemImage: "arrow.clockwise")
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 14).frame(minHeight: 36).phoneGlass(radius: 18)
+                }.buttonStyle(.plain).padding(.horizontal)
+            }
             if !picks.isEmpty {
                 featured(choices, picks: picks, repeats: repeatSongs, blocked: blocked)
                 if picks.count > 1 { quickPicks(picks) }
@@ -81,13 +88,31 @@ struct PhoneTasteHome: View {
         }
         .task(id: request) { await fetch(request) }
         .onChange(of: phase) { _, new in if new == .active && loaded == nil { retry += 1 } }
-        .onAppear { if mixes.isEmpty, let saved = HomeSnapshot.load(profile: taste.profileID) { mixes = saved } }
+        .onAppear {
+            feed.load(profile: taste.profileID)
+            history = music.history
+            frequent = HomeRecommendations.frequentSongs(plays: music.plays, songs: music.songs, limit: 24)
+            feed.recompute(inputs)
+            feed.applyPending()
+        }
         .onChange(of: music.playsVersion, initial: true) { _, _ in
             // Rank only when the play log changes; comparing the log itself costs more than ranking.
             history = music.history
             frequent = HomeRecommendations.frequentSongs(plays: music.plays, songs: music.songs, limit: 24)
+            feed.remember(inputs)
         }
         .fullScreenCover(isPresented: $selecting) { PhoneTastePicker() }
+    }
+
+    private var inputs: HomeFeed.Inputs {
+        HomeFeed.Inputs(artists: taste.artists, rotation: refresh + retry, history: history, frequent: frequent,
+                        liked: music.liked, pins: taste.pins, hidden: Set(taste.hidden.map(\.id)))
+    }
+
+    /// The person asked for the prepared set.
+    private func update() {
+        feed.applyPending()
+        feed.recompute(inputs, force: true)
     }
 
     private func songs(_ title: String, _ tracks: [Song]) -> some View {
@@ -248,11 +273,17 @@ struct PhoneTasteHome: View {
     private func fetch(_ request: Request) async {
         guard loaded != request else { return }
         let artists = request.artists
-        loading = true
-        if loaded?.profile != request.profile || loaded?.artists != artists || request.offline {
-            mixes = []
+        if let previous = loaded, previous.profile != request.profile { feed.load(profile: request.profile) }
+        if request.offline || loaded.map({ $0.profile == request.profile && $0.artists != artists }) == true {
+            feed.clear()
             loaded = nil
         }
+        // A fresh saved set needs no network, unless the person pulled to refresh or an artist has no mix yet.
+        let pulled = loaded.map { $0.refresh != request.refresh } ?? false
+        let missing = artists.contains { artist in !feed.mixes.contains { $0.id == artist.id } }
+        feed.recompute(inputs, force: pulled)
+        guard feed.stale || pulled || missing else { loaded = request; loading = false; return }
+        loading = true
         guard phase != .background, !hot, !PhonePolicy.offline, !PhonePolicy.deferExtras else { loading = false; return }
         let selection = artists
         var fetched: [TasteMix] = []
@@ -264,16 +295,15 @@ struct PhoneTasteHome: View {
             for await mix in tasks {
                 guard !Task.isCancelled, !PhonePolicy.deferExtras, artists == taste.artists else { tasks.cancelAll(); return }
                 fetched.append(mix)
-                if mixes.isEmpty && fetched.count == 2 { mixes = fetched }
                 if let artist = pending.next() { tasks.addTask { await TasteMix.fetch(artist) } }
             }
         }
         guard !Task.isCancelled, artists == taste.artists else { return }
         guard !PhonePolicy.deferExtras else { loading = false; return }
-        var quiet = Transaction()
-        quiet.disablesAnimations = true
-        withTransaction(quiet) { mixes = fetched }
-        HomeSnapshot.save(fetched, profile: taste.profileID)
+        feed.recompute(inputs)
+        await feed.offer(fetched, visible: phase == .active)
+        guard !Task.isCancelled else { return }
+        if pulled { update() }
         loaded = request
         loading = false
     }

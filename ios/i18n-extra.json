@@ -598,5 +598,17 @@
     "pt": "Compilação",
     "tr": "Derleme",
     "zh": "构建号"
+  },
+  "Оновити добірки": {
+    "de": "Mixe aktualisieren",
+    "en": "Refresh mixes",
+    "es": "Actualizar mezclas",
+    "fr": "Actualiser les mix",
+    "it": "Aggiorna i mix",
+    "ja": "ミックスを更新",
+    "pl": "Odśwież składanki",
+    "pt": "Atualizar mixes",
+    "tr": "Karışımları yenile",
+    "zh": "刷新合辑"
   }
 }
