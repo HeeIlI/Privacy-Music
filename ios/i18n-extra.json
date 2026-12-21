@@ -586,5 +586,17 @@
     "pt": "Player do YouTube",
     "tr": "YouTube oynatıcısı",
     "zh": "YouTube 播放器"
+  },
+  "Збірка": {
+    "de": "Build",
+    "en": "Build",
+    "es": "Compilación",
+    "fr": "Build",
+    "it": "Build",
+    "ja": "ビルド",
+    "pl": "Kompilacja",
+    "pt": "Compilação",
+    "tr": "Derleme",
+    "zh": "构建号"
   }
 }

@@ -12,6 +12,7 @@ struct PlaybackDiagnosticsView: View {
         Form {
             Section {
                 Toggle("Вимірювати час запуску", isOn: $metrics.enabled).disabled(offline)
+                LabeledContent(T("Збірка"), value: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?")
                 if MusicLibrary.shared.statsUnavailable {
                     LabeledContent(T("Статистика"), value: "Keychain \(StatsVault.lastKeyStatus)")
                 }
