@@ -5,6 +5,39 @@ struct PhonePlayerQueue: View {
     @EnvironmentObject private var music: MusicLibrary
     @State private var editing = EditMode.inactive
     @State private var clearing = false
+    @State private var currentVisible = true
+    @State private var jumpToCurrent = 0
+
+    private var autoplayTitle: String {
+        if let seed = player.seedID, let track = player.queue.first(where: { $0.videoId == seed }) {
+            return T("Автоплей · схоже на {0}", track.displayTitle)
+        }
+        return T("Автоплей")
+    }
+
+    /// The row and, above the first song the app added by itself, the "Autoplay" line.
+    private func queueRow(index: Int, track: Track) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if index == player.autoplayFrom {
+                Text(autoplayTitle).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            Button { player.jump(to: index) } label: {
+                TrackRow(track: track, isCurrent: index == player.index).contentShape(Rectangle())
+            }
+            .opacity(index < player.index ? 0.5 : 1)
+            .contextMenu {
+                if index != player.index {
+                    Button { player.move(from: IndexSet(integer: index), to: player.index + 1) } label: {
+                        Label(T("Відтворити наступною в черзі"), systemImage: "text.insert")
+                    }
+                    Button(role: .destructive) { player.remove(at: IndexSet(integer: index)) } label: {
+                        Label(T("Видалити з черги"), systemImage: "minus.circle")
+                    }
+                }
+            }
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -15,6 +48,9 @@ struct PhonePlayerQueue: View {
                     Text("\(upcoming)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
                 }
                 Spacer()
+                if !currentVisible && !editing.isEditing {
+                    Button(T("До поточної")) { jumpToCurrent += 1 }.font(.subheadline.bold()).frame(minHeight: 44)
+                }
                 if editing.isEditing {
                     Button(T("Готово")) { editing = .inactive }.font(.subheadline.bold()).frame(minHeight: 44)
                 } else {
@@ -25,6 +61,12 @@ struct PhonePlayerQueue: View {
                                 music.addToPlaylist = MusicLibrary.Pick(songs: songs)
                             } label: { Label(T("Зберегти чергу як плейлист"), systemImage: "text.badge.plus") }
                         }
+                        Picker(T("Коли черга закінчилась"), selection: Binding(get: { player.queueEnd },
+                                                                             set: { player.setQueueEnd($0) })) {
+                            Text(T("Схожі пісні")).tag(PlayerController.QueueEnd.similar)
+                            Text(T("Почати спочатку")).tag(PlayerController.QueueEnd.restart)
+                            Text(T("Зупинитись")).tag(PlayerController.QueueEnd.stop)
+                        }.pickerStyle(.menu)
                         Button { editing = .active } label: { Label(T("Змінити"), systemImage: "arrow.up.arrow.down") }
                         Button(role: .destructive) { clearing = true } label: {
                             Label(T("Очистити наступні"), systemImage: "text.badge.xmark")
@@ -37,21 +79,10 @@ struct PhonePlayerQueue: View {
             ScrollViewReader { proxy in
                 List {
                     ForEach(Array(player.queue.enumerated()), id: \.offset) { index, track in
-                        Button { player.jump(to: index) } label: {
-                            TrackRow(track: track, isCurrent: index == player.index).contentShape(Rectangle())
-                        }
+                        queueRow(index: index, track: track)
                         .id(index)
-                        .opacity(index < player.index ? 0.5 : 1)
-                        .contextMenu {
-                            if index != player.index {
-                                Button { player.move(from: IndexSet(integer: index), to: player.index + 1) } label: {
-                                    Label(T("Відтворити наступною в черзі"), systemImage: "text.insert")
-                                }
-                                Button(role: .destructive) { player.remove(at: IndexSet(integer: index)) } label: {
-                                    Label(T("Видалити з черги"), systemImage: "minus.circle")
-                                }
-                            }
-                        }
+                        .onAppear { if index == player.index { currentVisible = true } }
+                        .onDisappear { if index == player.index { currentVisible = false } }
                         .deleteDisabled(index == player.index)
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
@@ -61,7 +92,12 @@ struct PhonePlayerQueue: View {
                 }
                 .listStyle(.plain).scrollContentBackground(.hidden)
                 .onAppear { proxy.scrollTo(player.index, anchor: .center) }
+                .onChange(of: jumpToCurrent) { _, _ in
+                    proxy.scrollTo(player.index, anchor: .center)
+                    currentVisible = true
+                }
                 .onChange(of: player.index) { _, index in
+                    currentVisible = true
                     if !editing.isEditing { proxy.scrollTo(index, anchor: .center) }
                 }
             }
@@ -152,7 +188,13 @@ struct PhonePlayerRelated: View {
             if let token {
                 page = try await YTMusic.shared.queueContinuation(token)
             } else {
-                page = try await YTMusic.shared.queue(videoId: id, playlistId: "RDAMVM" + id)
+                async let own = YTMusic.shared.queue(videoId: id, playlistId: "RDAMVM" + id)
+                // Also songs like the one the queue started with (both requests run at the same time).
+                var seeded: [Song] = []
+                if let seed = player.seedID, seed != id { seeded = (try? await YTMusic.shared.radio(seed)) ?? [] }
+                let first = try await own
+                let hidden = Set(taste.hidden.map(\.id))
+                page = (TasteMix.weave([seeded, first.songs], excluding: hidden, limit: 100), first.continuation)
             }
             try Task.checkCancellation()
             if let token { consumed.insert(token) } else { consumed.removeAll() }

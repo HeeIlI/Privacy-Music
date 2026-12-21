@@ -610,5 +610,89 @@
     "pt": "Atualizar mixes",
     "tr": "Karışımları yenile",
     "zh": "刷新合辑"
+  },
+  "Коли черга закінчилась": {
+    "de": "Wenn die Warteschlange endet",
+    "en": "When the queue ends",
+    "es": "Cuando termina la cola",
+    "fr": "À la fin de la file",
+    "it": "Quando la coda finisce",
+    "ja": "キューが終わったら",
+    "pl": "Gdy kolejka się skończy",
+    "pt": "Quando a fila terminar",
+    "tr": "Sıra bittiğinde",
+    "zh": "队列播放完后"
+  },
+  "Схожі пісні": {
+    "de": "Ähnliche Songs",
+    "en": "Similar songs",
+    "es": "Canciones similares",
+    "fr": "Titres similaires",
+    "it": "Brani simili",
+    "ja": "似た曲",
+    "pl": "Podobne utwory",
+    "pt": "Músicas parecidas",
+    "tr": "Benzer şarkılar",
+    "zh": "相似歌曲"
+  },
+  "Почати спочатку": {
+    "de": "Von vorn beginnen",
+    "en": "Start over",
+    "es": "Empezar de nuevo",
+    "fr": "Recommencer",
+    "it": "Ricomincia",
+    "ja": "最初から再生",
+    "pl": "Zacznij od początku",
+    "pt": "Recomeçar",
+    "tr": "Baştan başla",
+    "zh": "从头开始"
+  },
+  "Зупинитись": {
+    "de": "Anhalten",
+    "en": "Stop",
+    "es": "Detener",
+    "fr": "Arrêter",
+    "it": "Fermati",
+    "ja": "停止",
+    "pl": "Zatrzymaj",
+    "pt": "Parar",
+    "tr": "Dur",
+    "zh": "停止"
+  },
+  "Автоплей": {
+    "de": "Autoplay",
+    "en": "Autoplay",
+    "es": "Reproducción automática",
+    "fr": "Lecture automatique",
+    "it": "Riproduzione automatica",
+    "ja": "自動再生",
+    "pl": "Autoodtwarzanie",
+    "pt": "Reprodução automática",
+    "tr": "Otomatik oynatma",
+    "zh": "自动播放"
+  },
+  "Автоплей · схоже на {0}": {
+    "de": "Autoplay · ähnlich wie {0}",
+    "en": "Autoplay · similar to {0}",
+    "es": "Reproducción automática · similar a {0}",
+    "fr": "Lecture automatique · similaire à {0}",
+    "it": "Riproduzione automatica · simile a {0}",
+    "ja": "自動再生 · {0} に似た曲",
+    "pl": "Autoodtwarzanie · podobne do {0}",
+    "pt": "Reprodução automática · parecido com {0}",
+    "tr": "Otomatik oynatma · {0} benzeri",
+    "zh": "自动播放 · 类似 {0}"
+  },
+  "До поточної": {
+    "de": "Zum aktuellen",
+    "en": "To current",
+    "es": "Ir a la actual",
+    "fr": "Titre en cours",
+    "it": "Al brano attuale",
+    "ja": "再生中へ",
+    "pl": "Do bieżącego",
+    "pt": "Ir para a atual",
+    "tr": "Çalana git",
+    "zh": "回到当前"
   }
 }
