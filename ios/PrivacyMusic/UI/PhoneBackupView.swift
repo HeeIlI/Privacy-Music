@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct PhoneBackupView: View {
     @EnvironmentObject private var music: MusicLibrary
+    @State private var snapshots: [LibrarySnapshots.Entry] = []
 
     var body: some View {
         Form {
@@ -33,7 +34,6 @@ struct PhoneBackupView: View {
                     Label(T("Відновити з файлу"), systemImage: "arrow.down.doc")
                 }
             }.phoneRows()
-            let snapshots = LibrarySnapshots.list()
             if !snapshots.isEmpty {
                 Section(T("Відновити копію")) {
                     ForEach(snapshots) { snapshot in
@@ -49,6 +49,8 @@ struct PhoneBackupView: View {
         }
         .phoneSurface()
         .navigationTitle(T("Резервні копії"))
+        // onAppear also runs when returning from export or import, so the list refreshes after a new copy or a restore.
+        .onAppear { snapshots = LibrarySnapshots.list() }
     }
 }
 
