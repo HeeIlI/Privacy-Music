@@ -66,7 +66,6 @@ struct PhonePlayer: View {
             .buttonStyle(.plain)
             .background { backdrop }
         }
-        .presentationDragIndicator(.hidden)
         .preferredColorScheme(palette.mode)
         .task(id: player.current?.id) {
             artworkImage = nil

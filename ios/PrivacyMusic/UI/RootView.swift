@@ -30,7 +30,7 @@ struct RootView: View {
         .fullScreenCover(isPresented: Binding(get: { phone && !complete }, set: { _ in })) {
             PhoneTastePicker().modifier(PhonePower()).environment(\.dynamicTypeSize, type).interactiveDismissDisabled()
         }
-        .sheet(isPresented: $showNowPlaying) {
+        .fullScreenCover(isPresented: $showNowPlaying) {
             NowPlayingView().environment(\.dynamicTypeSize, type).tint(phone ? palette.tint : nil).modifier(PhonePower())
                 .modifier(ZoomDestination(id: "player", namespace: playerZoom))
                 .modifier(PlaybackFailureAlert(enabled: true))
