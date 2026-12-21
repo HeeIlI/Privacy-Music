@@ -481,7 +481,7 @@ final class PlayerController: ObservableObject {
                     if StreamResolver.kind(of: error) == .cancelled { self.pause(); return }
                     let login = (error as? StreamResolver.Failure)?.needsLogin == true
                     // A sign-in request is not shown as an alert: another version of the same song is tried first.
-                    if login, track.videoId != nil, self.autoAlternatives.count < 3, !self.autoAlternatives.contains(track.id) {
+                    if login, self.dependencies == nil, track.videoId != nil, self.autoAlternatives.count < 3, !self.autoAlternatives.contains(track.id) {
                         self.autoAlternatives.insert(track.id)
                         self.tryAlternative(for: track)
                         return
