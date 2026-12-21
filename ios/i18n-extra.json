@@ -1042,5 +1042,65 @@
     "pt": "Remover de “{0}”",
     "tr": "“{0}” listesinden kaldır",
     "zh": "从“{0}”中移除"
+  },
+  "Зупинено": {
+    "de": "Gestoppt",
+    "en": "Stopped",
+    "es": "Detenido",
+    "fr": "Arrêté",
+    "it": "Interrotto",
+    "ja": "停止しました",
+    "pl": "Zatrzymano",
+    "pt": "Parado",
+    "tr": "Durduruldu",
+    "zh": "已停止"
+  },
+  "Готово {0} з {1}": {
+    "de": "{0} von {1} bereit",
+    "en": "{0} of {1} ready",
+    "es": "{0} de {1} listas",
+    "fr": "{0} sur {1} prêts",
+    "it": "{0} di {1} pronti",
+    "ja": "{1}曲中{0}曲準備完了",
+    "pl": "Gotowe {0} z {1}",
+    "pt": "{0} de {1} prontas",
+    "tr": "{1} şarkıdan {0} hazır",
+    "zh": "已准备 {0}/{1}"
+  },
+  "Готово до прослуховування · {0}": {
+    "de": "Bereit zum Hören · {0}",
+    "en": "Ready to play · {0}",
+    "es": "Listas para escuchar · {0}",
+    "fr": "Prêts à écouter · {0}",
+    "it": "Pronti all’ascolto · {0}",
+    "ja": "再生できます · {0}",
+    "pl": "Gotowe do słuchania · {0}",
+    "pt": "Prontas para ouvir · {0}",
+    "tr": "Dinlemeye hazır · {0}",
+    "zh": "可以播放 · {0}"
+  },
+  "Додайте пісні в чергу": {
+    "de": "Titel zur Warteschlange hinzufügen",
+    "en": "Add songs to the queue",
+    "es": "Añade canciones a la cola",
+    "fr": "Ajoutez des titres à la file",
+    "it": "Aggiungi brani alla coda",
+    "ja": "キューに曲を追加してください",
+    "pl": "Dodaj utwory do kolejki",
+    "pt": "Adicione músicas à fila",
+    "tr": "Sıraya şarkı ekleyin",
+    "zh": "请向队列添加歌曲"
+  },
+  "Завантаження перервано. Спробуйте ще раз.": {
+    "de": "Download unterbrochen. Versuche es erneut.",
+    "en": "The download was interrupted. Try again.",
+    "es": "La descarga se interrumpió. Inténtalo de nuevo.",
+    "fr": "Le téléchargement a été interrompu. Réessayez.",
+    "it": "Il download si è interrotto. Riprova.",
+    "ja": "ダウンロードが中断されました。もう一度お試しください。",
+    "pl": "Pobieranie przerwane. Spróbuj ponownie.",
+    "pt": "O download foi interrompido. Tente novamente.",
+    "tr": "İndirme kesildi. Yeniden deneyin.",
+    "zh": "下载中断，请重试。"
   }
 }

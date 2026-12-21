@@ -308,6 +308,14 @@ struct LanguageList: View {
     }
 }
 
+/// A size in the app's own language ("245 МБ", "63,4 ГБ"), never "Zero KB".
+func sizeText(_ bytes: Int64) -> String {
+    if bytes >= 1_000_000_000 {
+        return T("{0} ГБ", (Double(bytes) / 1_000_000_000).formatted(.number.precision(.fractionLength(1))))
+    }
+    return T("{0} МБ", bytes <= 0 ? 0 : max(1, Int(bytes / 1_000_000)))
+}
+
 /// Where the app's space goes, and what iPhone still has free.
 struct StorageBar: View {
     let downloads: Int, trip: Int, cache: Int, free: Int
@@ -330,7 +338,7 @@ struct StorageBar: View {
                 VStack(alignment: .leading, spacing: 6) { legend }
             }
             if free > 0 {
-                Text(T("Вільно на iPhone: {0}", ByteCountFormatter.string(fromByteCount: Int64(free), countStyle: .file)))
+                Text(T("Вільно на iPhone: {0}", sizeText(Int64(free))))
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
@@ -348,7 +356,7 @@ struct StorageBar: View {
         HStack(spacing: 6) {
             Circle().fill(color).frame(width: 8, height: 8)
             Text(title).font(.caption)
-            Text(ByteCountFormatter.string(fromByteCount: Int64(value), countStyle: .file))
+            Text(sizeText(Int64(value)))
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }
     }

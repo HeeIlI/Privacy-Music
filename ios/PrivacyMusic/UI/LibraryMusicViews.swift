@@ -492,7 +492,7 @@ struct DownloadsView: View {
                 }
                 .onDelete { idx in for id in idx.map({ songs[$0].id }) { downloads.remove(id) } }
             } footer: {
-                if !downloads.songs.isEmpty { Text(ByteCountFormatter.string(fromByteCount: downloads.bytesUsed, countStyle: .file)) }
+                if !downloads.songs.isEmpty { Text(sizeText(downloads.bytesUsed)) }
             }.phoneRows()
         }
         .navigationTitle(T("Завантажено"))

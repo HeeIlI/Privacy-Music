@@ -30,8 +30,8 @@ final class Downloads: ObservableObject {
     }
 
     private var pending: [Song] = []
-    /// Downloads that failed since launch: the automatic ones do not retry them in a loop.
-    private var failed = Set<String>()
+    /// Downloads that failed since launch: offered for a retry, and not retried by the automatic ones in a loop.
+    @Published private(set) var failedSongs: [Song] = []
     private var draining = false
     private var active: (id: String, task: Task<Void, Never>)?
     private var writable = true
@@ -95,7 +95,7 @@ final class Downloads: ObservableObject {
     func download(_ list: [Song]) {
         guard writable, !PhonePolicy.offline else { return }
         for s in list where Self.validID(s.id) && !isDownloaded(s.id) && progress[s.id] == nil && !s.isVideo {
-            failed.remove(s.id)
+            failedSongs.removeAll { $0.id == s.id }
             setExcluded(s.id, false)
             progress[s.id] = 0
             titles[s.id] = s.title
@@ -180,8 +180,12 @@ final class Downloads: ObservableObject {
         } catch {
             try? FileManager.default.removeItem(at: Self.file(for: song.id).appendingPathExtension("part"))
             if !Task.isCancelled, !PhonePolicy.offline {
-                failed.insert(song.id)
-                lastError = T("Не вдалося завантажити «{0}»: {1}", song.title, error.localizedDescription)
+                failedSongs.removeAll { $0.id == song.id }
+                failedSongs.append(song)
+                // Never a raw system word such as "cancelled".
+                let reason = (error as? URLError)?.code == .cancelled
+                    ? T("Завантаження перервано. Спробуйте ще раз.") : error.userMessage
+                lastError = T("Не вдалося завантажити «{0}»: {1}", song.title, reason)
             }
         }
         progress[song.id] = nil
@@ -248,7 +252,7 @@ final class Downloads: ObservableObject {
         // Turning it on again also brings back songs removed by hand.
         for song in Self.songs(of: id, in: music) {
             setExcluded(song.id, false)
-            failed.remove(song.id)
+            failedSongs.removeAll { $0.id == song.id }
         }
         syncOffline(music)
     }
@@ -265,7 +269,7 @@ final class Downloads: ObservableObject {
     func syncOffline(_ music: MusicLibrary) {
         let ids = offlinePlaylists
         guard !ids.isEmpty, writable, !PhonePolicy.offline, allowedNetwork else { return }
-        let known = Set(songs.map(\.id)).union(progress.keys).union(excluded).union(failed)
+        let known = Set(songs.map(\.id)).union(progress.keys).union(excluded).union(failedSongs.map(\.id))
         let batch = Self.missing(ids.sorted().map { Self.songs(of: $0, in: music) }, known: known,
                                  room: max(0, Self.autoLimit - songs.count - progress.count))
         guard !batch.isEmpty else { return }

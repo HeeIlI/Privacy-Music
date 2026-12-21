@@ -3,7 +3,7 @@ import SwiftUI
 /// Settings → Offline music: what takes the space, and what to keep on the iPhone (whole playlists, single songs or
 /// the next songs of the queue).
 struct OfflineMusicView: View {
-    private enum Source: Hashable { case playlists, songs, queue }
+    private enum Source: Hashable { case playlists, albums, songs, queue }
 
     @EnvironmentObject private var music: MusicLibrary
     @EnvironmentObject private var player: PlayerController
@@ -32,6 +32,7 @@ struct OfflineMusicView: View {
                 storage
                 Picker(T("Що завантажити"), selection: $source) {
                     Text(T("Плейлисти")).tag(Source.playlists)
+                    Text(T("Альбоми")).tag(Source.albums)
                     Text(T("Пісні")).tag(Source.songs)
                     Text(T("Черга")).tag(Source.queue)
                 }
@@ -39,15 +40,18 @@ struct OfflineMusicView: View {
                 .padding(.vertical, PD.tight)
                 switch source {
                 case .playlists: playlists
+                case .albums: albumPicker
                 case .songs: songPicker
                 case .queue: queuePicker
                 }
                 if !downloads.progress.isEmpty { progress }
+                if !downloads.failedSongs.isEmpty { failures }
                 settings
             }
             .padding(.horizontal, PD.margin)
             .padding(.vertical, PD.gap)
         }
+        .contentMargins(.bottom, PD.section, for: .scrollContent)
         .phoneSurface()
         .navigationTitle(T("Офлайн-музика"))
         .navigationBarTitleDisplayMode(.inline)
@@ -63,7 +67,7 @@ struct OfflineMusicView: View {
         card {
             StorageBar(downloads: usage.downloads, trip: usage.trip, cache: usage.cache, free: usage.free)
             LabeledContent(T("Обкладинки й тимчасові файли"),
-                           value: ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
+                           value: sizeText(Int64(bytes)))
                 .font(.footnote)
             Button(role: .destructive) { confirm = true } label: {
                 HStack {
@@ -110,13 +114,88 @@ struct OfflineMusicView: View {
         .frame(minHeight: PD.hit)
     }
 
+    // MARK: albums
+
+    /// Every song the library knows (liked, playlists, listened), each once.
+    private var librarySongs: [Song] {
+        var lists = [music.liked] + music.playlists.map(\.songs)
+        lists.append(music.history)
+        let usable = lists.map { $0.filter { Downloads.validID($0.id) && !$0.isVideo } }
+        return Downloads.missing(usable, known: [], room: .max)
+    }
+
+    private struct Album: Identifiable {
+        let id: String
+        let name: String
+        let songs: [Song]
+    }
+
+    private var albums: [Album] {
+        let groups = Dictionary(grouping: librarySongs) { $0.album?.id ?? $0.album?.name ?? "" }
+        return groups.compactMap { key, songs -> Album? in
+            guard !key.isEmpty, let name = songs.first?.album?.name else { return nil }
+            return Album(id: key, name: name, songs: songs)
+        }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    private var albumPicker: some View {
+        let saved = Set(downloads.songs.map(\.id))
+        let shown = albums.filter { album in query.isEmpty || album.name.localizedStandardContains(query)
+            || album.songs.contains { $0.matchesPlaylistQuery(query) } }
+        return card(glass: false) {
+            searchField
+            if shown.isEmpty {
+                Text(T("Поки немає даних")).font(.footnote).foregroundStyle(.secondary)
+            }
+            LazyVStack(spacing: PD.tight) {
+                ForEach(shown) { album in albumRow(album, saved: saved) }
+            }
+        }
+    }
+
+    private func albumRow(_ album: Album, saved: Set<String>) -> some View {
+        let missing = album.songs.filter { !saved.contains($0.id) && downloads.progress[$0.id] == nil }
+        let ready = album.songs.filter { saved.contains($0.id) }.count
+        return HStack(spacing: PD.gap) {
+            RemoteImage(url: YTParser.resize(album.songs.first?.thumbnail, 240))
+                .frame(width: PD.rowArt, height: PD.rowArt)
+                .clipShape(RoundedRectangle(cornerRadius: PD.rowArtRadius))
+            VStack(alignment: .leading, spacing: PD.tight / 2) {
+                Text(album.name).lineLimit(1)
+                Text(T("{0} з {1} завантажено", ready, album.songs.count)).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: PD.tight)
+            Button { downloads.download(missing) } label: {
+                Image(systemName: ready == album.songs.count ? "checkmark.circle.fill" : "arrow.down.circle")
+                    .font(.title2).frame(width: PD.hit, height: PD.hit)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(palette.tint)
+            .disabled(missing.isEmpty || blocked)
+            .accessibilityLabel(T("Завантажити") + ", " + album.name)
+        }
+        .frame(minHeight: PD.hit)
+    }
+
     // MARK: single songs
 
-    /// Liked songs and the songs of the playlists that are not on the iPhone yet.
+    /// Downloading from this screen respects "Wi‑Fi only".
+    private var blocked: Bool { PhonePolicy.offline || (wifiOnly && !PhoneResources.shared.unmetered) }
+
+    private var searchField: some View {
+        VStack(alignment: .leading, spacing: PD.tight) {
+            TextField(phoneText("Пісня, виконавець або альбом", "Song, artist or album"), text: $query)
+                .textFieldStyle(.roundedBorder).autocorrectionDisabled()
+            if blocked && !PhonePolicy.offline {
+                Text(T("Лише через Wi‑Fi")).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// Library songs that are not on the iPhone yet.
     private var candidates: [Song] {
-        let lists = [music.liked] + music.playlists.map(\.songs)
-        let usable = lists.map { $0.filter { Downloads.validID($0.id) && !$0.isVideo } }
-        return Downloads.missing(usable, known: Set(downloads.songs.map(\.id)).union(downloads.progress.keys), room: .max)
+        let known = Set(downloads.songs.map(\.id)).union(downloads.progress.keys)
+        return librarySongs.filter { !known.contains($0.id) }
     }
 
     private var songPicker: some View {
@@ -124,10 +203,8 @@ struct OfflineMusicView: View {
         let shown = all.filter { $0.matchesPlaylistQuery(query) }
         let selected = all.filter { marked.contains($0.id) }
         let megabytes = Self.megabytes(selected.map { $0.duration.map(Double.init) })
-        let blocked = PhonePolicy.offline || (wifiOnly && !PhoneResources.shared.unmetered)
         return card(glass: false) {
-            TextField(phoneText("Пісня, виконавець або альбом", "Song, artist or album"), text: $query)
-                .textFieldStyle(.roundedBorder).autocorrectionDisabled()
+            searchField
             Button {
                 downloads.download(selected)
                 marked = []
@@ -137,9 +214,6 @@ struct OfflineMusicView: View {
             }
             .phoneAction(prominent: true)
             .disabled(selected.isEmpty || blocked)
-            if wifiOnly && blocked && !PhonePolicy.offline {
-                Text(T("Лише через Wi‑Fi")).font(.caption).foregroundStyle(.secondary)
-            }
             if shown.isEmpty {
                 Text(T("Нічого не знайдено")).font(.footnote).foregroundStyle(.secondary)
             }
@@ -206,7 +280,9 @@ struct OfflineMusicView: View {
                     cache.prepare(selection, count: selection.count)
                     done = false
                 } label: {
-                    Label(T("Підготувати в дорогу"), systemImage: "suitcase.fill").font(.headline).frame(maxWidth: .infinity)
+                    Label(cache.failed ? T("Спробувати ще раз") : T("Підготувати в дорогу"),
+                          systemImage: cache.failed ? "arrow.clockwise" : "suitcase.fill")
+                        .font(.headline).frame(maxWidth: .infinity)
                 }
                 .phoneAction(prominent: true)
                 .disabled(PhonePolicy.offline || clearing || selection.isEmpty)
@@ -238,6 +314,18 @@ struct OfflineMusicView: View {
                     .accessibilityLabel(T("Скасувати завантаження"))
                 }
             }
+        }
+    }
+
+    private var failures: some View {
+        card {
+            Text(T("Не вдалося завантажити")).font(.headline)
+            ForEach(downloads.failedSongs.prefix(5)) { song in
+                Text(song.title).font(.subheadline).lineLimit(1).foregroundStyle(.secondary)
+            }
+            Button { downloads.download(downloads.failedSongs) } label: {
+                Label(T("Спробувати ще раз"), systemImage: "arrow.clockwise").frame(minHeight: PD.hit)
+            }.disabled(blocked)
         }
     }
 
