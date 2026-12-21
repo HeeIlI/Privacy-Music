@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// A playlist made on this iPhone (or synced from the phone / computer: same uid and change time as there).
 struct UserPlaylist: Codable, Identifiable, Hashable {
@@ -55,6 +56,11 @@ final class MusicLibrary: ObservableObject {
     private(set) var playsVersion = 0
     @Published private(set) var searches: [String] = []
     @Published private(set) var statsUnavailable = false
+    /// Where reading the statistics failed, for Diagnostics (nil = it did not fail).
+    private(set) var statsFailure: String?
+    /// Tidying old archives failed. It does not close the statistics and is tried again at the next launch.
+    private(set) var statsSideFailure: String?
+    private var privateStep = "load"
     @Published var storageError: String?
     @Published var statsOn = true {
         didSet {
@@ -97,9 +103,14 @@ final class MusicLibrary: ObservableObject {
             // If private data is still in music.json, even a like must not overwrite it.
             if stored?.plays != nil || stored?.songs != nil { canSaveLibrary = false }
             statsUnavailable = true
+            statsFailure = "\(privateStep) · Keychain \(StatsVault.lastKeyStatus)"
         }
         likedIDs = Set(liked.map(\.id))
         initialized = true
+        NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.retryStats() }
+        }
     }
 
     private func loadPrivateData(in directory: URL, legacy: Stored?) throws {
@@ -109,6 +120,7 @@ final class MusicLibrary: ObservableObject {
         let previous = try vault.load()
         var state = previous ?? StatsVault.Contents()
         if hasLegacy || oldSearches != nil {
+            privateStep = "migration"
             if let plays = legacy?.plays { state.plays = plays }
             if let songs = legacy?.songs { state.songs = songs }
             if let data = oldSearches { state.searches = try JSONDecoder().decode([String].self, from: data) }
@@ -122,13 +134,18 @@ final class MusicLibrary: ObservableObject {
             if hasLegacy { try writeLibrary() }
             if oldSearches != nil { try FileManager.default.removeItem(at: searchesFile) }
         }
-        let restored = directory.appendingPathComponent("Restored/backup.json")
-        try vault.protectArchive(restored)
-        if FileManager.default.fileExists(atPath: directory.path) {
-            for url in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-                where url.lastPathComponent.hasPrefix("music.broken-") && url.pathExtension == "json" {
-                try vault.protectArchive(url)
+        // Tidying old plaintext archives must not close the statistics.
+        do {
+            let restored = directory.appendingPathComponent("Restored/backup.json")
+            try vault.protectArchive(restored)
+            if FileManager.default.fileExists(atPath: directory.path) {
+                for url in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+                    where url.lastPathComponent.hasPrefix("music.broken-") && url.pathExtension == "json" {
+                    try vault.protectArchive(url)
+                }
             }
+        } catch {
+            statsSideFailure = "\(error)"
         }
         plays = state.plays; songs = state.songs; searches = state.searches
     }
@@ -293,16 +310,23 @@ final class MusicLibrary: ObservableObject {
     var canStartStatsOver: Bool { statsUnavailable && canSaveLibrary }
     var libraryWritable: Bool { canSaveLibrary }
 
+    /// The vault may be unreadable only for a moment (iOS started the app for audio before the first unlock).
+    /// Tries again; nothing is written until it reads.
+    @discardableResult
+    func retryStats() -> Bool {
+        guard statsUnavailable, canSaveLibrary, let contents = try? vault.load() else { return false }
+        plays = contents.plays; songs = contents.songs; searches = contents.searches
+        activePlay = nil
+        statsUnavailable = false
+        statsFailure = nil
+        return true
+    }
+
     @discardableResult
     func startStatsOver() -> Bool {
         guard canStartStatsOver else { return false }
-        // The Keychain may have been locked only for a moment (launch before first unlock): if the file reads now, keep it.
-        if let contents = try? vault.load() {
-            plays = contents.plays; songs = contents.songs; searches = contents.searches
-            activePlay = nil
-            statsUnavailable = false
-            return true
-        }
+        // The Keychain may have been locked only for a moment: if the file reads now, keep it.
+        if retryStats() { return true }
         do {
             try vault.setAside()
             try vault.save(.init())
