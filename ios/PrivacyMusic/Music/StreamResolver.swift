@@ -221,7 +221,7 @@ actor StreamResolver {
     // MARK: - steps
 
     private func request(_ url: String, body: JSONObj? = nil, headers: [String: String] = [:],
-                         userAgent: String = Self.userAgent) -> URLRequest {
+                         userAgent: String = StreamResolver.Client.tv.userAgent) -> URLRequest {
         var r = URLRequest(url: URL(string: url)!)
         r.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
