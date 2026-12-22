@@ -65,7 +65,7 @@ struct PhoneTasteHome: View {
             }
             if !taste.artists.isEmpty {
                 artistRow(T("Ваші виконавці"), editable: true, taste.artists.map { artist in
-                    choices.first(where: { $0.id == artist.id })?.artist ?? artist
+                    choices.first(where: { $0.artist.matches(artist) })?.artist ?? artist
                 })
                 if !offline && !loading && choices.allSatisfy({ $0.songs.isEmpty }) {
                     Button(T("Спробувати ще раз")) { retry += 1 }.padding(.horizontal)

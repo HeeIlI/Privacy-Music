@@ -6,21 +6,36 @@ struct TasteArtist: Codable, Identifiable, Hashable {
     var name: String
     var browseID: String?
     var thumbnail: String?
-    var id: String { name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+    var id: String { ArtistName.key(name) }
+    /// What weights and merges are keyed by: the channel when it is known, otherwise the name.
+    var identity: String { browseID ?? id }
 
+    /// Two artists with channels are the same only on the same channel; otherwise the names decide.
     func matches(_ other: Self) -> Bool {
         if let browseID, let otherChannel = other.browseID { return browseID == otherChannel }
         return id == other.id
     }
 
+    /// The built-in starter artists carry their channel, so they need no search and merge with the same artist
+    /// under a localised name.
+    var withSeedChannel: Self {
+        if let browseID { return SeedArtists.name(of: browseID).map { Self(name: $0, browseID: browseID, thumbnail: thumbnail) } ?? self }
+        guard let channel = SeedArtists.channel(of: name) else { return self }
+        return Self(name: name, browseID: channel, thumbnail: thumbnail)
+    }
+
+    /// One entry per artist: the first one in order, taking the channel and the photo a later twin knows.
     static func unique(_ artists: [Self]) -> [Self] {
-        var names = Set<String>()
-        var channels = Set<String>()
-        return artists.filter {
-            guard !$0.id.isEmpty, names.insert($0.id).inserted else { return false }
-            if let channel = $0.browseID { return channels.insert(channel).inserted }
-            return true
+        var result: [Self] = []
+        for artist in artists where !artist.id.isEmpty {
+            if let i = result.firstIndex(where: { $0.matches(artist) }) {
+                result[i].browseID = result[i].browseID ?? artist.browseID
+                result[i].thumbnail = result[i].thumbnail ?? artist.thumbnail
+            } else {
+                result.append(artist)
+            }
         }
+        return result
     }
 
     private static let families = [
@@ -37,11 +52,12 @@ struct TasteArtist: Codable, Identifiable, Hashable {
         ["Bad Bunny", "KAROL G", "J Balvin", "Shakira", "ROSALÍA", "Rauw Alejandro"],
         ["Adele", "Coldplay", "Ed Sheeran", "Harry Styles", "Sam Smith", "Dua Lipa"]
     ]
-    static let seeds = families.map { TasteArtist(name: $0[0]) }
+    static let seeds = families.map { TasteArtist(name: $0[0]).withSeedChannel }
+    static var builtInNames: [String] { families.flatMap { $0 } }
 
     static func neighbours(of artist: Self) -> [Self] {
-        guard let group = families.first(where: { $0.contains(where: { $0.lowercased() == artist.id }) }) else { return [] }
-        return group.map { Self(name: $0) }.filter { !$0.matches(artist) }
+        guard let group = families.first(where: { $0.contains(where: { ArtistName.key($0) == artist.id }) }) else { return [] }
+        return group.map { Self(name: $0).withSeedChannel }.filter { !$0.matches(artist) }
     }
 
     static func catalogue(_ shelves: [Shelf], includeCredits: Bool = false) -> [Self] {
@@ -60,10 +76,12 @@ struct TasteArtist: Codable, Identifiable, Hashable {
         return unique(artists)
     }
 
-    /// Preserve the selected label. A credit from another artist on a duet cannot redirect a tap.
+    /// Preserve the selected label. A credit from another artist on a duet cannot redirect a tap. A page of the
+    /// expected channel is accepted whatever language its title is in.
     func accepts(_ header: PageHeader?) -> Bool {
         guard let header, header.kind == .artist else { return false }
-        return Self(name: header.title).id == id
+        if let browseID, header.browseId == browseID { return true }
+        return ArtistName.key(header.title) == id
     }
 
     /// A search credit often contains only the channel. Use that channel's own
@@ -74,40 +92,103 @@ struct TasteArtist: Codable, Identifiable, Hashable {
     }
 
     func enriched(with result: Self) -> Self {
-        guard result.id == id, matches(result) else { return self }
+        guard matches(result) else { return self }
         return Self(name: name, browseID: browseID ?? result.browseID, thumbnail: result.thumbnail ?? thumbnail)
     }
 
-    func confirmedPage() async throws -> (Self, Page) {
-        let first = await resolved()
-        if let channel = first.browseID {
-            try Task.checkCancellation()
-            let page = try await YTMusic.shared.browse(channel)
-            if accepts(page.header) { return (first, page) }
+    enum Resolution {
+        case found(TasteArtist)
+        case notFound
+        case failed(Error)
+    }
+
+    /// A search for a name: `filtered` asks for artists only.
+    typealias Search = @Sendable (_ query: String, _ filtered: Bool) async throws -> [Shelf]
+
+    /// ytmusicapi's `get_search_params` for the "artists" filter (parsers/search.py).
+    static let artistsParams = "EgWKAQIgAWoMEA4QChADEAQQCRAF"
+
+    private static let youTube: Search = { query, filtered in
+        // English names match what the person typed or the built-in list, whatever the app's language is.
+        try await YTMusic.shared.search(query, params: filtered ? TasteArtist.artistsParams : nil, language: "en")
+    }
+
+    /// Finds the channel of a name. A failed request is never reported as "not found".
+    func resolve(search: Search? = nil, missing: MissingArtists = .shared) async -> Resolution {
+        if browseID != nil { return .found(self) }
+        let known = withSeedChannel
+        if known.browseID != nil { return .found(known) }
+        if PhonePolicy.offline { return .failed(URLError(.notConnectedToInternet)) }
+        if Task.isCancelled { return .failed(CancellationError()) }
+        if await missing.contains(id) { return .notFound }
+        let search = search ?? Self.youTube
+        do {
+            var match = Self.catalogue(try await search(name, false), includeCredits: true).first { matches($0) }
+            if match == nil { match = Self.catalogue(try await search(name, true)).first { matches($0) } }
+            guard let match, match.browseID != nil else {
+                await missing.insert(id)
+                return .notFound
+            }
+            return .found(enriched(with: match))
+        } catch {
+            return .failed(error)
         }
-        // A stored channel can be stale. Re-resolve by exact name before displaying another page.
-        if browseID != nil {
-            try Task.checkCancellation()
-            let fresh = await Self(name: name).resolved()
-            if let channel = fresh.browseID, channel != browseID {
-                try Task.checkCancellation()
-                let page = try await YTMusic.shared.browse(channel)
-                if accepts(page.header) { return (fresh, page) }
+    }
+
+    enum ArtistError: LocalizedError {
+        case notFound(String)
+        case failed(Error)
+
+        var errorDescription: String? {
+            switch self {
+            case .notFound(let name): return T("Нічого не вдалося знайти") + " · " + name
+            case .failed(let error): return error.userMessage
             }
         }
-        throw ArtistUnavailable(name: name)
     }
 
-    private struct ArtistUnavailable: LocalizedError {
-        let name: String
-        var errorDescription: String? { T("Нічого не вдалося знайти") + " · " + name }
+    func confirmedPage() async throws -> (Self, Page) {
+        var failure: Error?
+        let first: Self
+        switch await resolve() {
+        case .found(let artist): first = artist
+        case .notFound: throw ArtistError.notFound(name)
+        case .failed(let error): throw ArtistError.failed(error)
+        }
+        if let channel = first.browseID {
+            try Task.checkCancellation()
+            do {
+                let page = try await YTMusic.shared.browse(channel)
+                if first.accepts(page.header) { return (first, page) }
+            } catch { failure = error }
+        }
+        // A stored channel can be stale. Re-resolve by name before displaying another page.
+        if browseID != nil {
+            try Task.checkCancellation()
+            if case .found(let fresh) = await Self(name: name).resolve(), let channel = fresh.browseID, channel != browseID {
+                try Task.checkCancellation()
+                let page = try await YTMusic.shared.browse(channel)
+                if fresh.accepts(page.header) { return (fresh, page) }
+            }
+        }
+        if let failure { throw ArtistError.failed(failure) }
+        throw ArtistError.notFound(name)
     }
 
+    /// The same artist with its channel when one can be found; unchanged otherwise.
     func resolved() async -> Self {
-        if browseID != nil || PhonePolicy.offline || Task.isCancelled { return self }
-        guard let result = try? await YTMusic.shared.search(name) else { return self }
-        return Self.catalogue(result, includeCredits: true).first(where: { matches($0) }) ?? self
+        if case .found(let artist) = await resolve() { return artist }
+        return self
     }
+}
+
+/// Names that were searched for and not found: not asked again for half an hour.
+actor MissingArtists {
+    static let shared = MissingArtists()
+    private var until: [String: Date] = [:]
+
+    func contains(_ key: String) -> Bool { (until[key] ?? .distantPast) > Date() }
+    func insert(_ key: String) { until[key] = Date().addingTimeInterval(30 * 60) }
 }
 
 /// Only visible seed cells lacking art need catalogue metadata. Queue these
@@ -160,6 +241,8 @@ actor PortraitLookup {
         guard !Task.isCancelled else { return nil }
         if recent.count >= 80, let first = recent.keys.first { recent[first] = nil }
         recent[seed.id] = artist
+        let found = artist
+        await PhoneTaste.shared.remember(found)
         return artist
     }
 }
@@ -193,6 +276,8 @@ final class PhoneTaste: ObservableObject {
     func reload() {
         profileID = currentProfile()
         preferences = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(Preferences.self, from: $0) } ?? Preferences()
+        // The same channel chosen under two names (localised and original) is one artist.
+        preferences.artists = TasteArtist.unique(preferences.artists.map(\.withSeedChannel))
         markSeeded()
     }
 
@@ -209,6 +294,19 @@ final class PhoneTaste: ObservableObject {
         preferences.hidden.removeAll { ids.contains($0.id) }
         save()
         markSeeded()
+    }
+
+    /// A chosen artist learnt its channel or photo: keep it, so it is not searched for again.
+    func remember(_ found: TasteArtist) {
+        var changed = false
+        let updated = preferences.artists.map { artist -> TasteArtist in
+            let new = artist.enriched(with: found)
+            if new != artist { changed = true }
+            return new
+        }
+        guard changed else { return }
+        preferences.artists = TasteArtist.unique(updated)
+        save()
     }
 
     func isPinned(_ id: String) -> Bool { pins.contains { $0.id == id } }
@@ -244,8 +342,7 @@ struct TasteMix: Identifiable, Codable {
 
     /// Network responses finish out of order. Keep each cell tied to its original selection.
     static func ordered(_ mixes: [Self], for artists: [TasteArtist]) -> [Self] {
-        let byName = Dictionary(mixes.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
-        return artists.compactMap { byName[$0.id] }
+        artists.compactMap { artist in mixes.last { $0.artist.matches(artist) } }
     }
 
     static func recommendations(from mixes: [Self], familiar: [[Song]], hidden: Set<String>) -> [Song] {

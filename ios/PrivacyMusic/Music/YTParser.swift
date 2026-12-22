@@ -266,6 +266,12 @@ enum YTParser {
     // MARK: pages
 
     static func header(_ o: JSONObj?, browseId: String) -> PageHeader? {
+        var header = parsedHeader(o, browseId: browseId)
+        header?.browseId = browseId
+        return header
+    }
+
+    private static func parsedHeader(_ o: JSONObj?, browseId: String) -> PageHeader? {
         guard let o else { return nil }
         let kind: PageKind = browseId.hasPrefix("MPRE") ? .album
             : (browseId.hasPrefix("VL") || browseId.hasPrefix("PL") || browseId.hasPrefix("RD") || browseId.hasPrefix("OLAK")) ? .playlist

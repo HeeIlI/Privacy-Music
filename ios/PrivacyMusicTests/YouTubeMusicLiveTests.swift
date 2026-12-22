@@ -19,6 +19,31 @@ final class YouTubeMusicLiveTests: XCTestCase {
         XCTAssertTrue(items.compactMap(\.song).allSatisfy { !$0.title.isEmpty && $0.id.count == 11 })
     }
 
+    /// Every built-in starter artist must resolve to a channel whose page is accepted and has a photo. The printed
+    /// SEEDS_JSON is what Resources/SeedArtists.json is made from (no personal data: only the built-in names).
+    func testEverySeedArtistResolves() async throws {
+        try await online()
+        var found: [String] = []
+        var failed: [String] = []
+        for name in TasteArtist.builtInNames {
+            do {
+                let shelves = try await YTMusic.shared.search(name, params: TasteArtist.artistsParams, language: "en")
+                let wanted = TasteArtist(name: name)
+                guard let match = TasteArtist.catalogue(shelves).first(where: { $0.matches(wanted) }),
+                      let channel = match.browseID else { failed.append(name + ": no exact match"); continue }
+                let page = try await YTMusic.shared.browse(channel)
+                let artist = TasteArtist(name: name, browseID: channel)
+                if !artist.accepts(page.header) { failed.append(name + ": page rejected") }
+                if (page.header?.thumbnail ?? match.thumbnail) == nil { failed.append(name + ": no photo") }
+                found.append("{\"name\":\"\(name)\",\"id\":\"\(channel)\"}")
+            } catch {
+                failed.append(name + ": \(error)")
+            }
+        }
+        print("SEEDS_JSON:[\(found.joined(separator: ","))]")
+        XCTAssertEqual(failed, [], "seeds that did not resolve")
+    }
+
     func testHomeHasShelves() async throws {
         try await online()
         let page = try await YTMusic.shared.home()

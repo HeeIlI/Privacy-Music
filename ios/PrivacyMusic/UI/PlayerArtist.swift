@@ -18,7 +18,7 @@ struct PlayerCredit: Identifiable {
         let cleaned = label?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let candidate = ref?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let joined = kind == .artist && source?.artistText == cleaned
-        let same = candidate.caseInsensitiveCompare(cleaned) == .orderedSame
+        let same = ArtistName.key(candidate) == ArtistName.key(cleaned)
         if !candidate.isEmpty && (cleaned.isEmpty || same || joined) {
             name = candidate
             channel = ref?.id ?? storedID
@@ -38,7 +38,7 @@ struct PlayerCredit: Identifiable {
         if let channel, let other = kind == .album ? item.albumID : item.artistID { return other == channel }
         if kind == .album && item.artist?.lowercased() != track.artist?.lowercased() { return false }
         let label = kind == .artist ? item.artist : item.album
-        return label?.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(name) == .orderedSame
+        return label.map { ArtistName.key($0) == ArtistName.key(name) } ?? false
     }
 }
 

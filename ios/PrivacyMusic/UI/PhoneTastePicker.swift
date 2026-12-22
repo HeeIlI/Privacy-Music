@@ -215,9 +215,9 @@ struct PhoneTastePicker: View {
     }
 
     private func update(_ artist: TasteArtist) {
-        if let i = offered.firstIndex(where: { $0.id == artist.id }) { offered[i] = offered[i].enriched(with: artist) }
-        if let i = choices.firstIndex(where: { $0.id == artist.id }) { choices[i] = choices[i].enriched(with: artist) }
-        if let i = results.firstIndex(where: { $0.id == artist.id }) { results[i] = results[i].enriched(with: artist) }
+        if let i = offered.firstIndex(where: { $0.matches(artist) }) { offered[i] = offered[i].enriched(with: artist) }
+        if let i = choices.firstIndex(where: { $0.matches(artist) }) { choices[i] = choices[i].enriched(with: artist) }
+        if let i = results.firstIndex(where: { $0.matches(artist) }) { results[i] = results[i].enriched(with: artist) }
     }
 
     private func insert(_ artists: [TasteArtist]) {

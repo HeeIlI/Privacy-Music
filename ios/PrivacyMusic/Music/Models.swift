@@ -131,6 +131,8 @@ struct PageHeader {
     var playlistId: String?
     var radioPlaylistId: String?
     var kind: PageKind = .other
+    /// The page this header came from.
+    var browseId: String? = nil
 }
 
 struct Page {
