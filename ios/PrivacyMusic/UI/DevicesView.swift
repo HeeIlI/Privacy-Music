@@ -18,8 +18,12 @@ struct DevicesView: View {
             Section {
                 Toggle(T("Пристрої поруч"), isOn: $link.enabled)
                     .disabled(PhonePolicy.offline)
-            } footer: {
-                Text(T("Зв'язок із вашим комп'ютером у тій самій мережі Wi‑Fi, із наскрізним шифруванням. Жодних серверів."))
+            } header: {
+                HStack {
+                    Text(T("Пристрої поруч"))
+                    Spacer()
+                    InfoTip(title: T("Пристрої поруч"), text: T("Зв'язок із вашим комп'ютером у тій самій мережі Wi‑Fi, із наскрізним шифруванням. Жодних серверів."))
+                }
             }.phoneRows()
             if link.enabled {
                 statusSection
@@ -52,8 +56,12 @@ struct DevicesView: View {
                         .disabled(link.status != .connected)
                         if let d = link.lastSync { Text(T("Останній обмін: {0}", d.formatted(date: .omitted, time: .shortened))).font(.footnote).foregroundStyle(.secondary) }
                     }
-                } footer: {
-                    Text(T("Вибір однаковий на обох пристроях: змінили тут — зміниться й на комп'ютері. Файли, що є лише на телефоні, не передаються."))
+                } header: {
+                    HStack {
+                        Text(T("Синхронізація"))
+                        Spacer()
+                        InfoTip(title: T("Синхронізація"), text: T("Вибір однаковий на обох пристроях: змінили тут — зміниться й на комп'ютері. Файли, що є лише на телефоні, не передаються."))
+                    }
                 }.phoneRows()
             }
             if backups { BackupSections() }

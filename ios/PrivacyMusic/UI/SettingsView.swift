@@ -10,6 +10,7 @@ struct SettingsView: View {
 
     @State private var taste = false
     @State private var restartTaste = false
+    @State private var storage: Int?
     @AppStorage("phone.offline") private var offline = false
     var palette = PhonePalette()
 
@@ -42,21 +43,23 @@ struct SettingsView: View {
                     } label: { SettingsLabel(T("Мова"), "globe", .blue) }
                 }
             }.phoneRows()
-            Section("Музика") {
+            Section(T("Музика")) {
                 NavigationLink { PlaybackOptions().phoneBack() } label: {
-                    SettingsLabel("Звук і переходи", "waveform", .pink)
+                    SettingsLabel(T("Звук і переходи"), "waveform", .pink)
                 }
+                Button { showEq = true } label: { SettingsLabel(T("Еквалайзер"), "slider.vertical.3", .red) }
                 NavigationLink { OfflineMusicView().phoneBack() } label: {
-                    SettingsLabel(T("Офлайн-музика"), "arrow.down.circle.fill", .green)
+                    LabeledContent {
+                        Text(storage.map { sizeText(Int64($0)) } ?? "")
+                    } label: { SettingsLabel(T("Офлайн-музика"), "arrow.down.circle.fill", .green) }
                 }
+            }.phoneRows()
+            Section {
                 NavigationLink { DevicesView(backups: true).phoneSurface().phoneBack() } label: {
                     SettingsLabel(T("Синхронізація"), "arrow.triangle.2.circlepath", .teal)
                 }
-                Button { showEq = true } label: { SettingsLabel(T("Еквалайзер"), "slider.vertical.3", .red) }
-            }.phoneRows()
-            Section("Дані й доступ") {
                 NavigationLink { PrivacyOptions().phoneBack() } label: {
-                    SettingsLabel(offline ? "Приватний режим увімкнено" : "Приватність і регіон", "hand.raised.fill", .blue)
+                    SettingsLabel(offline ? T("Приватний режим увімкнено") : T("Приватність і регіон"), "hand.raised.fill", .blue)
                 }
             }.phoneRows()
             Section {
@@ -65,12 +68,18 @@ struct SettingsView: View {
                         Button(T("Почати персоналізацію заново")) { taste = true }
                     } message: { Text(T("Ваші прослуховування не зміняться")) }
             }.phoneRows()
-            Section {
-                LabeledContent("Privacy Music", value: appVersion)
+            Section(T("Про застосунок")) {
+                LabeledContent("Privacy Music", value: T("Версія {0}", appVersion))
+                NavigationLink { PlaybackDiagnosticsView().phoneBack() } label: {
+                    SettingsLabel(T("Діагностика"), "stethoscope", .gray)
+                }
             }.phoneRows()
         }
         .phoneSurface()
         .navigationTitle(T("Налаштування"))
+        .task {
+            storage = await Task.detached(priority: .utility) { StorageUsage.measure().values.reduce(0, +) }.value
+        }
         .sheet(isPresented: $showEq) { EqualizerSheet().phoneSheet() }
         .fullScreenCover(isPresented: $taste) { PhoneTastePicker().scrollIndicators(.hidden, axes: .vertical) }
     }
@@ -166,9 +175,12 @@ struct PlaybackOptions: View {
                 Toggle(T("Швидкий старт"), isOn: $preheat)
                     .onChange(of: preheat) { _, enabled in if !enabled { player.clearPreloading() } }
                     .disabled(official || eco)
-                Toggle("Енергозбереження", isOn: $eco)
-                Text("Коли iPhone починає нагріватися або економить заряд, застосунок автоматично вимикає підготовку пісень і спрощує ефекти.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                Toggle(isOn: $eco) {
+                    HStack(spacing: 0) {
+                        Text(T("Енергозбереження"))
+                        InfoTip(title: T("Енергозбереження"), text: T("Коли iPhone починає нагріватися або економить заряд, застосунок автоматично вимикає підготовку пісень і спрощує ефекти."))
+                    }
+                }
             }.phoneRows()
             Section {
                 PhoneChoiceRow(title: T("Коли черга закінчилась"), selection: $queueEnd,
@@ -190,8 +202,14 @@ struct PlaybackOptions: View {
                 Toggle(T("Скорочувати тишу в кінці файлів"), isOn: $trimTail)
                 LabeledContent("Перехід до", value: duration == 0 ? T("Вимкнено") : String(format: "%.1f с", duration))
                 Slider(value: $duration, in: 0...5, step: 0.5).accessibilityLabel("Тривалість переходу")
-            } header: { Text("Розумні переходи") } footer: {
-                Text(T("Кінець однієї пісні м'яко перетікає в наступну. Наступна пісня завантажується заздалегідь, тож перемикання миттєве"))
+            } header: {
+                HStack {
+                    Text(T("Розумні переходи"))
+                    Spacer()
+                    InfoTip(title: T("Розумні переходи"),
+                            text: T("Кінець однієї пісні м'яко перетікає в наступну. Наступна пісня завантажується заздалегідь, тож перемикання миттєве"),
+                            privacy: T("Наступна пісня завантажується заздалегідь з YouTube — так само, як і поточна."))
+                }
             }.phoneRows()
             Section {
                 Toggle(T("Синхронізовані тексти (LRCLIB)"), isOn: $lrclib)
@@ -232,10 +250,15 @@ struct PrivacyOptions: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Повна приватність", isOn: $offline)
-                    .onChange(of: offline) { _, value in player.changePrivacy(value) }
-            } footer: {
-                Text("Лише файли й кеш на iPhone. Без запитів до YouTube, нових записів історії та збереження черги. Дані треку приховані на екрані блокування. Зв’язок із комп’ютером вимкнеться.")
+                Toggle(isOn: $offline) {
+                    HStack(spacing: 0) {
+                        Text(T("Повна приватність"))
+                        InfoTip(title: T("Повна приватність"),
+                                text: T("Лише файли й кеш на iPhone. Без запитів до YouTube, нових записів історії та збереження черги. Дані треку приховані на екрані блокування. Зв’язок із комп’ютером вимкнеться."),
+                                privacy: T("Жодних запитів до YouTube, поки режим увімкнено."))
+                    }
+                }
+                .onChange(of: offline) { _, value in player.changePrivacy(value) }
             }.phoneRows()
             Section {
                 Toggle(T("Приховувати назву й обкладинку"), isOn: $hidden)

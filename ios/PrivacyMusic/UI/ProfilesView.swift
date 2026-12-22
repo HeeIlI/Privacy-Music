@@ -39,7 +39,13 @@ struct ProfilesView: View {
                 Button { naming = NameTarget(profile: nil, name: "") } label: {
                     Label(T("Новий профіль"), systemImage: "person.badge.plus")
                 }
-            } footer: { Text(T("Файли й завантаження спільні. Історія окрема.")) }.phoneRows()
+            } header: {
+                HStack {
+                    Text(T("Профілі"))
+                    Spacer()
+                    InfoTip(title: T("Профілі"), text: T("Файли й завантаження спільні. Історія окрема."))
+                }
+            }.phoneRows()
             if store.profiles.count > 1 {
                 Section {
                     Picker(T("Профілі"), selection: $other) {
@@ -61,9 +67,12 @@ struct ProfilesView: View {
                         }.disabled(!likes && !lists)
                     }
                 } header: {
-                    Text("Обмін між профілями на цьому пристрої")
-                } footer: {
-                    Text("Лише вибрані пісні й плейлисти доповнять інший профіль. Видалення, фото й історія не переносяться.")
+                    HStack {
+                        Text(T("Обмін між профілями на цьому пристрої"))
+                        Spacer()
+                        InfoTip(title: T("Обмін між профілями на цьому пристрої"),
+                                text: T("Лише вибрані пісні й плейлисти доповнять інший профіль. Видалення, фото й історія не переносяться."))
+                    }
                 }.phoneRows()
             }
         }

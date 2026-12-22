@@ -10,8 +10,12 @@ struct PhoneBackupView: View {
             Section {
                 LabeledContent(T("Вподобані"), value: "\(music.liked.count)")
                 LabeledContent(T("Плейлисти"), value: "\(music.playlists.count)")
-            } footer: {
-                Text(phoneText("У копію входять лише вподобані пісні та плейлисти YouTube Music. Аудіофайли, власні обкладинки, історія й статистика залишаються на пристрої.", "Only liked songs and YouTube Music playlists are backed up. Audio files, custom artwork, history and statistics stay on your device."))
+            } header: {
+                HStack {
+                    Text(T("Що входить у копію"))
+                    Spacer()
+                    InfoTip(title: T("Що входить у копію"), text: phoneText("У копію входять лише вподобані пісні та плейлисти YouTube Music. Аудіофайли, власні обкладинки, історія й статистика залишаються на пристрої.", "Only liked songs and YouTube Music playlists are backed up. Audio files, custom artwork, history and statistics stay on your device."))
+                }
             }.phoneRows()
             BackupSections()
         }
