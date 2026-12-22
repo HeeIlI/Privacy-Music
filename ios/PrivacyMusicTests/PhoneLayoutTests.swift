@@ -28,7 +28,8 @@ final class PhoneLayoutTests: XCTestCase {
             let token = try XCTUnwrap(music.startPlay(song))
             music.updatePlay(token, ms: 200000, final: false)
         }
-        for (label, screen, width, height) in [
+        // Typed up front: the type checker gives up on a literal this long.
+        let frames: [(String, AnyView, Int, Int)] = [
             ("Home", AnyView(RootView()), 393, 852),
             ("Player", AnyView(NowPlayingView()), 393, 790),
             ("Compact", AnyView(NowPlayingView()), 375, 610),
@@ -76,7 +77,8 @@ final class PhoneLayoutTests: XCTestCase {
                                                     canRetry: true, youtube: URL(string: "https://www.youtube.com"), skip: {}, retry: {},
                                                     watch: {}, alternative: {}, close: {}).dynamicTypeSize(.xLarge)), 393, 300),
             ("NameSheet", AnyView(NameSheet(title: "Новий плейлист", confirm: "Створити") { _, _ in }), 393, 400)
-        ] {
+        ]
+        for (label, screen, width, height) in frames {
             let dark = !["Compact", "Settings", "HomeLight", "LibraryLight", "PlayerLight",
                          "light-settings", "light-playlist", "light-queue", "light-search", "light-player", "light-add"].contains(label)
             defaults.set(dark ? 2 : 1, forKey: "phone.theme")
