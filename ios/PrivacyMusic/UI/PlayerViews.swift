@@ -22,6 +22,8 @@ struct MiniPlayer: View {
     let open: () -> Void
     var accessory = false
     var inline = false
+    /// In the app's own dock: a capsule of the tab bar's width in every style.
+    var docked = false
     var palette = PhonePalette()
     private var phone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
     private var compact: Bool { phone && (inline || palette.compact) }
@@ -29,6 +31,12 @@ struct MiniPlayer: View {
     var body: some View {
         if accessory {
             phoneContent.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        } else if docked {
+            phoneContent
+                .frame(minHeight: palette.dense ? 52 : 56)
+                .overlay(alignment: .bottom) { progress.padding(.horizontal, 16).padding(.bottom, 1).opacity(0.7) }
+                .phoneGlass(radius: 22, backing: true)
+                .shadow(color: .black.opacity(0.14), radius: 10, y: 3)
         } else if phone {
             if palette.dense {
                 phoneContent

@@ -148,9 +148,19 @@ private struct PhoneGlass: ViewModifier {
     let radius: CGFloat
     /// Only for tappable controls: cards and rows stay static glass.
     var interactive = false
+    /// The theme colour under the glass, where rows scroll behind it and must not be read through (F1).
+    var backing = false
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        if backing {
+            surface(content, shape: shape).background(palette.base.opacity(0.55), in: shape)
+        } else {
+            surface(content, shape: shape)
+        }
+    }
+
+    @ViewBuilder private func surface(_ content: Content, shape: RoundedRectangle) -> some View {
         if hot || solid || !palette.glass || contrast == .increased {
             content.background(PhoneCardFill(radius: radius))
         } else if #available(iOS 26.0, *) {
@@ -174,7 +184,9 @@ extension EnvironmentValues {
 }
 
 extension View {
-    func phoneGlass(radius: CGFloat, interactive: Bool = false) -> some View { modifier(PhoneGlass(radius: radius, interactive: interactive)) }
+    func phoneGlass(radius: CGFloat, interactive: Bool = false, backing: Bool = false) -> some View {
+        modifier(PhoneGlass(radius: radius, interactive: interactive, backing: backing))
+    }
 
     @ViewBuilder func phoneSurface() -> some View {
         if UIDevice.current.userInterfaceIdiom == .phone {

@@ -86,7 +86,7 @@ struct RootView: View {
                 }
             } accessory: {
                 if player.current != nil {
-                    MiniPlayer { showNowPlaying = true }
+                    MiniPlayer(open: { showNowPlaying = true }, docked: true)
                         .modifier(ZoomSource(id: "player", namespace: playerZoom))
                 }
             }

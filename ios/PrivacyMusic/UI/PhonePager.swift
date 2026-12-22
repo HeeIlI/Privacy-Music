@@ -24,13 +24,22 @@ struct PhonePager<Page: View, Accessory: View>: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             pages
-            VStack(spacing: PD.tight / 2) {
+            VStack(spacing: PD.tight) {
                 accessory()
-                bar.padding(.horizontal, PD.margin)
+                bar
             }
+            .padding(.horizontal, PD.margin)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("phone.dock")
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+            // What scrolls under the dock fades into the theme, so nothing is read through the captions.
+            .background(alignment: .top) {
+                LinearGradient(colors: [palette.base.opacity(0), palette.base.opacity(0.92)], startPoint: .top,
+                               endPoint: .bottom)
+                    .padding(.top, -PD.section)
+                    .ignoresSafeArea(edges: .bottom)
+                    .allowsHitTesting(false)
+            }
             .ignoresSafeArea(.keyboard, edges: .bottom)
         }
     }
@@ -104,7 +113,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
                         Image(systemName: items[index].symbol).font(.system(size: 19, weight: .semibold))
                         Text(items[index].title).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
                     }
-                    .foregroundStyle(page == index ? palette.tint : Color.primary)
+                    .foregroundStyle(page == index ? palette.onTint : palette.secondaryText)
                     .frame(maxWidth: .infinity, minHeight: PD.rowArt)
                     .contentShape(Rectangle())
                 }
@@ -117,10 +126,10 @@ struct PhonePager<Page: View, Accessory: View>: View {
         }
         // The highlight follows the finger.
         .background(alignment: .leading) {
-            PagerHighlight(progress: progress, count: items.count, color: palette.tint.opacity(0.22))
+            PagerHighlight(progress: progress, count: items.count, color: palette.tint)
         }
         .padding(4) // optical: highlight inside the capsule
-        .phoneGlass(radius: (PD.rowArt + 8) / 2)
+        .phoneGlass(radius: (PD.rowArt + 8) / 2, backing: true)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isTabBar)
