@@ -20,6 +20,8 @@ enum PD {
     static let action: CGFloat = 44
     static let actionMax: CGFloat = 168
     static let trackRow: CGFloat = 56
+    /// Cards and notes sit this far above the bottom: over the tab bar and the mini player.
+    static let overlayBottom: CGFloat = 84
     /// Rows you pick from in a sheet.
     static let sheetRow: CGFloat = 64
     /// Inner corner = outer corner − inset (Apple's concentric rule).

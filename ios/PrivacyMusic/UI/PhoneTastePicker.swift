@@ -73,7 +73,7 @@ struct PhoneTastePicker: View {
                         if failed {
                             Text(T("Не вдалося завантажити")).foregroundStyle(.secondary)
                         } else {
-                            ContentUnavailableView.search(text: term)
+                            PhoneEmptyState(T("Нічого не знайдено"), symbol: "magnifyingglass", message: term)
                         }
                     }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: cellWidth), spacing: 10)], spacing: 12) {

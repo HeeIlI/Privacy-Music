@@ -317,8 +317,8 @@ struct QueueView: View {
     var body: some View {
         Group {
             if player.queue.isEmpty {
-                ContentUnavailableView(T("Черга порожня"), systemImage: "list.bullet",
-                                       description: Text(T("Торкніться пісні в медіатеці, щоб почати відтворення.")))
+                PhoneEmptyState(T("Черга порожня"), symbol: "list.bullet",
+                                message: T("Торкніться пісні в медіатеці, щоб почати відтворення."))
             } else {
                 List {
                     ForEach(Array(player.queue.enumerated()), id: \.offset) { i, track in

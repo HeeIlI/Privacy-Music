@@ -433,7 +433,11 @@ final class MusicLibrary: ObservableObject {
         let q = q.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
         let recent = searches.filter { $0.caseInsensitiveCompare(q) != .orderedSame }
-        persistPrivateData(queries: [q] + Array(recent.prefix(19)))
+        persistPrivateData(queries: [q] + Array(recent.prefix(7)))
+    }
+
+    func removeSearch(_ q: String) {
+        persistPrivateData(queries: searches.filter { $0 != q })
     }
 
     func clearSearches() {

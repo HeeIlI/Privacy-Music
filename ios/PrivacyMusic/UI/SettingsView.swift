@@ -9,6 +9,7 @@ struct SettingsView: View {
     @AppStorage(LiveActivity.hideDetailsKey) private var hideDetails = false
 
     @State private var taste = false
+    @State private var restartTaste = false
     @AppStorage("phone.offline") private var offline = false
     var palette = PhonePalette()
 
@@ -29,8 +30,6 @@ struct SettingsView: View {
                         }
                     }.padding(.vertical, 6)
                 }
-                Button { taste = true } label: { SettingsLabel(T("Ваші виконавці"), "person.2.fill", .mint) }
-                    .foregroundStyle(.primary)
             }.phoneRows()
             Section(T("Оформлення")) {
                 NavigationLink { PhoneSettings().phoneBack() } label: {
@@ -62,6 +61,12 @@ struct SettingsView: View {
                 NavigationLink { StatsView().phoneBack() } label: {
                     SettingsLabel(T("Статистика"), "chart.bar.fill", .purple)
                 }
+            }.phoneRows()
+            Section {
+                Button(T("Почати персоналізацію заново")) { restartTaste = true }.foregroundStyle(.primary)
+                    .confirmationDialog(T("Почати персоналізацію заново"), isPresented: $restartTaste, titleVisibility: .visible) {
+                        Button(T("Почати персоналізацію заново")) { taste = true }
+                    } message: { Text(T("Ваші прослуховування не зміняться")) }
             }.phoneRows()
             Section {
                 LabeledContent("Privacy Music", value: appVersion)

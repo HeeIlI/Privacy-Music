@@ -1102,5 +1102,77 @@
     "pt": "O download foi interrompido. Tente novamente.",
     "tr": "İndirme kesildi. Yeniden deneyin.",
     "zh": "下载中断，请重试。"
+  },
+  "Плеєр YouTube тут": {
+    "de": "YouTube-Player hier",
+    "en": "YouTube player here",
+    "es": "Reproductor de YouTube aquí",
+    "fr": "Lecteur YouTube ici",
+    "it": "Player YouTube qui",
+    "ja": "ここで YouTube プレーヤー",
+    "pl": "Odtwarzacz YouTube tutaj",
+    "pt": "Player do YouTube aqui",
+    "tr": "YouTube oynatıcısı burada",
+    "zh": "在此使用 YouTube 播放器"
+  },
+  "Зберегти як плейлист": {
+    "de": "Als Playlist speichern",
+    "en": "Save as playlist",
+    "es": "Guardar como lista",
+    "fr": "Enregistrer en playlist",
+    "it": "Salva come playlist",
+    "ja": "プレイリストとして保存",
+    "pl": "Zapisz jako playlistę",
+    "pt": "Salvar como playlist",
+    "tr": "Çalma listesi olarak kaydet",
+    "zh": "存为歌单"
+  },
+  "Кінець черги": {
+    "de": "Ende der Warteschlange",
+    "en": "End of queue",
+    "es": "Final de la cola",
+    "fr": "Fin de la file",
+    "it": "Fine della coda",
+    "ja": "キューの終わり",
+    "pl": "Koniec kolejki",
+    "pt": "Fim da fila",
+    "tr": "Sıra sonu",
+    "zh": "队列结束时"
+  },
+  "Змінити порядок": {
+    "de": "Reihenfolge ändern",
+    "en": "Change order",
+    "es": "Cambiar orden",
+    "fr": "Modifier l’ordre",
+    "it": "Cambia ordine",
+    "ja": "順番を変更",
+    "pl": "Zmień kolejność",
+    "pt": "Alterar ordem",
+    "tr": "Sırayı değiştir",
+    "zh": "调整顺序"
+  },
+  "Почати персоналізацію заново": {
+    "de": "Personalisierung neu starten",
+    "en": "Start personalisation again",
+    "es": "Volver a personalizar",
+    "fr": "Recommencer la personnalisation",
+    "it": "Ricomincia la personalizzazione",
+    "ja": "パーソナライズをやり直す",
+    "pl": "Zacznij personalizację od nowa",
+    "pt": "Recomeçar a personalização",
+    "tr": "Kişiselleştirmeyi yeniden başlat",
+    "zh": "重新开始个性化设置"
+  },
+  "Ваші прослуховування не зміняться": {
+    "de": "Dein Hörverlauf bleibt unverändert",
+    "en": "Your listening history won’t change",
+    "es": "Tu historial de escucha no cambiará",
+    "fr": "Votre historique d’écoute ne changera pas",
+    "it": "La tua cronologia di ascolto non cambierà",
+    "ja": "再生履歴は変わりません",
+    "pl": "Twoja historia słuchania się nie zmieni",
+    "pt": "Seu histórico de reprodução não vai mudar",
+    "tr": "Dinleme geçmişin değişmeyecek",
+    "zh": "你的收听记录不会改变"
   }
 }

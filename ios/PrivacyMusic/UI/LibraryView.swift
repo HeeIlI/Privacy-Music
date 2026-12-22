@@ -296,7 +296,7 @@ private struct LibraryGroups: View {
             title(groups[$0]?.first).localizedCaseInsensitiveCompare(title(groups[$1]?.first)) == .orderedAscending
         }
         List {
-            if keys.isEmpty { ContentUnavailableView(T("Поки немає даних"), systemImage: "music.note") }
+            if keys.isEmpty { PhoneEmptyState(T("Поки немає даних"), symbol: "music.note") }
             ForEach(keys, id: \.self) { key in
                 if let items = groups[key], let first = items.first {
                     NavigationLink {

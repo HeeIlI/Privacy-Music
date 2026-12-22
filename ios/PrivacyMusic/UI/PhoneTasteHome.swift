@@ -13,7 +13,6 @@ struct PhoneTasteHome: View {
     @Environment(\.phoneHot) private var hot
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var feed = HomeFeed.shared
-    @State private var selecting = false
     @State private var loading = false
     private struct Request: Equatable {
         let profile: String
@@ -46,16 +45,6 @@ struct PhoneTasteHome: View {
         let displayRecent = recent.filter { !quickIDs.contains($0.id) }
         let displayLiked = liked.filter { !quickIDs.contains($0.id) }
         LazyVStack(alignment: .leading, spacing: palette.dense ? 14 : 18) {
-            if taste.artists.isEmpty {
-                Button { selecting = true } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: "person.2.fill").font(.headline)
-                        Text(T("Кого ви слухаєте?")).font(.subheadline.bold())
-                        Spacer(minLength: 0)
-                        Image(systemName: "plus.circle.fill").font(.title2).foregroundStyle(palette.tint)
-                    }.frame(minHeight: 44).padding(.horizontal, 14).padding(.vertical, 3).phoneGlass(radius: PD.cardRadius)
-                }.buttonStyle(.plain).padding(.horizontal)
-            }
             if !taste.pins.isEmpty { songs(T("Закріплене"), taste.pins) }
             if !picks.isEmpty {
                 featured(choices, picks: picks, repeats: repeatSongs, blocked: blocked)
@@ -63,13 +52,9 @@ struct PhoneTasteHome: View {
             } else if loading {
                 ProgressView().frame(maxWidth: .infinity).transition(.phoneFade)
             }
-            if !taste.artists.isEmpty {
-                artistRow(T("Ваші виконавці"), editable: true, taste.artists.map { artist in
-                    choices.first(where: { $0.artist.matches(artist) })?.artist ?? artist
-                })
-                if !offline && !loading && choices.allSatisfy({ $0.songs.isEmpty }) {
-                    Button(T("Спробувати ще раз")) { retry += 1 }.padding(.horizontal).transition(.phoneFade)
-                }
+            // The choice from the first launch is changed in Settings only; Home just offers a retry when it gave nothing.
+            if !taste.artists.isEmpty && !offline && !loading && choices.allSatisfy({ $0.songs.isEmpty }) {
+                Button(T("Спробувати ще раз")) { retry += 1 }.padding(.horizontal).transition(.phoneFade)
             }
             if !discoveries.isEmpty { songs(T("Схожі"), discoveries) }
             if !related.isEmpty { artistRow(T("Подібні виконавці"), Array(related.prefix(12))) }
@@ -87,8 +72,9 @@ struct PhoneTasteHome: View {
             frequent = HomeRecommendations.frequentSongs(plays: music.plays, songs: music.songs, limit: 24)
             feed.recompute(inputs)
             feed.applyPending()
-            // The first quick picks are what a tap here plays: have their addresses (and the first one's sound) ready.
-            player.preheat(Array(feed.picks.prefix(4)))
+            // The first quick picks and the latest songs are what a tap here plays: have their addresses (and the first
+            // one's sound) ready.
+            player.preheat(Array(feed.picks.prefix(4)) + Array(history.prefix(2)))
         }
         .onChange(of: music.playsVersion, initial: true) { _, _ in
             // Rank only when the play log changes; comparing the log itself costs more than ranking.
@@ -96,7 +82,6 @@ struct PhoneTasteHome: View {
             frequent = HomeRecommendations.frequentSongs(plays: music.plays, songs: music.songs, limit: 24)
             feed.remember(inputs)
         }
-        .fullScreenCover(isPresented: $selecting) { PhoneTastePicker().scrollIndicators(.hidden, axes: .vertical) }
     }
 
     private var inputs: HomeFeed.Inputs {
@@ -290,17 +275,9 @@ struct PhoneTasteHome: View {
         }
     }
 
-    private func artistRow(_ title: String, editable: Bool = false, _ artists: [TasteArtist]) -> some View {
+    private func artistRow(_ title: String, _ artists: [TasteArtist]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(title).font(.headline.bold()).accessibilityAddTraits(.isHeader)
-                Spacer()
-                if editable {
-                    Button { selecting = true } label: {
-                        Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44)
-                    }.accessibilityLabel(T("Редагувати") + " · " + T("Ваші виконавці"))
-                }
-            }.padding(.horizontal)
+            Text(title).font(.headline.bold()).accessibilityAddTraits(.isHeader).padding(.horizontal)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(artists) { artist in

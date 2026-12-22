@@ -73,23 +73,35 @@ struct PhonePlayerQueue: View {
         .padding(.horizontal, PD.playerMargin)
     }
 
+    private var endTitle: String {
+        switch player.queueEnd {
+        case .similar: T("Схожі пісні")
+        case .restart: T("Почати спочатку")
+        case .stop: T("Зупинитись")
+        }
+    }
+
     private var menu: some View {
         Menu {
             if !player.queue.isEmpty && player.queue.allSatisfy(\.isRemote) {
                 Button {
                     let songs = player.queue.compactMap { MusicLibrary.song(from: $0) }
                     music.addToPlaylist = MusicLibrary.Pick(songs: songs)
-                } label: { Label(T("Зберегти чергу як плейлист"), systemImage: "text.badge.plus") }
+                } label: { Label(T("Зберегти як плейлист"), systemImage: "text.badge.plus") }
             }
-            Picker(T("Коли черга закінчилась"), selection: Binding(get: { player.queueEnd },
-                                                                 set: { player.setQueueEnd($0) })) {
-                Text(T("Схожі пісні")).tag(PlayerController.QueueEnd.similar)
-                Text(T("Почати спочатку")).tag(PlayerController.QueueEnd.restart)
-                Text(T("Зупинитись")).tag(PlayerController.QueueEnd.stop)
-            }.pickerStyle(.menu)
-            Button { editing = .active } label: { Label(T("Змінити"), systemImage: "arrow.up.arrow.down") }
+            Menu {
+                Picker(T("Коли черга закінчилась"), selection: Binding(get: { player.queueEnd },
+                                                                     set: { player.setQueueEnd($0) })) {
+                    Text(T("Схожі пісні")).tag(PlayerController.QueueEnd.similar)
+                    Text(T("Почати спочатку")).tag(PlayerController.QueueEnd.restart)
+                    Text(T("Зупинитись")).tag(PlayerController.QueueEnd.stop)
+                }
+            } label: {
+                Label { Text(T("Кінець черги")); Text(endTitle) } icon: { Image(systemName: "infinity") }
+            }
+            Button { editing = .active } label: { Label(T("Змінити порядок"), systemImage: "arrow.up.arrow.down") }
             Button(role: .destructive) { clearing = true } label: {
-                Label(T("Очистити наступні"), systemImage: "text.badge.xmark")
+                Label(T("Очистити наступні"), systemImage: "trash")
             }.disabled(player.index + 1 >= player.queue.count)
         } label: {
             Image(systemName: "ellipsis").font(.headline)

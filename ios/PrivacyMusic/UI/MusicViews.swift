@@ -242,15 +242,9 @@ struct LoadError: View {
     let message: String
     let retry: () -> Void
     var body: some View {
-        ContentUnavailableView {
-            Label(T("Не вдалося завантажити"), systemImage: "wifi.exclamationmark")
-        } description: {
-            Text(message)
-        } actions: {
-            Button(T("Спробувати ще раз"), action: retry).buttonStyle(.bordered)
+        PhoneEmptyState(title: T("Не вдалося завантажити"), symbol: "wifi.exclamationmark", message: message) {
+            Button(T("Спробувати ще раз"), action: retry).phoneAction()
         }
-        // Some containers propose almost no width; without this the title wrapped one letter per line.
-        .frame(minWidth: 260, maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -485,8 +479,8 @@ struct SearchView: View {
                             HStack { Text(T("Нещодавні")); Spacer(); Button(T("Очистити")) { music.clearSearches() }.font(.caption) }
                         }.phoneRows()
                     } else {
-                        ContentUnavailableView(T("Пошук у YouTube Music"), systemImage: "magnifyingglass",
-                                               description: Text(T("Пісні, альбоми, виконавці й плейлисти. Запити не прив'язані до акаунта.")))
+                        PhoneEmptyState(T("Пошук у YouTube Music"), symbol: "magnifyingglass",
+                                        message: T("Пісні, альбоми, виконавці й плейлисти. Запити не прив'язані до акаунта."))
                     }
                 }
                 .listStyle(.plain)
@@ -503,7 +497,7 @@ struct SearchView: View {
                             if loading { ProgressView().frame(maxWidth: .infinity).transition(.phoneFade) }
                             else if let error { LoadError(message: error) { retry += 1 }.transition(.phoneFade) }
                             else if !music.playlists.contains(where: { $0.name.localizedCaseInsensitiveContains(submitted) }) {
-                                ContentUnavailableView.search(text: submitted).transition(.phoneFade)
+                                PhoneEmptyState(T("Нічого не знайдено"), symbol: "magnifyingglass", message: submitted).transition(.phoneFade)
                             }
                         }
                         if filter == .all {
@@ -523,7 +517,7 @@ struct SearchView: View {
                         ZStack {
                             if loading { ProgressView().transition(.phoneFade) }
                             else if let error { LoadError(message: error) { retry += 1 }.transition(.phoneFade) }
-                            else { ContentUnavailableView.search(text: submitted).transition(.phoneFade) }
+                            else { PhoneEmptyState(T("Нічого не знайдено"), symbol: "magnifyingglass", message: submitted).transition(.phoneFade) }
                         }
                         .animation(PM.standard, value: loading)
                     }
@@ -611,38 +605,18 @@ struct SearchView: View {
                         HStack {
                             Text(T("Нещодавні")).font(.title3.bold())
                             Spacer()
-                            Button(T("Очистити")) { music.clearSearches() }.font(.subheadline)
+                            Button(T("Очистити")) { music.clearSearches() }
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(palette.tint)
                         }
-                        recentChips(Array(music.searches.prefix(10)))
+                        recentList(Array(music.searches.prefix(8)))
                     }
                     Text(T("Плейлисти") + " · " + T("Жанри й настрій")).font(.title3.bold())
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: PD.gap), GridItem(.flexible(), spacing: PD.gap)],
                               spacing: PD.gap) {
                         ForEach(PhoneGenre.names, id: \.self) { genre in
-                            Button { submit(genre, playlists: true) } label: {
-                                let accent = palette.mono ? Color.secondary : genreColor(genre)
-                                ZStack(alignment: .topLeading) {
-                                    if let art = genreArt.covers[genre], !palette.mono {
-                                        RemoteImage(url: art)
-                                        LinearGradient(colors: [accent.opacity(0.92), accent.opacity(0.35), .clear],
-                                                       startPoint: .bottomLeading, endPoint: .topTrailing)
-                                    } else {
-                                        LinearGradient(colors: [accent.opacity(0.55), accent.opacity(0.85)],
-                                                       startPoint: .topLeading, endPoint: .bottomTrailing)
-                                        Image(systemName: "opticaldisc").font(.system(size: 58))
-                                            .foregroundStyle(.white.opacity(0.22))
-                                            .rotationEffect(.degrees(18))
-                                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                                            .offset(x: 14, y: 14)
-                                    }
-                                    Text(genre).font(.headline).foregroundStyle(.white)
-                                        .shadow(color: .black.opacity(0.35), radius: 4, y: 1)
-                                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                                        .padding(14)
-                                }
-                                .frame(height: palette.dense ? 72 : 96)
-                                .clipShape(RoundedRectangle(cornerRadius: palette.dense ? 12 : 16, style: .continuous))
-                                .contentShape(RoundedRectangle(cornerRadius: palette.dense ? 12 : 16, style: .continuous))
+                            Button { submit(genre, playlists: true, remember: false) } label: {
+                                GenreTile(title: genre, color: palette.mono ? Color.gray : genreColor(genre),
+                                          art: palette.mono ? nil : genreArt.covers[genre])
                             }.buttonStyle(.plain)
                         }
                     }
@@ -671,17 +645,33 @@ struct SearchView: View {
         return Color(hue: Double(hue) / 37, saturation: 0.69, brightness: 0.85)
     }
 
-    private func recentChips(_ rows: [String]) -> some View {
-        ChipFlow(spacing: 8) {
+    /// A list, not chips of different widths: tap to search, ✕ to forget one (J5+).
+    private func recentList(_ rows: [String]) -> some View {
+        VStack(spacing: 0) {
             ForEach(rows, id: \.self) { row in
-                Button { submit(row) } label: {
-                    Label(row, systemImage: "clock.arrow.circlepath")
-                        .font(.subheadline.weight(.medium)).lineLimit(1)
-                        .padding(.horizontal, 14).frame(minHeight: 40)
-                        .phoneGlass(radius: PD.cardRadius, interactive: true)
-                }.buttonStyle(.plain)
+                HStack(spacing: PD.gap) {
+                    Button { submit(row) } label: {
+                        HStack(spacing: PD.gap) {
+                            Image(systemName: "clock.arrow.circlepath").font(.footnote).foregroundStyle(.secondary)
+                                .frame(width: PD.margin + PD.tight / 2)
+                            Text(row).font(.body).lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .frame(minHeight: PD.hit).contentShape(Rectangle())
+                    }
+                    Button { music.removeSearch(row) } label: {
+                        Image(systemName: "xmark").font(.footnote).foregroundStyle(.secondary)
+                            .frame(width: PD.hit, height: PD.hit).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(T("Видалити"))
+                }
+                .buttonStyle(.plain)
+                if row != rows.last { Divider().overlay(palette.hairline).padding(.leading, PD.hit - PD.tight / 2) }
             }
         }
+        .padding(.leading, PD.gap)
+        .background(PhoneCardFill(radius: PD.heroRadius))
+        .animation(PM.standard, value: rows)
     }
 
     private func searchRows(_ rows: [String], symbol: String) -> some View {
@@ -701,11 +691,12 @@ struct SearchView: View {
         .padding(.horizontal, 14).phoneGlass(radius: PD.heroRadius)
     }
 
-    private func submit(_ q: String, playlists: Bool = false) {
+    /// `remember: false` for genre tiles: they are not something the person typed.
+    private func submit(_ q: String, playlists: Bool = false, remember: Bool = true) {
         let q = q.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
         query = q; submitted = q; suggestions = []
-        music.addSearch(q)
+        if remember { music.addSearch(q) }
         playlistRequest = playlists
         filter = playlists ? .playlists : .all
         results = []
@@ -1184,5 +1175,42 @@ private struct ArtistChrome: ViewModifier {
                 .toolbarBackground(collapse > 0.9 ? Visibility.visible : Visibility.hidden, for: .navigationBar)
                 .toolbarColorScheme(collapse < 0.8 ? ColorScheme.dark : nil, for: .navigationBar)
         } else { content }
+    }
+}
+
+/// One look for every genre: 16:9, the same shade from below, the name bottom left. Without a picture, our own art.
+private struct GenreTile: View {
+    let title: String
+    let color: Color
+    let art: String?
+
+    var body: some View {
+        Color.clear
+            .aspectRatio(16 / 9, contentMode: .fit)
+            .overlay {
+                if let art {
+                    RemoteImage(url: art, sharp: true)
+                } else {
+                    ZStack {
+                        color
+                        RadialGradient(colors: [.white.opacity(0.35), .clear], center: .topLeading, startRadius: 0, endRadius: 160)
+                        RadialGradient(colors: [.black.opacity(0.35), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 180)
+                    }
+                }
+            }
+            .overlay(alignment: .bottom) {
+                GeometryReader { geometry in
+                    LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: geometry.size.height * 0.6)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                Text(title).font(.title3.bold()).foregroundStyle(.white)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .padding(PD.gap)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: PD.heroRadius, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: PD.heroRadius, style: .continuous))
     }
 }

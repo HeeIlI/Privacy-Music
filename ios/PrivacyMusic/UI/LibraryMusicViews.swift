@@ -42,7 +42,7 @@ struct PlaylistsView: View {
                         Button(T("Видалити"), role: .destructive) { deleting = list }
                     }
                 }
-                if !likes.matches(query) && lists.isEmpty { ContentUnavailableView.search(text: query) }
+                if !likes.matches(query) && lists.isEmpty { PhoneEmptyState(T("Нічого не знайдено"), symbol: "magnifyingglass", message: query) }
             }.phoneRows()
         }
         .navigationTitle(T("Плейлисти"))
@@ -147,7 +147,7 @@ struct UserPlaylistView: View {
         let playlist = id == nil ? music.likedPlaylist : id.flatMap(music.playlist)
         Group {
             if let playlist { content(playlist) }
-            else { ContentUnavailableView(phoneText("Плейлист недоступний", "Playlist unavailable"), systemImage: "music.note.list") }
+            else { PhoneEmptyState(phoneText("Плейлист недоступний", "Playlist unavailable"), symbol: "music.note.list") }
         }
         .navigationTitle(playlist?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
@@ -178,7 +178,7 @@ struct UserPlaylistView: View {
                         Text(id == nil ? phoneText("Натисніть серце в плеєрі, щоб додати пісню сюди.", "Tap the heart in the player to add songs here.")
                              : phoneText("Щоб додати пісню, утримуйте її назву та виберіть «Додати до плейлиста».", "Press and hold a song title and choose Add to playlist."))
                             .foregroundStyle(.secondary)
-                    } else { ContentUnavailableView(phoneText("Немає збігів", "No matches"), systemImage: "magnifyingglass") }
+                    } else { PhoneEmptyState(phoneText("Немає збігів", "No matches"), symbol: "magnifyingglass") }
                 }
                 ForEach(songs.indices, id: \.self) { i in
                     Button { player.playSongs(songs, startAt: i) } label: {
@@ -588,8 +588,8 @@ struct DownloadsView: View {
                 }.listRowBackground(Color.clear)
             }
             if downloads.songs.isEmpty && downloads.progress.isEmpty {
-                ContentUnavailableView(T("Немає завантажень"), systemImage: "arrow.down.circle",
-                                       description: Text(T("Завантажені пісні грають без інтернету. Завантажити можна з меню пісні або плейлиста.")))
+                PhoneEmptyState(T("Немає завантажень"), symbol: "arrow.down.circle",
+                                message: T("Завантажені пісні грають без інтернету. Завантажити можна з меню пісні або плейлиста."))
             }
             if !downloads.progress.isEmpty {
                 Section(T("Завантажується")) {
@@ -605,7 +605,7 @@ struct DownloadsView: View {
                 }.phoneRows()
             }
             Section {
-                if songs.isEmpty && !query.isEmpty { ContentUnavailableView.search(text: query) }
+                if songs.isEmpty && !query.isEmpty { PhoneEmptyState(T("Нічого не знайдено"), symbol: "magnifyingglass", message: query) }
                 ForEach(Array(songs.enumerated()), id: \.element.id) { i, s in
                     Button { player.playSongs(songs, startAt: i) } label: { SongRow(song: s) }.buttonStyle(.plain)
                 }
@@ -643,7 +643,7 @@ struct HistoryView: View {
         let tracks = entries.map(\.track)
         List {
             if music.statsUnavailable { StatsUnavailableRow() }
-            else if tracks.isEmpty { ContentUnavailableView(T("Історія порожня"), systemImage: "clock") }
+            else if tracks.isEmpty { PhoneEmptyState(T("Історія порожня"), symbol: "clock") }
             ForEach(Array(entries.enumerated()), id: \.element.id) { i, entry in
                 Button { player.play(tracks, startAt: i) } label: {
                     TrackRow(track: entry.track, isCurrent: player.current?.id == entry.track.id)
@@ -685,7 +685,7 @@ struct LyricsSheet: View {
                 ZStack {
                     if lyrics == nil {
                         if state == 0 { ProgressView().transition(.phoneFade) }
-                        else { ContentUnavailableView(state == 1 ? T("Тексту немає") : T("Не вдалося завантажити"), systemImage: "text.quote").transition(.phoneFade) }
+                        else { PhoneEmptyState(state == 1 ? T("Тексту немає") : T("Не вдалося завантажити"), symbol: "text.quote").transition(.phoneFade) }
                     }
                 }
                 .animation(PM.standard, value: state)
@@ -803,7 +803,7 @@ struct StatsView: View {
                 if music.statsUnavailable { StatsUnavailableRow() }
                 if !music.statsOn { Toggle(T("Збирати статистику"), isOn: $music.statsOn) }
                 if c.hours.allSatisfy({ $0 == 0 }) {
-                    ContentUnavailableView(T("Поки немає даних"), systemImage: "chart.bar", description: Text(T("Послухайте музику — тут з'являться хвилини, топ пісень і виконавців.")))
+                    PhoneEmptyState(T("Поки немає даних"), symbol: "chart.bar", message: T("Послухайте музику — тут з'являться хвилини, топ пісень і виконавців."))
                 } else {
                     if type.isAccessibilitySize {
                         stories(c, persona: persona)

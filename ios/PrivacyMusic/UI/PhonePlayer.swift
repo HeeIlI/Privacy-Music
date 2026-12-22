@@ -185,7 +185,7 @@ struct PhonePlayer: View {
                     PhonePlayerRating(song: song, negative: false).frame(width: 44, height: 44)
                 }
                 more
-            }.padding(.leading, 16).padding(.trailing, 8).padding(.top, 10).padding(.bottom, 6)
+            }.padding(.leading, PD.playerMargin).padding(.trailing, PD.tight).padding(.top, PD.tight).padding(.bottom, PD.tight)
         } else {
             ZStack {
                 Capsule().fill(Color.secondary.opacity(0.5)).frame(width: 36, height: 5).accessibilityHidden(true)
@@ -247,7 +247,7 @@ struct PhonePlayer: View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(track.displayTitle).font(.title2.bold()).lineLimit(1)
-                PhonePlayerByline(track: track, album: remote ? track.album : nil) { sheet = .credit($0) }
+                PhonePlayerByline(track: track, album: remote && track.album != track.displayTitle ? track.album : nil) { sheet = .credit($0) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let song = MusicLibrary.song(from: track) {
@@ -372,15 +372,17 @@ struct PhonePlayer: View {
 private struct PhonePlayerByline: View {
     let track: Track
     var album: String? = nil
+    /// Under a title in a row, where the full 44 points would push the two lines apart.
+    var compact = false
     let open: (PlayerCredit) -> Void
 
     var body: some View {
         if let target = PlayerCredit(.artist, track: track) {
             Button { open(target) } label: {
                 Text(album.map { track.displayArtist + " — " + $0 } ?? track.displayArtist)
-                    .font(.subheadline.weight(.medium)).lineLimit(1)
+                    .font(.subheadline.weight(compact ? .regular : .medium)).lineLimit(1)
                 .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: compact ? PD.hit / 2 : PD.hit, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -398,20 +400,20 @@ struct PhonePlayerHeading: View {
     let open: (PlayerCredit) -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: PD.gap) {
             if let showCover {
-                Button(action: showCover) { CoverView(track: track, size: 44) }
+                Button(action: showCover) { CoverView(track: track, size: PD.rowArt) }
                     .accessibilityLabel(T("Зараз грає"))
-            } else { CoverView(track: track, size: 44) }
-            VStack(alignment: .leading, spacing: 0) {
+            } else { CoverView(track: track, size: PD.rowArt) }
+            VStack(alignment: .leading, spacing: 2) { // optical: two lines of one heading
                 if let showCover {
                     Button(action: showCover) { Text(track.displayTitle).lineLimit(1) }
                         .accessibilityHint(T("Зараз грає"))
                 } else { Text(track.displayTitle).lineLimit(1) }
-                PhonePlayerByline(track: track, open: open)
-            }.font(.subheadline.bold())
+                PhonePlayerByline(track: track, compact: true, open: open)
+            }.font(.headline)
             Spacer(minLength: 0)
-        }
+        }.frame(minHeight: PD.sheetRow)
     }
 }
 

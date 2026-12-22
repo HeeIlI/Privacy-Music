@@ -270,12 +270,9 @@ struct PhonePlayerLyrics: View {
             } else if failed {
                 LoadError(message: T("Не вдалося завантажити текст")) { attempt += 1 }.transition(.phoneFade)
             } else {
-                ContentUnavailableView {
-                    Label(T("Тексту немає"), systemImage: "text.quote")
-                } description: {
-                    Text(phoneText("Додайте файл із часовими мітками для цієї версії пісні.", "Add a timestamped file for this version of the song."))
-                } actions: {
-                    Button(phoneText("Імпортувати LRC", "Import LRC")) { importing = true }.buttonStyle(.bordered)
+                PhoneEmptyState(title: T("Тексту немає"), symbol: "text.quote",
+                                message: phoneText("Додайте файл із часовими мітками для цієї версії пісні.", "Add a timestamped file for this version of the song.")) {
+                    Button(phoneText("Імпортувати LRC", "Import LRC")) { importing = true }.phoneAction()
                 }
                 .transition(.phoneFade)
             }
