@@ -1,0 +1,26 @@
+{
+ "iPhone: у Privacy Music відкрийте «Пристрої поруч» і натисніть «Сканувати QR». Код діє 5 хвилин і лише один раз.": {
+  "de": "iPhone: Öffne in Privacy Music „Geräte in der Nähe“ und tippe auf „QR scannen“. Der Code gilt 5 Minuten und nur einmal.",
+  "en": "iPhone: in Privacy Music open “Devices nearby” and tap “Scan QR”. The code works for 5 minutes, only once.",
+  "es": "iPhone: en Privacy Music abre «Dispositivos cercanos» y toca «Escanear QR». El código vale 5 minutos y una sola vez.",
+  "fr": "iPhone : dans Privacy Music, ouvrez « Appareils à proximité » et touchez « Scanner le QR ». Le code est valable 5 minutes, une seule fois.",
+  "it": "iPhone: in Privacy Music apri «Dispositivi vicini» e tocca «Scansiona QR». Il codice vale 5 minuti e una sola volta.",
+  "ja": "iPhone：Privacy Musicで「近くのデバイス」を開き、「QRをスキャン」をタップします。コードは5分間、1回だけ使えます。",
+  "pl": "iPhone: w Privacy Music otwórz „Urządzenia w pobliżu” i dotknij „Skanuj QR”. Kod działa 5 minut i tylko raz.",
+  "pt": "iPhone: no Privacy Music abra “Dispositivos próximos” e toque em “Ler QR”. O código vale 5 minutos e só uma vez.",
+  "tr": "iPhone: Privacy Music'te “Yakındaki cihazlar”ı açıp “QR tara”ya dokunun. Kod 5 dakika geçerlidir ve yalnızca bir kez kullanılır.",
+  "zh": "iPhone：在 Privacy Music 中打开“附近设备”，轻点“扫描二维码”。此码 5 分钟内有效，且只能使用一次。"
+ },
+ "Копію з телефона «{0}» збережено на цьому комп'ютері": {
+  "de": "Sicherung von „{0}“ auf diesem Computer gespeichert",
+  "en": "Backup from “{0}” saved on this computer",
+  "es": "Copia de «{0}» guardada en este ordenador",
+  "fr": "Sauvegarde de « {0} » enregistrée sur cet ordinateur",
+  "it": "Copia da «{0}» salvata su questo computer",
+  "ja": "「{0}」のバックアップをこのコンピュータに保存しました",
+  "pl": "Kopia z telefonu „{0}” zapisana na tym komputerze",
+  "pt": "Cópia de “{0}” salva neste computador",
+  "tr": "“{0}” yedeği bu bilgisayara kaydedildi",
+  "zh": "来自“{0}”的备份已保存到此电脑"
+ }
+}
