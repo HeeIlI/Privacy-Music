@@ -54,7 +54,8 @@ final class NavigationSmokeTests: XCTestCase {
         XCTAssertTrue(target.exists, "Немає кнопки «\(row)»")
         guard target.exists else { return }
         target.tap()
-        XCTAssertTrue(shows(title), "Не відкрився екран «\(title)» після «\(row)»")
+        // Collection pages (F26) keep their name in the header, not in the bar, until scrolled.
+        XCTAssertTrue(shows(title) || app.staticTexts[title].firstMatch.exists, "Не відкрився екран «\(title)» після «\(row)»")
         snapshot(title)
         back()
     }

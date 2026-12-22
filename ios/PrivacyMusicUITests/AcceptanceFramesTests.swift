@@ -45,9 +45,11 @@ final class AcceptanceFramesTests: XCTestCase {
     }
 
     private func open(_ row: String) -> Bool {
-        let target = button(row)
-        if !target.waitForExistence(timeout: 4) { app.swipeUp() }
-        guard target.waitForExistence(timeout: 3), target.isHittable else {
+        if !button(row).waitForExistence(timeout: 4) { app.swipeUp() }
+        // The pager keeps the other tabs alive: a Home tile with the same name matches first but is off screen.
+        let matches = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row))
+        guard button(row).waitForExistence(timeout: 3),
+              let target = matches.allElementsBoundByIndex.first(where: { $0.isHittable }) else {
             XCTFail("Немає кнопки «\(row)»")
             return false
         }

@@ -199,6 +199,8 @@ extension View {
             if shown {
                 CollectionSearchField(text: text)
                     .padding(.horizontal, PD.margin).padding(.vertical, PD.tight / 2)
+                    // Rows pass under the field: without its own backing they showed through around it (F21).
+                    .background { PhoneBacking() }
                     .transition(.phoneFade)
             }
         }
