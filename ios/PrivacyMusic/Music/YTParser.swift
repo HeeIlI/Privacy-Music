@@ -159,7 +159,9 @@ enum YTParser {
                 ?? videoType(r.o("overlay", "musicItemThumbnailOverlayRenderer", "content", "musicPlayButtonRenderer", "playNavigationEndpoint"))
                 ?? videoType(r["navigationEndpoint"] as? JSONObj)
             return .song(Song(id: videoId, title: title, artists: m.artists, album: m.album,
-                              duration: m.duration ?? fixed.compactMap { duration($0) }.first, thumbnail: thumb, isVideo: AudioVersion.isClip(type), year: m.year.flatMap(Int.init), videoType: type))
+                              duration: m.duration ?? fixed.compactMap { duration($0) }.first, thumbnail: thumb, // Only a link on the title marks a row as a video (as before): YouTube calls whole albums clips
+                              // to guests, and those songs must stay downloadable and in the picks.
+                              isVideo: AudioVersion.isClip(videoType(titleNav)), year: m.year.flatMap(Int.init), videoType: type))
         }
         var browse: (String, String?)?
         if case .browse(let id, _, let type)? = nav { browse = (id, type) }

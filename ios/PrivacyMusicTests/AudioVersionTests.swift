@@ -27,7 +27,7 @@ final class AudioVersionTests: XCTestCase {
                 ["playNavigationEndpoint": nav(omv)]]]]] as JSONObj]
         let song = try XCTUnwrap(YTParser.item(row)?.song)
         XCTAssertEqual(song.videoType, omv)
-        XCTAssertTrue(song.isVideo)
+        XCTAssertFalse(song.isVideo, "an album row stays a song: downloads and picks leave videos out")
     }
 
     func testQueuePrefersTheAudioCounterpart() throws {

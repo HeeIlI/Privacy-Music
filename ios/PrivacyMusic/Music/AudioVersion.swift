@@ -42,12 +42,21 @@ final class AudioVersions {
 
     func known(_ videoId: String) -> String? { known[videoId] }
 
+    /// True while this song is, or may turn out to be, played from another address than its own. A song known to
+    /// have no audio pair is prepared ahead like any other.
+    func maySwap(_ track: Track) -> Bool {
+        guard track.needsAudioVersion, let videoId = track.videoId else { return false }
+        return known[videoId] != videoId
+    }
+
     func id(for track: Track) async -> String? {
         guard let videoId = track.videoId else { return nil }
         if let found = known[videoId] { return found }
-        guard let queue = try? await YTMusic.shared.queue(videoId: videoId, playlistId: "RDAMVM" + videoId).songs,
-              let audio = AudioVersion.pick(for: track.title, in: Array(queue.prefix(1))) else { return nil }
-        known[videoId] = audio.id
-        return audio.id
+        guard let queue = try? await YTMusic.shared.queue(videoId: videoId, playlistId: "RDAMVM" + videoId).songs
+        else { return nil }
+        // "No pair" is remembered too (guests often get none), so it is asked once, not before every play.
+        let audio = AudioVersion.pick(for: track.title, in: Array(queue.prefix(1)))?.id ?? videoId
+        known[videoId] = audio
+        return audio
     }
 }

@@ -536,7 +536,7 @@ final class PlayerController: ObservableObject {
                         try Task.checkCancellation()
                         playID = audio ?? videoId
                         Diag.log("version", ["tag": Diag.tag(videoId), "type": track.videoType ?? "unknown",
-                                             "action": audio == nil ? "noPair" : "replaced"])
+                                             "action": playID == videoId ? "noPair" : "replaced"])
                     }
                     let source: StreamResolver.Resolved
                     if let dependencies {
@@ -738,9 +738,24 @@ final class PlayerController: ObservableObject {
         standby = nil
     }
 
+    /// Asks ahead of time whether an album clip has an audio pair; without one it is prepared like any song.
+    private func learnAudioVersion(_ track: Track, delay: Double, queued: Bool) {
+        guard dependencies == nil, PhonePolicy.canResolveAhead, !externalRoute, track.needsAudioVersion,
+              let id = track.videoId, AudioVersions.shared.known(id) == nil else { return }
+        preparingID = id
+        prepareTask = Task(priority: .utility) { [weak self] in
+            guard await AudioVersions.shared.id(for: track) == id, !Task.isCancelled, let self,
+                  self.preparingID == id, self.isPlaying == queued else { return }
+            self.preparingID = nil
+            self.schedulePreparation(track, delay: delay, queued: queued)
+        }
+    }
+
     private func schedulePreparation(_ track: Track, delay: Double, queued: Bool) {
-        guard PhonePolicy.canResolveAhead, let id = track.videoId, !externalRoute, !track.needsAudioVersion else {
+        guard PhonePolicy.canResolveAhead, let id = track.videoId, !externalRoute,
+              !AudioVersions.shared.maySwap(track) else {
             clearPreloading()
+            learnAudioVersion(track, delay: delay, queued: queued)
             return
         }
         if standby?.id == id { return }
@@ -927,7 +942,7 @@ final class PlayerController: ObservableObject {
             var i = index + step
             if i >= queue.count { guard wraps else { break }; i -= queue.count }
             guard queue.indices.contains(i), let id = queue[i].videoId, !ids.contains(id),
-                  !queue[i].needsAudioVersion, OfflineAudio.file(id) == nil else { continue }
+                  !AudioVersions.shared.maySwap(queue[i]), OfflineAudio.file(id) == nil else { continue }
             ids.append(id)
         }
         return ids

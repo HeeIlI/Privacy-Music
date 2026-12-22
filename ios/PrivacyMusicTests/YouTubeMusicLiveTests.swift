@@ -79,6 +79,11 @@ final class YouTubeMusicLiveTests: XCTestCase {
         let queue = try await YTMusic.shared.playlistSongs(pid)
         XCTAssertFalse(queue.isEmpty)
         for song in queue { print("QUEUE_ROW \(song.id) \(song.videoType ?? "unknown") \(song.title)") }
+        // What the player asks to find a clip's audio pair.
+        if let clip = queue.first(where: { $0.videoType == "MUSIC_VIDEO_TYPE_OMV" }) {
+            let radio = try await YTMusic.shared.queue(videoId: clip.id, playlistId: "RDAMVM" + clip.id).songs
+            for song in radio.prefix(3) { print("PAIR_ROW \(song.id) \(song.videoType ?? "unknown") \(song.title)") }
+        }
     }
 
     func testStreamAddressServesTheWholeFile() async throws {
