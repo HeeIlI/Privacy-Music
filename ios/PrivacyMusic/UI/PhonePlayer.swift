@@ -202,9 +202,20 @@ struct PhonePlayer: View {
                     heading(track)
                     if panel == .queue || panel == .related { queueBar }
                     ZStack {
-                        panelContents(panel, track: track)
-                            .padding(.horizontal, panel == .queue ? 0 : PD.playerMargin)
-                            .id(panel).transition(.opacity)
+                        if panel == .queue || panel == .related {
+                            // Both lists stay built while either is open: the switch has no empty frame (F33.5).
+                            PhonePlayerQueue(editing: $queueEditing, away: $awayFromCurrent, jump: jumpToCurrent)
+                                .modifier(PanelSide(shown: panel == .queue, offset: -24, still: reduceMotion))
+                            if canSuggest || panel == .related {
+                                PhonePlayerRelated(track: track, refresh: relatedRefresh).id(track.id)
+                                    .padding(.horizontal, PD.playerMargin)
+                                    .modifier(PanelSide(shown: panel == .related, offset: 24, still: reduceMotion))
+                            }
+                        } else {
+                            panelContents(panel, track: track)
+                                .padding(.horizontal, PD.playerMargin)
+                                .id(panel).transition(.opacity)
+                        }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .animation(PM.quick, value: panel)
@@ -337,8 +348,7 @@ struct PhonePlayer: View {
 
     @ViewBuilder private func panelContents(_ panel: Panel, track: Track) -> some View {
         switch panel {
-        case .queue: PhonePlayerQueue(editing: $queueEditing, away: $awayFromCurrent, jump: jumpToCurrent)
-        case .related: PhonePlayerRelated(track: track, refresh: relatedRefresh).id(track.id)
+        case .queue, .related: EmptyView() // built above, side by side
         case .lyrics: PhonePlayerLyrics(clock: player.clock, tenths: $lyricOffset, track: track).id(track.id)
         case .about: PhonePlayerInfo(track: track, open: { sheet = .credit($0) }).id(track.id)
         }
@@ -488,6 +498,17 @@ struct PhonePlayer: View {
                 if token == flight { flying = false }
             }
         }
+    }
+}
+
+/// One of the two lists that lie side by side: it fades and slides a little as the other takes its place.
+private struct PanelSide: ViewModifier {
+    let shown: Bool
+    let offset: CGFloat
+    let still: Bool
+    func body(content: Content) -> some View {
+        content.opacity(shown ? 1 : 0).offset(x: shown || still ? 0 : offset)
+            .allowsHitTesting(shown).accessibilityHidden(!shown)
     }
 }
 

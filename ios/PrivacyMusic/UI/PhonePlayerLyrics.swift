@@ -255,6 +255,19 @@ struct PhonePlayerLyrics: View {
     @Binding var tenths: Int
     let track: Track
 
+    /// Text read before is there on the first frame of the panel (F33.5).
+    init(clock: PlaybackClock, tenths: Binding<Int>, track: Track) {
+        self.clock = clock
+        _tenths = tenths
+        self.track = track
+        _lyrics = State(initialValue: track.videoId.flatMap { Self.memory[Self.memoryKey($0)] })
+    }
+
+    /// The text of the recording that actually plays (an album clip is played as its audio).
+    private static func memoryKey(_ listed: String) -> String {
+        (AudioVersions.shared.known(listed) ?? listed) + (LRCLib.enabled ? "+lrclib" : "")
+    }
+
     private var offset: Double { Double(tenths + routeTenths) / 10 }
     private var mismatched: Bool { lyrics?.mismatch(duration: player.duration) == true }
     /// Word-timed text is filled by word unless the person chose otherwise.
@@ -369,7 +382,7 @@ struct PhonePlayerLyrics: View {
                 // The text of the recording that actually plays (an album clip is played as its audio).
                 let id = AudioVersions.shared.known(listed) ?? listed
                 // Opening and closing the panel must not ask for the same text again (F3).
-                let key = id + (LRCLib.enabled ? "+lrclib" : "")
+                let key = Self.memoryKey(listed)
                 if let hit = Self.memory[key] { lyrics = hit; return }
                 // Synced YouTube (same recording) → synced LRCLIB → plain YouTube → plain LRCLIB.
                 var youtube: PhoneLyrics?
@@ -538,7 +551,7 @@ struct PhonePlayerLyrics: View {
                                  startPoint: .top, endPoint: .bottom))
             .modifier(StopFollowingOnScroll(follow: $follow))
             .opacity(placed || !timed ? 1 : 0)
-            .onAppear { DispatchQueue.main.async { withAnimation(.easeOut(duration: 0.15)) { placed = true } } }
+            .onAppear { placed = true }
             .onDisappear { shown = nil; placed = false }
             .onChange(of: active, initial: true) { _, index in
                 guard follow, let index else { return }

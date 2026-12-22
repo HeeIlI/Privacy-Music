@@ -25,7 +25,6 @@ struct PhonePager<Page: View, Accessory: View>: View {
     @State private var hovered: Int?
     /// Whether the drag now going on is along the bar; nil until it has moved enough to tell.
     @State private var horizontal: Bool?
-    @State private var settle: Task<Void, Never>?
     /// True while a finger is on the bar. It falls back by itself when the system cancels the drag, which
     /// never calls `onEnded`, and the capsule stayed between two tabs (F33, A4).
     @GestureState private var touching = false
@@ -84,6 +83,8 @@ struct PhonePager<Page: View, Accessory: View>: View {
             geometry.contentOffset.x / max(1, geometry.containerSize.width)
         } action: { _, value in
             progress.value = value
+            // A let-go capsule waits where it is until the pages reach it; no timer (F33.5).
+            if horizontal == nil, let held = progress.drag, abs(value - held) < 0.01 { progress.drag = nil }
             let low = max(0, Int(value.rounded(.down))), high = max(0, Int(value.rounded(.up)))
             let near: Set<Int> = [min(low, items.count - 1), min(high, items.count - 1)]
             if !mounted.isSuperset(of: near) { mounted.formUnion(near) }
@@ -96,7 +97,10 @@ struct PhonePager<Page: View, Accessory: View>: View {
         // The tab changes once the pages stand still: changing it mid-swipe rebuilt the screen under the finger.
         .onScrollPhaseChange { _, phase in
             if phase == .interacting { cancelDrag() }
-            if phase == .idle, let position, position != page { page = position }
+            if phase == .idle {
+                if let position, position != page { page = position }
+                if horizontal == nil { progress.drag = nil }
+            }
         }
         // Every page is built right after launch, not under the first swipe.
         .task {
@@ -127,11 +131,8 @@ struct PhonePager<Page: View, Accessory: View>: View {
         HStack(spacing: 0) {
             ForEach(items.indices, id: \.self) { index in
                 Button { tap(index) } label: {
-                    VStack(spacing: 2) { // optical: icon over its caption
-                        Image(systemName: items[index].symbol).font(.system(size: 19, weight: .semibold))
-                        Text(items[index].title).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
-                    }
-                    .foregroundStyle((hovered ?? page) == index ? palette.tint : Color.primary)
+                    PagerLabel(progress: progress, index: index, title: items[index].title,
+                               symbol: items[index].symbol, tint: palette.tint)
                     .frame(maxWidth: .infinity, minHeight: PD.rowArt)
                     .contentShape(Rectangle())
                 }
@@ -168,7 +169,6 @@ struct PhonePager<Page: View, Accessory: View>: View {
             .onChanged { value in
                 if horizontal == nil { horizontal = abs(value.translation.width) > abs(value.translation.height) }
                 guard horizontal == true else { return }
-                settle?.cancel()
                 let position = PagerDrag.position(x: value.location.x, width: barWidth, count: items.count)
                 let near = Int(position.rounded())
                 if reduceMotion {
@@ -190,11 +190,8 @@ struct PhonePager<Page: View, Accessory: View>: View {
                     hovered = nil
                     if chosen != page { tap(chosen) }
                 }
-                // Held until the pages have arrived, or the capsule would jump back first.
-                settle = Task {
-                    try? await Task.sleep(for: .milliseconds(500))
-                    if !Task.isCancelled { progress.drag = nil }
-                }
+                // Already there: the pages will not move, so the scroll has to take the capsule back now.
+                if abs(progress.value - CGFloat(chosen)) < 0.01 { progress.drag = nil }
             }
     }
 
@@ -232,6 +229,31 @@ enum PagerDrag {
     static func position(x: CGFloat, width: CGFloat, count: Int) -> CGFloat {
         guard width > 0, count > 0 else { return 0 }
         return min(CGFloat(count - 1), max(0, x / (width / CGFloat(count)) - 0.5))
+    }
+}
+
+/// A tab's caption takes its colour from how far the capsule is over it, not from the open page.
+@available(iOS 18.0, *)
+private struct PagerLabel: View {
+    let progress: PagerProgress
+    let index: Int
+    let title: String
+    let symbol: String
+    let tint: Color
+
+    var body: some View {
+        let share = max(0, 1 - abs((progress.drag ?? progress.value) - CGFloat(index)))
+        ZStack {
+            face.foregroundStyle(Color.primary).opacity(1 - share)
+            face.foregroundStyle(tint).opacity(share).accessibilityHidden(true)
+        }
+    }
+
+    private var face: some View {
+        VStack(spacing: 2) { // optical: icon over its caption
+            Image(systemName: symbol).font(.system(size: 19, weight: .semibold))
+            Text(title).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+        }
     }
 }
 
