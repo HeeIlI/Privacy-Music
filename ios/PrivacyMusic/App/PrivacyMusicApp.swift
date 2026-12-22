@@ -93,6 +93,7 @@ struct PrivacyMusicApp: App {
                 player.saveState()
                 player.flushListening()
                 MusicLibrary.shared.flushStats()
+                MusicLibrary.shared.flushPendingSave()
                 Equalizer.shared.flush()
                 LibrarySnapshots.saveIfDue(MusicLibrary.shared)
             }

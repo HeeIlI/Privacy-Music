@@ -77,6 +77,8 @@ final class MusicLibrary: ObservableObject {
     /// Bumped on every change (the link sends the library again when it changes).
     @Published private(set) var version = 0
     private let musicFile: URL
+    private static let writes = DispatchQueue(label: "music.library.writes", qos: .utility)
+    private var pendingSave: Task<Void, Never>?
     private let vault: StatsVault
     private(set) var activePlay: Int?
     private var statsFlush: Task<Void, Never>?
@@ -220,7 +222,59 @@ final class MusicLibrary: ObservableObject {
         persistLibrary()
     }
 
+    /// For removals in a list: the screen changes at once, the file is encoded and written off the main thread,
+    /// and a run of swipes makes one write (F27).
+    func saveSoon() {
+        version += 1
+        pendingSave?.cancel()
+        pendingSave = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled, let self else { return }
+            self.pendingSave = nil
+            self.writeInBackground()
+        }
+    }
+
+    /// Before the app leaves the screen: a waiting write happens now.
+    func flushPendingSave() {
+        guard pendingSave != nil else { return }
+        persistLibrary()
+    }
+
+    private func writeInBackground() {
+        guard canSaveLibrary else { return }
+        let state = Stored(liked: liked, likedAt: likedAt, playlists: playlists, tombs: tombs, statsOn: statsOn)
+        let file = musicFile
+        Self.writes.async {
+            do { try Storage.write(JSONEncoder().encode(state), to: file) }
+            catch {
+                let text = error.localizedDescription
+                Task { @MainActor [weak self] in self?.storageError = T("Не вдалося зберегти медіатеку: {0}", text) }
+            }
+        }
+    }
+
+    /// Takes a liked song out, to be saved soon; returns what undoing it needs.
+    func unlike(_ id: String) -> (song: Song, index: Int, likedAt: Int64?)? {
+        guard let index = liked.firstIndex(where: { $0.id == id }) else { return nil }
+        let removed = (song: liked[index], index: index, likedAt: likedAt[id])
+        liked.remove(at: index)
+        likedAt[id] = nil
+        tombs["like:" + id] = Self.now()
+        saveSoon()
+        return removed
+    }
+
+    func relike(_ song: Song, at index: Int, likedAt date: Int64?) {
+        guard !liked.contains(where: { $0.id == song.id }) else { return }
+        liked.insert(song, at: min(index, liked.count))
+        likedAt[song.id] = date ?? Self.now()
+        tombs["like:" + song.id] = nil
+        saveSoon()
+    }
+
     private func persistLibrary() {
+        pendingSave?.cancel(); pendingSave = nil
         do { try writeLibrary() }
         catch { storageError = T("Не вдалося зберегти медіатеку: {0}", error.localizedDescription) }
     }
@@ -228,7 +282,8 @@ final class MusicLibrary: ObservableObject {
     private func writeLibrary() throws {
         guard canSaveLibrary else { throw CocoaError(.fileWriteNoPermission) }
         let state = Stored(liked: liked, likedAt: likedAt, playlists: playlists, tombs: tombs, statsOn: statsOn)
-        try Storage.write(JSONEncoder().encode(state), to: musicFile)
+        let data = try JSONEncoder().encode(state)
+        try Self.writes.sync { try Storage.write(data, to: musicFile) }
     }
 
     // MARK: likes
@@ -265,7 +320,7 @@ final class MusicLibrary: ObservableObject {
 
     func playlist(_ id: String) -> UserPlaylist? { playlists.first { $0.id == id } }
 
-    func edit(_ id: String, _ change: (inout UserPlaylist) -> Void) {
+    func edit(_ id: String, soon: Bool = false, _ change: (inout UserPlaylist) -> Void) {
         guard let i = playlists.firstIndex(where: { $0.id == id }) else { return }
         var list = playlists[i]
         let previous = Set(list.songs.map(\.id))
@@ -273,7 +328,7 @@ final class MusicLibrary: ObservableObject {
         list.modified = Self.now()
         list.updateDates(previous: previous, now: list.modified)
         playlists[i] = list
-        save()
+        if soon { saveSoon() } else { save() }
     }
 
     func add(_ new: [Song], to id: String) {
@@ -434,7 +489,8 @@ final class MusicLibrary: ObservableObject {
     func replaceAll(liked: [Song], likedAt: [String: Int64], playlists: [UserPlaylist], tombs: [String: Int64]) throws {
         guard canSaveLibrary else { throw CocoaError(.fileWriteNoPermission) }
         let state = Stored(liked: liked, likedAt: likedAt, playlists: playlists, tombs: tombs, statsOn: statsOn)
-        try Storage.write(JSONEncoder().encode(state), to: musicFile)
+        let data = try JSONEncoder().encode(state)
+        try Self.writes.sync { try Storage.write(data, to: musicFile) }
         self.liked = liked; self.likedAt = likedAt; self.playlists = playlists; self.tombs = tombs
         touch()
     }
@@ -564,7 +620,8 @@ extension MusicLibrary {
             state.tombs[key] = nil
         }
         // A full disk or unavailable file must leave both the UI and existing file unchanged.
-        try Storage.write(JSONEncoder().encode(state), to: musicFile)
+        let data = try JSONEncoder().encode(state)
+        try Self.writes.sync { try Storage.write(data, to: musicFile) }
         liked = state.liked; likedAt = state.likedAt; playlists = state.playlists; tombs = state.tombs
         version += 1
     }

@@ -137,6 +137,7 @@ struct UserPlaylistView: View {
     @State private var exportFailed = false
     @State private var titleHidden = false
     @State private var searchHidden = false
+    @State private var removed = RemovalStack()
 
     var body: some View {
         let playlist = id == nil ? music.likedPlaylist : id.flatMap(music.playlist)
@@ -174,19 +175,14 @@ struct UserPlaylistView: View {
                             .foregroundStyle(.secondary)
                     } else { PhoneEmptyState(phoneText("Немає збігів", "No matches"), symbol: "magnifyingglass") }
                 }
-                ForEach(songs.indices, id: \.self) { i in
-                    Button { player.playSongs(songs, startAt: i) } label: {
-                        SongRow(song: songs[i], marksDownload: true)
-                            .animation(PM.quick, value: downloaded.contains(songs[i].id))
+                ForEach(PlaylistRow.rows(songs)) { row in
+                    Button {
+                        if let start = PlaylistRow.index(of: row.id, in: songs) { player.playSongs(songs, startAt: start) }
+                    } label: {
+                        SongRow(song: row.song, marksDownload: true)
+                            .animation(PM.quick, value: downloaded.contains(row.song.id))
                     }.buttonStyle(.plain).moveDisabled(!movable)
-                }
-                .onDelete { offsets in
-                    if let id {
-                        let selected = IndexSet(offsets.map { indices[$0] })
-                        music.edit(id) { if $0.songs == list.songs { $0.songs.remove(atOffsets: selected) } }
-                    } else {
-                        for offset in offsets { music.setLiked(songs[offset], false) }
-                    }
+                    .swipeToRemove(T("Прибрати")) { remove(row) }
                 }
                 .onMove { from, to in
                     guard movable, let id else { return }
@@ -199,6 +195,7 @@ struct UserPlaylistView: View {
         }
         .listSectionSpacing(UIDevice.current.userInterfaceIdiom == .phone ? .custom(0) : .default)
         .pinnedSearch($query, shown: searchHidden && UIDevice.current.userInterfaceIdiom == .phone)
+        .undoBar(count: removed.count, undo: restore, expired: { removed.clear() })
         .environment(\.editMode, $editMode)
         .onAppear { if UIDevice.current.userInterfaceIdiom == .phone { player.preheat(songs) } }
         .toolbar {
@@ -227,6 +224,29 @@ struct UserPlaylistView: View {
             } else {
                 PhonePlayerArt(title: list.name, thumbnail: YTParser.resize(list.songs.first?.thumbnail, 544))
             }
+        }
+    }
+
+    private func remove(_ row: PlaylistRow) {
+        withAnimation(PM.standard) {
+            if let id {
+                music.edit(id, soon: true) { list in
+                    guard let index = PlaylistRow.index(of: row.id, in: list.songs) else { return }
+                    removed.push(list.songs[index], at: index)
+                    list.songs.remove(at: index)
+                }
+            } else if let gone = music.unlike(row.song.id) {
+                removed.push(gone.song, at: gone.index, likedAt: gone.likedAt)
+            }
+        }
+    }
+
+    private func restore() {
+        let entries = removed.popAll()
+        if let id {
+            music.edit(id, soon: true) { RemovalStack.restore(entries, into: &$0.songs) }
+        } else {
+            for entry in entries { music.relike(entry.song, at: entry.index, likedAt: entry.likedAt) }
         }
     }
 
@@ -585,13 +605,15 @@ struct ImportPlaylistSheet: View {
 struct DownloadsView: View {
     @EnvironmentObject private var downloads: Downloads
     @EnvironmentObject private var player: PlayerController
+    /// Swiped away but not yet deleted: the file stays until the undo bar has gone.
+    @State private var removing: [String] = []
 
     @State private var query = ""
     @State private var titleHidden = false
     @State private var searchHidden = false
 
     var body: some View {
-        let songs = downloads.songs.filter { $0.matchesPlaylistQuery(query) }
+        let songs = downloads.songs.filter { $0.matchesPlaylistQuery(query) && !removing.contains($0.id) }
         List {
             if UIDevice.current.userInterfaceIdiom == .phone && !downloads.songs.isEmpty {
                 Section {
@@ -631,8 +653,8 @@ struct DownloadsView: View {
                 if songs.isEmpty && !query.isEmpty { PhoneEmptyState(T("Нічого не знайдено"), symbol: "magnifyingglass", message: query) }
                 ForEach(Array(songs.enumerated()), id: \.element.id) { i, s in
                     Button { player.playSongs(songs, startAt: i) } label: { SongRow(song: s) }.buttonStyle(.plain)
+                    .swipeToRemove(T("Прибрати")) { withAnimation(PM.standard) { removing.append(s.id) } }
                 }
-                .onDelete { idx in for id in idx.map({ songs[$0].id }) { downloads.remove(id) } }
             } footer: {
                 if !downloads.songs.isEmpty { Text(sizeText(downloads.bytesUsed)) }
             }.phoneRows()
@@ -644,6 +666,14 @@ struct DownloadsView: View {
         .listSectionSpacing(UIDevice.current.userInterfaceIdiom == .phone ? .custom(0) : .default)
         .pinnedSearch($query, shown: searchHidden && UIDevice.current.userInterfaceIdiom == .phone)
         .padSearch($query)
+        .undoBar(count: removing.count, undo: { removing = [] }, expired: commit)
+        .onDisappear(perform: commit)
+    }
+
+    private func commit() {
+        let ids = removing
+        for id in ids { downloads.remove(id) }
+        removing = []
     }
 }
 
@@ -663,9 +693,11 @@ struct HistoryView: View {
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var library: LibraryStore
     @State private var confirm = false
+    /// Swiped away but not yet removed: the plays are gone for good once removed, so the undo bar comes first.
+    @State private var removing: [String] = []
 
     var body: some View {
-        let entries = music.history.prefix(300).compactMap { song in
+        let entries = music.history.prefix(300).filter { !removing.contains($0.id) }.compactMap { song in
             historyTrack(song, library: library).map { HistoryEntry(song: song, track: $0) }
         }
         let tracks = entries.map(\.track)
@@ -676,17 +708,23 @@ struct HistoryView: View {
                 Button { player.play(tracks, startAt: i) } label: {
                     TrackRow(track: entry.track, isCurrent: player.current?.id == entry.track.id)
                 }.buttonStyle(.plain)
-                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                    Button(T("Видалити з історії"), role: .destructive) { music.removeFromHistory(entry.song.id) }
-                }
+                .swipeToRemove(T("Видалити з історії")) { withAnimation(PM.standard) { removing.append(entry.song.id) } }
             }
         }
+        .undoBar(count: removing.count, undo: { removing = [] }, expired: commit)
+        .onDisappear(perform: commit)
         .navigationTitle(T("Історія")).phonePageTitle()
         .toolbar { if !music.plays.isEmpty { Button(T("Очистити")) { confirm = true } } }
         .confirmationDialog(T("Очистити історію"), isPresented: $confirm, titleVisibility: .visible) {
             Button(T("Очистити"), role: .destructive) { music.clearHistory() }
             Button(T("Скасувати"), role: .cancel) {}
         }
+    }
+
+    private func commit() {
+        let ids = removing
+        for id in ids { music.removeFromHistory(id) }
+        removing = []
     }
 }
 
