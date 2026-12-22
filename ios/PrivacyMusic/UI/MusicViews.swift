@@ -813,7 +813,22 @@ struct BrowsePageView: View {
             if UIDevice.current.userInterfaceIdiom == .phone {
                 PlayerController.shared?.preheat(result.shelves.flatMap(\.items).compactMap(\.song))
             }
+            await preferAlbumAudio()
         } catch { if !Task.isCancelled { self.error = error.userMessage } }
+    }
+
+    /// Album pages sometimes list the music video where the album audio exists: swap those rows for the audio.
+    @MainActor private func preferAlbumAudio() async {
+        guard var shown = page, let header = shown.header, header.kind == .album || header.kind == .playlist,
+              let pid = header.playlistId,
+              shown.songs.contains(where: { AudioVersion.isClip($0.videoType) }),
+              let queue = try? await YTMusic.shared.playlistSongs(pid), !Task.isCancelled else { return }
+        for i in shown.shelves.indices where shown.shelves[i].style == .list {
+            let rows = shown.shelves[i].items.compactMap(\.song)
+            guard rows.count == shown.shelves[i].items.count else { continue }
+            shown.shelves[i].items = AudioVersion.replace(rows, with: queue).map(Item.song)
+        }
+        page = shown
     }
 
     private func artistHeader(_ header: PageHeader, songs: [Song]) -> some View {

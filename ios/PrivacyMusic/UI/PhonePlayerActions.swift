@@ -164,15 +164,12 @@ struct PhonePlayerActions: View {
                         Button { equalizer = true } label: {
                             PhoneActionRow(title: T("Еквалайзер"), symbol: "slider.horizontal.3")
                         }
+                        Divider()
                         NavigationLink { DevicesView().phoneSurface() } label: {
                             PhoneActionRow(title: T("Пристрої поруч"), symbol: "laptopcomputer.and.iphone")
                         }
-                        HStack(spacing: 8) {
-                            PhoneAudioRoutePicker().frame(width: 44, height: 44)
-                                .accessibilityLabel(T("Пристрій виводу звуку"))
-                            Text("AirPlay")
-                            Spacer()
-                        }.frame(minHeight: 48)
+                        Divider()
+                        PhoneAudioRouteRow()
                     }
                 }
                 .padding(.horizontal, 20).padding(.top, 4)

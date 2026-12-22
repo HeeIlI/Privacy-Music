@@ -65,6 +65,22 @@ final class YouTubeMusicLiveTests: XCTestCase {
         XCTAssertGreaterThan(radio.count, 5, "a song's radio")
     }
 
+    /// Logs which version each row of an album and of its queue is: does YouTube list a clip where audio exists?
+    func testAlbumTrackVersions() async throws {
+        try await online()
+        let shelves = try await YTMusic.shared.search("Hurry Up Tomorrow The Weeknd")
+        let album = try XCTUnwrap(shelves.flatMap(\.items).compactMap { item -> AlbumItem? in
+            if case .album(let album) = item { return album }
+            return nil
+        }.first)
+        let page = try await YTMusic.shared.browse(album.browseId)
+        for song in page.songs { print("ALBUM_ROW \(song.id) \(song.videoType ?? "unknown") \(song.title)") }
+        let pid = try XCTUnwrap(page.header?.playlistId ?? album.playlistId)
+        let queue = try await YTMusic.shared.playlistSongs(pid)
+        XCTAssertFalse(queue.isEmpty)
+        for song in queue { print("QUEUE_ROW \(song.id) \(song.videoType ?? "unknown") \(song.title)") }
+    }
+
     func testStreamAddressServesTheWholeFile() async throws {
         try await online()
         let started = Date()

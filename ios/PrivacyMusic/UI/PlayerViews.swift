@@ -251,12 +251,47 @@ struct NowPlayingView: View {
     private var upperBound: Double { max(player.duration, 1) }
 }
 
+/// A whole menu row that opens the system's output list: our own drawing under an invisible picker.
+struct PhoneAudioRouteRow: View {
+    @State private var output = Self.current
+
+    private static var current: String {
+        AVAudioSession.sharedInstance().currentRoute.outputs.first?.portName ?? ""
+    }
+
+    var body: some View {
+        ZStack {
+            HStack(spacing: 8) {
+                Image(systemName: "airplay.audio").font(.title3).frame(width: 44)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(T("Пристрій виводу звуку")).fixedSize(horizontal: false, vertical: true)
+                    if !output.isEmpty { Text(output).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 4)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            PhoneAudioRoutePicker(tint: .clear, activeTint: .clear)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityLabel(T("Пристрій виводу звуку"))
+                .accessibilityValue(output)
+        }
+        .frame(minHeight: 48)
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)
+            .receive(on: DispatchQueue.main)) { _ in output = Self.current }
+    }
+}
+
 struct PhoneAudioRoutePicker: UIViewRepresentable {
+    var tint: UIColor = .label
+    var activeTint: UIColor = .systemBlue
+
     func makeUIView(context: Context) -> AVRoutePickerView {
         let picker = AVRoutePickerView()
         picker.prioritizesVideoDevices = false
-        picker.tintColor = .secondaryLabel
-        picker.activeTintColor = .systemBlue
+        picker.tintColor = tint
+        picker.activeTintColor = activeTint
         return picker
     }
 

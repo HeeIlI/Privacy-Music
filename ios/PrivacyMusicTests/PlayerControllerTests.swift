@@ -55,14 +55,16 @@ final class PlayerControllerTests: XCTestCase {
 
     // MARK: helpers
 
-    private func makePlayer(stateFile: URL? = nil, downloaded: [String: URL] = [:]) -> PlayerController {
+    private func makePlayer(stateFile: URL? = nil, downloaded: [String: URL] = [:],
+                            audio: [String: String] = [:]) -> PlayerController {
         let resolver = resolver, prefetches = prefetches
         let deps = PlayerController.Dependencies(
             resolve: { try await resolver.resolve($0) },
             prefetch: { prefetches.add($0) },
             downloadedFile: { downloaded[$0] },
             stateFile: stateFile,
-            systemIntegration: false)
+            systemIntegration: false,
+            audioVersion: { track in track.videoId.flatMap { audio[$0] } })
         let player = PlayerController(library: LibraryStore(loadFromDisk: false), dependencies: deps)
         let dir = toneDirectory
         addTeardownBlock {
@@ -108,6 +110,24 @@ final class PlayerControllerTests: XCTestCase {
 
     /// A → B → C: only C may become the item, whatever order the answers arrive in.
     private func catalogueSong(_ id: String) -> Song { Song(id: id, title: id) }
+
+    func testAlbumClipPlaysTheAlbumAudioButKeepsItsOwnId() async throws {
+        var clip = song("CLIP")
+        clip.album = "Hurry Up Tomorrow"
+        clip.videoType = "MUSIC_VIDEO_TYPE_OMV"
+        let player = makePlayer(audio: ["CLIP": "AUDIO"])
+        player.play([clip], startAt: 0)
+        try await resolver.waitForRequests("AUDIO")
+        XCTAssertEqual(player.current?.videoId, "CLIP", "likes and history stay on the listed song")
+    }
+
+    func testVideoPickedByHandStaysAVideo() async throws {
+        var clip = song("CLIP")
+        clip.videoType = "MUSIC_VIDEO_TYPE_OMV"
+        let player = makePlayer(audio: ["CLIP": "AUDIO"])
+        player.play([clip], startAt: 0)
+        try await resolver.waitForRequests("CLIP")
+    }
 
     func testLongPlaylistGetsTheRestWithoutRestarting() throws {
         let player = makePlayer()

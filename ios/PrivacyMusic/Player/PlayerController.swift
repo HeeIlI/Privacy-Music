@@ -174,6 +174,8 @@ final class PlayerController: ObservableObject {
         let systemIntegration: Bool
         /// Another version of a restricted song; nil finds none.
         var alternative: (@Sendable (Track) async -> Song?)? = nil
+        /// The album audio id behind a clip; nil keeps the clip.
+        var audioVersion: (@Sendable (Track) async -> String?)? = nil
     }
     private let dependencies: Dependencies?
     private var integrated: Bool { dependencies?.systemIntegration ?? true }
@@ -512,11 +514,20 @@ final class PlayerController: ObservableObject {
                 do {
                     try Task.checkCancellation()
                     if retry { await StreamResolver.shared.forget(videoId) }
+                    // An album row that is a music video plays the album's audio; the queue keeps its own id.
+                    var playID = videoId
+                    if track.needsAudioVersion {
+                        let audio: String?
+                        if let dependencies { audio = await dependencies.audioVersion?(track) }
+                        else { audio = await AudioVersions.shared.id(for: track) }
+                        try Task.checkCancellation()
+                        playID = audio ?? videoId
+                    }
                     let source: StreamResolver.Resolved
                     if let dependencies {
-                        source = .init(url: try await dependencies.resolve(videoId), expires: .distantFuture, duration: nil)
+                        source = .init(url: try await dependencies.resolve(playID), expires: .distantFuture, duration: nil)
                     } else {
-                        source = try await StreamResolver.shared.stream(for: videoId, urgent: true)
+                        source = try await StreamResolver.shared.stream(for: playID, urgent: true)
                     }
                     guard let self else { return }
                     guard self.loadToken == token else { self.staleResultsIgnored += 1; return }
@@ -526,8 +537,8 @@ final class PlayerController: ObservableObject {
                        self.current?.id == track.id {
                         self.queue[self.index].artist = artist
                     }
-                    SavedLengths.set(videoId, source.duration)
-                    self.sourceDuration = PlaybackTiming.expectedLength(source: source.duration, saved: SavedLengths.get(videoId))
+                    SavedLengths.set(playID, source.duration)
+                    self.sourceDuration = PlaybackTiming.expectedLength(source: source.duration, saved: SavedLengths.get(playID))
                     if let duration = self.sourceDuration { self.duration = duration }
                     self.attach(source.url, track: track, autoplay: self.isPlaying, startAt: self.position)
                 } catch {
@@ -708,7 +719,10 @@ final class PlayerController: ObservableObject {
     }
 
     private func schedulePreparation(_ track: Track, delay: Double, queued: Bool) {
-        guard PhonePolicy.canResolveAhead, let id = track.videoId, !externalRoute else { clearPreloading(); return }
+        guard PhonePolicy.canResolveAhead, let id = track.videoId, !externalRoute, !track.needsAudioVersion else {
+            clearPreloading()
+            return
+        }
         if standby?.id == id { return }
         clearPreloading()
         preparingID = id
@@ -889,7 +903,7 @@ final class PlayerController: ObservableObject {
             var i = index + step
             if i >= queue.count { guard wraps else { break }; i -= queue.count }
             guard queue.indices.contains(i), let id = queue[i].videoId, !ids.contains(id),
-                  OfflineAudio.file(id) == nil else { continue }
+                  !queue[i].needsAudioVersion, OfflineAudio.file(id) == nil else { continue }
             ids.append(id)
         }
         return ids

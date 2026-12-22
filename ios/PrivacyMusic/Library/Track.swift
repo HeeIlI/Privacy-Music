@@ -16,6 +16,9 @@ struct Track: Identifiable, Codable, Hashable {
     var artistID: String? = nil
     var albumID: String? = nil
     var year: Int? = nil
+    /// Set for YouTube Music songs; optional so earlier queues still decode.
+    var videoType: String? = nil
+    var artists: [NameRef]? = nil
 
     #if DEBUG
     static let testToneID = "bundled:test-tone"

@@ -99,9 +99,8 @@ enum YTParser {
         return columns[i].o("musicResponsiveListItemFlexColumnRenderer", "text")?.a("runs") ?? []
     }
 
-    private static func isVideo(_ nav: JSONObj?) -> Bool {
-        guard let t = nav?.o("watchEndpoint", "watchEndpointMusicSupportedConfigs", "watchEndpointMusicConfig")?.s("musicVideoType") else { return false }
-        return t != "MUSIC_VIDEO_TYPE_ATV"
+    private static func videoType(_ nav: JSONObj?) -> String? {
+        nav?.o("watchEndpoint", "watchEndpointMusicSupportedConfigs", "watchEndpointMusicConfig")?.s("musicVideoType")
     }
 
     private static func overlayPlaylistId(_ item: JSONObj) -> String? {
@@ -116,7 +115,16 @@ enum YTParser {
         if let r = w["musicResponsiveListItemRenderer"] as? JSONObj { return responsive(r, search: search) }
         if let r = w["musicTwoRowItemRenderer"] as? JSONObj { return twoRow(r) }
         if let r = w["playlistPanelVideoRenderer"] as? JSONObj { return panel(r).map(Item.song) }
-        if let r = w.o("playlistPanelVideoWrapperRenderer", "primaryRenderer") { return item(r) }
+        if let wrapper = w["playlistPanelVideoWrapperRenderer"] as? JSONObj,
+           let primary = wrapper["primaryRenderer"] as? JSONObj {
+            let shown = item(primary)
+            // YouTube Music pairs a clip with its audio: take the audio.
+            if shown?.song?.videoType == AudioVersion.audioType { return shown }
+            let audio = wrapper.a("counterpart").lazy
+                .compactMap { entry in entry.o("counterpartRenderer").flatMap { item($0) }?.song }
+                .first { $0.videoType == AudioVersion.audioType }
+            return audio.map(Item.song) ?? shown
+        }
         return nil
     }
 
@@ -140,8 +148,12 @@ enum YTParser {
             }
             let m = meta(columns, dropLabel: search)
             let fixed = r.a("fixedColumns").map { text($0.o("musicResponsiveListItemFixedColumnRenderer", "text")) }
+            // Album rows have no link on the title: the type is on the play button or on the row.
+            let type = videoType(titleNav)
+                ?? videoType(r.o("overlay", "musicItemThumbnailOverlayRenderer", "content", "musicPlayButtonRenderer", "playNavigationEndpoint"))
+                ?? videoType(r["navigationEndpoint"] as? JSONObj)
             return .song(Song(id: videoId, title: title, artists: m.artists, album: m.album,
-                              duration: m.duration ?? fixed.compactMap { duration($0) }.first, thumbnail: thumb, isVideo: isVideo(titleNav), year: m.year.flatMap(Int.init)))
+                              duration: m.duration ?? fixed.compactMap { duration($0) }.first, thumbnail: thumb, isVideo: AudioVersion.isClip(type), year: m.year.flatMap(Int.init), videoType: type))
         }
         var browse: (String, String?)?
         if case .browse(let id, _, let type)? = nav { browse = (id, type) }
@@ -169,7 +181,7 @@ enum YTParser {
         let navObj = r["navigationEndpoint"] as? JSONObj
         switch endpoint(navObj) {
         case .watch(let v, let pid, _)?:
-            if let v { return .song(Song(id: v, title: title, artists: m.artists, album: m.album, duration: m.duration, thumbnail: thumb, isVideo: isVideo(navObj), year: m.year.flatMap(Int.init))) }
+            if let v { return .song(Song(id: v, title: title, artists: m.artists, album: m.album, duration: m.duration, thumbnail: thumb, isVideo: AudioVersion.isClip(videoType(navObj)), year: m.year.flatMap(Int.init), videoType: videoType(navObj))) }
             guard let pid else { return nil }
             return .playlist(PlaylistItem(browseId: "VL" + pid, title: title, subtitle: subtitle, thumbnail: thumb, playlistId: pid))
         case .browse(let id, _, let type)?:
@@ -190,7 +202,8 @@ enum YTParser {
         let m = meta(r.o("longBylineText")?.a("runs") ?? [], dropLabel: false)
         return Song(id: id, title: text(r["title"] as? JSONObj), artists: m.artists, album: m.album,
                     duration: duration(text(r["lengthText"] as? JSONObj)), thumbnail: thumbnail(r["thumbnail"] as? JSONObj),
-                    isVideo: isVideo(r["navigationEndpoint"] as? JSONObj), year: m.year.flatMap(Int.init))
+                    isVideo: AudioVersion.isClip(videoType(r["navigationEndpoint"] as? JSONObj)),
+                    year: m.year.flatMap(Int.init), videoType: videoType(r["navigationEndpoint"] as? JSONObj))
     }
 
     // MARK: shelves

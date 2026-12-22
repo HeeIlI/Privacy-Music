@@ -1,5 +1,29 @@
 import SwiftUI
 
+/// Several performers can arrive as one label ("The Weeknd, Future").
+enum ArtistCandidates {
+    static func split(_ label: String) -> [String] {
+        label.replacingOccurrences(of: #"\s*,\s*|\s+(&|x|feat\.|ft\.|і)\s+"#, with: "\n",
+                                   options: [.regularExpression, .caseInsensitive])
+            .split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    /// The whole label first, so "Tyler, The Creator" stays one name; only then each part on its own.
+    static func resolve(_ label: String, search: @escaping (String) async -> [ArtistItem]) async -> [TasteArtist] {
+        func match(_ name: String) async -> TasteArtist? {
+            let key = ArtistName.key(name)
+            return await search(name).first { ArtistName.key($0.name) == key }
+                .map { TasteArtist(name: $0.name, browseID: $0.browseId, thumbnail: $0.thumbnail) }
+        }
+        if let whole = await match(label) { return [whole] }
+        let parts = split(label)
+        guard parts.count > 1 else { return [TasteArtist(name: label, browseID: nil)] }
+        var people: [TasteArtist] = []
+        for part in parts { people.append(await match(part) ?? TasteArtist(name: part, browseID: nil)) }
+        return people
+    }
+}
+
 /// Capture the tapped track rather than consulting the live queue after an async lookup.
 struct PlayerCredit: Identifiable {
     enum Kind { case artist, album }
@@ -7,17 +31,24 @@ struct PlayerCredit: Identifiable {
     let name: String
     let channel: String?
     let track: Track
+    /// Every performer with its own channel, when the song says who they are.
+    let refs: [NameRef]
     var id: String { track.id + (kind == .artist ? ":artist" : ":album") }
     var artist: TasteArtist { TasteArtist(name: name, browseID: channel) }
+    var people: [TasteArtist] {
+        guard kind == .artist, refs.count > 1 else { return [artist] }
+        return refs.map { TasteArtist(name: $0.name, browseID: $0.id) }
+    }
 
     init?(_ kind: Kind, track: Track, credits: Song? = nil, fallbackArtist: String? = nil) {
         let source = credits?.id == track.videoId ? credits : nil
-        let ref = kind == .artist ? source?.artists.first : source?.album
+        let performers = kind == .artist ? (track.artists?.isEmpty == false ? track.artists! : source?.artists ?? []) : []
+        let ref = kind == .artist ? performers.first : source?.album
         let label = kind == .artist ? track.artist : track.album
         let storedID = kind == .artist ? track.artistID : track.albumID
         let cleaned = label?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let candidate = ref?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let joined = kind == .artist && source?.artistText == cleaned
+        let joined = kind == .artist && performers.map(\.name).joined(separator: ", ") == cleaned
         let same = ArtistName.key(candidate) == ArtistName.key(cleaned)
         if !candidate.isEmpty && (cleaned.isEmpty || same || joined) {
             name = candidate
@@ -30,6 +61,7 @@ struct PlayerCredit: Identifiable {
         guard !name.isEmpty else { return nil }
         self.kind = kind
         self.track = track
+        refs = performers
     }
 
     func useLocal(offline: Bool) -> Bool { offline || !track.isRemote }
@@ -53,8 +85,16 @@ struct PlayerCreditPage: View {
     @EnvironmentObject private var music: MusicLibrary
     @State private var resolved: PlayerCredit?
     @State private var checked = false
+    @State private var found: [TasteArtist] = []
+    @State private var chosen: TasteArtist?
     private var needsCredit: Bool {
-        credit.kind == .artist ? credit.name.contains(",") : credit.channel == nil
+        credit.kind == .artist ? credit.refs.isEmpty && ArtistCandidates.split(credit.name).count > 1
+            : credit.channel == nil
+    }
+    private var people: [TasteArtist] { found.isEmpty ? (resolved ?? credit).people : found }
+    private var choosing: Bool {
+        credit.kind == .artist && !credit.useLocal(offline: offline) && (checked || !needsCredit)
+            && people.count > 1 && chosen == nil
     }
 
     var body: some View {
@@ -64,8 +104,10 @@ struct PlayerCreditPage: View {
                     localTracks
                 } else if !checked && needsCredit {
                     ProgressView()
+                } else if choosing {
+                    chooser
                 } else if credit.kind == .artist {
-                    let artist = (resolved ?? credit).artist
+                    let artist = chosen ?? people[0]
                     BrowsePageView(browseId: artist.browseID ?? "", expectedArtist: artist)
                 } else if let album = (resolved ?? credit).channel {
                     BrowsePageView(browseId: album)
@@ -80,17 +122,44 @@ struct PlayerCreditPage: View {
             }
             .musicDestinations()
         }
-        .presentationDetents([.large])
+        .presentationDetents(choosing ? [.height(CGFloat(people.count) * 56 + 110)] : [.large])
         .task(id: offline) {
-            // A joined credit cannot safely be split by a comma (e.g. Tyler, The Creator).
+            // A joined label is split only after the whole of it was not found (e.g. Tyler, The Creator).
             guard !credit.useLocal(offline: offline), needsCredit, !checked,
                   let id = credit.track.videoId else { return }
             let entry = try? await YTMusic.shared.songs(ids: [id]).first
             guard !Task.isCancelled else { return }
             resolved = PlayerCredit(credit.kind, track: credit.track, credits: entry)
+            if credit.kind == .artist, (resolved ?? credit).refs.isEmpty {
+                found = await ArtistCandidates.resolve(credit.name) { name in
+                    let shelves = (try? await YTMusic.shared.search(name)) ?? []
+                    return shelves.flatMap(\.items).compactMap { item -> ArtistItem? in
+                        if case .artist(let artist) = item { return artist }
+                        return nil
+                    }
+                }
+            }
+            guard !Task.isCancelled else { return }
             checked = true
         }
         .sheet(item: $music.addToPlaylist) { pick in AddToPlaylistSheet(songs: pick.songs) }
+    }
+
+    private var chooser: some View {
+        List {
+            ForEach(people) { person in
+                Button { chosen = person } label: {
+                    HStack(spacing: 12) {
+                        TastePortrait(artist: person).frame(width: 44, height: 44)
+                        Text(person.name).font(.body.weight(.semibold)).lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }.phoneRows()
+        }
+        .navigationTitle(T("До виконавця: {0}", credit.name))
     }
 
     private var localTracks: some View {
