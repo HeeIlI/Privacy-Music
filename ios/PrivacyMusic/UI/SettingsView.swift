@@ -48,6 +48,8 @@ struct SettingsView: View {
                     SettingsLabel(T("Звук і переходи"), "waveform", .pink)
                 }
                 Button { showEq = true } label: { SettingsLabel(T("Еквалайзер"), "slider.vertical.3", .red) }
+                    // Reads as a row like its neighbours, not as a red action.
+                    .foregroundStyle(Color.primary)
                 NavigationLink { OfflineMusicView().phoneBack() } label: {
                     LabeledContent {
                         Text(storage.map { sizeText(Int64($0)) } ?? "")
