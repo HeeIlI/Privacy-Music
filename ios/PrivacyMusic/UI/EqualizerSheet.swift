@@ -8,7 +8,6 @@ struct EqualizerSheet: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var perSong = false
     @State private var naming = false
-    @State private var name = ""
 
     private var songID: String? { player.current.map { $0.videoId ?? $0.id } }
     private var hasOverride: Bool { songID.flatMap { eq.state.songs[$0] } != nil }
@@ -44,13 +43,8 @@ struct EqualizerSheet: View {
                     Button(T("Готово")) { dismiss() }
                 }
             }
-            .alert(T("Назва пресета"), isPresented: $naming) {
-                TextField(T("Назва"), text: $name)
-                Button(T("Скасувати"), role: .cancel) {}
-                Button(T("Зберегти")) {
-                    let trimmed = name.trimmingCharacters(in: .whitespaces)
-                    if !trimmed.isEmpty { eq.savePreset(String(trimmed.prefix(30)), gains) }
-                }
+            .sheet(isPresented: $naming) {
+                NameSheet(title: T("Назва пресета"), confirm: T("Зберегти"), limit: 30) { name, _ in eq.savePreset(name, gains) }.phoneSheet()
             }
             .onAppear { perSong = hasOverride }
         }
@@ -181,7 +175,7 @@ struct EqualizerSheet: View {
     }
 
     @ViewBuilder private var actions: some View {
-        Button(T("Зберегти як пресет")) { name = ""; naming = true }
+        Button(T("Зберегти як пресет")) { naming = true }
             .disabled(!gains.contains { abs($0) > 0.05 })
         if songMode && on, let id = songID {
             Button(T("Прибрати налаштування цієї пісні")) { eq.clearSong(id) }.contentTransition(.opacity)

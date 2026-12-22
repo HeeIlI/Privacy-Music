@@ -266,7 +266,7 @@ struct PhonePlayerLyrics: View {
             if let lyrics {
                 lines(lyrics).id(imported).transition(.phoneFade)
             } else if loading {
-                ProgressView().frame(maxHeight: .infinity).transition(.phoneFade)
+                PhoneLoading(rows: 5).frame(maxHeight: .infinity).transition(.phoneFade)
             } else if failed {
                 LoadError(message: T("Не вдалося завантажити текст")) { attempt += 1 }.transition(.phoneFade)
             } else {

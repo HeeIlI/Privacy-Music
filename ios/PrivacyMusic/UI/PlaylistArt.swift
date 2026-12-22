@@ -139,7 +139,7 @@ struct PlaylistArtPicker: View {
             .searchable(text: $search, prompt: phoneText("Пісня, виконавець або альбом", "Song, artist or album"))
             .navigationTitle(T("Змінити обкладинку"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button(T("Скасувати")) { dismiss() }.disabled(busy) }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { SheetCloseButton { dismiss() }.disabled(busy) } }
             .task(id: item) {
                 guard let item else { return }
                 busy = true

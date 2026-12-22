@@ -35,7 +35,7 @@ struct PhonePlayerArt: View {
                 } else if failed {
                     LoadError(message: phoneText("Не вдалося завантажити обкладинку", "Could not load artwork")) { attempt += 1 }.transition(.phoneFade)
                 } else {
-                    ProgressView().transition(.phoneFade)
+                    PhoneLoading(rows: 1).transition(.phoneFade)
                 }
             }
             .animation(PM.standard, value: failed)

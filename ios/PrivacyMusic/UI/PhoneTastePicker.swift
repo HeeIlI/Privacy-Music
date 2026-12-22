@@ -71,7 +71,7 @@ struct PhoneTastePicker: View {
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }
                     } else if searching {
-                        ProgressView().frame(maxWidth: .infinity)
+                        PhoneLoading(rows: 3)
                     } else if displayed.isEmpty {
                         if failed {
                             Text(T("Не вдалося завантажити")).foregroundStyle(.secondary)

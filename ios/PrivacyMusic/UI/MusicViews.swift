@@ -386,7 +386,7 @@ struct HomeView: View {
                         .padding(.horizontal)
                         if showMore { ForEach(visibleShelves) { ShelfView(shelf: $0) } }
                         if loading && shelves.isEmpty {
-                            ProgressView().frame(maxWidth: .infinity).padding(PD.gap).transition(.phoneFade)
+                            PhoneLoading().transition(.phoneFade)
                         } else if let error {
                             LoadError(message: error) { Task { await load() } }.transition(.phoneFade)
                         }
@@ -418,7 +418,7 @@ struct HomeView: View {
         .overlay {
             if shelves.isEmpty {
                 if let error { LoadError(message: error) { Task { await load() } } }
-                else if loading { ProgressView() }
+                else if loading { PhoneLoading() }
             }
         }
     }
@@ -573,7 +573,7 @@ struct SearchView: View {
                             }
                         }
                         if playlistRequest && results.isEmpty {
-                            if loading { ProgressView().frame(maxWidth: .infinity).transition(.phoneFade) }
+                            if loading { PhoneLoading().transition(.phoneFade) }
                             else if let error { LoadError(message: error) { retry += 1 }.transition(.phoneFade) }
                             else if !music.playlists.contains(where: { $0.name.localizedCaseInsensitiveContains(submitted) }) {
                                 PhoneEmptyState(T("Нічого не знайдено"), symbol: "magnifyingglass", message: submitted).transition(.phoneFade)
@@ -594,7 +594,7 @@ struct SearchView: View {
                 .overlay {
                     if !playlistRequest && results.isEmpty && !(phone && music.playlists.contains { $0.name.localizedCaseInsensitiveContains(submitted) }) {
                         ZStack {
-                            if loading { ProgressView().transition(.phoneFade) }
+                            if loading { PhoneLoading().transition(.phoneFade) }
                             else if let error { LoadError(message: error) { retry += 1 }.transition(.phoneFade) }
                             else { PhoneEmptyState(T("Нічого не знайдено"), symbol: "magnifyingglass", message: submitted).transition(.phoneFade) }
                         }
@@ -879,7 +879,7 @@ struct BrowsePageView: View {
             ZStack {
                 if page == nil {
                     if let error { LoadError(message: error) { Task { await load() } }.transition(.phoneFade) }
-                    else { ProgressView().transition(.phoneFade) }
+                    else { PhoneLoading(rows: 6).transition(.phoneFade) }
                 }
             }
             .animation(PM.standard, value: page == nil)
@@ -912,9 +912,7 @@ struct BrowsePageView: View {
                 }
             }
         }
-        .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
-            Button(T("Закрити"), role: .cancel) {}
-        }
+        .phoneToast($notice, symbol: "checkmark.circle")
     }
 
     @MainActor private func load() async {

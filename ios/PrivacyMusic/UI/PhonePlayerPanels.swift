@@ -242,9 +242,9 @@ struct PhonePlayerRelated: View {
                                 Task { await load(token: continuation) }
                             }.frame(minHeight: 44).transition(.phoneFade)
                         } else if let token = continuation {
-                            ProgressView().padding(PD.gap).task(id: token) { await load(token: token) }.transition(.phoneFade)
+                            PhoneLoading(rows: 2).task(id: token) { await load(token: token) }.transition(.phoneFade)
                         } else if loading {
-                            ProgressView().padding(PD.gap).transition(.phoneFade)
+                            PhoneLoading(rows: 2).transition(.phoneFade)
                         } else if choices.isEmpty {
                             Text(T("Схожих пісень не знайдено.")).foregroundStyle(.secondary).transition(.phoneFade)
                         }
@@ -439,7 +439,7 @@ struct PhonePlayerInfo: View {
         } else if failed {
             Button(T("Спробувати ще раз")) { attempt += 1 }.transition(.phoneFade)
         } else {
-            ProgressView().frame(maxWidth: .infinity).transition(.phoneFade)
+            PhoneLoading(rows: 3).transition(.phoneFade)
         }
         commentSection(id)
     }
@@ -469,7 +469,7 @@ struct PhonePlayerInfo: View {
                     }
                 }
             } else {
-                ProgressView().frame(maxWidth: .infinity)
+                PhoneLoading(rows: 2)
                     .task {
                         let result = try? await PhoneSongComments.load(id)
                         guard !Task.isCancelled else { return }

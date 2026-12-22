@@ -52,7 +52,7 @@ struct PhoneTasteHome: View {
                 featured(choices, picks: picks, repeats: repeatSongs, blocked: blocked)
                 if picks.count > 1 { quickPicks(picks) }
             } else if loading {
-                ProgressView().frame(maxWidth: .infinity).transition(.phoneFade)
+                PhoneLoading().transition(.phoneFade)
             }
             // The choice from the first launch is changed in Settings only; Home just offers a retry when it gave nothing.
             if !taste.artists.isEmpty && !offline && !loading && choices.allSatisfy({ $0.songs.isEmpty }) {

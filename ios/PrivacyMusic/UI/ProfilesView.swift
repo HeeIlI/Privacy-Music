@@ -13,9 +13,8 @@ struct ProfilesView: View {
     @EnvironmentObject private var downloads: Downloads
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var palette = PhonePalette()
-    @State private var naming = false
-    @State private var editing: String?
-    @State private var name = ""
+    private struct NameTarget: Identifiable { let id = UUID(); let profile: String?; let name: String }
+    @State private var naming: NameTarget?
     @State private var other: PhoneProfile?
     @State private var likes = true
     @State private var lists = true
@@ -70,7 +69,7 @@ struct ProfilesView: View {
                 .frame(width: 126, height: 126)
                 .onAppear { ringShown = true }
             }.buttonStyle(.borderless).accessibilityLabel(T("Фото профілю"))
-            Button { editing = store.active; name = store.currentName; naming = true } label: {
+            Button { naming = NameTarget(profile: store.active, name: store.currentName) } label: {
                 HStack(spacing: 6) {
                     Text(store.currentName).font(.title.bold()).multilineTextAlignment(.center)
                     Image(systemName: "pencil.circle.fill").font(.system(size: 24)).foregroundStyle(palette.tint)
@@ -196,12 +195,12 @@ struct ProfilesView: View {
                                 if profile.id == store.active { Image(systemName: "checkmark") }
                             }.contentShape(Rectangle())
                         }.buttonStyle(.borderless)
-                        Button { editing = profile.id; name = profile.name; naming = true } label: {
+                        Button { naming = NameTarget(profile: profile.id, name: profile.name) } label: {
                             Image(systemName: "pencil").frame(width: 44, height: 44)
                         }.buttonStyle(.borderless).accessibilityLabel(T("Перейменувати"))
                     }
                 }
-                Button { editing = nil; name = ""; naming = true } label: {
+                Button { naming = NameTarget(profile: nil, name: "") } label: {
                     Label(T("Новий профіль"), systemImage: "person.badge.plus")
                 }
             } footer: { Text(T("Файли й завантаження спільні. Історія окрема.")) }.phoneRows()
@@ -245,13 +244,13 @@ struct ProfilesView: View {
         }
         .phoneSurface()
         .navigationTitle(T("Профілі"))
-        .alert("Нікнейм", isPresented: $naming) {
-            TextField("Нікнейм", text: $name)
-            Button(T("Зберегти")) { store.saveName(name, id: editing); other = nil }
-                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            Button(T("Скасувати"), role: .cancel) {}
+        .sheet(item: $naming) { target in
+            NameSheet(title: "Нікнейм", confirm: T("Зберегти"), initial: target.name, placeholder: "Нікнейм", limit: 40) { name, _ in
+                store.saveName(name, id: target.profile)
+                other = nil
+            }.phoneSheet()
         }
-        .alert(T("Готово"), isPresented: $done) { Button(T("Закрити")) {} }
+        .phoneToast(Binding(get: { done ? T("Готово") : nil }, set: { if $0 == nil { done = false } }), symbol: "checkmark.circle")
         .alert("Помилка профілю", isPresented: Binding(get: { store.error != nil }, set: { _ in store.error = nil })) {
             Button(T("Закрити")) {}
         } message: { Text(store.error ?? "") }

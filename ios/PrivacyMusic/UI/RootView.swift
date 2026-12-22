@@ -192,11 +192,11 @@ private struct AlternativeView: View {
             }.phoneRows()
             .phoneSurface()
             .overlay {
-                if loading { ProgressView() }
+                if loading { PhoneLoading() }
                 else if songs.isEmpty { PhoneEmptyState(error ?? T("Нічого не вдалося знайти"), symbol: "magnifyingglass") }
             }
             .navigationTitle(T("Інша версія")).navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button(T("Закрити")) { dismiss() } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { SheetCloseButton { dismiss() } } }
             .task {
                 defer { loading = false }
                 do {

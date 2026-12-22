@@ -30,9 +30,8 @@ struct LibraryView: View {
         .overlay {
             ZStack {
                 if library.isImporting {
-                    ProgressView(T("Імпорт…"))
-                        .padding(PD.gap)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: PD.rowArtRadius))
+                    PhoneToast(text: T("Імпорт…"), symbol: "square.and.arrow.down")
+                        .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, PD.overlayBottom)
                         .transition(.phoneFade)
                 }
             }
@@ -135,8 +134,8 @@ struct LibraryView: View {
                 .overlay {
                     ZStack {
                         if library.isImporting {
-                            ProgressView(T("Імпорт…")).padding(PD.gap)
-                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: PD.rowArtRadius))
+                            PhoneToast(text: T("Імпорт…"), symbol: "square.and.arrow.down")
+                                .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, PD.overlayBottom)
                                 .transition(.phoneFade)
                         }
                     }

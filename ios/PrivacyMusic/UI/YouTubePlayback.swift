@@ -28,7 +28,7 @@ struct YouTubePlayback: View {
                 }
             }
             .navigationTitle("YouTube").navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button(T("Закрити")) { dismiss() } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { SheetCloseButton { dismiss() } } }
         }
         .onChange(of: player.isPlaying) { _, active in if active { dismiss() } }
         .onChange(of: offline) { _, enabled in if enabled { dismiss() } }

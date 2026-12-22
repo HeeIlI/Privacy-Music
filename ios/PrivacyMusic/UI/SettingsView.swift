@@ -143,7 +143,6 @@ struct PlaybackOptions: View {
     @EnvironmentObject private var music: MusicLibrary
     @AppStorage("phone.heartTarget") private var heartTarget = ""
     @State private var namingPlaylist = false
-    @State private var playlistName = ""
     @AppStorage("phone.preheat") private var preheat = true
     @AppStorage("phone.quality") private var quality = "auto"
     @AppStorage("phone.queueEnd") private var queueEnd = "similar"
@@ -186,7 +185,7 @@ struct PlaybackOptions: View {
                 PhoneChoiceRow(title: T("Сердечко зберігає в"), selection: Binding(
                     get: { music.heartPlaylist(heartTarget)?.id ?? "" }, set: { heartTarget = $0 }),
                                options: [("", T("Вподобані"))] + music.playlists.map { ($0.id, $0.name) })
-                Button { playlistName = ""; namingPlaylist = true } label: {
+                Button { namingPlaylist = true } label: {
                     Label(T("Новий плейлист"), systemImage: "plus")
                 }
             }.phoneRows()
@@ -215,14 +214,10 @@ struct PlaybackOptions: View {
                 .accessibilityIdentifier("settings.diagnostics")
             }.phoneRows()
         }.phoneSurface().navigationTitle("Звук і переходи").navigationBarTitleDisplayMode(.inline)
-        .alert(T("Новий плейлист"), isPresented: $namingPlaylist) {
-            TextField(T("Назва"), text: $playlistName)
-            Button(T("Скасувати"), role: .cancel) {}
-            Button(T("Створити")) {
-                if !playlistName.trimmingCharacters(in: .whitespaces).isEmpty {
-                    heartTarget = music.createPlaylist(playlistName).id
-                }
-            }
+        .sheet(isPresented: $namingPlaylist) {
+            NameSheet(title: T("Новий плейлист"), confirm: T("Створити")) { name, _ in
+                heartTarget = music.createPlaylist(name).id
+            }.phoneSheet()
         }
     }
 }

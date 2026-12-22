@@ -102,7 +102,6 @@ struct PlaylistActionButtons: View {
 
 struct PlaylistActionPresentation: ViewModifier {
     @EnvironmentObject private var music: MusicLibrary
-    @State private var name = ""
     @Binding var naming: Bool
     @Binding var importing: Bool
 
@@ -113,13 +112,8 @@ struct PlaylistActionPresentation: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: naming) { _, shown in if !shown { name = "" } }
-            .alert(T("Новий плейлист"), isPresented: $naming) {
-                TextField(T("Назва"), text: $name)
-                Button(T("Скасувати"), role: .cancel) {}
-                Button(T("Створити")) {
-                    if !name.trimmingCharacters(in: .whitespaces).isEmpty { music.createPlaylist(name) }
-                }
+            .sheet(isPresented: $naming) {
+                NameSheet(title: T("Новий плейлист"), confirm: T("Створити")) { name, _ in music.createPlaylist(name) }.phoneSheet()
             }
             .sheet(isPresented: $importing) { ImportPlaylistSheet().phoneSheet() }
     }
@@ -131,8 +125,6 @@ struct UserPlaylistView: View {
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var downloads: Downloads
     @State private var renaming = false
-    @State private var newName = ""
-    @State private var details = ""
     @State private var query = ""
     @State private var offline = false
     @State private var order = PlaylistSongOrder.original
@@ -225,14 +217,10 @@ struct UserPlaylistView: View {
                 Menu { actions(list) } label: { Image(systemName: "ellipsis.circle") }
             }
         }
-        .alert(T("Редагувати плейлист"), isPresented: $renaming) {
-            TextField(T("Назва"), text: $newName)
-            TextField(T("Опис"), text: $details)
-            Button(T("Скасувати"), role: .cancel) {}
-            Button(T("Зберегти")) {
-                let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-                if let id, !name.isEmpty { music.edit(id) { $0.name = name; $0.description = details } }
-            }
+        .sheet(isPresented: $renaming) {
+            NameSheet(title: T("Редагувати плейлист"), confirm: T("Зберегти"), initial: list.name, details: list.description) { name, details in
+                if let id { music.edit(id) { $0.name = name; $0.description = details } }
+            }.phoneSheet()
         }
         .sheet(isPresented: $editingCover) { PlaylistArtPicker(playlist: list).phoneSheet() }
         .fileExporter(isPresented: $exporting, document: exportedFile, contentType: .json,
@@ -317,7 +305,7 @@ struct UserPlaylistView: View {
             Button { withAnimation { editMode = editMode == .active ? .inactive : .active } } label: {
                 Label(T("Редагувати"), systemImage: "arrow.up.arrow.down")
             }
-            Button { newName = p.name; details = p.description; renaming = true } label: {
+            Button { renaming = true } label: {
                 Label(T("Редагувати плейлист"), systemImage: "pencil")
             }
         }
@@ -485,13 +473,13 @@ struct ImportPlaylistSheet: View {
                     } footer: {
                         Text(phoneText("Виберіть .pmplaylist.json або файл .m3u, .m3u8 чи .txt з HTTPS-посиланнями на пісні YouTube. Локальні шляхи пропускаються.", "Choose a .pmplaylist.json file or an .m3u, .m3u8 or .txt file containing HTTPS links to YouTube songs. Local paths are skipped."))
                     }.phoneRows()
-                    if working { ProgressView() }
+                    if working { PhoneLoading(rows: 2) }
                     if let error { Text(error).foregroundStyle(.red) }
                 }
             }
             .navigationTitle(T("Імпортувати плейлист"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(T("Скасувати")) { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { SheetCloseButton { dismiss() } } }
             .fileImporter(isPresented: $picking, allowedContentTypes: [.json, .data]) { result in
                 do { load(try result.get()) }
                 catch { self.error = error.userMessage }
@@ -684,7 +672,7 @@ struct LyricsSheet: View {
             .overlay {
                 ZStack {
                     if lyrics == nil {
-                        if state == 0 { ProgressView().transition(.phoneFade) }
+                        if state == 0 { PhoneLoading().transition(.phoneFade) }
                         else { PhoneEmptyState(state == 1 ? T("Тексту немає") : T("Не вдалося завантажити"), symbol: "text.quote").transition(.phoneFade) }
                     }
                 }
