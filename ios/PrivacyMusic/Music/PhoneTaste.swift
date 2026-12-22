@@ -254,7 +254,10 @@ final class PhoneTaste: ObservableObject {
         var artists: [TasteArtist] = []
         var pins: [Song] = []
         var hidden: [Song] = []
+        /// Cards marked "not interested". Optional, so earlier saved choices still decode.
+        var cards: [HiddenCard]?
     }
+    struct HiddenCard: Codable, Identifiable, Hashable { let id: String; let title: String }
     @Published private var preferences = Preferences()
     @Published private(set) var profileID = ""
     private let defaults: UserDefaults
@@ -266,6 +269,19 @@ final class PhoneTaste: ObservableObject {
     var artists: [TasteArtist] { preferences.artists }
     var pins: [Song] { preferences.pins }
     var hidden: [Song] { preferences.hidden }
+    var hiddenCards: [HiddenCard] { preferences.cards ?? [] }
+
+    func hideItem(_ id: String, title: String) {
+        var cards = hiddenCards.filter { $0.id != id }
+        cards.insert(HiddenCard(id: id, title: title), at: 0)
+        preferences.cards = Array(cards.prefix(500))
+        save()
+    }
+
+    func restoreItem(_ id: String) {
+        preferences.cards = hiddenCards.filter { $0.id != id }
+        save()
+    }
 
     init(defaults: UserDefaults = .standard, currentProfile: @escaping () -> String = { PhoneProfile.currentID }) {
         self.defaults = defaults

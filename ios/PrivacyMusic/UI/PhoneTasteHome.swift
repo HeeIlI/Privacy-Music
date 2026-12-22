@@ -6,6 +6,7 @@ struct PhoneTasteHome: View {
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var player: PlayerController
     @ObservedObject private var taste = PhoneTaste.shared
+    @ObservedObject private var downloads = Downloads.shared
     @Environment(\.dynamicTypeSize) private var type
     @AppStorage("phone.offline") private var offline = false
     @AppStorage("phone.region") private var region = "global"
@@ -45,6 +46,7 @@ struct PhoneTasteHome: View {
         let displayRecent = recent.filter { !quickIDs.contains($0.id) }
         let displayLiked = liked.filter { !quickIDs.contains($0.id) }
         LazyVStack(alignment: .leading, spacing: palette.dense ? 14 : 18) {
+            quickAccess
             if !taste.pins.isEmpty { songs(T("Закріплене"), taste.pins) }
             if !picks.isEmpty {
                 featured(choices, picks: picks, repeats: repeatSongs, blocked: blocked)
@@ -165,7 +167,7 @@ struct PhoneTasteHome: View {
                 }.frame(minHeight: 44).padding(.horizontal)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 12) {
-                        mixCard(T("Для вас"), picks, mosaic: true)
+                        mixCard(T("Для вас"), picks)
                         ForEach(otherMixes) { mix in mixCard(mix.artist.name, mix.songs) }
                         if showRepeats { mixCard(T("Часто слухаєте"), repeats) }
                     }.padding(.horizontal)
@@ -202,41 +204,78 @@ struct PhoneTasteHome: View {
         .padding(.horizontal)
     }
 
-    private func mixCard(_ title: String, _ tracks: [Song], mosaic: Bool = false) -> some View {
-        let width: CGFloat = type.isAccessibilitySize ? 184 : (palette.dense ? 122 : 144)
+    private func mixCard(_ title: String, _ tracks: [Song]) -> some View {
+        let width: CGFloat = type.isAccessibilitySize ? 190 : palette.dense ? 132 : 156
         return Button { playHere(tracks, startAt: 0) } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                ZStack(alignment: .bottomLeading) {
-                    if mosaic && tracks.count >= 4 {
-                        Grid(horizontalSpacing: 1, verticalSpacing: 1) {
-                            ForEach(0..<2, id: \.self) { row in
-                                GridRow {
-                                    ForEach(0..<2, id: \.self) { col in
-                                        RemoteImage(url: YTParser.resize(tracks[2 * row + col].thumbnail, 240))
-                                            .frame(width: width / 2, height: width / 2)
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        RemoteImage(url: YTParser.resize(tracks.first?.thumbnail, 420)).frame(width: width, height: width)
-                    }
-                    LinearGradient(colors: [.clear, palette.ink.opacity(0.05), .black.opacity(0.84)],
-                                   startPoint: .top, endPoint: .bottom)
-                    HStack(alignment: .bottom) {
-                        Image(systemName: "waveform").font(.title2.bold())
-                        Spacer()
-                        Image(systemName: "play.fill").font(.footnote)
-                            .foregroundStyle(.black).frame(width: 34, height: 34).background(.white, in: Circle())
-                    }.padding(12).foregroundStyle(.white)
-                }.frame(width: width, height: width).clipShape(RoundedRectangle(cornerRadius: palette.dense ? 10 : 18))
-                Text(title).font(.headline).lineLimit(type.isAccessibilitySize ? nil : 2)
-                Text(tracks.prefix(3).map(\.title).joined(separator: " • "))
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            VStack(alignment: .leading, spacing: PD.tight) {
+                RemoteImage(url: YTParser.resize(tracks.first?.thumbnail, 420))
+                    .frame(width: width, height: width)
+                    .clipShape(RoundedRectangle(cornerRadius: PD.heroRadius, style: .continuous))
+                    .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: PD.heroRadius, style: .continuous))
+                Text(title).font(.headline).lineLimit(type.isAccessibilitySize ? nil : 1)
+                Text(mixSubtitle(tracks)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }.frame(width: width, alignment: .leading).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            Button { playHere(tracks, startAt: 0) } label: { Label(T("Відтворити"), systemImage: "play") }
+            Button { playHere(tracks, startAt: 0, shuffled: true) } label: { Label(T("Перемішати"), systemImage: "shuffle") }
+        }
         .accessibilityLabel(T("Відтворити") + ", " + title)
+    }
+
+    /// "Artist and N more" under a mix.
+    private func mixSubtitle(_ tracks: [Song]) -> String {
+        var names: [String] = []
+        for song in tracks {
+            if let name = song.artists.first?.name, !names.contains(name) { names.append(name) }
+        }
+        guard let first = names.first else { return "" }
+        return names.count > 1 ? T("{0} і ще {1}", first, names.count - 1) : first
+    }
+
+    /// Liked, downloads and the latest playlists, two in a row (J1). Empty ones are not shown.
+    @ViewBuilder private var quickAccess: some View {
+        let lists = Array(music.playlists.sorted { $0.modified > $1.modified }.prefix(4))
+        if !music.liked.isEmpty || !downloads.songs.isEmpty || !lists.isEmpty {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: PD.tight), count: type.isAccessibilitySize ? 1 : 2),
+                      spacing: PD.tight) {
+                if !music.liked.isEmpty {
+                    NavigationLink { LikedSongsView().phoneBack().phoneSurface() } label: {
+                        quickTile(T("Вподобані")) { quickSymbol("heart.fill") }
+                    }
+                }
+                if !downloads.songs.isEmpty {
+                    NavigationLink { DownloadsView().phoneBack().phoneSurface() } label: {
+                        quickTile(T("Завантажено")) { quickSymbol("arrow.down.circle.fill") }
+                    }
+                }
+                ForEach(lists) { list in
+                    NavigationLink { UserPlaylistView(id: list.id).phoneBack().phoneSurface() } label: {
+                        quickTile(list.name) { PlaylistCover(playlist: list) }
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal)
+        }
+    }
+
+    private func quickSymbol(_ symbol: String) -> some View {
+        Image(systemName: symbol).font(.title3).foregroundStyle(palette.onTint)
+            .frame(maxWidth: .infinity, maxHeight: .infinity).background(palette.tint)
+    }
+
+    private func quickTile<Cover: View>(_ title: String, @ViewBuilder cover: () -> Cover) -> some View {
+        HStack(spacing: PD.tight) {
+            cover().frame(width: PD.trackRow, height: PD.trackRow).clipped()
+            Text(title).font(.footnote.weight(.semibold)).lineLimit(2)
+            Spacer(minLength: 0)
+        }
+        .frame(minHeight: PD.trackRow)
+        .background(PhoneCardFill(radius: PD.heroRadius))
+        .clipShape(RoundedRectangle(cornerRadius: PD.heroRadius, style: .continuous))
+        .contentShape(Rectangle())
     }
 
     private func quickPicks(_ tracks: [Song]) -> some View {
@@ -254,7 +293,7 @@ struct PhoneTasteHome: View {
                 }.accessibilityLabel(T("Перемішати"))
             }.padding(.horizontal)
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: 18) {
+                LazyHStack(alignment: .top, spacing: 0) {
                     ForEach(Array(stride(from: 0, to: min(16, tracks.count), by: 4)), id: \.self) { start in
                         VStack(spacing: palette.dense ? 6 : 10) {
                             ForEach(start..<min(start + 4, tracks.count), id: \.self) { index in
@@ -268,10 +307,12 @@ struct PhoneTasteHome: View {
                                     }.accessibilityLabel(T("Більше") + ", " + song.title)
                                 }
                             }
-                        }.containerRelativeFrame(.horizontal) { length, _ in length * 0.89 }
+                        }
+                        .padding(.horizontal)
+                        .containerRelativeFrame(.horizontal)
                     }
-                }.scrollTargetLayout().padding(.horizontal)
-            }.scrollTargetBehavior(.viewAligned)
+                }.scrollTargetLayout()
+            }.scrollTargetBehavior(.paging)
         }
     }
 
@@ -282,6 +323,12 @@ struct PhoneTasteHome: View {
                 LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(artists) { artist in
                         NavigationLink(value: MusicRoute.performer(artist)) { portrait(artist) }
+                            .contextMenu {
+                                if let id = artist.browseID {
+                                    ItemMenu(item: .artist(ArtistItem(browseId: id, name: artist.name, subtitle: "",
+                                                                      thumbnail: artist.thumbnail)))
+                                }
+                            }
                     }
                 }.buttonStyle(.plain).padding(.horizontal)
             }
@@ -289,9 +336,11 @@ struct PhoneTasteHome: View {
     }
 
     private func portrait(_ artist: TasteArtist) -> some View {
-        VStack {
-            TastePortrait(artist: artist)
-            Text(artist.name).font(.subheadline.bold()).lineLimit(2).multilineTextAlignment(.center)
+        let diameter: CGFloat = type.isAccessibilitySize ? 120 : palette.dense ? 68 : 84
+        return VStack {
+            TastePortrait(artist: artist).frame(width: diameter, height: diameter)
+                .contentShape(.contextMenuPreview, Circle())
+            Text(artist.name).font(.subheadline.bold()).lineLimit(2, reservesSpace: true).multilineTextAlignment(.center)
         }.frame(width: type.isAccessibilitySize ? 136 : (palette.dense ? 74 : 90))
             .contentShape(Rectangle())
     }

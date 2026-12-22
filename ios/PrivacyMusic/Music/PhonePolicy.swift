@@ -19,6 +19,8 @@ final class PhoneResources: @unchecked Sendable {
     var inactive: Bool { lock.withLock { background } }
     /// Low Data Mode or no network. The app being in the background is not a reason to stop preparing music.
     var constrainedNetwork: Bool { lock.withLock { constrained } }
+    /// Some interface carries traffic. False only without a network.
+    var online: Bool { lock.withLock { !route.isEmpty } }
     /// Wi‑Fi or wired, not Low Data Mode and not a mobile hotspot: whole songs may be saved ahead.
     var unmetered: Bool { lock.withLock { !constrained && !expensive && !route.isEmpty } }
 

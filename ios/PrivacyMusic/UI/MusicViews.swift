@@ -21,12 +21,16 @@ struct RemoteImage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var imageKey: String? { url.map { thumbnail ? $0 + "#square150" : $0 } }
     @State private var picture: (String, UIImage)?
+    /// The picture that could not be had: our own art stands in until a later appearance tries again.
+    @State private var failure: (key: String, at: Date)?
 
     var body: some View {
         Rectangle().fill(.quaternary)
             .overlay {
                 if let image = picture?.0 == imageKey ? picture?.1 : CoverMemory.hit(imageKey) {
                     Image(uiImage: image).resizable().scaledToFill().transition(.opacity)
+                } else if url == nil || failure?.key == imageKey {
+                    PhoneArtFallback(seed: url ?? "")
                 }
             }
             // Only a cover that arrives later fades in; one already in memory is there in the first frame.
@@ -37,12 +41,32 @@ struct RemoteImage: View {
             guard phase != .background else { return }
             guard let url, let key = imageKey, picture?.0 != key else { return }
             if let image = CoverMemory.hit(key) { picture = (key, image); return }
-            guard let file = await ImageCache.shared.load(url), !Task.isCancelled,
-                  let image = await CoverMemory.picture(key, local: file, side: thumbnail ? 150 : nil),
-                  !Task.isCancelled else { return }
-            picture = (key, image)
+            if let failure, failure.key == key, -failure.at.timeIntervalSinceNow < 60 { return }
+            for attempt in 0..<2 {
+                if attempt > 0 {
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    guard !Task.isCancelled else { return }
+                }
+                if let image = await read(url, key: key) {
+                    picture = (key, image)
+                    failure = nil
+                    return
+                }
+                guard !Task.isCancelled, !offline else { break }
+            }
+            if !Task.isCancelled { failure = (key, Date()) }
         }
         .accessibilityHidden(true)
+    }
+
+    private func read(_ url: String, key: String) async -> UIImage? {
+        let candidates = YTParser.videoThumbnails(url)
+        for candidate in candidates {
+            guard let file = await ImageCache.shared.load(candidate), !Task.isCancelled,
+                  let image = await CoverMemory.picture(key, local: file, side: thumbnail ? 150 : nil) else { continue }
+            return image
+        }
+        return nil
     }
 }
 
@@ -83,6 +107,7 @@ struct SongRow: View {
             if music.isLiked(song.id) { Image(systemName: "heart.fill").font(.footnote).foregroundStyle(.tertiary) }
         }
         .contentShape(Rectangle())
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: PD.rowArtRadius, style: .continuous))
         .contextMenu { SongMenu(song: song) }
     }
 }
@@ -135,10 +160,15 @@ struct SongMenu: View {
 struct ItemCard: View {
     let item: Item
     var width: CGFloat = 150
+    /// A shelf of videos only keeps their 16:9 shape.
+    var wide = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            RemoteImage(url: YTParser.resize(item.thumbnail, 400), round: item.isArtist).frame(width: width, height: width)
+            RemoteImage(url: YTParser.resize(item.thumbnail, 400), round: item.isArtist)
+                .frame(width: width, height: wide ? width * 9 / 16 : width)
+                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: item.isArtist ? width / 2 : PD.rowArtRadius,
+                                                                    style: .continuous))
             Text(item.title).font(.subheadline.weight(.medium)).lineLimit(2)
             if !item.subtitle.isEmpty { Text(item.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
         }
@@ -161,13 +191,28 @@ struct ItemLink<Content: View>: View {
             } label: { content() }
             .buttonStyle(.plain)
             .contextMenu { SongMenu(song: s) }
-        case .album(let a): NavigationLink(value: MusicRoute.album(a.browseId)) { content() }.buttonStyle(.plain)
-        case .playlist(let p): NavigationLink(value: MusicRoute.playlist(p.browseId)) { content() }.buttonStyle(.plain)
+        case .album(let a):
+            NavigationLink(value: MusicRoute.album(a.browseId)) { content() }.buttonStyle(.plain).modifier(CardMenu(item: item))
+        case .playlist(let p):
+            NavigationLink(value: MusicRoute.playlist(p.browseId)) { content() }.buttonStyle(.plain).modifier(CardMenu(item: item))
         case .artist(let a):
             let artist = TasteArtist(name: a.name, browseID: a.browseId, thumbnail: a.thumbnail)
             let route = UIDevice.current.userInterfaceIdiom == .phone
                 ? MusicRoute.performer(artist) : MusicRoute.artist(a.browseId)
-            NavigationLink(value: route) { content().contentShape(Rectangle()) }.buttonStyle(.plain)
+            NavigationLink(value: route) { content().contentShape(Rectangle()) }.buttonStyle(.plain).modifier(CardMenu(item: item))
+        }
+    }
+}
+
+/// The long-press menu of a card, on iPhone only (the iPad layout is as before).
+private struct CardMenu: ViewModifier {
+    let item: Item
+
+    func body(content: Content) -> some View {
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            content.contextMenu { ItemMenu(item: item) }
+        } else {
+            content
         }
     }
 }
@@ -197,11 +242,20 @@ struct ShelfView: View {
     var palette = PhonePalette()
     private var phone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
     let shelf: Shelf
+    @Environment(\.dynamicTypeSize) private var type
+    @ObservedObject private var taste = PhoneTaste.shared
+    /// Without the cards marked "not interested".
+    private var items: [Item] {
+        guard phone, !taste.hiddenCards.isEmpty else { return shelf.items }
+        let cards = Set(taste.hiddenCards.map(\.id))
+        return shelf.items.filter { $0.song != nil || !cards.contains($0.id) }
+    }
+    private var videoWidth: CGFloat { type.isAccessibilitySize ? 280 : palette.dense ? 200 : 240 }
 
     /// Decodes the next four covers of a carousel before they scroll into view.
     private func warm(after item: Item) {
-        guard !PhonePolicy.energySaving, let i = shelf.items.firstIndex(where: { $0.id == item.id }) else { return }
-        let urls = shelf.items.dropFirst(i + 1).prefix(4).map { YTParser.resize($0.thumbnail, 400) }
+        guard !PhonePolicy.energySaving, let i = items.firstIndex(where: { $0.id == item.id }) else { return }
+        let urls = items.dropFirst(i + 1).prefix(4).map { YTParser.resize($0.thumbnail, 400) }
         guard !urls.isEmpty else { return }
         Task { await CoverWarmup.warm(urls) }
     }
@@ -212,10 +266,12 @@ struct ShelfView: View {
             if shelf.style == .carousel {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 14) {
-                        let songs = phone ? shelf.items.compactMap(\.song) : []
-                        ForEach(shelf.items) { item in
+                        let songs = phone ? items.compactMap(\.song) : []
+                        let videos = phone && !items.isEmpty && items.allSatisfy { $0.song?.isVideo == true }
+                        ForEach(items) { item in
                             ItemLink(item: item, queue: songs) {
-                                ItemCard(item: item, width: phone ? (palette.dense ? 132 : 166) : 150)
+                                ItemCard(item: item, width: videos ? videoWidth : phone ? (palette.dense ? 132 : 166) : 150,
+                                         wide: videos)
                             }
                             .onAppear { warm(after: item) }
                         }
@@ -223,9 +279,9 @@ struct ShelfView: View {
                     .padding(.horizontal, side)
                 }
             } else {
-                let songs = shelf.items.compactMap(\.song)
+                let songs = items.compactMap(\.song)
                 VStack(spacing: 10) {
-                    ForEach(shelf.items.prefix(shelf.isTopResult ? 6 : 12)) { item in
+                    ForEach(items.prefix(shelf.isTopResult ? 6 : 12)) { item in
                         ItemLink(item: item, queue: songs) { ItemRow(item: item) }
                     }
                 }
@@ -242,7 +298,11 @@ struct LoadError: View {
     let message: String
     let retry: () -> Void
     var body: some View {
-        PhoneEmptyState(title: T("Не вдалося завантажити"), symbol: "wifi.exclamationmark", message: message) {
+        let missing = message == T("Нічого не вдалося знайти")
+        let offline = !missing && !PhoneResources.shared.online
+        PhoneEmptyState(title: missing ? message : offline ? T("Немає з'єднання з мережею") : T("Не вдалося завантажити"),
+                        symbol: missing ? "magnifyingglass" : offline ? "wifi.slash" : "exclamationmark.arrow.triangle.2.circlepath",
+                        message: missing || offline ? nil : message) {
             Button(T("Спробувати ще раз"), action: retry).phoneAction()
         }
     }
@@ -271,6 +331,8 @@ struct HomeView: View {
     @State private var shelves: [Shelf] = []
     @State private var error: String?
     @State private var loading = false
+    /// The YouTube Music shelves stay folded until asked for, so Home starts with what is yours.
+    @State private var showMore = false
     let openSearch: () -> Void
     let openLibrary: () -> Void
 
@@ -287,12 +349,21 @@ struct HomeView: View {
                 tabletHome
             }
         }
-        .navigationTitle(T("Головна"))
+        .navigationTitle(UIDevice.current.userInterfaceIdiom == .phone ? greeting : T("Головна"))
         .refreshable { refresh += 1; await load(force: true) }
         .task { if shelves.isEmpty { await load() } }
     }
 
     var palette = PhonePalette()
+
+    private var greeting: String {
+        switch Calendar.current.component(.hour, from: Date()) {
+        case 5..<12: T("Доброго ранку")
+        case 12..<18: T("Добрий день")
+        case 18..<23: T("Добрий вечір")
+        default: T("Доброї ночі")
+        }
+    }
 
     private var phoneHome: some View {
         ScrollView {
@@ -301,11 +372,19 @@ struct HomeView: View {
 
                 if !shelves.isEmpty || loading || error != nil {
                     VStack(alignment: .leading, spacing: 16) {
-                        Text(T("Добірки YouTube Music"))
-                            .font(.headline)
-                            .accessibilityAddTraits(.isHeader)
-                            .padding(.horizontal)
-                        ForEach(visibleShelves) { ShelfView(shelf: $0) }
+                        HStack {
+                            Text(T("Добірки YouTube Music"))
+                                .font(.headline)
+                                .accessibilityAddTraits(.isHeader)
+                            Spacer()
+                            Button(showMore ? T("Сховати") : T("Показати")) {
+                                withAnimation(PM.standard) { showMore.toggle() }
+                            }
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(palette.tint)
+                            .frame(minHeight: PD.hit)
+                        }
+                        .padding(.horizontal)
+                        if showMore { ForEach(visibleShelves) { ShelfView(shelf: $0) } }
                         if loading && shelves.isEmpty {
                             ProgressView().frame(maxWidth: .infinity).padding(PD.gap).transition(.phoneFade)
                         } else if let error {
@@ -1191,11 +1270,7 @@ private struct GenreTile: View {
                 if let art {
                     RemoteImage(url: art, sharp: true)
                 } else {
-                    ZStack {
-                        color
-                        RadialGradient(colors: [.white.opacity(0.35), .clear], center: .topLeading, startRadius: 0, endRadius: 160)
-                        RadialGradient(colors: [.black.opacity(0.35), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 180)
-                    }
+                    PhoneArtFallback(color: color)
                 }
             }
             .overlay(alignment: .bottom) {

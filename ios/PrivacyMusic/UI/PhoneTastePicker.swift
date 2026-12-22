@@ -24,6 +24,9 @@ struct PhoneTastePicker: View {
         return palette.dense ? 76 : 86
     }
 
+    /// Every circle is the same size, whatever the name under it takes (AR6).
+    private var diameter: CGFloat { type.isAccessibilitySize ? 120 : palette.dense ? 68 : 84 }
+
     private struct PortraitRequest: Equatable {
         let artist: TasteArtist
         let active: Bool
@@ -82,7 +85,7 @@ struct PhoneTastePicker: View {
                                 .transition(.scale(scale: 0.86).combined(with: .opacity))
                         }
                     }
-                    if !taste.hidden.isEmpty && term.isEmpty {
+                    if (!taste.hidden.isEmpty || !taste.hiddenCards.isEmpty) && term.isEmpty {
                         DisclosureGroup(isExpanded: $showHidden) {
                             ForEach(taste.hidden) { song in
                                 Button {
@@ -98,6 +101,18 @@ struct PhoneTastePicker: View {
                                 }
                                 .accessibilityLabel(T("Прибрати «Не цікавить»") + ", " + song.title)
                                 .accessibilityAddTraits(restoring.contains(song.id) ? .isSelected : [])
+                            }
+                            // Albums, playlists and artists hidden from a card come back at once.
+                            ForEach(taste.hiddenCards) { card in
+                                Button { taste.restoreItem(card.id) } label: {
+                                    HStack {
+                                        Text(card.title).lineLimit(1)
+                                        Spacer()
+                                        Image(systemName: "arrow.uturn.backward.circle")
+                                    }
+                                    .frame(minHeight: PD.hit)
+                                }
+                                .accessibilityLabel(T("Прибрати «Не цікавить»") + ", " + card.title)
                             }
                         } label: {
                             Label(T("Не цікавить"), systemImage: "hand.thumbsdown")
@@ -181,7 +196,7 @@ struct PhoneTastePicker: View {
         } label: {
             VStack(spacing: 5) {
                 TastePortrait(artist: artist)
-                    .frame(maxWidth: type.isAccessibilitySize ? 118 : 100)
+                    .frame(width: diameter, height: diameter)
                     .overlay { if picked { Circle().stroke(palette.tint, lineWidth: 3) } }
                     .overlay(alignment: .bottomTrailing) {
                         if picked {
@@ -191,7 +206,7 @@ struct PhoneTastePicker: View {
                         }
                     }
                     .padding(2)
-                Text(artist.name).font(.footnote.weight(.semibold)).lineLimit(type.isAccessibilitySize ? nil : 2)
+                Text(artist.name).font(.footnote.weight(.semibold)).lineLimit(2, reservesSpace: true)
                     .multilineTextAlignment(.center)
             }
         }

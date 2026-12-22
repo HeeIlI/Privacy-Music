@@ -78,6 +78,12 @@ struct RootView: View {
                 HomeView(openSearch: { selection = .search }, openLibrary: { selection = .library })
                     .toolbar {
                         if phone {
+                            ToolbarItem(placement: .topBarLeading) {
+                                NavigationLink { ProfilesView().phoneBack() } label: {
+                                    ProfileAvatar(id: ProfileStore.shared.active, size: 30)
+                                        .accessibilityLabel(T("Профілі"))
+                                }
+                            }
                             ToolbarItem(placement: .topBarTrailing) {
                                 NavigationLink { SettingsView().phoneBack() } label: {
                                     Image(systemName: "gearshape").accessibilityLabel(T("Налаштування"))

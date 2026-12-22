@@ -9,19 +9,35 @@ enum YTParser {
         return o.a("runs").map { ($0["text"] as? String) ?? "" }.joined()
     }
 
-    /// The largest thumbnail inside any thumbnail renderer shape.
+    /// The largest thumbnail inside any thumbnail renderer shape. Keys are walked in a fixed order: still pictures
+    /// first, animated ones only when there is nothing else.
     static func thumbnail(_ o: JSONObj?) -> String? {
-        func find(_ x: Any?) -> [JSONObj]? {
+        let order = ["musicThumbnailRenderer", "croppedSquareThumbnailRenderer", "backupRenderer", "thumbnail"]
+        func find(_ x: Any?, animated: Bool) -> [JSONObj]? {
             guard let obj = x as? JSONObj else { return nil }
             if let list = obj["thumbnails"] as? [Any] { return list.compactMap { $0 as? JSONObj } }
-            for (key, value) in obj where key != "thumbnailOverlay" && key != "overlay" {
-                if let found = find(value) { return found }
+            let keys = obj.keys
+                .filter { $0 != "thumbnailOverlay" && $0 != "overlay" && (animated || !$0.lowercased().contains("animated")) }
+                .sorted { (order.firstIndex(of: $0) ?? order.count, $0) < (order.firstIndex(of: $1) ?? order.count, $1) }
+            for key in keys {
+                if let found = find(obj[key], animated: animated) { return found }
             }
             return nil
         }
-        let best = find(o)?.max { (($0["width"] as? Int) ?? 0) < (($1["width"] as? Int) ?? 0) }
-        guard let url = best?.s("url"), url.hasPrefix("http") else { return nil }
-        return url
+        let list = find(o, animated: false) ?? find(o, animated: true)
+        let best = list?.max { (($0["width"] as? Int) ?? 0) < (($1["width"] as? Int) ?? 0) }
+        guard var url = best?.s("url") else { return nil }
+        if url.hasPrefix("//") { url = "https:" + url }
+        return url.hasPrefix("http") ? url : nil
+    }
+
+    /// The pictures to try for a video, best first: the 4:3 `hqdefault` has black bars baked in.
+    static func videoThumbnails(_ url: String) -> [String] {
+        guard let range = url.range(of: #"i\.ytimg\.com/vi(_webp)?/[^/?]+/"#, options: .regularExpression),
+              let id = url[range].split(separator: "/").last else { return [url] }
+        let base = "https://i.ytimg.com/vi/\(id)/"
+        let better = ["hq720.jpg", "maxresdefault.jpg", "sddefault.jpg"].map { base + $0 }
+        return better + [url]
     }
 
     /// A bigger copy from Google's image servers (same host, only a size suffix changes).

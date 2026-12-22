@@ -1607,6 +1607,28 @@ final class PlayerController: ObservableObject {
         publishState()
     }
 
+    /// A whole album or playlist after the current song.
+    func playNext(_ tracks: [Track]) {
+        if queue.isEmpty { play(tracks, startAt: 0); return }
+        resetShuffle()
+        if let from = autoplayFrom, from > index { autoplayFrom = from + tracks.count }
+        queue.insert(contentsOf: tracks, at: index + 1)
+        prepareNext()
+        saveState()
+        publishState()
+    }
+
+    func enqueue(_ tracks: [Track]) {
+        if queue.isEmpty { play(tracks, startAt: 0); return }
+        resetShuffle()
+        let first = queue.count
+        queue.append(contentsOf: tracks)
+        if index + 1 == first { prepareNext() }
+        if isPlaying { resolveAhead() }
+        saveState()
+        publishState()
+    }
+
     func enqueue(_ track: Track) {
         if queue.isEmpty { queue = [track]; index = 0; loadCurrent(autoplay: false); return }
         resetShuffle()

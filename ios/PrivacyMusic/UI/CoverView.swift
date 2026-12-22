@@ -130,8 +130,17 @@ enum CoverMemory {
         return [1, 2, 29, 30].allSatisfy { bright($0) <= 1 } && bright(5) >= 4 && bright(26) >= 4
     }
 
-    static func square(_ image: CGImage) -> CGImage? {
-        let side = letterboxed(image) ? image.width * 9 / 16 : min(image.width, image.height)
+    /// Without bars baked into the picture; a video frame inside a 4:3 preview becomes its 16:9 again.
+    static func clean(_ image: CGImage) -> CGImage {
+        if let cut = EdgeTrim.trimmed(image) { return cut }
+        guard letterboxed(image) else { return image }
+        let height = image.width * 9 / 16
+        return image.cropping(to: CGRect(x: 0, y: (image.height - height) / 2, width: image.width, height: height)) ?? image
+    }
+
+    static func square(_ picture: CGImage) -> CGImage? {
+        let image = clean(picture)
+        let side = min(image.width, image.height)
         let rect = CGRect(x: (image.width - side) / 2, y: (image.height - side) / 2, width: side, height: side)
         return image.cropping(to: rect)
     }
@@ -150,7 +159,7 @@ enum CoverMemory {
             kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceShouldCacheImmediately: true,
             kCGImageSourceThumbnailMaxPixelSize: maxEdge]
         guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary) else { return nil }
-        guard side != nil else { return UIImage(cgImage: cg) }
+        guard side != nil else { return UIImage(cgImage: clean(cg)) }
         guard let cropped = square(cg) else { return nil }
         return UIImage(cgImage: cropped)
     }
