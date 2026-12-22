@@ -1,0 +1,58 @@
+import Foundation
+
+/// Another upload of a song YouTube will not serve without signing in (age check, "confirm you're not a bot").
+/// The check itself is never bypassed: a different public version is searched for by title, artist and length.
+/// Found versions are remembered, so the next time there is no wait.
+actor AlternativeFinder {
+    static let shared = AlternativeFinder(file: Storage.root.appendingPathComponent("alternatives.json"))
+    static let limit = 300
+
+    private struct Entry: Codable { var id: String; var song: Song }
+    private let file: URL
+    private var entries: [Entry]
+
+    init(file: URL) {
+        self.file = file
+        entries = ((try? Storage.read([Entry].self, from: file)) ?? nil) ?? []
+    }
+
+    /// The same title by one of the same artists, about as long. Audio versions first; a video only when the
+    /// length differs by 5 s at most.
+    static func pick(_ candidates: [Song], for track: Track) -> Song? {
+        let title = LRCLib.clean(track.title).lowercased()
+        let artists = ArtistName.key(track.displayArtist)
+        func seconds(_ song: Song) -> Double? { song.duration.map(Double.init) }
+        func distance(_ song: Song) -> Double? {
+            guard let a = seconds(song), let b = track.duration else { return nil }
+            return abs(a - b)
+        }
+        let matching = candidates.filter { song in
+            song.id != track.videoId && LRCLib.clean(song.title).lowercased() == title
+                && song.artists.contains { artists.contains(ArtistName.key($0.name)) }
+        }
+        if let audio = matching.first(where: { !$0.isVideo && (distance($0) ?? 0) <= 8 }) { return audio }
+        return matching.first { $0.isVideo && distance($0).map { $0 <= 5 } == true }
+    }
+
+    func cached(_ id: String) -> Song? { entries.first { $0.id == id }?.song }
+
+    func remember(_ song: Song, for id: String) {
+        entries.removeAll { $0.id == id }
+        entries.append(Entry(id: id, song: song))
+        if entries.count > Self.limit { entries.removeFirst(entries.count - Self.limit) }
+        guard let data = try? JSONEncoder().encode(entries) else { return }
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? Storage.write(data, to: file)
+    }
+
+    func find(_ track: Track) async -> Song? {
+        guard let id = track.videoId else { return nil }
+        if let hit = cached(id) { return hit }
+        guard !PhonePolicy.offline else { return nil }
+        let query = [track.artist, track.title].compactMap { $0 }.joined(separator: " ")
+        guard let shelves = try? await YTMusic.shared.search(query),
+              let found = Self.pick(shelves.flatMap(\.items).compactMap(\.song), for: track) else { return nil }
+        remember(found, for: id)
+        return found
+    }
+}

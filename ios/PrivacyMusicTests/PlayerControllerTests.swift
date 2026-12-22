@@ -135,6 +135,31 @@ final class PlayerControllerTests: XCTestCase {
     }
 
     /// A song played from a saved file takes its length from what was measured when it was fetched.
+    private func restricted() -> Error { StreamResolver.Failure(message: "age", kind: .ageRestricted) }
+
+    /// A song behind a sign-in is skipped quietly: no alert, the next one starts, a line says why.
+    func testRestrictedSongWithoutAnotherVersionIsSkippedQuietly() async throws {
+        let player = makePlayer()
+        player.play([song("A"), song("B")], startAt: 0)
+        try await resolver.waitForRequests("A")
+        await resolver.complete("A", with: .failure(restricted()))
+        try await eventually("the next song") { player.index == 1 }
+        XCTAssertNil(player.failure)
+        XCTAssertNotNil(player.notice)
+    }
+
+    func testTitleAndArtistAndLengthPickTheOtherVersion() {
+        let track = Track(id: "yt:x", title: "Song", artist: "Artist", album: nil, duration: 200, fileName: "",
+                          hasCover: false, addedAt: Date(), videoId: "x")
+        let other = Song(id: "o", title: "Song", artists: [NameRef(name: "Other")], duration: 200)
+        let long = Song(id: "l", title: "Song", artists: [NameRef(name: "Artist")], duration: 260)
+        let video = Song(id: "v", title: "Song", artists: [NameRef(name: "Artist")], duration: 203, isVideo: true)
+        let audio = Song(id: "a", title: "Song (Remastered)", artists: [NameRef(name: "artist")], duration: 205)
+        XCTAssertEqual(AlternativeFinder.pick([other, long, video, audio], for: track)?.id, "a")
+        XCTAssertEqual(AlternativeFinder.pick([other, long, video], for: track)?.id, "v")
+        XCTAssertNil(AlternativeFinder.pick([other, long], for: track))
+    }
+
     func testSavedFileUsesItsMeasuredLength() async throws {
         let id = "savedLength"
         SavedLengths.set(id, 2)

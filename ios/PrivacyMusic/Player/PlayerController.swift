@@ -63,7 +63,8 @@ final class PlayerController: ObservableObject {
     /// A short note for the user (for example, another version of the song is playing). Cleared after 3 s.
     @Published private(set) var notice: String?
     /// Songs for which an automatic alternative was already tried (at most three per session).
-    private var autoAlternatives = Set<String>()
+    /// Restricted songs skipped in a row, so a queue of them stops instead of spinning.
+    private var restrictedSkips = 0
 
     /// Repeat: off → the whole queue → this track (same order as on Android and the computer).
     enum RepeatMode: Int { case off, all, one }
@@ -168,6 +169,8 @@ final class PlayerController: ObservableObject {
         let downloadedFile: (String) -> URL?
         let stateFile: URL?
         let systemIntegration: Bool
+        /// Another version of a restricted song; nil finds none.
+        var alternative: (@Sendable (Track) async -> Song?)? = nil
     }
     private let dependencies: Dependencies?
     private var integrated: Bool { dependencies?.systemIntegration ?? true }
@@ -530,14 +533,13 @@ final class PlayerController: ObservableObject {
                     self.resolving = false
                     if StreamResolver.kind(of: error) == .cancelled { self.pause(); return }
                     let login = (error as? StreamResolver.Failure)?.needsLogin == true
-                    // A sign-in request is not shown as an alert: another version of the same song is tried first.
-                    if login, self.dependencies == nil, track.videoId != nil, self.autoAlternatives.count < 3, !self.autoAlternatives.contains(track.id) {
-                        self.autoAlternatives.insert(track.id)
-                        self.tryAlternative(for: track)
+                    // A sign-in request is never an alert: another version of the song plays, or it is skipped.
+                    if login {
+                        self.clearPreloading()
+                        self.replaceRestricted(track)
                         return
                     }
-                    if login { self.clearPreloading() }
-                    self.report(track, error.localizedDescription, login: login)
+                    self.report(track, error.localizedDescription)
                 }
             }
             saveState()
@@ -714,13 +716,33 @@ final class PlayerController: ObservableObject {
                 self.buffer(id, url: file, duration: SavedLengths.get(id))
                 return
             }
-            guard await StreamResolver.shared.preparationAllowed(),
-                  let resolved = try? await StreamResolver.shared.stream(for: id),
-                  !Task.isCancelled, PhonePolicy.canResolveAhead, !self.externalRoute,
+            guard await StreamResolver.shared.preparationAllowed() else { return }
+            let resolved: StreamResolver.Resolved
+            do { resolved = try await StreamResolver.shared.stream(for: id) }
+            catch {
+                // Find the other version while the current song still plays.
+                if (error as? StreamResolver.Failure)?.needsLogin == true, !Task.isCancelled, queued {
+                    await self.substituteNext(id: id)
+                }
+                return
+            }
+            guard !Task.isCancelled, PhonePolicy.canResolveAhead, !self.externalRoute,
                   self.isPlaying == queued, !self.resolving, PhonePolicy.canBufferAhead else { return }
             SavedLengths.set(id, resolved.duration)
             self.buffer(id, url: resolved.url, duration: resolved.duration ?? SavedLengths.get(id))
         }
+    }
+
+    /// The next song in the queue needs a sign-in: swap in its other version before its turn comes.
+    private func substituteNext(id: String) async {
+        let position = index + 1
+        guard queue.indices.contains(position), queue[position].videoId == id,
+              let found = await AlternativeFinder.shared.find(queue[position]),
+              queue.indices.contains(position), position == index + 1, queue[position].videoId == id else { return }
+        queue[position] = found.track
+        saveState()
+        preparingID = nil
+        schedulePreparation(found.track, delay: 0, queued: true)
     }
 
     private func buffer(_ id: String, url: URL, duration: Double?) {
@@ -823,10 +845,14 @@ final class PlayerController: ObservableObject {
         guard dependencies == nil, PhonePolicy.canResolveAhead, !queue.isEmpty else { return }
         let ids = upcoming(3)
         guard !ids.isEmpty else { return }
-        aheadTask = Task(priority: .utility) {
+        aheadTask = Task(priority: .utility) { [weak self] in
             for id in ids {
                 guard !Task.isCancelled, await StreamResolver.shared.preparationAllowed() else { return }
-                _ = try? await StreamResolver.shared.stream(for: id)
+                do { _ = try await StreamResolver.shared.stream(for: id) }
+                catch {
+                    guard (error as? StreamResolver.Failure)?.needsLogin == true else { continue }
+                    await self?.substituteNext(id: id)
+                }
             }
         }
     }
@@ -1003,6 +1029,7 @@ final class PlayerController: ObservableObject {
     private func itemStatusChanged(_ item: AVPlayerItem, track: Track) {
         switch item.status {
         case .readyToPlay:
+            restrictedSkips = 0
             startup?.ready()
             let seconds = item.duration.seconds
             containerDuration = seconds.isFinite && seconds > 0 ? seconds : nil
@@ -1077,7 +1104,7 @@ final class PlayerController: ObservableObject {
     func play(_ tracks: [Track], startAt start: Int) {
         guard tracks.indices.contains(start) else { return }
         radioRequest = UUID()
-        autoAlternatives.removeAll()
+        restrictedSkips = 0
         resetShuffle()
         queue = tracks
         index = start
@@ -1365,24 +1392,37 @@ final class PlayerController: ObservableObject {
     func enterProfile() { restoreState(); publishState() }
 
     /// Looks for another YouTube version of a song that asked for a sign-in, and plays the first match.
-    private func tryAlternative(for track: Track) {
-        isBuffering = true
+    /// The current song needs a sign-in: play its other version, or move on with a quiet line about it.
+    private func replaceRestricted(_ track: Track) {
+        isBuffering = isPlaying
+        let generation = loadGeneration
+        let alternative = dependencies?.alternative
+        let isTest = dependencies != nil
         Task { [weak self] in
-            let query = [track.artist, track.title].compactMap { $0 }.joined(separator: " ")
-            let shelves = try? await YTMusic.shared.search(query)
-            let found = shelves?.flatMap(\.items).compactMap(\.song).first { song in
-                !song.isVideo && song.id != track.videoId
-                    && LRCLib.clean(song.title).lowercased() == LRCLib.clean(track.title).lowercased()
-                    && song.artists.contains { a in track.displayArtist.lowercased().contains(a.name.lowercased()) }
-            }
-            guard let self, self.current?.id == track.id else { return }
+            let found: Song?
+            if let alternative { found = await alternative(track) }
+            else { found = isTest ? nil : await AlternativeFinder.shared.find(track) }
+            guard let self, self.loadGeneration == generation, self.current?.id == track.id else { return }
             if let found {
                 self.playAlternative(found, for: track)
                 self.showNotice(T("Грає інша версія цієї пісні"))
             } else {
-                self.report(track, T("YouTube не віддав цю пісню."), login: true)
+                self.skipRestricted()
             }
         }
+    }
+
+    private func skipRestricted() {
+        showNotice(T("YouTube не віддав цю пісню."))
+        restrictedSkips += 1
+        guard isPlaying, hasNext, restrictedSkips < 5 else {
+            pause()
+            isBuffering = false
+            publishState()
+            return
+        }
+        index = index + 1 < queue.count ? index + 1 : 0
+        loadCurrent(autoplay: true)
     }
 
     /// A quiet line above the mini player for a few seconds.
