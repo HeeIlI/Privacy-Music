@@ -89,6 +89,8 @@ struct SongRow: View {
     var marksDownload = false
     var showsLike = true
     var showsDuration = true
+    /// The album's picture, for its rows that come without one of their own (F39).
+    var fallbackCover: String? = nil
 
     var body: some View {
         let hidden = filter.blocks(song)
@@ -106,8 +108,18 @@ struct SongRow: View {
                 }
                 .frame(width: PD.section)
             } else {
-                RemoteImage(url: YTParser.resize(song.thumbnail, 120), thumbnail: true).frame(width: 48, height: 48)
-                    .clipShape(RoundedRectangle(cornerRadius: PD.rowArtRadius, style: .continuous))
+                RemoteImage(url: YTParser.resize(song.thumbnail ?? fallbackCover, 120), thumbnail: true, sharp: true)
+                    .frame(width: PD.hit, height: PD.hit)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous)) // the owner's row (F39, A)
+                    // The playing song: a small wave over its cover.
+                    .overlay {
+                        if player.current?.videoId == song.id {
+                            Image(systemName: "waveform").font(.footnote.weight(.bold)).foregroundStyle(.white)
+                                .symbolEffect(.variableColor.iterative, isActive: player.isPlaying && !reduceMotion)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        }
+                    }
             }
         } marks: {
             if hidden {
@@ -920,7 +932,8 @@ struct BrowsePageView: View {
                         VStack(alignment: .leading, spacing: PD.section) {
                             ForEach(page.shelves) { shelf in
                                 if shelf.style == .list {
-                                    phoneTracks(visible(shelf.items.compactMap(\.song)), numbered: header.kind == .album)
+                                    phoneTracks(visible(shelf.items.compactMap(\.song)),
+                                                cover: header.kind == .album ? header.thumbnail : nil)
                                 } else {
                                     ShelfView(shelf: shelf, showFiltered: showFiltered)
                                 }
@@ -1221,19 +1234,17 @@ struct BrowsePageView: View {
         }
     }
 
-    private func phoneTracks(_ songs: [Song], numbered: Bool) -> some View {
-        let names = Dictionary(grouping: songs, by: \.artistText).mapValues(\.count)
-        let albumArtist = numbered ? names.max { $0.value < $1.value }?.key : nil
+    private func phoneTracks(_ songs: [Song], cover: String? = nil) -> some View {
         return LazyVStack(spacing: 0) {
             ForEach(Array(songs.enumerated()), id: \.offset) { i, s in
                 Button {
                     player.playSongs(songs, startAt: i)
                     appendRest(after: songs)
                 } label: {
-                    SongRow(song: s, index: numbered ? i : nil, hideArtist: albumArtist)
+                    SongRow(song: s, fallbackCover: cover)
                         .padding(.horizontal, PD.margin).padding(.vertical, PD.tight - 2)
                         // Rows of one list are one height, with a second line or without (F39).
-                        .frame(minHeight: numbered ? 56 : 60)
+                        .frame(minHeight: 60)
                 }.buttonStyle(.plain)
             }
         }
