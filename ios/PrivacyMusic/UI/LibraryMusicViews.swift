@@ -203,7 +203,7 @@ struct UserPlaylistView: View {
                 HStack {
                     Picker(T("Сортування"), selection: $order) {
                         ForEach(PlaylistSongOrder.allCases, id: \.self) { Text(T($0.rawValue)).tag($0) }
-                    }.pickerStyle(.menu)
+                    }.pickerStyle(.menu).fixedSize() // one line: "Власний порядок" broke in two
                     Spacer()
                     Button { offline.toggle() } label: {
                         Label(phoneText("Офлайн", "Offline"), systemImage: offline ? "checkmark.circle.fill" : "arrow.down.circle")
