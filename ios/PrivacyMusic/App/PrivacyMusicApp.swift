@@ -32,6 +32,7 @@ struct PrivacyMusicApp: App {
             player.play([Track.testTone], startAt: 0)
             player.pause()
         }
+        if ProcessInfo.processInfo.arguments.contains("-uiTestSeed") { UITestSeed.fill(MusicLibrary.shared) }
         #endif
         _library = StateObject(wrappedValue: library)
         _player = StateObject(wrappedValue: player)
