@@ -1882,5 +1882,65 @@
     "pt": "O que a cópia inclui",
     "tr": "Yedekte neler var",
     "zh": "备份内容"
+  },
+  "Увімкнено для {0}": {
+    "de": "An für {0}",
+    "en": "On for {0}",
+    "es": "Activado para {0}",
+    "fr": "Activé pour {0}",
+    "it": "Attivo per {0}",
+    "ja": "{0} でオン",
+    "pl": "Włączony dla {0}",
+    "pt": "Ligado para {0}",
+    "tr": "{0} için açık",
+    "zh": "已为 {0} 开启"
+  },
+  "Точне налаштування": {
+    "de": "Feineinstellung",
+    "en": "Fine tuning",
+    "es": "Ajuste fino",
+    "fr": "Réglage fin",
+    "it": "Regolazione fine",
+    "ja": "細かい調整",
+    "pl": "Precyzyjne ustawienia",
+    "pt": "Ajuste fino",
+    "tr": "İnce ayar",
+    "zh": "精细调节"
+  },
+  "Один для всіх": {
+    "de": "Eins für alle",
+    "en": "One for all",
+    "es": "Uno para todo",
+    "fr": "Un pour tous",
+    "it": "Uno per tutto",
+    "ja": "すべて共通",
+    "pl": "Jeden dla wszystkich",
+    "pt": "Um para tudo",
+    "tr": "Hepsine tek",
+    "zh": "全部通用"
+  },
+  "Для кожного виходу": {
+    "de": "Je Ausgang",
+    "en": "Per output",
+    "es": "Por salida",
+    "fr": "Par sortie",
+    "it": "Per uscita",
+    "ja": "出力ごと",
+    "pl": "Dla każdego wyjścia",
+    "pt": "Por saída",
+    "tr": "Her çıkışa",
+    "zh": "按输出设备"
+  },
+  "Вихід": {
+    "de": "Ausgang",
+    "en": "Output",
+    "es": "Salida",
+    "fr": "Sortie",
+    "it": "Uscita",
+    "ja": "出力",
+    "pl": "Wyjście",
+    "pt": "Saída",
+    "tr": "Çıkış",
+    "zh": "输出"
   }
 }

@@ -70,3 +70,11 @@ final class EqualizerRouteTests: XCTestCase {
         await pending?.value
     }
 }
+
+final class EqualizerCurveTests: XCTestCase {
+    func testFingerHeightToGain() {
+        XCTAssertEqual(EqualizerCurve.gain(at: 0, height: 180), 12)
+        XCTAssertEqual(EqualizerCurve.gain(at: 90, height: 180), 0)
+        XCTAssertEqual(EqualizerCurve.gain(at: 400, height: 180), -12)
+    }
+}
