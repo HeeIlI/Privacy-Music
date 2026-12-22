@@ -92,6 +92,7 @@ final class TripCache: ObservableObject {
             guard value <= room else { throw CocoaError(.fileWriteOutOfSpace) }
             total = value
             try handle.write(contentsOf: data)
+            Diag.count("bytes.cache", data.count)
             offset += data.count
         } while offset < total
         try Task.checkCancellation()

@@ -376,7 +376,12 @@ struct PhonePlayerLyrics: View {
                     if let found, !found.estimated || youtube == nil { result = found }
                 }
                 if result == nil, let youtubeError { throw youtubeError }
-                if !Task.isCancelled { lyrics = result }
+                if !Task.isCancelled {
+                    lyrics = result
+                    Diag.log("lyrics", ["source": result?.source.isEmpty == false ? (result?.source == "LRCLIB" ? "lrclib" : "youtube") : "none",
+                                        "timing": result.map { $0.hasWords ? "words" : $0.estimated ? "none" : "lines" } ?? "none",
+                                        "mismatch": "\(result?.mismatch(duration: player.duration) == true)"])
+                }
             }
         } catch { if !Task.isCancelled { failed = true } }
     }

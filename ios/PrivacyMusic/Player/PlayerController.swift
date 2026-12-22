@@ -413,6 +413,7 @@ final class PlayerController: ObservableObject {
         if isPlaying, current?.videoId != nil, let containerDuration, let expected = sourceDuration ?? current?.duration,
            PlaybackTiming.overran(position: seconds, duration: containerDuration, expected: expected) {
             overruns += 1
+            Diag.log("overrun", ["tag": Diag.tag(current?.videoId), "position": "\(Int(seconds))", "expected": "\(Int(expected))"])
             finishedCurrent()
             return
         }
@@ -534,6 +535,8 @@ final class PlayerController: ObservableObject {
                         else { audio = await AudioVersions.shared.id(for: track) }
                         try Task.checkCancellation()
                         playID = audio ?? videoId
+                        Diag.log("version", ["tag": Diag.tag(videoId), "type": track.videoType ?? "unknown",
+                                             "action": audio == nil ? "noPair" : "replaced"])
                     }
                     let source: StreamResolver.Resolved
                     if let dependencies {
@@ -559,6 +562,7 @@ final class PlayerController: ObservableObject {
                     self.resolving = false
                     if StreamResolver.kind(of: error) == .cancelled { self.pause(); return }
                     let login = (error as? StreamResolver.Failure)?.needsLogin == true
+                    Diag.log("error", ["tag": Diag.tag(videoId), "kind": "\(StreamResolver.kind(of: error))", "retry": "\(retry)"])
                     // A sign-in request is never an alert: another version of the song plays, or it is skipped.
                     if login {
                         self.clearPreloading()
@@ -612,6 +616,8 @@ final class PlayerController: ObservableObject {
             item = makeItem(url)
         }
         let promoted = player.currentItem === item
+        Diag.log("start", ["tag": Diag.tag(track.videoId), "source": promoted ? "standby" : url.isFileURL ? "file" : "network"]
+            .merging(Diag.title(track.title)) { old, _ in old })
         if fadeIn != nil && promoted { player.volume = 0 } else { player.volume = 1; fadeIn = nil }
         #if DEBUG
         usedPreparedAudio = promoted
@@ -839,6 +845,7 @@ final class PlayerController: ObservableObject {
         let waiting = standby.player
         let now = CMClockGetTime(CMClockGetHostTimeClock())
         let host = TransitionPlan.stitchHostTime(nowHost: now, position: item.currentTime().seconds, length: length)
+        Diag.log("transition", ["tag": Diag.tag(nextID), "kind": "stitch"])
         waiting.automaticallyWaitsToMinimizeStalling = false
         waiting.isMuted = false
         waiting.volume = 1
@@ -1012,6 +1019,7 @@ final class PlayerController: ObservableObject {
                       let standby = self.standby, standby.id == nextID,
                       standby.player.currentItem?.status == .readyToPlay else { return }
                 self.cancelTransition()
+                Diag.log("transition", ["tag": Diag.tag(nextID), "kind": "crossfade", "seconds": "\(seconds)"])
                 let old = self.player
                 if let observer = self.timeObserver { old.removeTimeObserver(observer) }
                 self.controlObservation = nil
@@ -1138,6 +1146,8 @@ final class PlayerController: ObservableObject {
                 print("Adjusting native duration from \(seconds) to \(limit)")
                 #endif
                 duration = limit
+                Diag.log("length", ["tag": Diag.tag(videoId), "container": "\(seconds)", "source": "\(sourceDuration ?? 0)",
+                                    "catalogue": "\(track.duration ?? 0)", "applied": "\(limit)"])
                 hardEnd = CMTime(seconds: limit, preferredTimescale: 600)
                 item.forwardPlaybackEndTime = hardEnd
             } else if seconds.isFinite && seconds > 0 {
@@ -1339,6 +1349,7 @@ final class PlayerController: ObservableObject {
 
     func next() {
         guard hasNext else { return }
+        Diag.log("skip", ["by": "user", "tag": Diag.tag(current?.videoId)])
         let wasPlaying = isPlaying
         index = index + 1 < queue.count ? index + 1 : 0
         loadCurrent(autoplay: wasPlaying)
@@ -1501,6 +1512,7 @@ final class PlayerController: ObservableObject {
             if let alternative { found = await alternative(track) }
             else { found = isTest ? nil : await AlternativeFinder.shared.find(track) }
             guard let self, self.loadGeneration == generation, self.current?.id == track.id else { return }
+            Diag.log("substitute", ["tag": Diag.tag(track.videoId), "found": "\(found != nil)"])
             if let found {
                 self.playAlternative(found, for: track)
                 self.showNotice(T("Грає інша версія цієї пісні"))

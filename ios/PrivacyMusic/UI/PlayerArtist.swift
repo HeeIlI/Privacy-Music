@@ -140,6 +140,7 @@ struct PlayerCreditPage: View {
                 }
             }
             guard !Task.isCancelled else { return }
+            Diag.log("artistOpen", ["candidates": "\(people.count)", "path": found.isEmpty ? "id" : "name"])
             checked = true
         }
         .sheet(item: $music.addToPlaylist) { pick in AddToPlaylistSheet(songs: pick.songs) }

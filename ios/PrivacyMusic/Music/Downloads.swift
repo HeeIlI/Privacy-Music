@@ -169,6 +169,7 @@ final class Downloads: ObservableObject {
                 total = try Self.checkedTotal(status: http.statusCode, range: http.value(forHTTPHeaderField: "Content-Range"),
                                               count: data.count, offset: offset, previous: total)
                 try handle.write(contentsOf: data)
+                Diag.count("bytes.download", data.count)
                 offset += data.count
                 if let t = total, t > 0 { progress[song.id] = Double(offset) / Double(t) }
             } while offset != total

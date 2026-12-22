@@ -116,6 +116,7 @@ actor StreamResolver {
             pacer.tapped(Date())
         } else {
             guard let wait = pacer.reserve(lane, Date()) else {
+                Diag.count("budget.denied")
                 throw Failure(message: T("YouTube не віддав цю пісню."), kind: .rateLimited)
             }
             if wait > 0 { try await Task.sleep(nanoseconds: UInt64(wait * 1e9)) }
@@ -133,6 +134,7 @@ actor StreamResolver {
             }
         }
         var resolved: Resolved
+        Diag.count(urgent ? "resolve.tap" : "resolve.background")
         do {
             resolved = try await flights.run(key + generation.uuidString) {
                 try await self.resolve(videoId, quality: quality, urgent: urgent)
@@ -142,6 +144,11 @@ actor StreamResolver {
             throw error
         }
         pacer.succeeded()
+        if let s = resolved.stages {
+            Diag.log("resolve", ["tag": Diag.tag(videoId), "client": s.client, "urgent": "\(urgent)",
+                                 "setup": "\(Int(s.setup * 1000))", "catalog": "\(Int(s.catalog * 1000))",
+                                 "wait": "\(Int(s.wait * 1000))", "window": "\(s.window)"])
+        }
         try Task.checkCancellation()
         guard running[key]?.id == generation, !PhonePolicy.offline else { throw CancellationError() }
         guard remember else {
@@ -365,6 +372,7 @@ actor StreamResolver {
             info = (player.url, player.sts, player.visitor)
         }
         let sent = ProcessInfo.processInfo.systemUptime
+        Diag.count("player." + client.key)
         var context: JSONObj = ["clientName": client.name, "clientVersion": client.version, "userAgent": client.userAgent,
                                 "hl": YTMusic.language, "gl": YTMusic.region]
         for (key, value) in client.device { context[key] = value }

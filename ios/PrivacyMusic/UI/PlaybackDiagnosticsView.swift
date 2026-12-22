@@ -48,6 +48,9 @@ struct PlaybackDiagnosticsView: View {
                 }
                 Button("Очистити виміри", role: .destructive) { metrics.reset() }
             }
+            #if PM_DIAGNOSTICS
+            DiagSections()
+            #endif
         }
         .phoneSurface().navigationTitle("Діагностика").navigationBarTitleDisplayMode(.inline)
     }
