@@ -485,12 +485,13 @@ struct PhonePlayerLyrics: View {
                                             song.fraction(i, at: $0, duration: player.duration)
                                         }
                                     } else {
-                                        lyric(song, i, active: i == active)
+                                        Text(verbatim: song.lines[i].text)
                                     }
                                 }
                                     .font(.system(.title, design: .default, weight: .bold)).multilineTextAlignment(.leading)
+                                    .opacity(level(i))
                                     .scaleEffect(i == active ? 1 : 0.97, anchor: .leading)
-                                    .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: active)
+                                    .animation(reduceMotion ? nil : PM.sheet, value: active)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .contentShape(Rectangle())
                             }
@@ -527,7 +528,7 @@ struct PhonePlayerLyrics: View {
                 guard follow, let index else { return }
                 let glide = LyricsScrollPlan.decide(from: shown, to: index) == .animate && !reduceMotion
                 shown = index
-                var transaction = Transaction(animation: glide ? .smooth(duration: 0.45) : nil)
+                var transaction = Transaction(animation: glide ? .spring(response: 0.5, dampingFraction: 0.9) : nil)
                 transaction.disablesAnimations = !glide
                 withTransaction(transaction) {
                     proxy.scrollTo(index, anchor: UnitPoint(x: 0.5, y: 0.3))
@@ -550,10 +551,10 @@ struct PhonePlayerLyrics: View {
         }
     }
 
-    private func lyric(_ song: PhoneLyrics, _ index: Int, active: Bool) -> Text {
-        let text = song.lines[index].text
-        if !active { return Text(verbatim: text).foregroundColor(.primary.opacity(0.35)) }
-        return Text(verbatim: text)
+    /// The line being sung is bright, sung ones are half, coming ones are faint (LY7).
+    private func level(_ index: Int) -> Double {
+        guard let active else { return 0.35 }
+        return index == active ? 1 : index < active ? 0.55 : 0.35
     }
 }
 
@@ -570,7 +571,9 @@ private struct LyricClock: View {
     @Binding var active: Int?
 
     /// What is heard now, in the lyrics' time.
-    private var heard: Double { player.lyricPosition() - offset }
+    private var heard: Double { player.lyricPosition() - offset + Self.lead }
+    /// The list starts moving a moment before the line is sung, so the eye gets there first.
+    static let lead = 0.15
 
     private var current: Int? {
         // `clock.position` is read so that every tick of the clock recomputes this.
@@ -601,11 +604,69 @@ private struct ProgressiveLine: View {
     let text: String
     let offset: Double
     let fraction: (Double) -> Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !player.isPlaying || player.isBuffering)) { _ in
-            let f = min(1, max(0, fraction(player.lyricPosition() - offset)))
-            let split = text.index(text.startIndex, offsetBy: Int(f * Double(text.count)))
-            Text(verbatim: String(text[..<split])) + Text(verbatim: String(text[split...])).foregroundColor(.secondary)
+        if reduceMotion {
+            Text(verbatim: text)
+        } else {
+            // Only this one line redraws; the rest of the list is still text.
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !player.isPlaying || player.isBuffering)) { _ in
+                filled(min(1, max(0, fraction(player.lyricPosition() - offset))))
+            }
+        }
+    }
+
+    @ViewBuilder private func filled(_ part: Double) -> some View {
+        if #available(iOS 18.0, *) {
+            // Row by row over a wrapped line, with a 12-point soft edge.
+            Text(verbatim: text).textRenderer(LyricFill(part: part))
+        } else {
+            Text(verbatim: text).opacity(0.35)
+                .overlay(alignment: .topLeading) {
+                    Text(verbatim: text).mask {
+                        GeometryReader { proxy in
+                            let end = CGFloat(part) * (proxy.size.width + LyricFillMetrics.edge)
+                            HStack(spacing: 0) {
+                                Rectangle().frame(width: max(0, end - LyricFillMetrics.edge))
+                                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                                    .frame(width: min(end, LyricFillMetrics.edge))
+                                Spacer(minLength: 0)
+                            }
+                        }
+                    }
+                }
+        }
+    }
+}
+
+private enum LyricFillMetrics {
+    static let edge: CGFloat = 12
+}
+
+@available(iOS 18.0, *)
+private struct LyricFill: TextRenderer {
+    let part: Double
+
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        let widths = layout.map { $0.typographicBounds.rect.width }
+        var left = CGFloat(part) * widths.reduce(0, +)
+        for (line, width) in zip(layout, widths) {
+            var faint = context
+            faint.opacity = 0.35
+            faint.draw(line)
+            if left > 0 {
+                let box = line.typographicBounds.rect
+                let end = box.minX + min(left, width + LyricFillMetrics.edge)
+                var bright = context
+                bright.clipToLayer { layer in
+                    layer.fill(Path(box.insetBy(dx: -LyricFillMetrics.edge, dy: -LyricFillMetrics.edge / 2)),
+                               with: .linearGradient(Gradient(colors: [.black, .clear]),
+                                                     startPoint: CGPoint(x: end - LyricFillMetrics.edge, y: box.midY),
+                                                     endPoint: CGPoint(x: end, y: box.midY)))
+                }
+                bright.draw(line)
+            }
+            left -= width
         }
     }
 }
