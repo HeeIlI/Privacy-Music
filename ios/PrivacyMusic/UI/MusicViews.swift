@@ -63,7 +63,7 @@ struct SongRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(song.title).lineLimit(type.isAccessibilitySize ? nil : 2)
                     .foregroundStyle(player.current?.videoId == song.id ? Color.accentColor : Color.primary)
-                Text([song.artistText, song.duration.map { formatTime(Double($0)) } ?? ""].filter { !$0.isEmpty }.joined(separator: " • "))
+                Text([song.artistText, SavedLengths.shown(song.id, catalogue: song.duration.map(Double.init)).map { formatTime($0) } ?? ""].filter { !$0.isEmpty }.joined(separator: " • "))
                     .font(.subheadline).foregroundStyle(.secondary).lineLimit(type.isAccessibilitySize ? nil : 1)
             }
             Spacer(minLength: 0)

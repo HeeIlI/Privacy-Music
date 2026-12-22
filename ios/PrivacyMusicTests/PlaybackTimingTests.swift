@@ -10,15 +10,63 @@ final class PlaybackTimingTests: XCTestCase {
         XCTAssertNil(PlaybackTiming.audioLimit(container: 180, audioEnd: 480))
     }
 
-    func testRemoteLengthOverridesInflatedAVPlayerTimeOnlyForMatchingAudio() {
-        let observed = 426.131156462585
-        XCTAssertEqual(PlaybackTiming.remoteLimit(container: observed, source: 213.066, catalogue: 480), 213.066)
-        XCTAssertEqual(PlaybackTiming.remoteLimit(container: 480, source: 180, catalogue: nil), 180)
-        XCTAssertEqual(PlaybackTiming.remoteLimit(container: observed, source: nil, catalogue: 213), 213)
-        XCTAssertNil(PlaybackTiming.remoteLimit(container: 480, source: nil, catalogue: 180))
-        XCTAssertNil(PlaybackTiming.remoteLimit(container: 480, source: 480, catalogue: 240))
-        XCTAssertNil(PlaybackTiming.remoteLimit(container: 213, source: 213.06, catalogue: nil))
-        XCTAssertNil(PlaybackTiming.remoteLimit(container: 213, source: .nan, catalogue: nil))
+    private func limit(_ container: Double, _ source: Double?, _ saved: Double?, _ catalogue: Double?,
+                       _ audioEnd: Double? = nil) -> Double? {
+        PlaybackTiming.trueLength(container: container, source: source, saved: saved, catalogue: catalogue,
+                                  audioEnd: audioEnd)
+    }
+
+    func testTrueLengthCutsInflatedContainers() {
+        // «Cry For Me»: 8:09 on the clock, 3:45 in the catalogue (×2.17).
+        XCTAssertEqual(limit(489, nil, nil, 225), 225)
+        XCTAssertEqual(limit(482, nil, nil, 241), 241)
+        XCTAssertEqual(limit(426.131156462585, 213.066, nil, 480), 213.066)
+        XCTAssertEqual(limit(489, nil, 225.4, 225), 225.4)
+        XCTAssertEqual(limit(480, 180, nil, nil), 180)
+        XCTAssertEqual(limit(489, nil, nil, nil, 225), 225)
+    }
+
+    func testTrueLengthLeavesHonestContainersAlone() {
+        XCTAssertNil(limit(300, nil, nil, 240))
+        XCTAssertNil(limit(480, 480, nil, 240))
+        XCTAssertNil(limit(225, 225, nil, 225))
+        XCTAssertNil(limit(213, 213.06, nil, nil))
+        XCTAssertNil(limit(.nan, nil, nil, 225))
+        XCTAssertNil(limit(213, .nan, nil, nil))
+        XCTAssertNil(limit(489, nil, nil, 0))
+        XCTAssertNil(limit(175, nil, nil, 189))
+        XCTAssertNil(limit(205, nil, nil, 189))
+    }
+
+    func testOverrunOnlyForInflatedContainers() {
+        XCTAssertTrue(PlaybackTiming.overran(position: 229, duration: 489, expected: 225))
+        XCTAssertFalse(PlaybackTiming.overran(position: 226, duration: 489, expected: 225))
+        XCTAssertFalse(PlaybackTiming.overran(position: 500, duration: 510, expected: 505))
+        XCTAssertFalse(PlaybackTiming.overran(position: 200, duration: 205, expected: 189))
+        XCTAssertFalse(PlaybackTiming.overran(position: 20, duration: 40, expected: 5))
+    }
+
+    func testSavedLengthsSurviveARestartAndDropTheOldest() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("lengths.json")
+        let store = LengthStore(file: file, limit: 2)
+        store.set("aaaaaaaaaaa", 100)
+        store.set("bbbbbbbbbbb", 200)
+        store.set("ccccccccccc", 300)
+        store.set("ddddddddddd", .nan)
+        XCTAssertNil(store.get("aaaaaaaaaaa"))
+        XCTAssertNil(store.get("ddddddddddd"))
+        let reopened = LengthStore(file: file, limit: 2)
+        XCTAssertEqual(reopened.get("bbbbbbbbbbb"), 200)
+        XCTAssertEqual(reopened.get("ccccccccccc"), 300)
+    }
+
+    func testListRowsShowTheMeasuredLengthOfTheSameRecording() {
+        XCTAssertEqual(SavedLengths.shown(nil, catalogue: 189, measured: 175), 175)
+        XCTAssertEqual(SavedLengths.shown(nil, catalogue: 100, measured: 175), 100)
+        XCTAssertEqual(SavedLengths.shown(nil, catalogue: nil, measured: 175), 175)
+        XCTAssertEqual(SavedLengths.shown(nil, catalogue: 189), 189)
     }
 
     func testClockFreezesAndRecoveryIsBounded() {

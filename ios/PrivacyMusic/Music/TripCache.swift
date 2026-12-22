@@ -43,8 +43,9 @@ final class TripCache: ObservableObject {
                     guard !PhonePolicy.offline else { throw CancellationError() }
                     message = T("Готово {0} з {1}", ready, ids.count)
                     if Downloads.localFile(id) == nil, Self.local(id) == nil, let file = Self.file(id) {
-                        let url = try await StreamResolver.shared.url(for: id)
-                        try await Self.fetch(url, to: file, cap: Self.limit)
+                        let source = try await StreamResolver.shared.stream(for: id)
+                        try await Self.fetch(source.url, to: file, cap: Self.limit)
+                        SavedLengths.set(id, source.duration)
                     }
                     ready += 1
                 }

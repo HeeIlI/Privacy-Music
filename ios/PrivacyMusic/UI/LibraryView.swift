@@ -265,7 +265,7 @@ struct TrackRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
-            if showsDuration, let duration = track.duration {
+            if showsDuration, let duration = SavedLengths.shown(track.videoId, catalogue: track.duration) {
                 Text(formatTime(duration))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)

@@ -180,6 +180,7 @@ final class Downloads: ObservableObject {
                 try? persist(previous)
                 throw error
             }
+            SavedLengths.set(song.id, source.duration)
             progress[song.id] = nil
             if let thumb = song.thumbnail { _ = await ImageCache.shared.load(YTParser.resize(thumb, 544) ?? thumb) }
         } catch {

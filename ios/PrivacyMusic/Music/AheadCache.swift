@@ -29,6 +29,19 @@ final class AheadCache {
         return url
     }
 
+    /// Files saved before lengths were kept may hold a container twice as long as the song and have no number to
+    /// cut it by. They are only a cache: delete them once, they are fetched again.
+    nonisolated static func dropUnmeasured(in folder: URL = AheadCache.directory, store: LengthStore = SavedLengths.store,
+                                           defaults: UserDefaults = .standard) {
+        let flag = "phone.aheadLengthsV1"
+        guard !defaults.bool(forKey: flag) else { return }
+        defaults.set(true, forKey: flag)
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        for file in files where file.pathExtension == "m4a" && store.get(file.deletingPathExtension().lastPathComponent) == nil {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
     nonisolated static var allowed: Bool {
         PhonePolicy.canBufferAhead && PhoneResources.shared.unmetered && !ProcessInfo.processInfo.isLowPowerModeEnabled
     }
@@ -47,8 +60,9 @@ final class AheadCache {
                     try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
                     await Task.detached(priority: .utility) { AheadCache.trim(to: AheadCache.limit - 40_000_000) }.value
                     guard await StreamResolver.shared.preparationAllowed() else { return }
-                    let url = try await StreamResolver.shared.url(for: id)
-                    try await TripCache.fetch(url, to: file, directory: Self.directory, cap: Self.limit)
+                    let source = try await StreamResolver.shared.stream(for: id)
+                    try await TripCache.fetch(source.url, to: file, directory: Self.directory, cap: Self.limit)
+                    SavedLengths.set(id, source.duration)
                 } catch is CancellationError {
                     return
                 } catch {

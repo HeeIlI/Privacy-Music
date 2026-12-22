@@ -17,6 +17,7 @@ struct PrivacyMusicApp: App {
     init() {
         UserDefaults.standard.register(defaults: ["phone.transition": 3.0])
         Storage.prepare()
+        AheadCache.dropUnmeasured()
         let library = LibraryStore()
         // Created right away (not lazily by StateObject): a Live Activity button can launch the app in the
         // background, and its intent needs the controller before any window exists.

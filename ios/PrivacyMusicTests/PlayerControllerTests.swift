@@ -134,6 +134,15 @@ final class PlayerControllerTests: XCTestCase {
         XCTAssertEqual(player.queue.count, 1000)
     }
 
+    /// A song played from a saved file takes its length from what was measured when it was fetched.
+    func testSavedFileUsesItsMeasuredLength() async throws {
+        let id = "savedLength"
+        SavedLengths.set(id, 2)
+        let player = makePlayer(downloaded: [id: try tone("saved")])
+        player.play([song(id)], startAt: 0)
+        try await eventually("the measured length") { player.phase == .ready && abs(player.duration - 2) < 0.01 }
+    }
+
     func testOnlyLatestOfThreeLoadsBecomesCurrent() async throws {
         let player = makePlayer()
         player.play([song("A"), song("B"), song("C")], startAt: 0)
