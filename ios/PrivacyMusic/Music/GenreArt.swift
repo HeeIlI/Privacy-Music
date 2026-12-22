@@ -27,7 +27,7 @@ final class GenreArt: ObservableObject {
     }
 
     /// Genres to ask for now: all without a picture, plus at most one old one a day.
-    static func wanted(names: [String], covers: [String: String], stamps: [String: Double], renewed: Double,
+    nonisolated static func wanted(names: [String], covers: [String: String], stamps: [String: Double], renewed: Double,
                        now: Double) -> [String] {
         var result = names.filter { covers[$0] == nil }
         if now - renewed >= 86_400,
@@ -52,13 +52,6 @@ final class GenreArt: ObservableObject {
             let slow = PhonePolicy.deferExtras
             var pending: [String: String] = [:]
             let started = Date()
-            func publish() {
-                guard !pending.isEmpty else { return }
-                withAnimation(.easeInOut(duration: 0.3)) { self.covers.merge(pending) { _, new in new } }
-                pending = [:]
-                self.defaults.set(self.covers, forKey: self.key)
-                self.defaults.set(stamps, forKey: self.stampKey)
-            }
             let cover = self.cover, keep = self.keep
             let fetch: @Sendable (String) async -> (String, String?) = { name in
                 guard let art = await cover(name) else { return (name, nil) }
@@ -74,7 +67,9 @@ final class GenreArt: ObservableObject {
                     if let art {
                         pending[name] = art
                         stamps[name] = now
-                        if pending.count >= 8 || Date().timeIntervalSince(started) >= 1.5 { publish() }
+                        if pending.count >= 8 || Date().timeIntervalSince(started) >= 1.5 {
+                            publish(&pending, stamps: stamps)
+                        }
                     }
                     guard !Task.isCancelled, !PhonePolicy.offline, !PhoneResources.shared.inactive else { break }
                     if let next = rest.next() {
@@ -83,8 +78,17 @@ final class GenreArt: ObservableObject {
                     }
                 }
             }
-            publish()
+            publish(&pending, stamps: stamps)
         }
+    }
+
+    private func publish(_ pending: inout [String: String], stamps: [String: Double]) {
+        guard !pending.isEmpty else { return }
+        let batch = pending
+        pending = [:]
+        withAnimation(.easeInOut(duration: 0.3)) { covers.merge(batch) { _, new in new } }
+        defaults.set(covers, forKey: key)
+        defaults.set(stamps, forKey: stampKey)
     }
 
     /// Only the search: the playlist result carries its own cover.

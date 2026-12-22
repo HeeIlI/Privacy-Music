@@ -39,9 +39,9 @@ extension YTMusic {
 final class SearchSections: ObservableObject {
     static let shared = SearchSections()
 
-    static let releasesLife: TimeInterval = 24 * 3600
-    static let moodsLife: TimeInterval = 7 * 24 * 3600
-    static let chartLife: TimeInterval = 12 * 3600
+    nonisolated static let releasesLife: TimeInterval = 24 * 3600
+    nonisolated static let moodsLife: TimeInterval = 7 * 24 * 3600
+    nonisolated static let chartLife: TimeInterval = 12 * 3600
 
     @Published private(set) var releases: [Item] = []
     @Published private(set) var moods: [MoodLink] = []
