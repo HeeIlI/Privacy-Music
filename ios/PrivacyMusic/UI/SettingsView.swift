@@ -299,56 +299,6 @@ func sizeText(_ bytes: Int64) -> String {
     return T("{0} МБ", bytes <= 0 ? 0 : max(1, Int(bytes / 1_000_000)))
 }
 
-/// Where the app's space goes, and what iPhone still has free.
-struct StorageBar: View {
-    let downloads: Int, trip: Int, cache: Int, free: Int
-    var palette = PhonePalette()
-
-    var body: some View {
-        let total = max(1, downloads + trip + cache)
-        VStack(alignment: .leading, spacing: 10) {
-            Text(T("Сховище")).font(.headline)
-            GeometryReader { geo in
-                HStack(spacing: 2) {
-                    bar(downloads, total, geo.size.width, palette.tint)
-                    bar(trip, total, geo.size.width, .orange)
-                    bar(cache, total, geo.size.width, .teal)
-                }
-            }
-            .frame(height: 10).background(Color.primary.opacity(0.1), in: Capsule()).clipShape(Capsule())
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 14) { legend }
-                VStack(alignment: .leading, spacing: 6) { legend }
-            }
-            if free > 0 {
-                Text(T("Вільно на iPhone: {0}", sizeText(Int64(free))))
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-        }
-        .padding(.vertical, 6)
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder private var legend: some View {
-        item(palette.tint, T("Завантажено"), downloads)
-        item(.orange, T("У дорогу"), trip)
-        item(.teal, T("Кеш"), cache)
-    }
-
-    private func item(_ color: Color, _ title: String, _ value: Int) -> some View {
-        HStack(spacing: 6) {
-            Circle().fill(color).frame(width: 8, height: 8)
-            Text(title).font(.caption)
-            Text(sizeText(Int64(value)))
-                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-        }
-    }
-
-    private func bar(_ value: Int, _ total: Int, _ width: CGFloat, _ color: Color) -> some View {
-        Rectangle().fill(color).frame(width: value == 0 ? 0 : max(3, width * CGFloat(value) / CGFloat(total)))
-    }
-}
-
 /// Pick exactly which upcoming songs go on the trip. Starts with the first N ticked.
 struct TripPicker: View {
     let songs: [Track]

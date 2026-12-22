@@ -8,14 +8,15 @@ enum OfflineAudio {
 }
 
 /// The next songs of the queue, saved whole while on Wi‑Fi: they start at once, mix without the network and
-/// survive a short loss of connection. Evictable (Caches), least recently used first, at most 300 MB.
+/// survive a short loss of connection. Evictable (Caches), least recently used first, at most the chosen cache limit
+/// (300 MB unless changed).
 /// Follows the "Fast start" switch (phone.preheat) and stops under any energy saving.
 @MainActor
 final class AheadCache {
     static let shared = AheadCache()
     nonisolated static let directory = Storage.imageCache.deletingLastPathComponent()
         .appendingPathComponent("Ahead", isDirectory: true)
-    nonisolated static let limit = 300_000_000
+    nonisolated static var limit: Int { CacheSettings.audioLimit() }
     private var job: Task<Void, Never>?
     private var wanted: [String] = []
 
@@ -59,7 +60,8 @@ final class AheadCache {
                 guard OfflineAudio.file(id) == nil, let file = Self.file(id) else { continue }
                 do {
                     try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
-                    await Task.detached(priority: .utility) { AheadCache.trim(to: AheadCache.limit - 40_000_000) }.value
+                    let keeping = Set(ids)
+                    await Task.detached(priority: .utility) { AheadCache.trim(to: AheadCache.limit - 40_000_000, keeping: keeping) }.value
                     guard await StreamResolver.shared.preparationAllowed() else { return }
                     let source = try await StreamResolver.shared.stream(for: id, lane: .bulk)
                     try await TripCache.fetch(source.url, to: file, directory: Self.directory, cap: Self.limit)
@@ -85,7 +87,7 @@ final class AheadCache {
     }
 
     /// Deletes the least recently used songs until the folder holds at most `limit` bytes.
-    nonisolated static func trim(in folder: URL = AheadCache.directory, to limit: Int) {
+    nonisolated static func trim(in folder: URL = AheadCache.directory, to limit: Int, keeping: Set<String> = []) {
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
         let files = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys)) ?? [])
             .filter { $0.pathExtension == "m4a" }
@@ -94,6 +96,7 @@ final class AheadCache {
             return (url, values?.fileSize ?? 0, values?.contentModificationDate ?? .distantPast)
         }.sorted { $0.date < $1.date }
         var total = entries.reduce(0) { $0 + $1.size }
+        entries.removeAll { keeping.contains($0.url.deletingPathExtension().lastPathComponent) }
         while total > limit, !entries.isEmpty {
             let oldest = entries.removeFirst()
             try? FileManager.default.removeItem(at: oldest.url)
