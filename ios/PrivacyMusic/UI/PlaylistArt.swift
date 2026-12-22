@@ -136,7 +136,7 @@ struct PlaylistArtPicker: View {
             }
             .disabled(busy)
             .overlay { if busy { ProgressView().padding(PD.gap).background(.regularMaterial, in: Capsule()) } }
-            .searchable(text: $search, prompt: phoneText("Пісня, виконавець або альбом", "Song, artist or album"))
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic), prompt: phoneText("Пісня, виконавець або альбом", "Song, artist or album"))
             .navigationTitle(T("Змінити обкладинку"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { SheetCloseButton { dismiss() }.disabled(busy) } }

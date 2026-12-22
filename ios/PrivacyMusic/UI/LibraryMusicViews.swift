@@ -47,7 +47,7 @@ struct PlaylistsView: View {
         }
         .navigationTitle(T("Плейлисти")).phonePageTitle()
         .scrollDismissesKeyboard(.interactively)
-        .searchable(text: $query, prompt: phoneText("Плейлист, пісня або виконавець", "Playlist, song or artist"))
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: phoneText("Плейлист, пісня або виконавець", "Playlist, song or artist"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -146,7 +146,7 @@ struct UserPlaylistView: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationBarTitleDisplayMode(.inline)
         // A long list keeps its search field in sight: with no scroll bar that is how you find your place.
-        .searchable(text: $query, placement: (playlist?.songs.count ?? 0) >= 200 ? .navigationBarDrawer(displayMode: .always) : .automatic,
+        .searchable(text: $query, placement: (playlist?.songs.count ?? 0) >= 200 ? .navigationBarDrawer(displayMode: .always) : .navigationBarDrawer(displayMode: .automatic),
                     prompt: phoneText("Пісня, виконавець або альбом", "Song, artist or album"))
     }
 
@@ -606,7 +606,7 @@ struct DownloadsView: View {
         }
         .navigationTitle(T("Завантажено")).phonePageTitle()
         .scrollDismissesKeyboard(.interactively)
-        .searchable(text: $query, prompt: phoneText("Пісня, виконавець або альбом", "Song, artist or album"))
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: phoneText("Пісня, виконавець або альбом", "Song, artist or album"))
     }
 }
 
