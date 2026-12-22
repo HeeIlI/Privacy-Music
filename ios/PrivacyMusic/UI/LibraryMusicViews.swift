@@ -162,9 +162,16 @@ struct UserPlaylistView: View {
         let songs = indices.map { list.songs[$0] }
         let movable = id != nil && order == .original && query.isEmpty && !offline
         return List {
-            Section {
-                header(list, songs: songs)
-            }.phoneRows().listRowBackground(Color.clear)
+            if UIDevice.current.userInterfaceIdiom == .phone {
+                Section {
+                    phoneHeader(list, songs: songs)
+                        .listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
+                }.listRowBackground(Color.clear)
+            } else {
+                Section {
+                    header(list, songs: songs)
+                }.phoneRows().listRowBackground(Color.clear)
+            }
             Section {
                 if songs.isEmpty {
                     if list.songs.isEmpty {
@@ -243,6 +250,31 @@ struct UserPlaylistView: View {
                 PhonePlayerArt(title: list.name, thumbnail: YTParser.resize(list.songs.first?.thumbnail, 544))
             }
         }
+    }
+
+    private func phoneHeader(_ list: UserPlaylist, songs: [Song]) -> some View {
+        var facts = [T("Пісень: {0}", list.songs.count)]
+        if list.seconds > 0 { facts.append(formatTime(list.seconds)) }
+        if list.created > 0 {
+            facts.append(phoneText("Створено {0}", "Created {0}", Date(timeIntervalSince1970: Double(list.created) / 1000)
+                .formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(Locale(identifier: I18n.current == "zh" ? "zh-Hans" : I18n.current)))))
+        }
+        return CollectionHeader(title: list.name, meta: facts.joined(separator: " · "), metaLines: 2, note: list.description,
+                                canPlay: !songs.isEmpty,
+                                play: { player.playSongs(songs, startAt: 0) },
+                                shuffle: { player.playSongs(songs, startAt: 0, shuffled: true) }) {
+            coverButton(list)
+        }
+    }
+
+    private func coverButton(_ list: UserPlaylist) -> some View {
+        Button {
+            if (list.id.isEmpty || list.songs.first?.thumbnail == nil) &&
+                !FileManager.default.fileExists(atPath: PlaylistArt.file(list.id).path) { editingCover = true }
+            else { showArtwork = true }
+        } label: {
+            PlaylistCover(playlist: list)
+        }.buttonStyle(.plain).accessibilityLabel(T("Обкладинка"))
     }
 
     private func header(_ list: UserPlaylist, songs: [Song]) -> some View {
@@ -543,6 +575,18 @@ struct DownloadsView: View {
     var body: some View {
         let songs = downloads.songs.filter { $0.matchesPlaylistQuery(query) }
         List {
+            if UIDevice.current.userInterfaceIdiom == .phone && !downloads.songs.isEmpty && query.isEmpty {
+                Section {
+                    CollectionHeader(title: T("Завантажено"),
+                                     meta: T("Пісень: {0}", downloads.songs.count) + " · " + sizeText(downloads.bytesUsed),
+                                     canPlay: true,
+                                     play: { player.playSongs(downloads.songs, startAt: 0) },
+                                     shuffle: { player.playSongs(downloads.songs, startAt: 0, shuffled: true) }) {
+                        RemoteImage(url: YTParser.resize(downloads.songs.first?.thumbnail, 544))
+                    }
+                    .listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
+                }.listRowBackground(Color.clear)
+            }
             if downloads.songs.isEmpty && downloads.progress.isEmpty {
                 ContentUnavailableView(T("Немає завантажень"), systemImage: "arrow.down.circle",
                                        description: Text(T("Завантажені пісні грають без інтернету. Завантажити можна з меню пісні або плейлиста.")))

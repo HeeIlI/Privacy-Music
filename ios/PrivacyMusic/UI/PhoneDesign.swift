@@ -15,6 +15,11 @@ enum PD {
     static let heroRadius: CGFloat = 14
     /// The full-screen player's side margin (J11): covers, title, controls and lists share it.
     static let playerMargin: CGFloat = margin + 4
+    /// Cover on an album or playlist page, and its two equal buttons (J7).
+    static let coverHero: CGFloat = 248
+    static let action: CGFloat = 44
+    static let actionMax: CGFloat = 168
+    static let trackRow: CGFloat = 56
     /// Rows you pick from in a sheet.
     static let sheetRow: CGFloat = 64
     /// Inner corner = outer corner − inset (Apple's concentric rule).

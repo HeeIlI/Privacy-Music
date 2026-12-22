@@ -14,6 +14,8 @@ struct RemoteImage: View {
     let url: String?
     var round = false
     var thumbnail = false
+    /// No rounded corners, for a picture that runs to the screen edges.
+    var sharp = false
     @Environment(\.scenePhase) private var phase
     @AppStorage("phone.offline") private var offline = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -30,7 +32,7 @@ struct RemoteImage: View {
             // Only a cover that arrives later fades in; one already in memory is there in the first frame.
             .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: picture?.0)
         .contentShape(Rectangle())
-        .clipShape(round ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: PD.rowArtRadius, style: .continuous)))
+        .clipShape(round ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: sharp ? 0 : PD.rowArtRadius, style: .continuous)))
         .task(id: phase == .background ? nil : imageKey.map { $0 + (offline ? "#disk" : "") }) {
             guard phase != .background else { return }
             guard let url, let key = imageKey, picture?.0 != key else { return }
@@ -50,24 +52,35 @@ struct SongRow: View {
     @Environment(\.dynamicTypeSize) private var type
     let song: Song
     var index: Int?
+    /// The album's own artist: a row by the same artist does not repeat the name.
+    var hideArtist: String? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var music: MusicLibrary
 
     var body: some View {
         HStack(spacing: 12) {
             if let index {
-                Text("\(index + 1)").font(.callout.monospacedDigit()).foregroundStyle(.secondary).frame(width: 26)
+                ZStack {
+                    if player.current?.videoId == song.id {
+                        Image(systemName: "waveform").font(.footnote).foregroundStyle(Color.accentColor)
+                            .symbolEffect(.variableColor.iterative, isActive: player.isPlaying && !reduceMotion)
+                    } else {
+                        Text("\(index + 1)").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                }
+                .frame(width: PD.section)
             } else {
                 RemoteImage(url: YTParser.resize(song.thumbnail, 120), thumbnail: true).frame(width: 48, height: 48)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(song.title).lineLimit(type.isAccessibilitySize ? nil : 2)
                     .foregroundStyle(player.current?.videoId == song.id ? Color.accentColor : Color.primary)
-                Text([song.artistText, SavedLengths.shown(song.id, catalogue: song.duration.map(Double.init)).map { formatTime($0) } ?? ""].filter { !$0.isEmpty }.joined(separator: " • "))
+                Text([song.artistText == hideArtist ? "" : song.artistText, SavedLengths.shown(song.id, catalogue: song.duration.map(Double.init)).map { formatTime($0) } ?? ""].filter { !$0.isEmpty }.joined(separator: " • "))
                     .font(.subheadline).foregroundStyle(.secondary).lineLimit(type.isAccessibilitySize ? nil : 1)
             }
             Spacer(minLength: 0)
-            if music.isLiked(song.id) { Image(systemName: "heart.fill").font(.caption).foregroundStyle(.secondary) }
+            if music.isLiked(song.id) { Image(systemName: "heart.fill").font(.footnote).foregroundStyle(.tertiary) }
         }
         .contentShape(Rectangle())
         .contextMenu { SongMenu(song: song) }
@@ -195,7 +208,7 @@ struct ShelfView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let title = shelf.title { Text(title).font(.title3.bold()).padding(.horizontal) }
+            if let title = shelf.title { Text(title).font(.title3.bold()).padding(.horizontal, side) }
             if shelf.style == .carousel {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 14) {
@@ -207,7 +220,7 @@ struct ShelfView: View {
                             .onAppear { warm(after: item) }
                         }
                     }
-                    .padding(.horizontal)
+                    .padding(.horizontal, side)
                 }
             } else {
                 let songs = shelf.items.compactMap(\.song)
@@ -216,10 +229,13 @@ struct ShelfView: View {
                         ItemLink(item: item, queue: songs) { ItemRow(item: item) }
                     }
                 }
-                .padding(.horizontal)
+                .padding(.horizontal, side)
             }
         }
     }
+
+    /// One left edge on the phone (DA0): the same 20 pt everywhere.
+    private var side: CGFloat { phone ? PD.margin : 16 }
 }
 
 struct LoadError: View {
@@ -737,6 +753,9 @@ struct BrowsePageView: View {
     @Environment(\.dynamicTypeSize) private var dynamicType
     @State private var page: Page?
     @State private var error: String?
+    /// How far the artist hero has scrolled away: 0 at the top, 1 when it is gone.
+    @State private var collapse: CGFloat = 0
+    @State private var pageWidth: CGFloat = 393
     @State private var starting = false
     @State private var collecting = false
     @State private var notice: String?
@@ -745,11 +764,32 @@ struct BrowsePageView: View {
         ScrollView {
             if let page {
                 if UIDevice.current.userInterfaceIdiom == .phone, let header = page.header, header.kind == .artist {
-                    VStack(alignment: .leading, spacing: 26) {
-                        artistHeader(header, songs: page.songs.filter { !$0.isVideo })
+                    VStack(alignment: .leading, spacing: PD.section) {
+                        VStack(alignment: .leading, spacing: PD.gap) {
+                            artistHero(header)
+                            artistActions(header, songs: page.songs.filter { !$0.isVideo })
+                        }
                         ForEach(artistShelves(page.shelves)) { ShelfView(shelf: $0) }
+                        artistAbout(header)
                     }
-                    .padding(.bottom, 16)
+                    .padding(.bottom, PD.section)
+                } else if UIDevice.current.userInterfaceIdiom == .phone, let header = page.header {
+                    VStack(alignment: .leading, spacing: 0) {
+                        collectionHeader(header, songs: page.songs)
+                        VStack(alignment: .leading, spacing: PD.section) {
+                            ForEach(page.shelves) { shelf in
+                                if shelf.style == .list {
+                                    phoneTracks(shelf.items.compactMap(\.song), numbered: header.kind == .album)
+                                } else {
+                                    ShelfView(shelf: shelf)
+                                }
+                            }
+                            if header.kind == .album, let text = header.description, !text.isEmpty {
+                                DescriptionCard(text: text)
+                            }
+                        }
+                    }
+                    .padding(.bottom, PD.section)
                 } else {
                     VStack(alignment: .leading, spacing: 24) {
                         if let h = page.header { header(h, songs: page.songs) }
@@ -774,10 +814,19 @@ struct BrowsePageView: View {
             }
             .animation(PM.standard, value: page == nil)
         }
+        .modifier(ArtistChrome(active: heroPage, collapse: $collapse, height: heroHeight))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
         .navigationTitle(UIDevice.current.userInterfaceIdiom == .phone ? "" : (page?.header?.title ?? ""))
         .navigationBarTitleDisplayMode(.inline)
         .task { if page == nil { await load() } }
         .toolbar {
+            if heroPage, let name = page?.header?.title {
+                ToolbarItem(placement: .principal) {
+                    Text(name).font(.headline).lineLimit(1)
+                        .opacity(min(1, max(0, (collapse - 0.8) * 5)))
+                        .accessibilityHidden(collapse < 0.8)
+                }
+            }
             if let h = page?.header, h.kind == .album || h.kind == .playlist {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
@@ -839,79 +888,109 @@ struct BrowsePageView: View {
         page = shown
     }
 
-    private func artistHeader(_ header: PageHeader, songs: [Song]) -> some View {
-        let artist = TasteArtist(name: header.title, browseID: channel ?? browseId,
-                                 thumbnail: header.thumbnail ?? expectedArtist?.thumbnail)
-        let selected = taste.artists.contains { $0.matches(artist) }
-        let metadata = [header.secondSubtitle, header.subtitle].filter { !$0.isEmpty }
-        return VStack(alignment: .leading, spacing: 16) {
-            ZStack(alignment: .bottomLeading) {
-                RemoteImage(url: YTParser.resize(artist.thumbnail, 900))
-                    .frame(maxWidth: .infinity).frame(height: 320).clipped()
-                    .overlay {
-                        LinearGradient(colors: [.clear, .clear, palette.base.opacity(0.7), palette.base],
-                                       startPoint: .top, endPoint: .bottom)
-                    }
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 6) {
-                    if let localRank {
-                        Label(T("Ваш топ") + "  №\(localRank) · " + T("4 тижні"), systemImage: "chart.bar.fill")
-                            .font(.footnote.bold()).padding(.horizontal, 10).padding(.vertical, 5)
-                            .phoneGlass(radius: PD.heroRadius)
-                    }
-                    Text(header.title).font(.largeTitle.weight(.heavy)).lineLimit(2).minimumScaleFactor(0.6)
+    private var heroPage: Bool { UIDevice.current.userInterfaceIdiom == .phone && page?.header?.kind == .artist }
+    private var heroHeight: CGFloat { min(pageWidth * 1.05, 440) }
+
+    private func artist(_ header: PageHeader) -> TasteArtist {
+        TasteArtist(name: header.title, browseID: channel ?? browseId,
+                    thumbnail: header.thumbnail ?? expectedArtist?.thumbnail)
+    }
+
+    private func artistHero(_ header: PageHeader) -> some View {
+        let height = heroHeight
+        let picture = artist(header).thumbnail
+        return Color.clear
+            .frame(height: height)
+            .overlay {
+                RemoteImage(url: YTParser.resize(picture, width: 1200, height: Int(1200 * height / max(1, pageWidth))), sharp: true)
+            }
+            .clipped()
+            // The clock and the back button stay readable over a light photo (AH8).
+            .overlay(alignment: .top) {
+                LinearGradient(colors: [.black.opacity(0.45), .clear], startPoint: .top, endPoint: .bottom).frame(height: 110)
+            }
+            .overlay(alignment: .bottom) {
+                LinearGradient(colors: [palette.base.opacity(0), palette.base], startPoint: .top, endPoint: .bottom)
+                    .frame(height: height * 0.45)
+            }
+            .accessibilityHidden(true)
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: PD.tight / 2) {
+                    Text(header.title).font(.largeTitle.weight(.bold))
+                        .lineLimit(dynamicType >= .xLarge ? 3 : 2).minimumScaleFactor(0.8)
                         .accessibilityAddTraits(.isHeader)
-                    if !metadata.isEmpty {
-                        Text(metadata.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    if !header.secondSubtitle.isEmpty {
+                        Text(header.secondSubtitle).font(.subheadline).foregroundStyle(palette.secondaryText).lineLimit(1)
                     }
-                }.padding(.horizontal, PD.margin).padding(.bottom, 4)
+                }
+                .padding(.horizontal, PD.margin).padding(.bottom, PD.tight * 2)
+                .opacity(min(1, max(0, (0.9 - collapse) / 0.3)))
             }
+    }
 
-            HStack(spacing: 12) {
-                Button {
-                    if selected { taste.setArtists(taste.artists.filter { !$0.matches(artist) }) }
-                    else { taste.setArtists(taste.artists + [artist]) }
-                } label: {
-                    Label(selected ? T("Ви підписані") : T("Підписатися"), systemImage: selected ? "checkmark" : "plus")
-                        .font(.subheadline.bold()).padding(.horizontal, 16).frame(minHeight: 44)
-                        .phoneGlass(radius: PD.cardRadius, interactive: true)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(selected ? T("Відписатися") : T("Підписатися"))
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                Spacer(minLength: 0)
-                Group {
-                    Button { play(header, songs: songs, shuffled: true) } label: {
-                        Image(systemName: "shuffle").font(.headline).frame(width: 48, height: 48)
-                            .phoneGlass(radius: PD.cardRadius, interactive: true)
-                    }.accessibilityLabel(T("Перемішати"))
-                    Button { play(header, songs: songs, shuffled: false) } label: {
-                        ZStack {
-                            if starting { ProgressView().tint(.white).transition(.phoneFade) }
-                            else { Image(systemName: "play.fill").font(.title2).transition(.phoneFade) }
-                        }
-                        .animation(PM.quick, value: starting)
-                        .foregroundStyle(.white).frame(width: 56, height: 56)
-                        .background(palette.tint, in: Circle())
-                    }.accessibilityLabel(T("Відтворити"))
-                }
-                .buttonStyle(.plain)
-                .disabled(starting || (songs.isEmpty && header.playlistId == nil && header.radioPlaylistId == nil))
-            }.padding(.horizontal, PD.margin)
+    /// One calm row: play, then shuffle and follow as circles, all 44 pt high (AH2).
+    private func artistActions(_ header: PageHeader, songs: [Song]) -> some View {
+        let artist = artist(header)
+        let selected = taste.artists.contains { $0.matches(artist) }
+        let idle = starting || (songs.isEmpty && header.playlistId == nil && header.radioPlaylistId == nil)
+        return HStack(spacing: PD.gap) {
+            Button { play(header, songs: songs, shuffled: false) } label: {
+                Label(T("Відтворити"), systemImage: "play.fill")
+                    .font(.subheadline.weight(.semibold)).lineLimit(1)
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                    .foregroundStyle(palette.onTint)
+                    .padding(.horizontal, PD.margin)
+                    .frame(minWidth: PD.action * 3, minHeight: PD.action)
+                    .background(palette.tint, in: Capsule())
+            }
+            .disabled(idle)
+            Button { play(header, songs: songs, shuffled: true) } label: { circle("shuffle", on: false) }
+                .accessibilityLabel(T("Перемішати"))
+                .disabled(idle)
+            Button {
+                if selected { taste.setArtists(taste.artists.filter { !$0.matches(artist) }) }
+                else { taste.setArtists(taste.artists + [artist]) }
+            } label: { circle(selected ? "checkmark" : "plus", on: selected) }
+            .accessibilityLabel(selected ? T("Відписатися") : T("Підписатися"))
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .sensoryFeedback(.impact(weight: .light), trigger: selected)
+            Spacer(minLength: 0)
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, PD.margin)
+    }
 
-            if let description = header.description, !description.isEmpty {
-                Button { withAnimation(reduceMotion ? nil : PM.standard) { expanded.toggle() } } label: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(T("Про виконавця")).font(.headline)
-                        Text(description).font(.subheadline).foregroundStyle(.secondary)
-                            .lineLimit(expanded ? nil : 3).multilineTextAlignment(.leading)
+    private func circle(_ symbol: String, on: Bool) -> some View {
+        Image(systemName: symbol).font(.body.weight(.semibold))
+            .contentTransition(.symbolEffect(.replace))
+            .foregroundStyle(on ? palette.tint : Color.primary)
+            .frame(width: PD.action, height: PD.action)
+            .background(Color.primary.opacity(0.10), in: Circle())
+            .contentShape(Circle())
+            .animation(PM.quick, value: symbol)
+    }
+
+    /// «About» is the last thing on the page, without a card (AH3).
+    @ViewBuilder private func artistAbout(_ header: PageHeader) -> some View {
+        let text = header.description ?? ""
+        if !text.isEmpty || !header.subtitle.isEmpty || localRank != nil {
+            VStack(alignment: .leading, spacing: PD.tight) {
+                Text(T("Про виконавця")).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                if !text.isEmpty {
+                    Text(text).font(.subheadline).foregroundStyle(palette.secondaryText).lineLimit(expanded ? nil : 3)
+                    Button(expanded ? T("Згорнути") : T("Більше")) {
+                        withAnimation(reduceMotion ? nil : PM.standard) { expanded.toggle() }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(16)
-                    .phoneGlass(radius: PD.cardRadius)
+                    .font(.subheadline.bold()).foregroundStyle(palette.tint).frame(minHeight: PD.hit)
+                    .contentTransition(.opacity)
                 }
-                .buttonStyle(.plain).padding(.horizontal, PD.margin)
-                .accessibilityAddTraits(expanded ? .isSelected : [])
+                if !header.subtitle.isEmpty { Text(header.subtitle).font(.footnote).foregroundStyle(palette.secondaryText) }
+                if let localRank {
+                    Text(T("Ваш топ") + " №\(localRank) · " + T("4 тижні")).font(.footnote).foregroundStyle(palette.secondaryText)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, PD.margin)
         }
     }
 
@@ -990,6 +1069,37 @@ struct BrowsePageView: View {
         .padding(.top)
     }
 
+    private func collectionHeader(_ h: PageHeader, songs: [Song]) -> some View {
+        // A subtitle without «•» is the author; otherwise it is part of the line of facts.
+        let author = h.subtitle.contains(" • ") ? nil : h.subtitle
+        let facts = (author == nil ? [h.subtitle, h.secondSubtitle] : [h.secondSubtitle])
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+        return CollectionHeader(title: h.title, primary: author, meta: facts, metaLines: 2,
+                                note: h.kind == .album ? nil : h.description,
+                                canPlay: !(songs.isEmpty && h.playlistId == nil && h.radioPlaylistId == nil), starting: starting,
+                                play: { play(h, songs: songs, shuffled: false) },
+                                shuffle: { play(h, songs: songs, shuffled: true) }) {
+            RemoteImage(url: YTParser.resize(h.thumbnail, 800))
+        }
+    }
+
+    private func phoneTracks(_ songs: [Song], numbered: Bool) -> some View {
+        let names = Dictionary(grouping: songs, by: \.artistText).mapValues(\.count)
+        let albumArtist = numbered ? names.max { $0.value < $1.value }?.key : nil
+        return LazyVStack(spacing: 0) {
+            ForEach(Array(songs.enumerated()), id: \.offset) { i, s in
+                Button {
+                    player.playSongs(songs, startAt: i)
+                    appendRest(after: songs)
+                } label: {
+                    SongRow(song: s, index: numbered ? i : nil, hideArtist: albumArtist)
+                        .padding(.horizontal, PD.margin).padding(.vertical, PD.tight - 2)
+                        .frame(minHeight: PD.trackRow)
+                }.buttonStyle(.plain)
+            }
+        }
+    }
+
     private func trackList(_ songs: [Song], numbered: Bool) -> some View {
         VStack(spacing: 10) {
             ForEach(Array(songs.enumerated()), id: \.offset) { i, s in
@@ -1054,4 +1164,25 @@ struct BrowsePageView: View {
 
 struct LikedSongsView: View {
     var body: some View { UserPlaylistView(id: nil) }
+}
+
+/// The artist page runs its photo under the status bar; the bar appears as the photo leaves (AH1, AH5).
+private struct ArtistChrome: ViewModifier {
+    var palette = PhonePalette()
+    let active: Bool
+    @Binding var collapse: CGFloat
+    let height: CGFloat
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *), active {
+            content
+                .ignoresSafeArea(edges: .top)
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    min(1, max(0, (geometry.contentOffset.y + geometry.contentInsets.top) / max(1, height - 100)))
+                } action: { _, value in collapse = value }
+                .toolbarBackground(palette.backing, for: .navigationBar)
+                .toolbarBackground(collapse > 0.9 ? Visibility.visible : Visibility.hidden, for: .navigationBar)
+                .toolbarColorScheme(collapse < 0.8 ? ColorScheme.dark : nil, for: .navigationBar)
+        } else { content }
+    }
 }

@@ -34,6 +34,17 @@ enum YTParser {
         return url.contains("=") ? url : url + "=w\(size)-h\(size)-l90-rj"
     }
 
+    /// A wide picture cut by Google's smart crop (`-p`) instead of being letterboxed into a square.
+    static func resize(_ url: String?, width: Int, height: Int) -> String? {
+        guard let url else { return nil }
+        guard url.contains("googleusercontent.com") || url.contains("ggpht.com") else { return url }
+        let suffix = "=w\(width)-h\(height)-p-l90-rj"
+        if let range = url.range(of: #"=w\d+-h\d+.*$"#, options: .regularExpression) {
+            return url.replacingCharacters(in: range, with: suffix)
+        }
+        return url.contains("=") ? url : url + suffix
+    }
+
     static func endpoint(_ o: JSONObj?) -> Endpoint? {
         guard let o else { return nil }
         if let b = o["browseEndpoint"] as? JSONObj, let id = b.s("browseId") {
