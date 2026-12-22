@@ -67,6 +67,8 @@ final class PlaybackTimingTests: XCTestCase {
         XCTAssertEqual(SavedLengths.shown(nil, catalogue: 100, measured: 175), 100)
         XCTAssertEqual(SavedLengths.shown(nil, catalogue: nil, measured: 175), 175)
         XCTAssertEqual(SavedLengths.shown(nil, catalogue: 189), 189)
+        // A doubled container length kept as the catalogue one: the queue shows what the player shows.
+        XCTAssertEqual(SavedLengths.shown(nil, catalogue: 482, measured: 240), 240)
     }
 
     func testClockFreezesAndRecoveryIsBounded() {

@@ -21,6 +21,8 @@ struct PhonePlayer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var solid
     @State private var panel: Panel?
+    @State private var queueEditing = false
+    @State private var queueClearing = false
     @State private var sheet: Sheet?
     @Environment(\.phoneLimited) private var limited
     @Environment(\.dynamicTypeSize) private var textSize
@@ -195,12 +197,14 @@ struct PhonePlayer: View {
             if let track = player.current, let panel {
                 VStack(spacing: PD.tight) {
                     heading(track)
+                    if panel == .queue || panel == .related { queueBar }
                     ZStack {
                         panelContents(panel, track: track)
                             .padding(.horizontal, panel == .queue ? 0 : PD.playerMargin)
-                            .id(panel).transition(.phoneFade)
+                            .id(panel).transition(.opacity)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .animation(PM.quick, value: panel)
                 }
                 .transition(reduceMotion ? .phoneFade : .asymmetric(
                     insertion: .opacity.animation(PM.headingIn),
@@ -289,69 +293,97 @@ struct PhonePlayer: View {
         }
     }
 
-    @ViewBuilder private func panelContents(_ panel: Panel, track: Track) -> some View {
-        switch panel {
-        case .queue, .related:
-            VStack(spacing: PD.tight) {
+    /// «Черга / Схожі» and the queue's menu. It does not fade with the lists under it, so there is only ever one.
+    private var queueBar: some View {
+        HStack(spacing: PD.gap) {
+            if queueEditing {
+                Text(T("Змінити порядок")).font(.headline)
+                Spacer(minLength: 0)
+                Button(T("Готово")) { withAnimation(PM.standard) { queueEditing = false } }
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(palette.onTint)
+                    .padding(.horizontal, PD.gap + 4).frame(height: PD.chipHeight)
+                    .background(palette.tint, in: Capsule())
+            } else {
                 if canSuggest {
-                    Picker("", selection: Binding(get: { self.panel ?? .queue }, set: { show($0) })) {
+                    Picker("", selection: Binding(get: { panel ?? .queue }, set: { show($0) })) {
                         Text(T("Черга")).tag(Panel.queue)
                         Text(T("Схожі")).tag(Panel.related)
                     }.pickerStyle(.segmented)
-                    .padding(.horizontal, self.panel == .queue ? PD.playerMargin : 0)
+                } else {
+                    Spacer(minLength: 0)
                 }
-                if panel == .related { PhonePlayerRelated(track: track).id(track.id) }
-                else { PhonePlayerQueue() }
+                PhoneQueueMenu(editing: $queueEditing, clearing: $queueClearing)
+                    .phoneReveal(panel == .queue)
             }
+        }
+        .frame(minHeight: PD.hit)
+        .padding(.horizontal, PD.playerMargin)
+    }
+
+    @ViewBuilder private func panelContents(_ panel: Panel, track: Track) -> some View {
+        switch panel {
+        case .queue: PhonePlayerQueue(editing: $queueEditing, clearing: $queueClearing)
+        case .related: PhonePlayerRelated(track: track).id(track.id)
         case .lyrics: PhonePlayerLyrics(clock: player.clock, tenths: $lyricOffset, track: track).id(track.id)
         case .about: PhonePlayerInfo(track: track, open: { sheet = .credit($0) }).id(track.id)
         }
     }
 
+    /// Shuffle, previous, play, next, repeat on five equal columns; the bottom row's three circles stand under
+    /// the first, third and fifth of them (variant A, chosen by the owner).
+    private func column<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        content().frame(maxWidth: .infinity)
+    }
+
     private var transport: some View {
         HStack(spacing: 0) {
-            shuffle
-            Spacer(minLength: 0)
-            Button { player.previous() } label: { icon("backward.fill", size: 30).opticalWidth(glyph("backward.fill", 30)) }
-                .accessibilityLabel(T("Попередня"))
-            Spacer(minLength: 0)
-            PlayPauseButton(size: 26)
-                .foregroundStyle(palette.base).tint(palette.base)
-                .frame(width: 60, height: 60)
-                .background(Color.primary, in: Circle())
-            Spacer(minLength: 0)
-            Button { player.next() } label: { icon("forward.fill", size: 30).opticalWidth(glyph("forward.fill", 30)) }
-                .disabled(!player.canAdvance).accessibilityLabel(T("Наступна"))
-            Spacer(minLength: 0)
-            repeatButton
+            column { shuffle }
+            column {
+                Button { player.previous() } label: { skip("backward.fill") }
+                    .accessibilityLabel(T("Попередня"))
+            }
+            column {
+                PlayPauseButton(size: 34)
+                    .foregroundStyle(palette.base).tint(palette.base)
+                    .frame(width: 76, height: 76)
+                    .background(Color.primary, in: Circle())
+            }
+            column {
+                Button { player.next() } label: { skip("forward.fill") }
+                    .disabled(!player.canAdvance).accessibilityLabel(T("Наступна"))
+            }
+            column { repeatButton }
         }
+    }
+
+    private func skip(_ symbol: String) -> some View {
+        Image(systemName: symbol).font(.system(size: 34, weight: .medium))
+            .frame(width: 64, height: 64).contentShape(Rectangle())
     }
 
     private static var hasExternalOutput: Bool {
         AVAudioSession.sharedInstance().currentRoute.outputs
-            .contains { $0.portType != .builtInSpeaker && $0.portType != .builtInReceiver }
+            .contains { [.airPlay, .carAudio, .HDMI].contains($0.portType) }
     }
 
     /// Bottom row as in Apple Music: lyrics, sound output and queue (suggestions live inside the queue).
-    @ViewBuilder private var tabs: some View {
-        let row = HStack(spacing: 0) {
-            bottomButton(.lyrics, T("Текст"), "quote.bubble")
-            Spacer(minLength: 0)
-            // Our glyph under the system picker, which opens the output list. The computer link is in "•••".
-            bottomIcon("airplay.audio", active: externalOutput)
-                .accessibilityHidden(true)
-                .overlay {
-                    PhoneAudioRoutePicker(tint: .clear, activeTint: .clear)
-                        .frame(width: PD.hit, height: PD.hit)
-                        .accessibilityLabel("AirPlay")
-                }
-            Spacer(minLength: 0)
-            bottomButton(.queue, T("Черга"), "list.bullet")
-        }
-        Group {
-            if #available(iOS 26.0, *), palette.glass, !solid {
-                GlassEffectContainer(spacing: 16) { row }
-            } else { row }
+    private var tabs: some View {
+        HStack(spacing: 0) {
+            column { bottomButton(.lyrics, T("Текст"), "quote.bubble") }
+            column { Color.clear.frame(height: 1) }
+            column {
+                // Our glyph under the system picker, which opens the output list. The computer link is in "•••".
+                // Headphones do not tint it: only a speaker, a car or a screen does.
+                bottomIcon("airplay.audio", tint: externalOutput ? palette.tint : Color.primary)
+                    .accessibilityHidden(true)
+                    .overlay {
+                        PhoneAudioRoutePicker(tint: .clear, activeTint: .clear)
+                            .frame(width: 48, height: 48)
+                            .accessibilityLabel("AirPlay")
+                    }
+            }
+            column { Color.clear.frame(height: 1) }
+            column { bottomButton(.queue, T("Черга"), "list.bullet") }
         }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)
             .receive(on: DispatchQueue.main)) { _ in externalOutput = Self.hasExternalOutput }
@@ -359,24 +391,26 @@ struct PhonePlayer: View {
 
     private func bottomButton(_ target: Panel, _ label: String, _ symbol: String) -> some View {
         let active = panel == target || (target == .queue && panel == .related)
-        return Button { show(active ? nil : target) } label: { bottomIcon(symbol, active: active) }
-            .accessibilityLabel(label)
-            .accessibilityAddTraits(active ? .isSelected : [])
-    }
-
-    private func bottomIcon(_ symbol: String, active: Bool) -> some View {
-        Image(systemName: symbol).font(.system(size: 19, weight: .semibold))
-            .frame(width: PD.hit, height: PD.hit)
-            .background { if active { activeCircle } }
-            .opticalWidth(PlayerGlyphs.width(symbol, size: 19, weight: .semibold))
-    }
-
-    @ViewBuilder private var activeCircle: some View {
-        if #available(iOS 26.0, *), palette.glass, !solid {
-            Color.clear.glassEffect(.regular.tint(palette.tint.opacity(0.35)).interactive(), in: Circle())
-        } else {
-            Circle().fill(Color.primary.opacity(0.14))
+        return Button { show(active ? nil : target) } label: {
+            bottomIcon(symbol, tint: active ? palette.base : Color.primary, active: active)
         }
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    /// Three equal solid circles; the open panel's one is filled with the text colour.
+    private func bottomIcon(_ symbol: String, tint: Color, active: Bool = false) -> some View {
+        Image(systemName: symbol).font(.system(size: 22, weight: .semibold)).foregroundStyle(tint)
+            .frame(width: 48, height: 48)
+            .background {
+                if active {
+                    Circle().fill(Color.primary)
+                } else {
+                    ZStack { Circle().fill(palette.base); Circle().fill(palette.card) }
+                }
+            }
+            .contentShape(Circle())
+            .animation(PM.quick, value: active)
     }
 
     private var more: some View {
@@ -388,29 +422,27 @@ struct PhonePlayer: View {
     private var repeatButton: some View {
         let symbol = player.repeatMode == .one ? "repeat.1" : "repeat"
         return Button { player.cycleRepeat() } label: {
-            icon(symbol)
+            icon(symbol, size: 24)
                 .contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(player.repeatMode == .off ? Color.primary : palette.tint)
                 .background { mark(player.repeatMode != .off) }
                 .animation(PM.quick, value: player.repeatMode)
-                .opticalWidth(glyph(symbol, 20))
         }
         .accessibilityLabel(player.repeatMode == .one ? T("Повторювати цей трек") : player.repeatMode == .all ? T("Повторювати чергу / плейлист") : T("Повтор вимкнено"))
     }
 
     private var shuffle: some View {
         Button { player.toggleShuffle() } label: {
-            icon("shuffle").foregroundStyle(player.shuffled ? palette.tint : Color.primary)
+            icon("shuffle", size: 24).foregroundStyle(player.shuffled ? palette.tint : Color.primary)
                 .background { mark(player.shuffled) }
                 .animation(PM.quick, value: player.shuffled)
-                .opticalWidth(glyph("shuffle", 20))
         }.disabled(player.queue.count < 2)
         .accessibilityLabel(player.shuffled ? T("Перемішування увімкнено") : T("Перемішування вимкнено"))
     }
 
     /// The small round mark of a switched-on mode; it does not move the glyph.
     private func mark(_ on: Bool) -> some View {
-        Circle().fill(Color.primary.opacity(on ? 0.15 : 0)).frame(width: 32, height: 32)
+        Circle().fill(Color.primary.opacity(on ? 0.15 : 0)).frame(width: 40, height: 40)
     }
 
     private func glyph(_ symbol: String, _ size: CGFloat) -> CGFloat {
@@ -423,6 +455,7 @@ struct PhonePlayer: View {
     }
 
     private func show(_ next: Panel?) {
+        if next != .queue { queueEditing = false }
         if reduceMotion { withAnimation(.easeOut(duration: 0.2)) { panel = next }; return }
         let toSmall = next != nil
         // Between two panels nothing flies.

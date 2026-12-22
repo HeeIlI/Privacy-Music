@@ -51,6 +51,8 @@ enum SavedLengths {
     static func shown(_ id: String?, catalogue: Double?, measured: Double? = nil) -> Double? {
         guard let saved = measured ?? id.flatMap(get) else { return catalogue }
         guard let catalogue, catalogue > 0 else { return saved }
+        // A number about twice the measured one is the file's container, not the song (F10).
+        if catalogue >= saved * 1.8 && catalogue <= saved * 2.6 { return saved }
         return abs(saved - catalogue) <= catalogue * 0.25 ? saved : catalogue
     }
 }

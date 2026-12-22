@@ -2518,5 +2518,53 @@
     "pt": "Este não é um código do Privacy Music",
     "tr": "Bu bir Privacy Music kodu değil",
     "zh": "这不是 Privacy Music 的二维码"
+  },
+  "Прибрати": {
+    "de": "Entfernen",
+    "en": "Remove",
+    "es": "Quitar",
+    "fr": "Retirer",
+    "it": "Rimuovi",
+    "ja": "削除",
+    "pl": "Usuń",
+    "pt": "Remover",
+    "tr": "Kaldır",
+    "zh": "移除"
+  },
+  "Прибрано": {
+    "de": "Entfernt",
+    "en": "Removed",
+    "es": "Quitada",
+    "fr": "Retiré",
+    "it": "Rimosso",
+    "ja": "削除しました",
+    "pl": "Usunięto",
+    "pt": "Removida",
+    "tr": "Kaldırıldı",
+    "zh": "已移除"
+  },
+  "Повернути": {
+    "de": "Rückgängig",
+    "en": "Undo",
+    "es": "Deshacer",
+    "fr": "Annuler",
+    "it": "Annulla",
+    "ja": "元に戻す",
+    "pl": "Cofnij",
+    "pt": "Desfazer",
+    "tr": "Geri al",
+    "zh": "撤销"
+  },
+  "Далі · {0}": {
+    "de": "Als Nächstes · {0}",
+    "en": "Up next · {0}",
+    "es": "A continuación · {0}",
+    "fr": "À suivre · {0}",
+    "it": "In coda · {0}",
+    "ja": "次の曲 · {0}",
+    "pl": "Dalej · {0}",
+    "pt": "A seguir · {0}",
+    "tr": "Sırada · {0}",
+    "zh": "待播放 · {0}"
   }
 }

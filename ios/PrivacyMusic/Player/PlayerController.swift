@@ -1718,6 +1718,19 @@ final class PlayerController: ObservableObject {
         publishState()
     }
 
+    /// Puts back a song that was just swiped out of the queue.
+    func restore(_ track: Track, at position: Int) {
+        guard !queue.isEmpty else { return }
+        resetShuffle()
+        let place = min(max(0, position), queue.count)
+        queue.insert(track, at: place)
+        if place <= index { index += 1 }
+        if let from = autoplayFrom, place < from { autoplayFrom = from + 1 }
+        prepareNext()
+        saveState()
+        publishState()
+    }
+
     func move(from offsets: IndexSet, to destination: Int) {
         resetShuffle()
         autoplayFrom = nil

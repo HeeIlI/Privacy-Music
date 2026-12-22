@@ -38,7 +38,7 @@ struct PhonePlayerTimeline: View {
     var body: some View {
         let duration = max(0, player.duration)
         let position = ScrubModel.clamp(drag?.value ?? clock.position, duration)
-        VStack(spacing: PD.tight) {
+        VStack(spacing: 6) { // optical: the times belong to the bar
             GeometryReader { proxy in
                 let width = max(1, proxy.size.width)
                 let x = width * CGFloat(position / max(duration, 0.001))
@@ -49,22 +49,22 @@ struct PhonePlayerTimeline: View {
                         .frame(width: width * CGFloat(min(1, clock.buffered / max(duration, 0.001))))
                     Rectangle().fill(.primary).frame(width: x)
                 }
-                .frame(width: width, height: held && !reduceMotion ? 12 : 4)
+                .frame(width: width, height: held && !reduceMotion ? 14 : 6)
                 .clipShape(Capsule())
                 .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.8), value: held)
                 .frame(width: width, height: PD.hit)
                 .contentShape(Rectangle())
                 .gesture(gesture(width: width, duration: duration))
             }
-            // A 44-point touch area around a 4-point bar.
+            // A 44-point touch area around a 6-point bar.
             .frame(height: PD.hit)
-            .padding(.vertical, -(PD.hit - 4) / 2)
+            .padding(.vertical, -(PD.hit - 6) / 2)
             .zIndex(1)
             HStack {
                 Text(formatTime(position))
                 Spacer()
                 Text("−" + formatTime(duration - position))
-            }.font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.72)
+            }.font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.72)
         }
         .onChange(of: touching) { _, down in if !down { drag = nil } }
         .task(id: player.isBuffering) {

@@ -403,11 +403,13 @@ struct PhonePlayerLyrics: View {
     private var controls: some View {
         Menu {
             if lyrics?.estimated == true {
-                Toggle(phoneText("Приблизне підсвічування", "Estimated highlighting"), isOn: $estimate)
+                Toggle(isOn: $estimate) {
+                    Label(phoneText("Приблизне підсвічування", "Estimated highlighting"), systemImage: "wand.and.stars")
+                }
             }
             Picker(T("Точність підсвічування тексту"), selection: Binding(get: { fills }, set: { progressive = $0 })) {
-                Text(T("Рядками")).tag(false)
-                Text(T("Поступово")).tag(true)
+                Label(T("Рядками"), systemImage: "text.alignleft").tag(false)
+                Label(T("Поступово"), systemImage: "text.word.spacing").tag(true)
             }.disabled(!timed)
             if timed {
                 Button { withAnimation(PM.standard) { showOffset = true } } label: {
@@ -418,7 +420,9 @@ struct PhonePlayerLyrics: View {
                 Label(phoneText("Імпортувати LRC", "Import LRC"), systemImage: "square.and.arrow.down")
             }
             if imported {
-                Button(phoneText("Видалити LRC", "Remove LRC"), role: .destructive) { confirmRemove = true }
+                Button(role: .destructive) { confirmRemove = true } label: {
+                    Label(phoneText("Видалити LRC", "Remove LRC"), systemImage: "trash")
+                }
             }
         } label: {
             Image(systemName: "textformat.size").font(.headline).frame(width: 44, height: 44)

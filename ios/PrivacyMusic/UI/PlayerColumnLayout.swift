@@ -26,11 +26,12 @@ enum PlayerColumn {
         let cover = min(width, room)
         var spare = room - cover
         var used = gaps
-        // 1:1:1:2 into the four inner gaps, none beyond twice its base.
-        let weights: [CGFloat] = [1, 1, 1, 2]
+        // 1:1:1 into the three upper inner gaps, none beyond twice its base; the bottom row stays 24 pt
+        // under the transport.
+        let weights: [CGFloat] = [1, 1, 1, 0]
         let share = spare
         for (offset, weight) in weights.enumerated() {
-            let extra = min(gaps[offset + 1], share * weight / 5)
+            let extra = min(gaps[offset + 1], share * weight / 3)
             used[offset + 1] += extra
             spare -= extra
         }
@@ -68,7 +69,7 @@ struct PlayerColumnLayout: Layout {
         }
         place(0, frames.header)
         let mediaTop = panel ? PlayerColumn.top : frames.media
-        let mediaHeight = panel ? max(0, frames.timeline - PD.tight - mediaTop) : frames.cover
+        let mediaHeight = panel ? max(0, frames.timeline - PD.section + 4 - mediaTop) : frames.cover
         subviews[1].place(at: CGPoint(x: bounds.midX, y: bounds.minY + mediaTop), anchor: .top,
                           proposal: ProposedViewSize(width: bounds.width, height: mediaHeight))
         place(2, frames.title)

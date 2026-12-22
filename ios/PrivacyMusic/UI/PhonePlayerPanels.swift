@@ -2,13 +2,21 @@ import SwiftUI
 
 struct PhonePlayerQueue: View {
     @EnvironmentObject private var player: PlayerController
-    @EnvironmentObject private var music: MusicLibrary
-    @State private var editing = EditMode.inactive
-    @State private var clearing = false
+    /// The order is being changed: rows get handles and stop playing on a tap (F25).
+    @Binding var editing: Bool
+    @Binding var clearing: Bool
     @State private var currentVisible = true
     /// Follows `currentVisible` a moment later, so "To current" does not blink while scrolling.
     @State private var showJump = false
     @State private var jumpToCurrent = 0
+    private struct Removed: Equatable {
+        let track: Track
+        let index: Int
+        let id = UUID()
+    }
+    /// The song just swiped away, so it can be put back.
+    @State private var removed: Removed?
+    var palette = PhonePalette()
 
     private struct Row: Identifiable {
         let id: String
@@ -28,24 +36,30 @@ struct PhonePlayerQueue: View {
         return T("Автоплей")
     }
 
-    /// The row and, above the first song the app added by itself, the "Autoplay" line.
+    /// The row, above it the "Up next" line, and above the first song the app added by itself the "Autoplay" line.
     private func queueRow(index: Int, track: Track) -> some View {
         VStack(alignment: .leading, spacing: 8) {
+            if index == player.index + 1 {
+                Text(T("Далі · {0}", player.queue.count - index)).font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+            }
             if index == player.autoplayFrom {
                 Text(autoplayTitle).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                     .accessibilityAddTraits(.isHeader)
                     .transition(.phoneFade)
             }
             Button { player.jump(to: index) } label: {
-                TrackRow(track: track, isCurrent: index == player.index).contentShape(Rectangle())
+                TrackRow(track: track, isCurrent: index == player.index, showsDuration: !editing)
+                    .contentShape(Rectangle())
             }
-            .opacity(index < player.index ? 0.5 : 1)
+            .allowsHitTesting(!editing)
+            .opacity(index < player.index || (editing && index == player.index) ? 0.5 : 1)
             .contextMenu {
-                if index != player.index {
+                if index != player.index && !editing {
                     Button { player.move(from: IndexSet(integer: index), to: player.index + 1) } label: {
                         Label(T("Відтворити наступною в черзі"), systemImage: "text.insert")
                     }
-                    Button(role: .destructive) { player.remove(at: IndexSet(integer: index)) } label: {
+                    Button(role: .destructive) { remove(index) } label: {
                         Label(T("Видалити з черги"), systemImage: "minus.circle")
                     }
                 }
@@ -53,25 +67,131 @@ struct PhonePlayerQueue: View {
         }
     }
 
-    private var header: some View {
-        HStack(spacing: PD.gap) {
-            Text(T("Далі")).font(.headline)
-            let upcoming = max(0, player.queue.count - player.index - 1)
-            Text("\(upcoming)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
-                .contentTransition(.numericText())
-                .animation(PM.quick, value: upcoming)
-                .phoneReveal(upcoming > 0)
-            Spacer(minLength: 0)
-            Button(T("До поточної")) { jumpToCurrent += 1 }.font(.subheadline.bold()).frame(minHeight: PD.hit)
-                .phoneReveal(showJump && !editing.isEditing)
-            ZStack(alignment: .trailing) {
-                Button(T("Готово")) { editing = .inactive }.font(.subheadline.bold()).frame(minHeight: PD.hit)
-                    .phoneReveal(editing.isEditing)
-                menu.phoneReveal(!editing.isEditing)
+    private func remove(_ index: Int) {
+        guard player.queue.indices.contains(index), index != player.index else { return }
+        let gone = Removed(track: player.queue[index], index: index)
+        withAnimation(PM.standard) {
+            player.remove(at: IndexSet(integer: index))
+            removed = gone
+        }
+        UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+    }
+
+    private var list: some View {
+        ScrollViewReader { proxy in
+            let rows = self.rows
+            let current = rows.indices.contains(player.index) ? rows[player.index].id : ""
+            queueList(rows: rows, current: current, proxy: proxy)
+        }
+    }
+
+    private func queueList(rows: [Row], current: String, proxy: ScrollViewProxy) -> some View {
+        List {
+            ForEach(rows) { row in
+                queueRow(index: row.index, track: row.track)
+                    .onAppear { if row.index == player.index { currentVisible = true } }
+                    .onDisappear { if row.index == player.index { currentVisible = false } }
+                    // As in Telegram: swipe the row away. The playing song stays.
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        if row.index != player.index && !editing {
+                            Button(role: .destructive) { remove(row.index) } label: {
+                                Label(T("Прибрати"), systemImage: "minus.circle.fill")
+                            }
+                        }
+                    }
+                    .moveDisabled(row.index <= player.index)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 6, leading: PD.playerMargin, bottom: 6, trailing: PD.playerMargin)) // optical: row rhythm
+            }
+            .onMove { player.move(from: $0, to: $1) }
+        }
+        .listStyle(.plain).scrollContentBackground(.hidden)
+        .environment(\.editMode, .constant(editing ? .active : .inactive))
+        .animation(PM.standard, value: editing)
+        .animation(PM.standard, value: player.queue.count)
+        .animation(PM.standard, value: player.autoplayFrom)
+        .contentMargins(.vertical, PD.gap, for: .scrollContent)
+        // Rows dissolve under the switch above and before the timeline below instead of being cut.
+        .mask { PhoneFadedEdges() }
+        .onAppear { proxy.scrollTo(current, anchor: .center) }
+        .onChange(of: jumpToCurrent) { _, _ in
+            proxy.scrollTo(current, anchor: .center)
+            currentVisible = true
+        }
+        .onChange(of: player.index) { _, index in
+            currentVisible = true
+            let ids = PhoneQueueIDs.stable(player.queue.map(\.id))
+            if !editing, ids.indices.contains(index) { proxy.scrollTo(ids[index], anchor: .center) }
+        }
+    }
+
+    var body: some View {
+        list
+        .overlay(alignment: .bottom) {
+            VStack(spacing: PD.tight) {
+                Button(T("До поточної")) { jumpToCurrent += 1 }
+                    .font(.subheadline.bold()).frame(minHeight: PD.chipHeight).padding(.horizontal, PD.gap)
+                    .background { PhoneBacking().clipShape(Capsule()) }
+                    .phoneReveal(showJump && !editing && removed == nil)
+                if let removed {
+                    HStack(spacing: PD.gap) {
+                        Text(T("Прибрано")).font(.subheadline)
+                        Button(T("Повернути")) {
+                            withAnimation(PM.standard) {
+                                player.restore(removed.track, at: removed.index)
+                                self.removed = nil
+                            }
+                        }
+                        .font(.subheadline.bold()).foregroundStyle(palette.tint).frame(minHeight: PD.hit)
+                    }
+                    .padding(.horizontal, PD.margin)
+                    .background { PhoneBacking().clipShape(Capsule()) }
+                    .transition(.phoneFade)
+                }
+            }
+            .padding(.bottom, PD.tight)
+        }
+        .animation(PM.standard, value: removed)
+        .task(id: removed?.id) {
+            guard removed != nil else { return }
+            try? await Task.sleep(for: .seconds(4))
+            if !Task.isCancelled { removed = nil }
+        }
+        .task(id: currentVisible) {
+            if currentVisible { showJump = false; return }
+            try? await Task.sleep(for: .milliseconds(150))
+            if !Task.isCancelled { showJump = true }
+        }
+        .onDisappear { editing = false }
+        .confirmationDialog(T("Очистити наступні"), isPresented: $clearing, titleVisibility: .visible) {
+            Button(T("Очистити наступні"), role: .destructive) {
+                let next = player.index + 1
+                if next < player.queue.count { player.remove(at: IndexSet(integersIn: next..<player.queue.count)) }
             }
         }
-        .padding(.horizontal, PD.playerMargin)
     }
+}
+
+/// A mask: clear at the very top and bottom, solid between.
+struct PhoneFadedEdges: View {
+    var top: CGFloat = 16
+    var bottom: CGFloat = 32
+    var body: some View {
+        VStack(spacing: 0) {
+            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: top)
+            Color.black
+            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: bottom)
+        }
+    }
+}
+
+/// The queue's "•••": it stands in the row of the «Черга / Схожі» switch.
+struct PhoneQueueMenu: View {
+    @EnvironmentObject private var player: PlayerController
+    @EnvironmentObject private var music: MusicLibrary
+    @Binding var editing: Bool
+    @Binding var clearing: Bool
 
     private var endTitle: String {
         switch player.queueEnd {
@@ -81,7 +201,7 @@ struct PhonePlayerQueue: View {
         }
     }
 
-    private var menu: some View {
+    var body: some View {
         Menu {
             if !player.queue.isEmpty && player.queue.allSatisfy(\.isRemote) {
                 Button {
@@ -99,83 +219,16 @@ struct PhonePlayerQueue: View {
             } label: {
                 Label { Text(T("Кінець черги")); Text(endTitle) } icon: { Image(systemName: "infinity") }
             }
-            Button { editing = .active } label: { Label(T("Змінити порядок"), systemImage: "arrow.up.arrow.down") }
+            Button { withAnimation(PM.standard) { editing = true } } label: {
+                Label(T("Змінити порядок"), systemImage: "arrow.up.arrow.down")
+            }
             Button(role: .destructive) { clearing = true } label: {
                 Label(T("Очистити наступні"), systemImage: "trash")
             }.disabled(player.index + 1 >= player.queue.count)
         } label: {
             Image(systemName: "ellipsis").font(.headline)
-                .opticalWidth(PlayerGlyphs.width("ellipsis", style: .headline))
+                .frame(width: PD.hit, height: PD.hit).contentShape(Rectangle())
         }.accessibilityLabel(T("Більше"))
-    }
-
-    private var list: some View {
-        ScrollViewReader { proxy in
-            let rows = self.rows
-            let current = rows.indices.contains(player.index) ? rows[player.index].id : ""
-            underHeader(queueList(rows: rows, current: current, proxy: proxy))
-        }
-    }
-
-    private func queueList(rows: [Row], current: String, proxy: ScrollViewProxy) -> some View {
-        List {
-            ForEach(rows) { row in
-                queueRow(index: row.index, track: row.track)
-                    .onAppear { if row.index == player.index { currentVisible = true } }
-                    .onDisappear { if row.index == player.index { currentVisible = false } }
-                    .deleteDisabled(row.index == player.index)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 6, leading: PD.playerMargin, bottom: 6, trailing: PD.playerMargin)) // optical: row rhythm
-            }
-            .onDelete { player.remove(at: $0) }
-            .onMove { player.move(from: $0, to: $1) }
-        }
-        .listStyle(.plain).scrollContentBackground(.hidden)
-        .animation(PM.standard, value: player.queue.count)
-        .animation(PM.standard, value: player.autoplayFrom)
-        .onAppear { proxy.scrollTo(current, anchor: .center) }
-        .onChange(of: jumpToCurrent) { _, _ in
-            proxy.scrollTo(current, anchor: .center)
-            currentVisible = true
-        }
-        .onChange(of: player.index) { _, index in
-            currentVisible = true
-            let ids = PhoneQueueIDs.stable(player.queue.map(\.id))
-            if !editing.isEditing, ids.indices.contains(index) { proxy.scrollTo(ids[index], anchor: .center) }
-        }
-    }
-
-    /// The header stays on top and the rows dissolve under it instead of being cut by a hard line.
-    @ViewBuilder private func underHeader(_ content: some View) -> some View {
-        if #available(iOS 26.0, *) {
-            content.safeAreaBar(edge: .top) { header }.scrollEdgeEffectStyle(.soft, for: .top)
-        } else {
-            VStack(spacing: 0) {
-                header
-                content.mask {
-                    VStack(spacing: 0) {
-                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: PD.section / 2)
-                        Color.black
-                    }
-                }
-            }
-        }
-    }
-
-    var body: some View {
-        list
-        .task(id: currentVisible) {
-            if currentVisible { showJump = false; return }
-            try? await Task.sleep(for: .milliseconds(150))
-            if !Task.isCancelled { showJump = true }
-        }
-        .environment(\.editMode, $editing)
-        .confirmationDialog(T("Очистити наступні"), isPresented: $clearing, titleVisibility: .visible) {
-            Button(T("Очистити наступні"), role: .destructive) {
-                let next = player.index + 1
-                if next < player.queue.count { player.remove(at: IndexSet(integersIn: next..<player.queue.count)) }
-            }
-        }
     }
 }
 
@@ -242,9 +295,9 @@ struct PhonePlayerRelated: View {
                                 Task { await load(token: continuation) }
                             }.frame(minHeight: 44).transition(.phoneFade)
                         } else if let token = continuation {
-                            PhoneLoading(rows: 2).task(id: token) { await load(token: token) }.transition(.phoneFade)
+                            PhoneLoading(rows: choices.isEmpty ? 6 : 2).task(id: token) { await load(token: token) }.transition(.phoneFade)
                         } else if loading {
-                            PhoneLoading(rows: 2).transition(.phoneFade)
+                            PhoneLoading(rows: choices.isEmpty ? 6 : 2).transition(.phoneFade)
                         } else if choices.isEmpty {
                             Text(T("Схожих пісень не знайдено.")).foregroundStyle(.secondary).transition(.phoneFade)
                         }
@@ -253,6 +306,7 @@ struct PhonePlayerRelated: View {
                     .animation(PM.standard, value: loading)
                 }
                 .onChange(of: refresh) { _, _ in proxy.scrollTo("top", anchor: .top) }
+                .mask { PhoneFadedEdges(top: 8) }
             }
         }
         .task(id: refresh) { await load(token: continuation, replacing: true) }
