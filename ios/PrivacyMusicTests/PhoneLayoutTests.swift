@@ -8,7 +8,7 @@ final class PhoneLayoutTests: XCTestCase {
         let library = LibraryStore()
         let player = try XCTUnwrap(PlayerController.shared)
         let defaults = UserDefaults.standard
-        let keys = ["phone.theme", "phone.dense", "phone.tasteComplete"]
+        let keys = ["phone.theme", "phone.dense", "phone.tasteComplete", RussianFilter.enabledKey]
         let original = keys.map { defaults.object(forKey: $0) }
         defer { for (key, value) in zip(keys, original) { defaults.set(value, forKey: key) } }
         defaults.set(true, forKey: "phone.tasteComplete")
@@ -36,6 +36,8 @@ final class PhoneLayoutTests: XCTestCase {
             ("Library", AnyView(NavigationStack { LibraryView().phoneSurface() }), 393, 852),
             ("Dense", AnyView(NavigationStack { LibraryView().phoneSurface() }), 375, 740),
             ("Stats", AnyView(NavigationStack { StatsView() }), 393, 852),
+            ("Content", AnyView(NavigationStack { ContentFilterView() }), 393, 852),
+            ("XLContent", AnyView(NavigationStack { ContentFilterView() }.dynamicTypeSize(.xLarge)), 393, 852),
             ("Taste", AnyView(PhoneTastePicker()), 393, 852),
             ("Appearance", AnyView(NavigationStack { PhoneSettings() }), 393, 852),
             ("Backup", AnyView(NavigationStack { PhoneBackupView() }), 393, 852),
@@ -112,6 +114,7 @@ final class PhoneLayoutTests: XCTestCase {
                 player.play([others[0].track, song.track, others[1].track], startAt: 1)
                 player.pause()
             }
+            RussianFilter.shared.enabled = label.hasSuffix("Content")
             defaults.set(dark ? 2 : 1, forKey: "phone.theme")
             defaults.set(label == "Dense" || label == "Compact", forKey: "phone.dense")
             let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)

@@ -56,6 +56,7 @@ struct SettingsView: View {
                     } label: { SettingsLabel(T("Офлайн-музика"), "arrow.down.circle.fill", .green) }
                 }
             }.phoneRows()
+            Section(T("Вміст")) { ContentFilterRow() }.phoneRows()
             Section {
                 NavigationLink { DevicesView(backups: true).phoneSurface().phoneBack() } label: {
                     SettingsLabel(T("Синхронізація"), "arrow.triangle.2.circlepath", .teal)
@@ -120,6 +121,7 @@ struct SettingsView: View {
                 Button { showEq = true } label: { Label(T("Еквалайзер"), systemImage: "slider.vertical.3") }
                 Toggle(isOn: $music.statsOn) { Label(T("Збирати статистику"), systemImage: "chart.bar") }
             }.phoneRows()
+            Section(T("Вміст")) { ContentFilterRow() }.phoneRows()
             Section(T("Резервні копії")) {
                 NavigationLink {
                     BackupImportView()

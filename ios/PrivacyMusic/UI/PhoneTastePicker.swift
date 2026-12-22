@@ -36,9 +36,10 @@ struct PhoneTastePicker: View {
 
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var displayed: [TasteArtist] {
-        if term.isEmpty { return offered }
-        let local = offered.filter { $0.name.localizedCaseInsensitiveContains(term) }
-        return TasteArtist.unique(local + results)
+        let all = term.isEmpty ? offered
+            : TasteArtist.unique(offered.filter { $0.name.localizedCaseInsensitiveContains(term) } + results)
+        // The content filter hides suggestions; what is already chosen stays visible so it can be unchosen.
+        return all.filter { artist in choices.contains { $0.matches(artist) } || !RussianFilter.shared.blocks(artist) }
     }
 
     var body: some View {

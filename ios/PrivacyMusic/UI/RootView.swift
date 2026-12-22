@@ -22,6 +22,10 @@ struct RootView: View {
 
     var body: some View {
         navigation
+        .onReceive(RussianFilter.shared.$revision.dropFirst()) { _ in
+            player.applyContentFilter()
+            HomeFeed.shared.refilter()
+        }
         .environment(\.dynamicTypeSize, type)
         .modifier(PhonePower())
         // No scroll bars anywhere; covers and sheets have their own trees and set it again.

@@ -328,6 +328,10 @@ struct PhonePlayerInfo: View {
                         stat("calendar", T("опубліковано"), date)
                     }
                 }
+                if let reason = RussianFilter.shared.reason(track) {
+                    Label(T("Приховано фільтром") + ": " + reason.label, systemImage: "nosign")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     field(T("Виконавець"), artist,
                           link: PlayerCredit(.artist, track: track, credits: credits, fallbackArtist: details?.artist))

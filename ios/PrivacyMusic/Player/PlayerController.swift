@@ -1258,8 +1258,10 @@ final class PlayerController: ObservableObject {
         radioRequest = UUID()
         restrictedSkips = 0
         resetShuffle()
-        queue = tracks
-        index = start
+        // Hidden songs are left out of the queue, so no automatic step can reach them.
+        let kept = RussianFilter.shared.queue(tracks, keeping: start)
+        queue = kept.tracks
+        index = kept.start
         resetAutoplay()
         seedID = tracks[start].videoId
         loadCurrent(autoplay: true)
@@ -1276,7 +1278,8 @@ final class PlayerController: ObservableObject {
             defer { if self?.radioPending == pending { self?.radioPending = nil } }
             guard let more = try? await YTMusic.shared.radio(first) else { return }
             guard let self, self.radioRequest == token, self.current?.videoId == first, self.queue.count == 1 else { return }
-            self.queue += more.filter { $0.id != first && !$0.isVideo && !PhoneTaste.shared.isHidden($0.id) }.prefix(40).map(\.track)
+            self.queue += RussianFilter.shared.allowed(more)
+                .filter { $0.id != first && !$0.isVideo && !PhoneTaste.shared.isHidden($0.id) }.prefix(40).map(\.track)
             self.saveState()
             self.publishState()
             self.prepareNext()
@@ -1309,7 +1312,8 @@ final class PlayerController: ObservableObject {
             guard let self, self.autoplayRun == run, !Task.isCancelled else { return }
             self.autoplayTask = nil
             let known = Set(self.queue.compactMap(\.videoId))
-            let fresh = more.filter { !$0.isVideo && !known.contains($0.id) && !PhoneTaste.shared.isHidden($0.id) }.prefix(25)
+            let fresh = RussianFilter.shared.allowed(more)
+                .filter { !$0.isVideo && !known.contains($0.id) && !PhoneTaste.shared.isHidden($0.id) }.prefix(25)
             guard !fresh.isEmpty else { return }
             let before = self.queue.count
             if self.autoplayFrom == nil { self.autoplayFrom = before }
@@ -1324,11 +1328,12 @@ final class PlayerController: ObservableObject {
 
     /// A long playlist started from its first page: appends the rest once it is loaded, without restarting the song.
     func continueQueue(with full: [Song], after shown: [Song]) {
-        let shownIDs = shown.map(\.id)
+        // The queue was built without hidden songs (except the tapped one), so the page is compared the same way.
+        let shownIDs = shown.filter { $0.id == seedID || !RussianFilter.shared.blocks($0) }.map(\.id)
         guard !shuffled, index < shownIDs.count, queue.count >= shownIDs.count,
               Array(queue.prefix(shownIDs.count).compactMap(\.videoId)) == shownIDs else { return }
-        let known = Set(shownIDs)
-        let rest = full.filter { !$0.isVideo && !known.contains($0.id) }.map(\.track)
+        let known = Set(shown.map(\.id))
+        let rest = RussianFilter.shared.allowed(full).filter { !$0.isVideo && !known.contains($0.id) }.map(\.track)
         guard !rest.isEmpty else { return }
         queue.insert(contentsOf: rest, at: shownIDs.count)
         if let from = autoplayFrom { autoplayFrom = from + rest.count }
@@ -1340,9 +1345,22 @@ final class PlayerController: ObservableObject {
     func playSongs(_ songs: [Song], startAt start: Int, shuffled: Bool = false, tasteSeeds: [String] = []) {
         var tracks = songs.map(\.track)
         var startIndex = start
-        if shuffled { tracks.shuffle(); startIndex = 0 }
+        if shuffled { tracks = RussianFilter.shared.allowed(songs).map(\.track).shuffled(); startIndex = 0 }
         play(tracks, startAt: startIndex)
         self.tasteSeeds = tasteSeeds
+    }
+
+    /// The "Play" button of a whole list: starts with the first song the filter allows.
+    func playAll(_ songs: [Song], shuffled: Bool = false, tasteSeeds: [String] = []) {
+        let allowed = RussianFilter.shared.allowed(songs)
+        if allowed.isEmpty, !songs.isEmpty { showNotice(T("Усі пісні тут приховані фільтром.")); return }
+        playSongs(allowed, startAt: 0, shuffled: shuffled, tasteSeeds: tasteSeeds)
+    }
+
+    /// After a filter change: the hidden songs that were still to come leave the queue.
+    func applyContentFilter() {
+        let upcoming = queue.indices.filter { $0 > index && RussianFilter.shared.blocks(queue[$0]) }
+        if !upcoming.isEmpty { remove(at: IndexSet(upcoming)) }
     }
 
     func togglePlayPause() {
@@ -1647,7 +1665,9 @@ final class PlayerController: ObservableObject {
     }
 
     /// A whole album or playlist after the current song.
-    func playNext(_ tracks: [Track]) {
+    func playNext(_ all: [Track]) {
+        let tracks = RussianFilter.shared.queue(all, keeping: nil).tracks
+        guard !tracks.isEmpty else { return }
         if queue.isEmpty { play(tracks, startAt: 0); return }
         resetShuffle()
         if let from = autoplayFrom, from > index { autoplayFrom = from + tracks.count }
@@ -1657,7 +1677,9 @@ final class PlayerController: ObservableObject {
         publishState()
     }
 
-    func enqueue(_ tracks: [Track]) {
+    func enqueue(_ all: [Track]) {
+        let tracks = RussianFilter.shared.queue(all, keeping: nil).tracks
+        guard !tracks.isEmpty else { return }
         if queue.isEmpty { play(tracks, startAt: 0); return }
         resetShuffle()
         let first = queue.count

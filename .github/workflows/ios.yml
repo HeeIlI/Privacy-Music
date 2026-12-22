@@ -15,6 +15,10 @@ on:
         type: boolean
         description: Run external YouTube tests separately
         default: false
+      ruList:
+        type: boolean
+        description: Only rebuild the list of artists for the content filter (Wikidata)
+        default: false
 
 permissions:
   contents: read
@@ -32,7 +36,26 @@ env:
   BUILD_NUMBER_OFFSET: ${{ github.repository_owner == 'CEOofFameIndustry' && '0' || '1000' }}
 
 jobs:
+  ru-list:
+    if: inputs.ruList
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Query Wikidata
+        run: |
+          set -euo pipefail
+          mkdir -p ios/build
+          python3 ios/scripts/build_ru_artists.py ios/build/ru-artists.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PrivacyMusic-ru-artists
+          path: ios/build/ru-artists.json
+          if-no-files-found: error
+          retention-days: 14
+
   build:
+    if: ${{ !inputs.ruList }}
     # Forks use the Intel image (same macOS 26 and Xcode 26.6): Apple silicon runners there were not assigned for
     # lack of capacity ("The job was not acquired by Runner of type hosted").
     runs-on: ${{ github.repository_owner == 'CEOofFameIndustry' && 'macos-26' || 'macos-26-intel' }}

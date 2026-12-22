@@ -252,8 +252,10 @@ struct TrackRow: View {
     let track: Track
     let isCurrent: Bool
     var showsDuration = true
+    @ObservedObject private var filter = RussianFilter.shared
 
     var body: some View {
+        let hidden = filter.blocks(track)
         HStack(spacing: 12) {
             CoverView(track: track, size: 44)
             VStack(alignment: .leading, spacing: 2) {
@@ -267,12 +269,17 @@ struct TrackRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
+            if hidden {
+                Image(systemName: "nosign").font(.caption2).foregroundStyle(.secondary)
+                    .accessibilityLabel(T("Приховано фільтром"))
+            }
             if showsDuration, let duration = SavedLengths.shown(track.videoId, catalogue: track.duration) {
                 Text(formatTime(duration))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
         }
+        .opacity(hidden ? 0.45 : 1)
         .accessibilityElement(children: .combine)
     }
 }

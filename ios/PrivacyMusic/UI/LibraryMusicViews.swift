@@ -251,8 +251,8 @@ struct UserPlaylistView: View {
         }
         return CollectionHeader(title: list.name, meta: facts.joined(separator: " · "), metaLines: 2, note: list.description,
                                 canPlay: !songs.isEmpty,
-                                play: { player.playSongs(songs, startAt: 0) },
-                                shuffle: { player.playSongs(songs, startAt: 0, shuffled: true) }) {
+                                play: { player.playAll(songs) },
+                                shuffle: { player.playAll(songs, shuffled: true) }) {
             coverButton(list)
         }
     }
@@ -286,11 +286,11 @@ struct UserPlaylistView: View {
                     .formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(Locale(identifier: I18n.current == "zh" ? "zh-Hans" : I18n.current))))).font(.caption).foregroundStyle(.secondary)
             }
             HStack(spacing: PD.gap) {
-                Button { player.playSongs(songs, startAt: 0) } label: {
+                Button { player.playAll(songs) } label: {
                     Label(T("Відтворити"), systemImage: "play.fill")
                         .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
                 }.phoneAction(prominent: true)
-                Button { player.playSongs(songs, startAt: 0, shuffled: true) } label: {
+                Button { player.playAll(songs, shuffled: true) } label: {
                     Label(T("Перемішати"), systemImage: "shuffle")
                         .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
                 }.phoneAction()
@@ -570,8 +570,8 @@ struct DownloadsView: View {
                     CollectionHeader(title: T("Завантажено"),
                                      meta: T("Пісень: {0}", downloads.songs.count) + " · " + sizeText(downloads.bytesUsed),
                                      canPlay: true,
-                                     play: { player.playSongs(downloads.songs, startAt: 0) },
-                                     shuffle: { player.playSongs(downloads.songs, startAt: 0, shuffled: true) }) {
+                                     play: { player.playAll(downloads.songs) },
+                                     shuffle: { player.playAll(downloads.songs, shuffled: true) }) {
                         RemoteImage(url: YTParser.resize(downloads.songs.first?.thumbnail, 544))
                     }
                     .listRowInsets(EdgeInsets()).listRowSeparator(.hidden)

@@ -86,6 +86,9 @@ final class DiagSystem: NSObject, MXMetricManagerSubscriber {
         for key in ["phone.lrclib", "phone.transition", "phone.eco", "phone.offline", "phone.preheat", "phone.official"] {
             lines.append("\(key)=\(defaults.object(forKey: key).map { "\($0)" } ?? "default")")
         }
+        // Counts by reason only: no titles, no names, not even whether an exception exists.
+        let counts = RussianFilter.shared.counts
+        lines.append("content-filter " + RussianFilter.Reason.allCases.map { "\($0.rawValue)=\(counts[$0] ?? 0)" }.joined(separator: " "))
         for i in 0..<7 {
             if let data = try? Data(contentsOf: folder.appendingPathComponent("metrics-\(i).json")) {
                 lines.append("[metrics \(i)] " + String(decoding: data.prefix(4000), as: UTF8.self))

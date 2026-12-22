@@ -14,6 +14,7 @@ struct PhoneTasteHome: View {
     @Environment(\.phoneHot) private var hot
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var feed = HomeFeed.shared
+    @ObservedObject private var filter = RussianFilter.shared
     @State private var loading = false
     private struct Request: Equatable {
         let profile: String
@@ -35,13 +36,14 @@ struct PhoneTasteHome: View {
         let blocked = Set(taste.hidden.map(\.id))
         let request = Request(profile: taste.profileID, offline: offline,
                               region: region, artists: taste.artists, refresh: refresh + retry)
-        let recent = TasteMix.weave([history], excluding: blocked, limit: 12)
-        let repeatSongs = TasteMix.weave([frequent], excluding: blocked, limit: 12)
-        let liked = TasteMix.weave([music.liked], excluding: blocked, limit: 30)
-        let choices = feed.mixes
-        let picks = feed.picks.filter { !blocked.contains($0.id) }
-        let discoveries = feed.discoveries.filter { !blocked.contains($0.id) }
-        let related = TasteArtist.unique(choices.flatMap(\.related)).filter { a in !taste.artists.contains { $0.matches(a) } }
+        let recent = TasteMix.weave([filter.allowed(history)], excluding: blocked, limit: 12)
+        let repeatSongs = TasteMix.weave([filter.allowed(frequent)], excluding: blocked, limit: 12)
+        let liked = TasteMix.weave([filter.allowed(music.liked)], excluding: blocked, limit: 30)
+        let choices = feed.mixes.filter { !filter.blocks($0.artist) }
+        let picks = filter.allowed(feed.picks).filter { !blocked.contains($0.id) }
+        let discoveries = filter.allowed(feed.discoveries).filter { !blocked.contains($0.id) }
+        let related = TasteArtist.unique(choices.flatMap(\.related))
+            .filter { a in !taste.artists.contains { $0.matches(a) } && !filter.blocks(a) }
         let quickIDs = Set(picks.prefix(4).map(\.id))
         let displayRecent = recent.filter { !quickIDs.contains($0.id) }
         let displayLiked = liked.filter { !quickIDs.contains($0.id) }
@@ -62,7 +64,8 @@ struct PhoneTasteHome: View {
             if !related.isEmpty { artistRow(T("Подібні виконавці"), Array(related.prefix(12))) }
             if !displayRecent.isEmpty { songs(T("Нещодавно слухали"), displayRecent) }
             if !displayLiked.isEmpty { songs(T("Вподобані"), Array(displayLiked.prefix(12))) }
-            HomeTrackShelf(title: T("Нещодавно додані"), tracks: Array(library.tracks.reversed().prefix(8)))
+            HomeTrackShelf(title: T("Нещодавно додані"),
+                           tracks: Array(library.tracks.reversed().filter { !filter.blocks($0) }.prefix(8)))
         }
         .animation(PM.standard, value: loading)
         .animation(PM.standard, value: picks.isEmpty)
@@ -110,11 +113,11 @@ struct PhoneTasteHome: View {
         }
         let weights = TasteEngine.weights(signals)
         return TasteEngine.sources(weights: weights, seeds: seeds, related: feed.mixes.flatMap(\.related),
-                                   round: round, known: known)
+                                   round: round, known: known).filter { !filter.blocks($0) }
     }
 
     /// Autoplay after a queue started here also continues from the leading artists.
-    private var tasteSeeds: [String] { feed.mixes.prefix(3).compactMap { $0.songs.first?.id } }
+    private var tasteSeeds: [String] { feed.mixes.prefix(3).compactMap { filter.allowed($0.songs).first?.id } }
 
     private func playHere(_ tracks: [Song], startAt index: Int, shuffled: Bool = false) {
         player.playSongs(tracks, startAt: index, shuffled: shuffled, tasteSeeds: tasteSeeds)
@@ -148,7 +151,7 @@ struct PhoneTasteHome: View {
 
     @ViewBuilder private func featured(_ choices: [TasteMix], picks: [Song], repeats: [Song], blocked: Set<String>) -> some View {
         let otherMixes = choices.compactMap { choice -> TasteMix? in
-            let songs = choice.songs.filter { !blocked.contains($0.id) }
+            let songs = filter.allowed(choice.songs).filter { !blocked.contains($0.id) }
             guard !songs.isEmpty, songs != picks else { return nil }
             return TasteMix(artist: choice.artist, songs: songs, related: [])
         }

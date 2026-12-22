@@ -13,9 +13,11 @@ struct ItemMenu: View {
             SongMenu(song: song)
         case .album(let album):
             collection(album.browseId, title: album.title, copy: false)
+            FilterMenuButton(key: item.id, title: album.title, hidden: RussianFilter.shared.blocks(item))
             hide
         case .playlist(let playlist):
             collection(playlist.browseId, title: playlist.title, copy: true)
+            FilterMenuButton(key: item.id, title: playlist.title, hidden: RussianFilter.shared.blocks(item))
             hide
         case .artist(let found):
             let artist = TasteArtist(name: found.name, browseID: found.browseId, thumbnail: found.thumbnail)
@@ -26,13 +28,15 @@ struct ItemMenu: View {
             } label: {
                 Label(selected ? T("Відписатися") : T("Підписатися"), systemImage: selected ? "person.badge.minus" : "person.badge.plus")
             }
+            FilterMenuButton(key: RussianFilter.key(artist: found.name, channel: found.browseId), title: found.name,
+                             hidden: RussianFilter.shared.blocks(item))
             hide
         }
     }
 
     @ViewBuilder private func collection(_ id: String, title: String, copy: Bool) -> some View {
-        Button { run(id) { player.playSongs($0, startAt: 0) } } label: { Label(T("Відтворити"), systemImage: "play") }
-        Button { run(id) { player.playSongs($0, startAt: 0, shuffled: true) } } label: { Label(T("Перемішати"), systemImage: "shuffle") }
+        Button { run(id) { player.playAll($0) } } label: { Label(T("Відтворити"), systemImage: "play") }
+        Button { run(id) { player.playAll($0, shuffled: true) } } label: { Label(T("Перемішати"), systemImage: "shuffle") }
         Button { run(id) { player.playNext($0.map(\.track)) } } label: { Label(T("Відтворити наступним"), systemImage: "text.insert") }
         Button { run(id) { player.enqueue($0.map(\.track)) } } label: { Label(T("Додати в чергу"), systemImage: "text.append") }
         if copy {

@@ -268,7 +268,7 @@ struct AccountView: View {
                 HStack {
                     sectionTitle(T("Топ пісень"))
                     Spacer()
-                    Button { player.playSongs(songs.prefix(20).map { $0.0 }, startAt: 0) } label: {
+                    Button { player.playAll(songs.prefix(20).map { $0.0 }) } label: {
                         Text(T("Відтворити все")).font(.subheadline.weight(.semibold)).foregroundStyle(palette.tint)
                             .frame(minHeight: PD.hit)
                     }

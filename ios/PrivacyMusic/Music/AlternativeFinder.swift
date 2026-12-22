@@ -26,7 +26,9 @@ actor AlternativeFinder {
             guard let a = seconds(song), let b = track.duration else { return nil }
             return abs(a - b)
         }
-        let matching = candidates.filter { song in
+        // A replacement nobody chose must pass the filter, unless the song itself was chosen despite it.
+        let choice = RussianFilter.shared.blocks(track) ? candidates : RussianFilter.shared.allowed(candidates)
+        let matching = choice.filter { song in
             song.id != track.videoId && LRCLib.clean(song.title).lowercased() == title
                 && song.artists.contains { artists.contains(ArtistName.key($0.name)) }
         }
@@ -47,7 +49,7 @@ actor AlternativeFinder {
 
     func find(_ track: Track) async -> Song? {
         guard let id = track.videoId else { return nil }
-        if let hit = cached(id) { return hit }
+        if let hit = cached(id), RussianFilter.shared.blocks(track) || !RussianFilter.shared.blocks(hit) { return hit }
         guard !PhonePolicy.offline else { return nil }
         let query = [track.artist, track.title].compactMap { $0 }.joined(separator: " ")
         guard let shelves = try? await YTMusic.shared.search(query),

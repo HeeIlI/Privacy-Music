@@ -81,8 +81,10 @@ struct SongRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var music: MusicLibrary
+    @ObservedObject private var filter = RussianFilter.shared
 
     var body: some View {
+        let hidden = filter.blocks(song)
         HStack(spacing: 12) {
             if let index {
                 ZStack {
@@ -104,8 +106,13 @@ struct SongRow: View {
                     .font(.subheadline).foregroundStyle(.secondary).lineLimit(type.isAccessibilitySize ? nil : 1)
             }
             Spacer(minLength: 0)
+            if hidden {
+                Image(systemName: "nosign").font(.caption2).foregroundStyle(.secondary)
+                    .accessibilityLabel(T("Приховано фільтром"))
+            }
             if music.isLiked(song.id) { Image(systemName: "heart.fill").font(.footnote).foregroundStyle(.tertiary) }
         }
+        .opacity(hidden ? 0.45 : 1)
         .contentShape(Rectangle())
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: PD.rowArtRadius, style: .continuous))
         .contextMenu { SongMenu(song: song) }
@@ -153,6 +160,7 @@ struct SongMenu: View {
                       systemImage: taste.isPinned(song.id) ? "pin.slash" : "pin")
             }
         }
+        FilterMenuButton(key: "s:" + song.id, title: song.title, hidden: RussianFilter.shared.blocks(song))
         ShareLink(item: URL(string: "https://music.youtube.com/watch?v=\(song.id)")!) { Label(T("Поділитися"), systemImage: "square.and.arrow.up") }
     }
 }
@@ -244,11 +252,16 @@ struct ShelfView: View {
     let shelf: Shelf
     @Environment(\.dynamicTypeSize) private var type
     @ObservedObject private var taste = PhoneTaste.shared
-    /// Without the cards marked "not interested".
+    @ObservedObject private var filter = RussianFilter.shared
+    /// Keeps the filtered items too, dimmed ("Show" under the search results).
+    var showFiltered = false
+    /// Without the cards marked "not interested" and what the content filter hides.
     private var items: [Item] {
-        guard phone, !taste.hiddenCards.isEmpty else { return shelf.items }
+        var result = shelf.items
+        if !showFiltered, filter.enabled { result.removeAll { filter.blocks($0) } }
+        guard phone, !taste.hiddenCards.isEmpty else { return result }
         let cards = Set(taste.hiddenCards.map(\.id))
-        return shelf.items.filter { $0.song != nil || !cards.contains($0.id) }
+        return result.filter { $0.song != nil || !cards.contains($0.id) }
     }
     private var videoWidth: CGFloat { type.isAccessibilitySize ? 280 : palette.dense ? 200 : 240 }
 
@@ -261,6 +274,10 @@ struct ShelfView: View {
     }
 
     var body: some View {
+        if !items.isEmpty { content }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let title = shelf.title { Text(title).font(.title3.bold()).padding(.horizontal, side) }
             if shelf.style == .carousel {
@@ -536,6 +553,8 @@ struct SearchView: View {
     @State private var submitted = ""
     @State private var results: [Shelf] = []
     @State private var suggestions: [String] = []
+    @ObservedObject private var contentFilter = RussianFilter.shared
+    @State private var showFiltered = false
     @State private var error: String?
     @State private var loading = false
 
@@ -580,7 +599,7 @@ struct SearchView: View {
                             }
                         }
                         if filter == .all {
-                            ForEach(results) { ShelfView(shelf: $0) }
+                            ForEach(results) { ShelfView(shelf: $0, showFiltered: showFiltered) }
                         } else {
                             let items = filteredItems
                             let songs = items.compactMap(\.song)
@@ -588,6 +607,9 @@ struct SearchView: View {
                                 ItemLink(item: item, queue: songs) { ItemRow(item: item) }
                                     .padding(.horizontal)
                             }
+                        }
+                        if filteredCount > 0 {
+                            FilteredFooter(count: filteredCount, shown: $showFiltered)
                         }
                     }.padding(.vertical, 22)
                 }
@@ -607,6 +629,7 @@ struct SearchView: View {
         .navigationBarTitleDisplayMode(.large)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: T("Що хочете послухати?"))
         .onSubmit(of: .search) { submit(query) }
+        .onChange(of: submitted) { _, _ in showFiltered = false }
         .onChange(of: query) { _, q in
             if q.isEmpty { submitted = ""; results = []; suggestions = [] }
             else if q != submitted { submitted = "" }
@@ -618,7 +641,7 @@ struct SearchView: View {
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled, submitted.isEmpty else { return }
             if let s = try? await YTMusic.shared.suggestions(input), !Task.isCancelled, submitted.isEmpty {
-                suggestions = s
+                suggestions = contentFilter.enabled && contentFilter.languageOn ? s.filter { !RussianFilter.isRussian($0) } : s
             }
         }
         .task(id: retry) {
@@ -629,7 +652,16 @@ struct SearchView: View {
 
     private var filteredItems: [Item] {
         var ids = Set<String>()
-        return results.flatMap(\.items).filter { filter.matches($0) && ids.insert($0.id).inserted }
+        return results.flatMap(\.items).filter {
+            filter.matches($0) && (showFiltered || !contentFilter.blocks($0)) && ids.insert($0.id).inserted
+        }
+    }
+
+    private var filteredCount: Int {
+        guard contentFilter.enabled else { return 0 }
+        var ids = Set<String>()
+        return results.flatMap(\.items)
+            .filter { (filter == .all || filter.matches($0)) && contentFilter.blocks($0) && ids.insert($0.id).inserted }.count
     }
 
     private var filterBar: some View {
@@ -829,6 +861,15 @@ struct BrowsePageView: View {
     @State private var starting = false
     @State private var collecting = false
     @State private var notice: String?
+    @ObservedObject private var contentFilter = RussianFilter.shared
+    @State private var showFiltered = false
+
+    private func visible(_ songs: [Song]) -> [Song] { showFiltered ? songs : contentFilter.allowed(songs) }
+
+    private var filteredCount: Int {
+        guard contentFilter.enabled, let page else { return 0 }
+        return page.shelves.flatMap(\.items).filter { contentFilter.blocks($0) }.count
+    }
 
     var body: some View {
         ScrollView {
@@ -837,23 +878,25 @@ struct BrowsePageView: View {
                     VStack(alignment: .leading, spacing: PD.section) {
                         VStack(alignment: .leading, spacing: PD.gap) {
                             artistHero(header)
-                            artistActions(header, songs: page.songs.filter { !$0.isVideo })
+                            artistActions(header, songs: visible(page.songs.filter { !$0.isVideo }))
                         }
-                        ForEach(artistShelves(page.shelves)) { ShelfView(shelf: $0) }
+                        ForEach(artistShelves(page.shelves)) { ShelfView(shelf: $0, showFiltered: showFiltered) }
+                        if filteredCount > 0 { FilteredFooter(count: filteredCount, shown: $showFiltered) }
                         artistAbout(header)
                     }
                     .padding(.bottom, PD.section)
                 } else if UIDevice.current.userInterfaceIdiom == .phone, let header = page.header {
                     VStack(alignment: .leading, spacing: 0) {
-                        collectionHeader(header, songs: page.songs)
+                        collectionHeader(header, songs: visible(page.songs))
                         VStack(alignment: .leading, spacing: PD.section) {
                             ForEach(page.shelves) { shelf in
                                 if shelf.style == .list {
-                                    phoneTracks(shelf.items.compactMap(\.song), numbered: header.kind == .album)
+                                    phoneTracks(visible(shelf.items.compactMap(\.song)), numbered: header.kind == .album)
                                 } else {
-                                    ShelfView(shelf: shelf)
+                                    ShelfView(shelf: shelf, showFiltered: showFiltered)
                                 }
                             }
+                            if filteredCount > 0 { FilteredFooter(count: filteredCount, shown: $showFiltered) }
                             if header.kind == .album, let text = header.description, !text.isEmpty {
                                 DescriptionCard(text: text)
                             }
@@ -862,14 +905,15 @@ struct BrowsePageView: View {
                     .padding(.bottom, PD.section)
                 } else {
                     VStack(alignment: .leading, spacing: 24) {
-                        if let h = page.header { header(h, songs: page.songs) }
+                        if let h = page.header { header(h, songs: visible(page.songs)) }
                         ForEach(page.shelves) { shelf in
                             if shelf.style == .list && page.header?.kind != .artist {
-                                trackList(shelf.items.compactMap(\.song), numbered: page.header?.kind == .album)
+                                trackList(visible(shelf.items.compactMap(\.song)), numbered: page.header?.kind == .album)
                             } else {
-                                ShelfView(shelf: shelf)
+                                ShelfView(shelf: shelf, showFiltered: showFiltered)
                             }
                         }
+                        if filteredCount > 0 { FilteredFooter(count: filteredCount, shown: $showFiltered) }
                     }
                     .padding(.bottom, 24)
                 }
@@ -1185,7 +1229,7 @@ struct BrowsePageView: View {
         guard let h = page?.header, h.kind != .artist, h.playlistId != nil else { return }
         Task {
             let all = await allSongs(h)
-            guard all.count > shown.count, all.first?.id == shown.first?.id else { return }
+            guard all.count > shown.count, visible(all).first?.id == shown.first?.id else { return }
             player.continueQueue(with: all, after: shown)
         }
     }
@@ -1217,7 +1261,7 @@ struct BrowsePageView: View {
     /// Plays the whole album / playlist (all of it, not only what the page shows), or the artist's radio.
     private func play(_ h: PageHeader, songs: [Song], shuffled: Bool) {
         let pid = h.kind == .artist ? (h.playlistId ?? (songs.isEmpty ? h.radioPlaylistId : nil)) : h.playlistId
-        guard let pid else { player.playSongs(songs, startAt: 0, shuffled: shuffled); return }
+        guard let pid else { player.playAll(songs, shuffled: shuffled); return }
         starting = true
         Task {
             // BR1: the button never waits longer than 8 s; after that the songs already on the page play.
@@ -1232,7 +1276,7 @@ struct BrowsePageView: View {
             let playable = all.filter { !$0.isVideo || h.kind != .artist }
             let chosen = playable.isEmpty ? songs : playable
             if chosen.isEmpty { notice = T("Не вдалося завантажити"); return }
-            player.playSongs(chosen, startAt: 0, shuffled: shuffled)
+            player.playAll(chosen, shuffled: shuffled)
         }
     }
 }
