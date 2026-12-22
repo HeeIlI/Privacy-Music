@@ -37,9 +37,19 @@ extension PhonePalette {
 
 /// Motion: the only curves and durations of the phone UI (J6). Appearing and disappearing is opacity only.
 enum PM {
-    static let quick = Animation.easeOut(duration: 0.18)
-    static let standard = Animation.smooth(duration: 0.3)
-    static let sheet = Animation.spring(response: 0.42, dampingFraction: 0.86)
+    /// UI tests slow the motion down to photograph it half-way (`-PMSlowAnimations 0.05`, debug builds only).
+    static let rate: Double = {
+        #if DEBUG
+        if let value = UserDefaults.standard.string(forKey: "PMSlowAnimations").flatMap(Double.init), value > 0 { return value }
+        #endif
+        return 1
+    }()
+    static let quick = Animation.easeOut(duration: 0.18).speed(rate)
+    static let standard = Animation.smooth(duration: 0.3).speed(rate)
+    static let sheet = Animation.spring(response: 0.42, dampingFraction: 0.86).speed(rate)
+    /// The player's two headings are never on screen together: one leaves before the other arrives (F5+).
+    static let headingOut = Animation.easeOut(duration: 0.12).speed(rate)
+    static let headingIn = Animation.easeOut(duration: 0.18).delay(0.15).speed(rate)
     /// An indicator shows only when its state outlasts this, so short waits do not blink.
     static let settle: Duration = .milliseconds(250)
 }

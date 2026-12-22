@@ -55,8 +55,9 @@ struct PlayerCoverPage: View {
 /// and the sound changes once, after the page settles.
 struct PlayerCoverCarousel: View {
     @EnvironmentObject private var player: PlayerController
-    let namespace: Namespace.ID
     let side: CGFloat
+    /// False while a panel covers the carousel: it keeps its page and changes no song.
+    var active = true
     let tap: () -> Void
     @State private var shown: String?
     @State private var interacting = false
@@ -99,11 +100,12 @@ struct PlayerCoverCarousel: View {
         .scrollClipDisabled()
         .modifier(CarouselTouch(interacting: $interacting))
         .onAppear { shown = currentID }
+        .onChange(of: active) { _, value in if value { shown = currentID } }
         .onChange(of: currentID) { _, id in
             if shown != id { withAnimation(PM.standard) { shown = id } }
         }
         .task(id: "\(shown ?? "")|\(interacting)") {
-            guard !interacting, let shown, shown != currentID else { return }
+            guard active, !interacting, let shown, shown != currentID else { return }
             // Several quick swipes load only the song they stop on.
             do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
             if let index = ids.firstIndex(of: shown) { player.show(index) }
@@ -116,7 +118,7 @@ struct PlayerCoverCarousel: View {
             .shadow(color: .black.opacity(0.26), radius: 18, y: 12)
             .contentShape(Rectangle())
         if current {
-            picture.matchedGeometryEffect(id: "art", in: namespace)
+            picture
                 .scaleEffect(player.isPlaying ? 1 : 0.86)
                 .animation(.spring(response: 0.45, dampingFraction: 0.75), value: player.isPlaying)
         } else {

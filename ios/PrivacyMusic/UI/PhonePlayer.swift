@@ -33,7 +33,14 @@ struct PhonePlayer: View {
     @State private var preview: Preview?
     @State private var lyricOffset = 0
     private var lyricKey: String? { player.current.map { $0.videoId ?? $0.id } }
-    @Namespace private var art
+    /// The one cover that travels between the large place and the small one (F5+). The two places only report
+    /// where they are and stay empty while it flies.
+    @State private var largeSlot = CGRect.zero
+    @State private var smallSlot = CGRect.zero
+    @State private var flying = false
+    @State private var flightProgress: CGFloat = 0
+    @State private var flight = 0
+    @AppStorage(Customize.coverShapeKey) private var coverShape = "rounded"
     /// The song the large picture (backdrop, zoom) belongs to.
     @State private var artworkID: String?
     var palette = PhonePalette()
@@ -49,7 +56,7 @@ struct PhonePlayer: View {
 
     var body: some View {
         PlayerColumnLayout(panel: panel != nil) {
-            header.contentShape(Rectangle()).simultaneousGesture(closeSwipe).phoneReveal(panel == nil)
+            header.contentShape(Rectangle()).simultaneousGesture(closeSwipe).modifier(PlayerChrome(shown: panel == nil))
             media
             ZStack {
                 if let track = player.current {
@@ -57,7 +64,7 @@ struct PhonePlayer: View {
                 }
             }
             .animation(PM.quick, value: player.current?.id)
-            .phoneReveal(panel == nil)
+            .modifier(PlayerChrome(shown: panel == nil))
             PhonePlayerTimeline(clock: player.clock)
                 .fixedSize(horizontal: false, vertical: true)
                 .id(player.current?.id)
@@ -65,6 +72,8 @@ struct PhonePlayer: View {
             tabs
         }
         .buttonStyle(.plain)
+        .overlay(alignment: .topLeading) { flyingCover }
+        .coordinateSpace(name: "player")
         .background { backdrop }
         .preferredColorScheme(palette.mode)
         .task(id: player.current?.id) {
@@ -165,9 +174,24 @@ struct PhonePlayer: View {
         }.frame(height: PD.hit)
     }
 
-    /// The cover carousel, or the open panel with its small heading.
+    /// The cover carousel, and over it the open panel with its small heading. The carousel stays built while a
+    /// panel is open, so on the way back it does not scroll in from the first page.
     private var media: some View {
         ZStack {
+            GeometryReader { proxy in
+                artwork(side: max(0, min(proxy.size.height, proxy.size.width - 2 * PD.playerMargin)))
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("player")) } action: { frame in
+                        guard panel == nil else { return }
+                        let side = max(0, min(frame.height, frame.width - 2 * PD.playerMargin))
+                        largeSlot = CGRect(x: frame.midX - side / 2, y: frame.midY - side / 2, width: side, height: side)
+                    }
+            }
+            .opacity(panel == nil && !flying ? 1 : 0)
+            .animation(reduceMotion ? .easeOut(duration: 0.2) : nil, value: panel == nil)
+            .animation(nil, value: flying)
+            .allowsHitTesting(panel == nil)
+            .accessibilityHidden(panel != nil)
             if let track = player.current, let panel {
                 VStack(spacing: PD.tight) {
                     heading(track)
@@ -178,21 +202,32 @@ struct PhonePlayer: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .transition(reduceMotion ? .phoneFade : .offset(y: PD.gap + PD.tight / 2).combined(with: .opacity))
-            } else {
-                GeometryReader { proxy in
-                    artwork(side: max(0, min(proxy.size.height, proxy.size.width - 2 * PD.playerMargin)))
-                        .frame(width: proxy.size.width, height: proxy.size.height)
-                }
-                .transition(.phoneFade)
+                .transition(reduceMotion ? .phoneFade : .asymmetric(
+                    insertion: .opacity.animation(PM.headingIn),
+                    removal: .opacity.animation(.easeOut(duration: 0.15).speed(PM.rate))))
             }
+        }
+    }
+
+    @ViewBuilder private var flyingCover: some View {
+        if flying, let track = player.current, largeSlot.width > 0 {
+            let scale: CGFloat = player.isPlaying ? 1 : 0.86
+            let large = largeSlot.insetBy(dx: largeSlot.width * (1 - scale) / 2, dy: largeSlot.height * (1 - scale) / 2)
+            let small = smallSlot.width > 0 ? smallSlot
+                : CGRect(x: PD.playerMargin, y: PlayerColumn.top + (PD.sheetRow - PD.rowArt) / 2,
+                         width: PD.rowArt, height: PD.rowArt)
+            PlayerFlyingCover(progress: flightProgress, large: large, small: small,
+                              largeRadius: coverShape == "square" ? 0 : PD.heroRadius, track: track,
+                              image: artworkID == track.id ? artworkImage : CoverMemory.hit(track.thumbnail))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
     }
 
     private func heading(_ track: Track) -> some View {
         HStack(spacing: PD.gap) {
-            PhonePlayerHeading(track: track, showCover: { show(nil) }, namespace: reduceMotion ? nil : art,
-                               open: { sheet = .credit($0) })
+            PhonePlayerHeading(track: track, showCover: { show(nil) }, coverHidden: flying,
+                               coverFrame: { smallSlot = $0 }, open: { sheet = .credit($0) })
             if let song = MusicLibrary.song(from: track) {
                 PhonePlayerRating(song: song, negative: false).opticalWidth(glyph("heart", 22))
             }
@@ -235,7 +270,7 @@ struct PhonePlayer: View {
                 }
             })
         } else {
-            PlayerCoverCarousel(namespace: art, side: side, tap: { zoom() })
+            PlayerCoverCarousel(side: side, active: panel == nil, tap: { zoom() })
                 .simultaneousGesture(closeSwipe)
         }
     }
@@ -388,7 +423,66 @@ struct PhonePlayer: View {
     }
 
     private func show(_ next: Panel?) {
-        withAnimation(reduceMotion ? .easeOut(duration: 0.2) : PM.sheet) { panel = next }
+        if reduceMotion { withAnimation(.easeOut(duration: 0.2)) { panel = next }; return }
+        let toSmall = next != nil
+        // Between two panels nothing flies.
+        guard (panel == nil) == toSmall else { withAnimation(PM.sheet) { panel = next }; return }
+        // A second tap in mid-air turns the cover round from where it is.
+        if !flying { flightProgress = toSmall ? 0 : 1; flying = true }
+        flight += 1
+        let token = flight
+        // One frame later, so both places are already empty when the cover starts to move.
+        DispatchQueue.main.async {
+            withAnimation(PM.sheet, completionCriteria: .logicallyComplete) {
+                panel = next
+                flightProgress = toSmall ? 1 : 0
+            } completion: {
+                if token == flight { flying = false }
+            }
+        }
+    }
+}
+
+/// The large title and the top bar: they appear only after the panel's own heading has gone.
+private struct PlayerChrome: ViewModifier {
+    let shown: Bool
+    func body(content: Content) -> some View {
+        content.opacity(shown ? 1 : 0).allowsHitTesting(shown).accessibilityHidden(!shown)
+            .animation(shown ? PM.headingIn : PM.headingOut, value: shown)
+    }
+}
+
+/// The cover between its two places: one picture whose frame, corners and shadow move together.
+private struct PlayerFlyingCover: View, Animatable {
+    var progress: CGFloat
+    let large: CGRect
+    let small: CGRect
+    let largeRadius: CGFloat
+    let track: Track
+    let image: UIImage?
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var body: some View {
+        let t = min(1, max(0, progress))
+        let side = large.width + (small.width - large.width) * t
+        let x = large.minX + (small.minX - large.minX) * t
+        let y = large.minY + (small.minY - large.minY) * t
+        let radius = largeRadius + (small.width * 0.12 - largeRadius) * t
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                CoverView(track: track, size: side, corner: 0)
+            }
+        }
+        .frame(width: side, height: side)
+        .clipShape(RoundedRectangle(cornerRadius: max(0, radius), style: .continuous))
+        .shadow(color: .black.opacity(0.26 * (1 - t)), radius: 18, y: 12)
+        .offset(x: x, y: y)
     }
 }
 
@@ -427,15 +521,21 @@ private struct PhonePlayerByline: View {
 struct PhonePlayerHeading: View {
     let track: Track
     var showCover: (() -> Void)? = nil
-    /// The large cover flies into this small one (TR).
-    var namespace: Namespace.ID? = nil
+    /// The large cover is flying to or from this place, which stays empty meanwhile (F5+).
+    var coverHidden = false
+    var coverFrame: ((CGRect) -> Void)? = nil
     let open: (PlayerCredit) -> Void
 
     var body: some View {
         HStack(spacing: PD.gap) {
             if let showCover {
-                Button(action: showCover) { matched(CoverView(track: track, size: PD.rowArt)) }
-                    .accessibilityLabel(T("Зараз грає"))
+                Button(action: showCover) {
+                    CoverView(track: track, size: PD.rowArt)
+                        .opacity(coverHidden ? 0 : 1)
+                        .animation(nil, value: coverHidden)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("player")) } action: { coverFrame?($0) }
+                }
+                .accessibilityLabel(T("Зараз грає"))
             } else { CoverView(track: track, size: PD.rowArt) }
             VStack(alignment: .leading, spacing: 2) { // optical: two lines of one heading
                 if let showCover {
@@ -446,9 +546,5 @@ struct PhonePlayerHeading: View {
             }.font(.headline)
             Spacer(minLength: 0)
         }.frame(minHeight: PD.sheetRow)
-    }
-
-    @ViewBuilder private func matched(_ cover: CoverView) -> some View {
-        if let namespace { cover.matchedGeometryEffect(id: "art", in: namespace) } else { cover }
     }
 }
