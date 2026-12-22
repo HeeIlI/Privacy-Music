@@ -148,6 +148,8 @@ final class PlayerController: ObservableObject {
     private(set) var overruns = 0
     private var streaming = false
     private var recovery = StreamRecovery()
+    /// The client whose address last failed: the later quiet attempts ask the other one first.
+    private var failedClient: String?
     /// A quiet attempt is waiting for its moment or for the network (F36).
     private var recoveryTask: Task<Void, Never>?
     private var seekToken = UUID()
@@ -377,6 +379,12 @@ final class PlayerController: ObservableObject {
     private func streamFailure(_ track: Track, allowRetry: Bool = false) {
         guard isPlaying, failure == nil, recoveryTask == nil else { return }
         let status = player.currentItem?.errorLog()?.events.last?.errorStatusCode
+        if let url = (player.currentItem?.asset as? AVURLAsset)?.url, !url.isFileURL {
+            failedClient = StreamResolver.issuer(of: url)
+            if status == 403 {
+                Diag.log("media403", StreamResolver.mediaReport(url, lane: "play", refreshed: recovery.attempts > 0))
+            }
+        }
         if streaming && allowRetry && !PhonePolicy.offline,
            let attempt = recovery.next(now: ProcessInfo.processInfo.systemUptime, position: position) {
             recover(attempt, status: status)
@@ -421,7 +429,8 @@ final class PlayerController: ObservableObject {
             guard let self, !Task.isCancelled else { return }
             self.recoveryTask = nil
             guard self.isPlaying, self.loadGeneration == generation else { return }
-            self.loadCurrent(autoplay: true, startAt: self.position, retry: true, fresh: StreamRecovery.fresh(attempt))
+            self.loadCurrent(autoplay: true, startAt: self.position, retry: true, fresh: StreamRecovery.fresh(attempt),
+                             avoiding: StreamRecovery.otherClient(attempt) ? self.failedClient : nil)
         }
     }
 
@@ -504,7 +513,8 @@ final class PlayerController: ObservableObject {
 
     // MARK: Loading items
 
-    private func loadCurrent(autoplay: Bool, startAt: Double = 0, retry: Bool = false, fresh: Bool = true) {
+    private func loadCurrent(autoplay: Bool, startAt: Double = 0, retry: Bool = false, fresh: Bool = true,
+                             avoiding: String? = nil) {
         loadGeneration = UUID()
         started = false
         waitingForEQ = false
@@ -615,7 +625,7 @@ final class PlayerController: ObservableObject {
                     var early: Task<StreamResolver.Resolved, Error>?
                     if track.needsAudioVersion {
                         if dependencies == nil, AudioVersions.shared.known(videoId) == nil {
-                            early = Task { try await StreamResolver.shared.stream(for: videoId, urgent: true) }
+                            early = Task { try await StreamResolver.shared.stream(for: videoId, urgent: true, avoiding: avoiding) }
                         }
                         let audio: String?
                         if let dependencies { audio = await dependencies.audioVersion?(track) }
@@ -635,7 +645,7 @@ final class PlayerController: ObservableObject {
                         source = .init(url: try await dependencies.resolve(playID), expires: .distantFuture, duration: nil)
                     } else {
                         early?.cancel()
-                        source = try await StreamResolver.shared.stream(for: playID, urgent: true)
+                        source = try await StreamResolver.shared.stream(for: playID, urgent: true, avoiding: avoiding)
                     }
                     guard let self else { return }
                     guard self.loadToken == token else { self.staleResultsIgnored += 1; return }

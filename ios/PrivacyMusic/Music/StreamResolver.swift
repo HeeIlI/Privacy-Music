@@ -81,7 +81,17 @@ actor StreamResolver {
     private func isBlocked(_ client: Client) -> Bool { (blocked[client.key] ?? .distantPast) > Date() }
     private func block(_ client: Client) { blocked[client.key] = Date().addingTimeInterval(30 * 60) }
     /// The order to ask in: clients that recently asked for a sign-in go last.
-    private func order() -> [Client] { Client.all.filter { !isBlocked($0) } + Client.all.filter { isBlocked($0) } }
+    private func order(avoiding: String? = nil) -> [Client] {
+        Self.order(Client.all, blocked: Set(Client.all.filter { isBlocked($0) }.map(\.name)), avoiding: avoiding)
+    }
+    /// `avoiding`: the name of the client whose address the media server refused; it goes last.
+    nonisolated static func order(_ clients: [Client], blocked: Set<String>, avoiding: String?) -> [Client] {
+        let base = clients.filter { !blocked.contains($0.name) } + clients.filter { blocked.contains($0.name) }
+        guard let avoiding else { return base }
+        return base.filter { $0.name != avoiding } + base.filter { $0.name == avoiding }
+    }
+    /// Media refused several songs in a row: background lanes (ahead, bulk) wait, a tap still goes.
+    func mediaRefused() { pacer.throttled(Date()) }
 
     func preparationAllowed() -> Bool { Client.all.contains { !isBlocked($0) } && PhonePolicy.canResolveAhead }
 
@@ -108,7 +118,8 @@ actor StreamResolver {
 
     /// `remember: false` (bulk downloads) leaves the 120 kept addresses to playback: a long download run would
     /// otherwise push out the addresses prepared for the next songs of the queue.
-    func stream(for videoId: String, urgent: Bool = false, remember: Bool = true, lane: Lane = .ahead) async throws -> Resolved {
+    func stream(for videoId: String, urgent: Bool = false, remember: Bool = true, lane: Lane = .ahead,
+                avoiding: String? = nil) async throws -> Resolved {
         guard !PhonePolicy.offline else { throw URLError(.notConnectedToInternet) }
         let quality = UserDefaults.standard.string(forKey: "phone.quality") ?? "auto"
         let key = YTMusic.language + ":" + YTMusic.region + ":" + quality + ":" + videoId
@@ -151,7 +162,7 @@ actor StreamResolver {
         Diag.count(joined ? "resolve.joined" : urgent ? "resolve.tap" : "resolve.background")
         do {
             resolved = try await flights.run(key + generation.uuidString) {
-                try await self.resolve(videoId, quality: quality, urgent: urgent)
+                try await self.resolve(videoId, quality: quality, urgent: urgent, avoiding: avoiding)
             }
         } catch {
             note(error, for: videoId)
@@ -255,6 +266,25 @@ actor StreamResolver {
         default:
             return Failure(message: fallback, kind: .unknown)
         }
+    }
+
+    /// A media server refused the address (HTTP 403). Not assumed to mean "expired": the caller refreshes once.
+    nonisolated static func isForbidden(_ error: Error) -> Bool { (error as? Net.HTTPError)?.code == 403 }
+
+    private nonisolated static func queryValue(_ url: URL, _ name: String) -> String? {
+        URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == name }?.value
+    }
+
+    /// The client (`c=` in the address) that issued it, e.g. "TVHTML5".
+    nonisolated static func issuer(of url: URL) -> String? { queryValue(url, "c") }
+
+    /// What a refused media address says about itself, without the song and without the IP (only its family).
+    nonisolated static func mediaReport(_ url: URL, lane: String, refreshed: Bool, now: Date = Date()) -> [String: String] {
+        let expire = queryValue(url, "expire").flatMap(Double.init)
+        return ["client": issuer(of: url) ?? "?", "itag": queryValue(url, "itag") ?? "?",
+                "ipv": queryValue(url, "ip")?.contains(":") == true ? "6" : "4",
+                "ttl": expire.map { "\(Int($0 - now.timeIntervalSince1970))" } ?? "?",
+                "net": PhoneResources.shared.unmetered ? "wifi" : "cell", "lane": lane, "refreshed": "\(refreshed)"]
     }
 
     /// The kind of any error a load can end with (resolver, network layer, task cancellation).
@@ -446,9 +476,10 @@ actor StreamResolver {
 
     /// Background preparation asks one client after another (waiting costs nothing there). A tap asks the first client
     /// and, after `hedge` seconds or at once if it fails, the second one too, and keeps the answer that plays soonest.
-    private func best(_ videoId: String, quality: String, urgent: Bool) async throws -> Answer {
-        let clients = order()
-        if !urgent {
+    private func best(_ videoId: String, quality: String, urgent: Bool, avoiding: String?) async throws -> Answer {
+        let clients = order(avoiding: avoiding)
+        // After a refused address the other client is asked first and alone: no race with the refused one.
+        if !urgent || avoiding != nil {
             var last: Error = Failure(message: T("YouTube не віддав цю пісню."))
             for client in clients {
                 do { return try await ask(client, videoId, quality: quality) }
@@ -495,9 +526,10 @@ actor StreamResolver {
         }
     }
 
-    private func resolve(_ videoId: String, quality: String, urgent: Bool) async throws -> Resolved {
+    private func resolve(_ videoId: String, quality: String, urgent: Bool,
+                         avoiding: String?) async throws -> Resolved {
         try Task.checkCancellation()
-        let answer = try await best(videoId, quality: quality, urgent: urgent)
+        let answer = try await best(videoId, quality: quality, urgent: urgent, avoiding: avoiding)
         try Task.checkCancellation()
         let received = answer.received
         guard let format = Self.audioFormat(answer.json, quality: quality) else {

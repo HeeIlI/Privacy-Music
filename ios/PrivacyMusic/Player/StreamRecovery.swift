@@ -33,6 +33,9 @@ struct StreamRecovery {
     /// The first attempt takes the same address (a short break); the later ones ask YouTube anew.
     static func fresh(_ attempt: Int) -> Bool { attempt > 1 }
 
+    /// From the third attempt the other player client is asked first.
+    static func otherClient(_ attempt: Int) -> Bool { attempt > 2 }
+
     enum Cause: Equatable { case offline, refused, other }
 
     static func cause(online: Bool, status: Int?) -> Cause {

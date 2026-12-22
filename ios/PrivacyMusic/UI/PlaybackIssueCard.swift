@@ -105,6 +105,7 @@ private struct PhoneToastMessage: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var message: String?
     let symbol: String
+    let lift: CGFloat
 
     func body(content: Content) -> some View {
         content
@@ -112,7 +113,7 @@ private struct PhoneToastMessage: ViewModifier {
                 ZStack {
                     if let message {
                         PhoneToast(text: message, symbol: symbol)
-                            .padding(.bottom, PD.overlayBottom)
+                            .padding(.bottom, PD.overlayBottom + lift)
                             .transition(reduceMotion ? .phoneFade : .move(edge: .bottom).combined(with: .opacity))
                             .onTapGesture { self.message = nil }
                     }
@@ -130,7 +131,8 @@ private struct PhoneToastMessage: ViewModifier {
 
 extension View {
     /// Shows `message` for 4 seconds above the bars, then clears it.
-    func phoneToast(_ message: Binding<String?>, symbol: String = "exclamationmark.circle") -> some View {
-        modifier(PhoneToastMessage(message: message, symbol: symbol))
+    func phoneToast(_ message: Binding<String?>, symbol: String = "exclamationmark.circle",
+                    lift: CGFloat = 0) -> some View {
+        modifier(PhoneToastMessage(message: message, symbol: symbol, lift: lift))
     }
 }

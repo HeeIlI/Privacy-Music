@@ -54,16 +54,18 @@ struct RootView: View {
                 .modifier(PlaybackFailureAlert(enabled: true))
         }
         .sheet(item: Binding(get: { showNowPlaying ? nil : music.addToPlaylist }, set: { music.addToPlaylist = $0 })) { pick in AddToPlaylistSheet(songs: pick.songs) }
-        .phoneToast(Binding(get: { downloads.lastError }, set: { downloads.lastError = $0 }))
-        .phoneToast(Binding(get: { music.storageError }, set: { music.storageError = $0 }))
+        .phoneToast(Binding(get: { downloads.lastError }, set: { downloads.lastError = $0 }), lift: miniLift)
+        .phoneToast(Binding(get: { music.storageError }, set: { music.storageError = $0 }), lift: miniLift)
         .onOpenURL { url in
             if url.scheme == PlayerActivityAttributes.openURL.scheme, url.host == "player", player.current != nil {
                 showNowPlaying = true
             }
         }
-        .modifier(PlaybackFailureAlert(enabled: !showNowPlaying,
-                                       lift: sliding && !showNowPlaying && player.current != nil ? PD.rowArt : 0))
+        .modifier(PlaybackFailureAlert(enabled: !showNowPlaying, lift: miniLift))
     }
+
+    /// How far notices rise so that they stand above the mini player, not on it.
+    private var miniLift: CGFloat { sliding && !showNowPlaying && player.current != nil ? PD.rowArt : 0 }
 
     private var sliding: Bool {
         if #available(iOS 18.0, *) { return phone && !classicTabs }
