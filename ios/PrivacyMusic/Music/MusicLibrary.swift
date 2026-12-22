@@ -312,6 +312,7 @@ final class MusicLibrary: ObservableObject {
         activePlay = nil
         plays = []
         songs = [:]
+        TasteLog.shared.clear()
         return true
     }
 
@@ -360,6 +361,7 @@ final class MusicLibrary: ObservableObject {
     /// Removes every play of one song from history and statistics (Android: "Видалити з історії").
     @discardableResult
     func removeFromHistory(_ songID: String) -> Bool {
+        TasteLog.shared.remove(songID)
         guard plays.contains(where: { $0.song == songID }) else { return true }
         let previous = (plays, songs, activePlay)
         // The open play record is always the last one; drop the token if it belongs to this song.

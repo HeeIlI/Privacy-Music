@@ -100,19 +100,26 @@ struct PhoneTasteHome: View {
     private var inputs: HomeFeed.Inputs {
         HomeFeed.Inputs(artists: taste.artists, rotation: refresh + retry, history: history, frequent: frequent,
                         liked: music.liked, pins: taste.pins, hidden: Set(taste.hidden.map(\.id)),
-                        seededAt: taste.seededAt, plays: music.plays, songs: music.songs)
+                        likedAt: music.likedAt, plays: heardPlays.plays, songs: heardPlays.songs)
+    }
+
+    /// The statistics when they can be read, otherwise the local taste log (never both: plays would count twice).
+    private var heardPlays: (plays: [PlayRecord], songs: [String: Song]) {
+        music.statsUnavailable ? TasteLog.shared.history : (music.plays, music.songs)
     }
 
     /// The artists the mixes are made from: the most listened to, with the chosen ones as the base, and one new one.
     private func sources(_ seeds: [TasteArtist], round: Int) -> [TasteArtist] {
+        let heard = heardPlays
+        let signals = TasteSignals(seeds: seeds, plays: heard.plays, songs: heard.songs, liked: music.liked,
+                                   likedAt: music.likedAt, hidden: Set(taste.hidden.map(\.id)))
+        let aliases = TasteEngine.aliases(of: signals)
         var known: [String: TasteArtist] = [:]
-        for song in Array(music.songs.values) + music.liked {
-            guard let key = TasteEngine.key(of: song), let ref = song.artists.first else { continue }
+        for song in Array(heard.songs.values) + music.liked {
+            guard let key = TasteEngine.key(of: song, aliases: aliases), let ref = song.artists.first else { continue }
             if known[key]?.browseID == nil { known[key] = TasteArtist(name: ref.name, browseID: ref.id) }
         }
-        let weights = TasteEngine.weights(TasteSignals(seeds: seeds, seededAt: taste.seededAt, plays: music.plays,
-                                                       songs: music.songs, liked: music.liked,
-                                                       hidden: Set(taste.hidden.map(\.id))))
+        let weights = TasteEngine.weights(signals)
         return TasteEngine.sources(weights: weights, seeds: seeds, related: feed.mixes.flatMap(\.related),
                                    round: round, known: known)
     }
