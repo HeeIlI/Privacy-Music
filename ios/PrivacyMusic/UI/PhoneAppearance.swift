@@ -262,7 +262,7 @@ struct PhoneSettings: View {
                         .foregroundStyle(.white)
                         .background(LinearGradient(colors: [color, color.opacity(0.25), .black.opacity(0.45)],
                             startPoint: .topTrailing, endPoint: .bottomLeading))
-                        .background(Color.black).clipShape(RoundedRectangle(cornerRadius: 20))
+                        .background(Color.black).clipShape(RoundedRectangle(cornerRadius: PD.cardRadius))
                     }.buttonStyle(.plain)
                 }
             }
@@ -309,7 +309,7 @@ struct PhoneSettings: View {
             } else {
                 Button(T("Скинути оформлення"), action: resetStyle).buttonStyle(.bordered)
             }
-        }.padding(16).background(.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 22))
+        }.padding(16).background(.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: PD.cardRadius))
     }
 
     private func resetStyle() {
@@ -347,8 +347,8 @@ struct PhoneSettings: View {
                 Text(title).font(.subheadline.bold()).lineLimit(2).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity, minHeight: 75, alignment: .leading)
-            .padding(12).phoneGlass(radius: 18)
-            .overlay { RoundedRectangle(cornerRadius: 18).stroke(palette.dense == dense ? Color.primary : .clear, lineWidth: 2) }
+            .padding(12).phoneGlass(radius: PD.heroRadius)
+            .overlay { RoundedRectangle(cornerRadius: PD.heroRadius).stroke(palette.dense == dense ? Color.primary : .clear, lineWidth: 2) }
         }.buttonStyle(.plain).accessibilityAddTraits(palette.dense == dense ? .isSelected : [])
     }
 

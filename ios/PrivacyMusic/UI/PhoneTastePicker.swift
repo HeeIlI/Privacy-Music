@@ -57,7 +57,7 @@ struct PhoneTastePicker: View {
                 }
             }
             .padding(.horizontal, 14).frame(minHeight: 46)
-            .phoneGlass(radius: 23).padding(.horizontal, 18)
+            .phoneGlass(radius: PD.cardRadius).padding(.horizontal, 18)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -102,7 +102,7 @@ struct PhoneTastePicker: View {
                         } label: {
                             Label(T("Не цікавить"), systemImage: "hand.thumbsdown")
                         }
-                        .padding().phoneGlass(radius: 16)
+                        .padding(PD.gap).phoneGlass(radius: PD.heroRadius)
                     }
                 }.padding(.horizontal, 16).padding(.vertical, 6)
             }
@@ -124,7 +124,7 @@ struct PhoneTastePicker: View {
                                     insert(TasteArtist.neighbours(of: new))
                                 } label: {
                                     Label(option.name, systemImage: "plus").font(.subheadline.bold()).frame(minHeight: 44)
-                                }.padding(.horizontal, 10).phoneGlass(radius: 22)
+                                }.padding(.horizontal, 10).phoneGlass(radius: PD.cardRadius)
                             }
                         }.padding(.horizontal)
                     }.fixedSize(horizontal: false, vertical: true)
@@ -138,7 +138,7 @@ struct PhoneTastePicker: View {
                     .controlSize(.large).disabled(choices.isEmpty && !complete)
             }
             .padding(.horizontal, 16).padding(.vertical, 6)
-            .phoneGlass(radius: 28).padding(.horizontal, 12).padding(.bottom, 4)
+            .phoneGlass(radius: PD.cardRadius).padding(.horizontal, 12).padding(.bottom, 4)
         }
         .background {
             LinearGradient(colors: [palette.glow.opacity(0.19), .clear], startPoint: .topLeading, endPoint: .center)

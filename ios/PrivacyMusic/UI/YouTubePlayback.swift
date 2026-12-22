@@ -24,7 +24,7 @@ struct YouTubePlayback: View {
                         if let url = URL(string: "https://www.youtube.com/watch?v=" + id) {
                             SwiftUI.Link(destination: url) { Label("Відкрити в YouTube", systemImage: "arrow.up.right.square") }
                         }
-                    }.padding()
+                    }.padding(PD.margin)
                 }
             }
             .navigationTitle("YouTube").navigationBarTitleDisplayMode(.inline)

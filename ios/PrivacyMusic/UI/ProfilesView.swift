@@ -39,7 +39,7 @@ struct ProfilesView: View {
                 .symbolEffect(.pulse, isActive: pulse && !reduceMotion)
             Text(value).font(.title3.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
             Text(title).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-        }.frame(maxWidth: .infinity).padding(.vertical, 12).background(PhoneCardFill(radius: 16))
+        }.frame(maxWidth: .infinity).padding(.vertical, 12).background(PhoneCardFill(radius: PD.heroRadius))
     }
 
     private func renderShareCard() {
@@ -84,7 +84,7 @@ struct ProfilesView: View {
             if music.statsUnavailable {
                 StatsUnavailableRow()
                     .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(PhoneCardFill(radius: 16))
+                    .background(PhoneCardFill(radius: PD.heroRadius))
             }
             if !music.statsUnavailable, let month {
                 HStack(spacing: PD.gap) {
@@ -102,13 +102,13 @@ struct ProfilesView: View {
                             }
                             Spacer()
                             Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(.secondary)
-                        }.padding(14).background(PhoneCardFill(radius: 16))
+                        }.padding(14).background(PhoneCardFill(radius: PD.heroRadius))
                     }.buttonStyle(.plain)
                 }
                 if let top = month.songs.first {
                     Button { player.playSongs(month.songs.prefix(20).map { $0.0 }, startAt: 0) } label: {
                         HStack(spacing: PD.gap) {
-                            CoverView(track: top.0.track, size: 56).clipShape(RoundedRectangle(cornerRadius: 10))
+                            CoverView(track: top.0.track, size: 56).clipShape(RoundedRectangle(cornerRadius: PD.rowArtRadius))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(T("Топ пісень")).font(.caption).foregroundStyle(.secondary)
                                 Text(top.0.title).font(.headline).lineLimit(1)
@@ -118,7 +118,7 @@ struct ProfilesView: View {
                             }
                             Spacer()
                             Image(systemName: "play.circle.fill").font(.title).foregroundStyle(palette.tint)
-                        }.padding(14).background(PhoneCardFill(radius: 16))
+                        }.padding(14).background(PhoneCardFill(radius: PD.heroRadius))
                     }.buttonStyle(.plain)
                 }
                 if let week, week.minutes > 0 {
@@ -137,7 +137,7 @@ struct ProfilesView: View {
                         .accessibilityLabel(T("Цього тижня"))
                         .accessibilityValue(T("{0} хв", week.minutes))
                     }
-                    .padding(14).frame(maxWidth: .infinity, alignment: .leading).background(PhoneCardFill(radius: 16))
+                    .padding(14).frame(maxWidth: .infinity, alignment: .leading).background(PhoneCardFill(radius: PD.heroRadius))
                 }
                 if let shareCard {
                     ShareLink(item: shareCard, preview: SharePreview(store.currentName, image: shareCard)) {
@@ -361,7 +361,7 @@ private struct ProfileHeroBackground: View {
                 LinearGradient(colors: [tint.opacity(0.5), .pink.opacity(0.3), .clear], startPoint: .top, endPoint: .bottom)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: PD.cardRadius, style: .continuous))
         .accessibilityHidden(true)
     }
 }

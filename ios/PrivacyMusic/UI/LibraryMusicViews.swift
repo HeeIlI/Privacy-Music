@@ -633,7 +633,7 @@ struct LyricsSheet: View {
                         Text(l.text).font(.title3.weight(.semibold)).lineSpacing(6)
                         if !l.source.isEmpty { Text(l.source).font(.caption).foregroundStyle(.secondary) }
                     }
-                    .padding()
+                    .padding(PD.margin)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -772,7 +772,7 @@ struct StatsView: View {
                     hourly(c.hours, peak: peak, cRepeats: c.streams - c.songs.count)
                 }
             }
-            .padding()
+            .padding(PD.margin)
         }
         .navigationTitle(T("Статистика"))
         .phoneSurface()
@@ -805,7 +805,7 @@ struct StatsView: View {
             HStack { Text("00"); Spacer(); Text("06"); Spacer(); Text("12"); Spacer(); Text("18"); Spacer(); Text("23") }
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             Label(T("Повтори") + "  \(max(0, cRepeats))", systemImage: "repeat")
-        }.padding(18).phoneGlass(radius: 24)
+        }.padding(18).phoneGlass(radius: PD.cardRadius)
     }
 
     @ViewBuilder private func stories(_ c: Calc, persona: (String, String)) -> some View {
@@ -895,7 +895,7 @@ struct StatsView: View {
             else { ScrollView { panel } }
         }
         .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing).overlay(.black.opacity(0.20)))
-        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: PD.cardRadius, style: .continuous))
     }
 }
 

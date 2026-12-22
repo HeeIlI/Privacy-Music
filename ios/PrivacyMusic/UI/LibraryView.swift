@@ -31,8 +31,8 @@ struct LibraryView: View {
             ZStack {
                 if library.isImporting {
                     ProgressView(T("Імпорт…"))
-                        .padding()
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                        .padding(PD.gap)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: PD.rowArtRadius))
                         .transition(.phoneFade)
                 }
             }
@@ -76,7 +76,7 @@ struct LibraryView: View {
                 } else {
                     VStack(spacing: 0) { categories }
                         .padding(.horizontal, 14).padding(.vertical, 6)
-                        .phoneGlass(radius: 26).padding(.horizontal)
+                        .phoneGlass(radius: PD.cardRadius).padding(.horizontal)
                 }
                 if palette.dense && !music.playlists.isEmpty {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 138), spacing: 16)], spacing: 20) {
@@ -87,7 +87,7 @@ struct LibraryView: View {
                                 VStack(alignment: .leading, spacing: 8) {
                                     Color.clear.aspectRatio(1, contentMode: .fit)
                                         .overlay { PlaylistCover(playlist: list) }
-                                        .clipShape(RoundedRectangle(cornerRadius: 15))
+                                        .clipShape(RoundedRectangle(cornerRadius: PD.heroRadius))
                                     Text(list.name).font(.headline).lineLimit(1)
                                     Text(T("Пісень: {0}", list.songs.count)).font(.caption).foregroundStyle(.secondary)
                                 }
@@ -100,7 +100,7 @@ struct LibraryView: View {
                     queueLink
                     Spacer()
                     statisticsLink
-                }.font(.subheadline.bold()).padding().phoneGlass(radius: 20).padding(.horizontal)
+                }.font(.subheadline.bold()).padding(PD.gap).phoneGlass(radius: PD.cardRadius).padding(.horizontal)
             }.padding(.vertical, 10)
         }
         .buttonStyle(.plain)
@@ -135,8 +135,8 @@ struct LibraryView: View {
                 .overlay {
                     ZStack {
                         if library.isImporting {
-                            ProgressView(T("Імпорт…")).padding()
-                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                            ProgressView(T("Імпорт…")).padding(PD.gap)
+                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: PD.rowArtRadius))
                                 .transition(.phoneFade)
                         }
                     }
@@ -336,6 +336,6 @@ private struct LibraryGroups: View {
 private struct LibraryChip: ViewModifier {
     let on: Bool
     func body(content: Content) -> some View {
-        if on { content.phoneGlass(radius: 23, interactive: true) } else { content }
+        if on { content.phoneGlass(radius: PD.cardRadius, interactive: true) } else { content }
     }
 }

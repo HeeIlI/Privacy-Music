@@ -74,6 +74,14 @@ extension PhonePalette {
     var backing: Color { base.opacity(Self.backingOpacity) }
     /// Secondary text on translucent surfaces: the system `.secondary` is too faint there.
     var secondaryText: Color { Color.primary.opacity(0.72) }
+    /// Text on a tint fill: black or white, whichever contrasts more with this accent.
+    var onTint: Color {
+        var (r, g, b, a) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0))
+        guard UIColor(tint).getRed(&r, green: &g, blue: &b, alpha: &a) else { return .white }
+        func linear(_ v: CGFloat) -> CGFloat { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        let luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+        return luminance > 0.18 ? .black : .white
+    }
 }
 
 extension View {

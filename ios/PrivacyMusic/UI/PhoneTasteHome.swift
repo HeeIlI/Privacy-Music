@@ -53,7 +53,7 @@ struct PhoneTasteHome: View {
                         Text(T("Кого ви слухаєте?")).font(.subheadline.bold())
                         Spacer(minLength: 0)
                         Image(systemName: "plus.circle.fill").font(.title2).foregroundStyle(palette.tint)
-                    }.frame(minHeight: 44).padding(.horizontal, 14).padding(.vertical, 3).phoneGlass(radius: 22)
+                    }.frame(minHeight: 44).padding(.horizontal, 14).padding(.vertical, 3).phoneGlass(radius: PD.cardRadius)
                 }.buttonStyle(.plain).padding(.horizontal)
             }
             if !taste.pins.isEmpty { songs(T("Закріплене"), taste.pins) }
@@ -141,7 +141,7 @@ struct PhoneTasteHome: View {
             Label(T("Оновити добірки"), systemImage: "arrow.clockwise")
                 .font(.footnote.weight(.semibold))
                 .lineLimit(1)
-                .padding(.horizontal, 14).frame(minHeight: 34).phoneGlass(radius: 17, interactive: true)
+                .padding(.horizontal, 14).frame(minHeight: 34).phoneGlass(radius: PD.heroRadius, interactive: true)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -262,10 +262,10 @@ struct PhoneTasteHome: View {
                 Button {
                     withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { feed.refreshPicks(inputs) }
                 } label: {
-                    Image(systemName: "arrow.clockwise").frame(width: 44, height: 44).phoneGlass(radius: 22)
+                    Image(systemName: "arrow.clockwise").frame(width: 44, height: 44).phoneGlass(radius: PD.cardRadius)
                 }.accessibilityLabel(T("Оновити"))
                 Button { playHere(tracks, startAt: 0, shuffled: true) } label: {
-                    Image(systemName: "shuffle").frame(width: 44, height: 44).phoneGlass(radius: 22)
+                    Image(systemName: "shuffle").frame(width: 44, height: 44).phoneGlass(radius: PD.cardRadius)
                 }.accessibilityLabel(T("Перемішати"))
             }.padding(.horizontal)
             ScrollView(.horizontal, showsIndicators: false) {

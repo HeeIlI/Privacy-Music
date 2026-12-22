@@ -328,7 +328,7 @@ struct PhonePlayerLyrics: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16).phoneGlass(radius: 22)
+        .padding(16).phoneGlass(radius: PD.cardRadius)
         // Leaves room for the text-size button in the corner.
         .padding(.top, 52)
     }
@@ -420,7 +420,7 @@ struct PhonePlayerLyrics: View {
                 .overlay(alignment: .topTrailing) {
                     if tenths != 0 || mismatched { Circle().fill(palette.tint).frame(width: 8, height: 8).padding(6) } // optical: corner dot
                 }
-                .phoneGlass(radius: 22, interactive: true)
+                .phoneGlass(radius: PD.cardRadius, interactive: true)
         }
         .accessibilityLabel(T("Точність підсвічування тексту"))
         .padding(.trailing, 12).padding(.top, 4)
@@ -433,7 +433,7 @@ struct PhonePlayerLyrics: View {
                 Image(systemName: "xmark").font(.footnote.bold()).frame(width: 44, height: 44)
             }.accessibilityLabel(T("Закрити"))
         }
-        .padding(.horizontal, 6).phoneGlass(radius: 22).padding(.bottom, 8)
+        .padding(.horizontal, 6).phoneGlass(radius: PD.cardRadius).padding(.bottom, 8)
         .transition(reduceMotion ? .phoneFade : .move(edge: .bottom).combined(with: .opacity))
     }
 

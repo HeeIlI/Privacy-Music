@@ -206,7 +206,7 @@ private struct LinkHero: View {
             }
             if let song = link.remoteSong {
                 HStack(spacing: 10) {
-                    CoverView(track: song.track, size: 44).clipShape(RoundedRectangle(cornerRadius: 8))
+                    CoverView(track: song.track, size: 44).clipShape(RoundedRectangle(cornerRadius: PD.rowArtRadius))
                     Text(T("Грає: {0}", song.title)).font(.footnote).lineLimit(1)
                 }
             }

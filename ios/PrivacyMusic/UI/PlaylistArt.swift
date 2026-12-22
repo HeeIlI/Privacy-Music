@@ -63,7 +63,7 @@ struct PlaylistCover: View {
                 RemoteImage(url: YTParser.resize(playlist.songs.first?.thumbnail, 544))
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: PD.rowArtRadius, style: .continuous))
         .task(id: "\(playlist.id)|\(version)") {
             guard let date = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date else {
                 image = nil; return
@@ -135,7 +135,7 @@ struct PlaylistArtPicker: View {
                 }
             }
             .disabled(busy)
-            .overlay { if busy { ProgressView().padding().background(.regularMaterial, in: Capsule()) } }
+            .overlay { if busy { ProgressView().padding(PD.gap).background(.regularMaterial, in: Capsule()) } }
             .searchable(text: $search, prompt: phoneText("Пісня, виконавець або альбом", "Song, artist or album"))
             .navigationTitle(T("Змінити обкладинку"))
             .navigationBarTitleDisplayMode(.inline)

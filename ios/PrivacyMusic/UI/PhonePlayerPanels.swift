@@ -230,9 +230,9 @@ struct PhonePlayerRelated: View {
                                 Task { await load(token: continuation) }
                             }.frame(minHeight: 44).transition(.phoneFade)
                         } else if let token = continuation {
-                            ProgressView().padding().task(id: token) { await load(token: token) }.transition(.phoneFade)
+                            ProgressView().padding(PD.gap).task(id: token) { await load(token: token) }.transition(.phoneFade)
                         } else if loading {
-                            ProgressView().padding().transition(.phoneFade)
+                            ProgressView().padding(PD.gap).transition(.phoneFade)
                         } else if choices.isEmpty {
                             Text(T("Схожих пісень не знайдено.")).foregroundStyle(.secondary).transition(.phoneFade)
                         }
@@ -337,7 +337,7 @@ struct PhonePlayerInfo: View {
                     }
                 }
                 .padding(.horizontal, 14).padding(.vertical, 8)
-                .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+                .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: PD.heroRadius))
                 if let id = track.videoId, !PhonePolicy.offline {
                     VStack(alignment: .leading, spacing: 10) { remoteInfo(id) } // optical: same rhythm as the stack above
                         .animation(PM.standard, value: details == nil)
@@ -421,7 +421,7 @@ struct PhonePlayerInfo: View {
                             .font(.subheadline.bold()).contentTransition(.opacity)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading).padding(14).background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+                .frame(maxWidth: .infinity, alignment: .leading).padding(14).background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: PD.heroRadius))
                 .clipped().transition(.phoneFade)
             }
         } else if failed {
@@ -470,7 +470,7 @@ struct PhonePlayerInfo: View {
                     Label(T("Коментарі") + " · YouTube", systemImage: "bubble.left.and.bubble.right")
                     Spacer()
                     Image(systemName: "chevron.down")
-                }.padding().phoneGlass(radius: 18)
+                }.padding(PD.gap).phoneGlass(radius: PD.heroRadius)
             }
         }
     }
@@ -482,7 +482,7 @@ struct PhonePlayerInfo: View {
             Text(label).foregroundStyle(.secondary).font(.caption)
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-        .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 15))
+        .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: PD.heroRadius))
         .accessibilityElement(children: .combine)
     }
 }

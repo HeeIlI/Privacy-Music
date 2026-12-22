@@ -30,7 +30,7 @@ struct RemoteImage: View {
             // Only a cover that arrives later fades in; one already in memory is there in the first frame.
             .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: picture?.0)
         .contentShape(Rectangle())
-        .clipShape(round ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 8, style: .continuous)))
+        .clipShape(round ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: PD.rowArtRadius, style: .continuous)))
         .task(id: phase == .background ? nil : imageKey.map { $0 + (offline ? "#disk" : "") }) {
             guard phase != .background else { return }
             guard let url, let key = imageKey, picture?.0 != key else { return }
@@ -297,7 +297,7 @@ struct HomeView: View {
                             .padding(.horizontal)
                         ForEach(visibleShelves) { ShelfView(shelf: $0) }
                         if loading && shelves.isEmpty {
-                            ProgressView().frame(maxWidth: .infinity).padding().transition(.phoneFade)
+                            ProgressView().frame(maxWidth: .infinity).padding(PD.gap).transition(.phoneFade)
                         } else if let error {
                             LoadError(message: error) { Task { await load() } }.transition(.phoneFade)
                         }
@@ -576,7 +576,7 @@ struct SearchView: View {
             UserPlaylistView(id: list.id).phoneSurface().phoneBack()
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: "music.note.list").frame(width: 44, height: 44).background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+                Image(systemName: "music.note.list").frame(width: 44, height: 44).background(.quaternary, in: RoundedRectangle(cornerRadius: PD.rowArtRadius))
                 VStack(alignment: .leading) {
                     Text(list.name).font(.headline)
                     Text(T("Медіатека")).font(.subheadline).foregroundStyle(.secondary)
@@ -662,7 +662,7 @@ struct SearchView: View {
                     Label(row, systemImage: "clock.arrow.circlepath")
                         .font(.subheadline.weight(.medium)).lineLimit(1)
                         .padding(.horizontal, 14).frame(minHeight: 40)
-                        .phoneGlass(radius: 20, interactive: true)
+                        .phoneGlass(radius: PD.cardRadius, interactive: true)
                 }.buttonStyle(.plain)
             }
         }
@@ -682,7 +682,7 @@ struct SearchView: View {
                 }.buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 14).phoneGlass(radius: 16)
+        .padding(.horizontal, 14).phoneGlass(radius: PD.heroRadius)
     }
 
     private func submit(_ q: String, playlists: Bool = false) {
@@ -857,7 +857,7 @@ struct BrowsePageView: View {
                     if let localRank {
                         Label(T("Ваш топ") + "  №\(localRank) · " + T("4 тижні"), systemImage: "chart.bar.fill")
                             .font(.footnote.bold()).padding(.horizontal, 10).padding(.vertical, 5)
-                            .phoneGlass(radius: 14)
+                            .phoneGlass(radius: PD.heroRadius)
                     }
                     Text(header.title).font(.largeTitle.weight(.heavy)).lineLimit(2).minimumScaleFactor(0.6)
                         .accessibilityAddTraits(.isHeader)
@@ -874,7 +874,7 @@ struct BrowsePageView: View {
                 } label: {
                     Label(selected ? T("Ви підписані") : T("Підписатися"), systemImage: selected ? "checkmark" : "plus")
                         .font(.subheadline.bold()).padding(.horizontal, 16).frame(minHeight: 44)
-                        .phoneGlass(radius: 22, interactive: true)
+                        .phoneGlass(radius: PD.cardRadius, interactive: true)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(selected ? T("Відписатися") : T("Підписатися"))
@@ -883,7 +883,7 @@ struct BrowsePageView: View {
                 Group {
                     Button { play(header, songs: songs, shuffled: true) } label: {
                         Image(systemName: "shuffle").font(.headline).frame(width: 48, height: 48)
-                            .phoneGlass(radius: 24, interactive: true)
+                            .phoneGlass(radius: PD.cardRadius, interactive: true)
                     }.accessibilityLabel(T("Перемішати"))
                     Button { play(header, songs: songs, shuffled: false) } label: {
                         ZStack {

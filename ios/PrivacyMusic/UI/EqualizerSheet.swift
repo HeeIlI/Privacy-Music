@@ -225,7 +225,7 @@ struct EqualizerSheet: View {
             Text(title).font(.subheadline).padding(.horizontal, 12).padding(.vertical, 7)
                 .frame(minHeight: minimumHeight)
                 .background(selected ? Color.accentColor : Color.secondary.opacity(0.15), in: Capsule())
-                .foregroundStyle(selected ? Color.white : Color.primary)
+                .foregroundStyle(selected ? PhonePalette().onTint : Color.primary)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -258,6 +258,6 @@ private extension View {
     func equalizerCard() -> some View {
         padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+            .background(PhoneCardFill(radius: PD.heroRadius))
     }
 }

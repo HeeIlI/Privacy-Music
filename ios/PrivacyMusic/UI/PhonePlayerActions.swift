@@ -237,7 +237,7 @@ struct PhonePlayerActions: View {
             Text(title).font(.caption).lineLimit(2).minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, minHeight: 72)
-        .phoneGlass(radius: 16, interactive: true)
+        .phoneGlass(radius: PD.heroRadius, interactive: true)
     }
 
     private func actionCard<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {

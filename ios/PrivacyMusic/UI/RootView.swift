@@ -163,7 +163,7 @@ private struct PlaybackFailureAlert: ViewModifier {
                 Text(note)
                     .font(.footnote.weight(.semibold))
                     .padding(.horizontal, 14).padding(.vertical, 8)
-                    .phoneGlass(radius: 18)
+                    .phoneGlass(radius: PD.heroRadius)
                     .padding(.bottom, 84)
                     .transition(noticeTransition)
             }
@@ -243,7 +243,7 @@ private struct LoginFailureBanner: View {
             Button(T("Пропустити")) { held = true; skip() }
         }
         .padding(12)
-        .phoneGlass(radius: 16)
+        .phoneGlass(radius: PD.heroRadius)
         .task(id: id) {
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             guard !Task.isCancelled, !held, player.hasNext, player.loadGeneration == id else { return }

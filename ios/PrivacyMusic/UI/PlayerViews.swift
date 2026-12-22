@@ -39,7 +39,7 @@ struct MiniPlayer: View {
             } else {
                 phoneContent
                     .overlay(alignment: .bottom) { progress.padding(.horizontal, 18).padding(.bottom, 1).opacity(0.7) }
-                    .phoneGlass(radius: 20)
+                    .phoneGlass(radius: PD.cardRadius)
                     .shadow(color: .black.opacity(0.14), radius: 10, y: 3)
                     .padding(.horizontal, 10).padding(.vertical, 5)
             }
