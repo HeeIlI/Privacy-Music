@@ -231,8 +231,8 @@ struct AccountView: View {
 
     private func artist(named name: String) -> TasteArtist {
         if let chosen = taste.artists.first(where: { $0.id == ArtistName.key(name) }) { return chosen }
-        let channel = music.songs.values.lazy.flatMap(\.artists).first { $0.name == name && $0.id != nil }?.id
-        return TasteArtist(name: name, browseID: channel).withSeedChannel
+        let credit = music.songs.values.flatMap { $0.artists }.first { $0.name == name && $0.id != nil }
+        return TasteArtist(name: name, browseID: credit?.id).withSeedChannel
     }
 
     private func artistCircle(_ name: String) -> some View {
