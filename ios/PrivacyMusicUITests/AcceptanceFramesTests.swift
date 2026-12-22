@@ -55,6 +55,19 @@ final class AcceptanceFramesTests: XCTestCase {
         return true
     }
 
+    /// F28: dragging along the tab bar turns the page once the finger is let go; lifting it away cancels.
+    func testDraggingTheTabBar() {
+        launch()
+        let first = app.buttons["tab.0"].firstMatch, last = app.buttons["tab.2"].firstMatch
+        first.press(forDuration: 0.05, thenDragTo: last)
+        snapshot("F28-drag-release")
+        XCTAssertTrue(last.isSelected)
+        let above = last.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .withOffset(CGVector(dx: -200, dy: -160))
+        last.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.05, thenDragTo: above)
+        XCTAssertTrue(last.isSelected)
+    }
+
     func testHomeLibraryAndSearch() {
         launch()
         pages("home")

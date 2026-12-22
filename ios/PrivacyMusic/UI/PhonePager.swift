@@ -20,6 +20,13 @@ struct PhonePager<Page: View, Accessory: View>: View {
     @State private var mounted: Set<Int> = [0]
     @State private var resets: [Int: Int] = [:]
     @State private var barHeight: CGFloat = 0
+    @State private var barWidth: CGFloat = 0
+    /// The tab under a finger dragged along the bar (F28).
+    @State private var hovered: Int?
+    /// Whether the drag now going on is along the bar; nil until it has moved enough to tell.
+    @State private var horizontal: Bool?
+    @State private var settle: Task<Void, Never>?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -113,7 +120,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
                         Image(systemName: items[index].symbol).font(.system(size: 19, weight: .semibold))
                         Text(items[index].title).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
                     }
-                    .foregroundStyle(page == index ? palette.onTint : palette.secondaryText)
+                    .foregroundStyle((hovered ?? page) == index ? palette.onTint : palette.secondaryText)
                     .frame(maxWidth: .infinity, minHeight: PD.rowArt)
                     .contentShape(Rectangle())
                 }
@@ -124,6 +131,11 @@ struct PhonePager<Page: View, Accessory: View>: View {
                 .accessibilityAddTraits(page == index ? .isSelected : [])
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
+        // The capsule follows the finger along the bar; the page turns once it is let go, so that pages passed
+        // on the way are neither built nor drawn.
+        .simultaneousGesture(drag)
+        .sensoryFeedback(.selection, trigger: hovered) { _, new in new != nil }
         // The highlight follows the finger.
         .background(alignment: .leading) {
             PagerHighlight(progress: progress, count: items.count, color: palette.tint)
@@ -133,6 +145,41 @@ struct PhonePager<Page: View, Accessory: View>: View {
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isTabBar)
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 10)
+            .onChanged { value in
+                if horizontal == nil { horizontal = abs(value.translation.width) > abs(value.translation.height) }
+                guard horizontal == true else { return }
+                settle?.cancel()
+                let position = PagerDrag.position(x: value.location.x, width: barWidth, count: items.count)
+                let near = Int(position.rounded())
+                if reduceMotion {
+                    progress.drag = CGFloat(near)
+                } else {
+                    progress.drag = position
+                    if !progress.lifted { withAnimation(PM.quick) { progress.lifted = true } }
+                }
+                if hovered != near { hovered = near }
+            }
+            .onEnded { value in
+                defer { horizontal = nil }
+                guard horizontal == true, let target = hovered else { return }
+                // Lifted well above the bar: the person changed their mind.
+                let chosen = value.location.y < -60 ? page : target
+                withAnimation(PM.standard) {
+                    progress.drag = CGFloat(chosen)
+                    progress.lifted = false
+                    hovered = nil
+                    if chosen != page { tap(chosen) }
+                }
+                // Held until the pages have arrived, or the capsule would jump back first.
+                settle = Task {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    if !Task.isCancelled { progress.drag = nil }
+                }
+            }
     }
 
     private func tap(_ index: Int) {
@@ -150,6 +197,17 @@ struct PhonePager<Page: View, Accessory: View>: View {
 @Observable final class PagerProgress {
     /// Pages scrolled from the first one: 0 on the first tab, 1.5 halfway between the second and the third.
     var value: CGFloat = 0
+    /// Where a finger on the bar holds the highlight, in tabs.
+    var drag: CGFloat?
+    var lifted = false
+}
+
+enum PagerDrag {
+    /// The place of a finger on the bar in tabs: 0 is the middle of the first one.
+    static func position(x: CGFloat, width: CGFloat, count: Int) -> CGFloat {
+        guard width > 0, count > 0 else { return 0 }
+        return min(CGFloat(count - 1), max(0, x / (width / CGFloat(count)) - 0.5))
+    }
 }
 
 @available(iOS 18.0, *)
@@ -163,7 +221,8 @@ private struct PagerHighlight: View {
             let width = proxy.size.width / CGFloat(max(1, count))
             Capsule().fill(color)
                 .frame(width: width)
-                .offset(x: min(CGFloat(count - 1), max(0, progress.value)) * width)
+                .scaleEffect(progress.lifted ? 1.06 : 1)
+                .offset(x: min(CGFloat(count - 1), max(0, progress.drag ?? progress.value)) * width)
         }
     }
 }
