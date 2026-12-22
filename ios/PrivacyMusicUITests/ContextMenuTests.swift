@@ -19,8 +19,10 @@ final class ContextMenuTests: XCTestCase {
         let liked = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Вподобані")).firstMatch
         XCTAssertTrue(liked.waitForExistence(timeout: 8))
         liked.tap()
-        let song = app.staticTexts["Test Drive 3"].firstMatch
-        XCTAssertTrue(song.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Test Drive 3"].firstMatch.waitForExistence(timeout: 8))
+        // The other tabs stay alive off screen and list the same songs: press the one that can be touched.
+        let rows = app.staticTexts.matching(identifier: "Test Drive 3").allElementsBoundByIndex
+        guard let song = rows.first(where: { $0.isHittable }) else { return XCTFail("рядка пісні немає на екрані") }
         song.press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["Ще"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Наступною"].firstMatch.exists)

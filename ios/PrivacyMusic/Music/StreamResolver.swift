@@ -428,13 +428,20 @@ actor StreamResolver {
                       received: received, wait: Self.adWait(json))
     }
 
-    /// AAC in MP4 (AVPlayer has no Opus/WebM): itag 140, else the best other MP4 audio; "low"/"high" pick the ends.
+    /// AAC in MP4 (AVPlayer has no Opus/WebM), AAC-LC whenever there is one: AVPlayer measures HE-AAC (itag 139)
+    /// at twice its length, silence after the song (F29, confirmed by the live probe). "auto" is itag 140,
+    /// "low" the smallest LC from 64 kbit/s, "high" the largest.
     nonisolated static func audioFormat(_ answer: JSONObj, quality: String) -> JSONObj? {
         let formats = answer.o("streamingData")?.a("adaptiveFormats") ?? []
         let aac = formats.filter { ($0.s("mimeType") ?? "").hasPrefix("audio/mp4") }
         let ranked = aac.sorted { (($0["bitrate"] as? Int) ?? 0) < (($1["bitrate"] as? Int) ?? 0) }
-        let standard = aac.first { ($0["itag"] as? Int) == 140 } ?? ranked.last
-        return quality == "low" ? ranked.first : (quality == "high" ? ranked.last : standard)
+        let lc = ranked.filter { ($0.s("mimeType") ?? "").contains("mp4a.40.2") }
+        let pool = lc.isEmpty ? ranked : lc
+        switch quality {
+        case "low": return pool.first { (($0["bitrate"] as? Int) ?? 0) >= 64_000 } ?? pool.first
+        case "high": return pool.last
+        default: return pool.first { ($0["itag"] as? Int) == 140 } ?? pool.last
+        }
     }
 
     /// Background preparation asks one client after another (waiting costs nothing there). A tap asks the first client
