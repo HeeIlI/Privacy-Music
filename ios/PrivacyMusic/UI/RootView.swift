@@ -79,9 +79,9 @@ struct RootView: View {
                     .toolbar {
                         if phone {
                             ToolbarItem(placement: .topBarLeading) {
-                                NavigationLink { ProfilesView().phoneBack() } label: {
+                                NavigationLink { AccountView().phoneBack() } label: {
                                     ProfileAvatar(id: ProfileStore.shared.active, size: 30)
-                                        .accessibilityLabel(T("Профілі"))
+                                        .accessibilityLabel(T("Акаунт"))
                                 }
                             }
                             ToolbarItem(placement: .topBarTrailing) {

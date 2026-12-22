@@ -21,12 +21,12 @@ struct SettingsView: View {
     private var phoneSettings: some View {
         Form {
             Section {
-                NavigationLink { ProfilesView().phoneBack() } label: {
+                NavigationLink { AccountView().phoneBack() } label: {
                     HStack(spacing: 14) {
                         ProfileAvatar(id: ProfileStore.shared.active, size: 56)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(ProfileStore.shared.currentName).font(.headline)
-                            Text(T("Профілі")).font(.subheadline).foregroundStyle(.secondary)
+                            Text(T("Акаунт")).font(.subheadline).foregroundStyle(.secondary)
                         }
                     }.padding(.vertical, 6)
                 }
@@ -57,9 +57,6 @@ struct SettingsView: View {
             Section("Дані й доступ") {
                 NavigationLink { PrivacyOptions().phoneBack() } label: {
                     SettingsLabel(offline ? "Приватний режим увімкнено" : "Приватність і регіон", "hand.raised.fill", .blue)
-                }
-                NavigationLink { StatsView().phoneBack() } label: {
-                    SettingsLabel(T("Статистика"), "chart.bar.fill", .purple)
                 }
             }.phoneRows()
             Section {

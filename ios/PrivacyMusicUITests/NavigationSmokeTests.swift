@@ -72,7 +72,6 @@ final class NavigationSmokeTests: XCTestCase {
         for row in ["Плейлисти", "Вподобані", "Альбоми", "Виконавці", "Завантажено", "Історія", "На цьому пристрої"] {
             visit(row, title: row)
         }
-        visit("Черга", title: "Черга")
     }
 
     func testSettingsScreensOpen() {
@@ -82,7 +81,6 @@ final class NavigationSmokeTests: XCTestCase {
         visit("Звук і переходи", title: "Звук і переходи")
         visit("Офлайн-музика", title: "Офлайн-музика")
         visit("Приватний режим увімкнено", title: "Приватність")
-        visit("Статистика", title: "Статистика")
         visit("Синхронізація", title: "Синхронізація")
         let equalizer = button("Еквалайзер")
         if !equalizer.waitForExistence(timeout: 4) { app.swipeDown() }
@@ -91,6 +89,15 @@ final class NavigationSmokeTests: XCTestCase {
         XCTAssertTrue(shows("Еквалайзер"), "Не відкрився еквалайзер")
         snapshot("Еквалайзер")
         app.buttons["Готово"].firstMatch.tap()
+    }
+
+    func testStatisticsIsReachableFromAccount() {
+        app.tabBars.buttons["Головна"].tap()
+        let account = app.navigationBars.buttons["Акаунт"].firstMatch
+        XCTAssertTrue(account.waitForExistence(timeout: 10), "Немає аватара на Головній")
+        account.tap()
+        snapshot("Акаунт")
+        visit("Уся статистика", title: "Статистика")
     }
 
     func testDiagnosticsIsReachable() {

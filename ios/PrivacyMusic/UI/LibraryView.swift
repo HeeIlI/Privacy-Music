@@ -95,11 +95,6 @@ struct LibraryView: View {
                     }.padding(.horizontal)
                 }
                 HomeTrackShelf(title: T("Колекція"), tracks: Array(collection.prefix(24)))
-                HStack {
-                    queueLink
-                    Spacer()
-                    statisticsLink
-                }.font(.subheadline.bold()).padding(PD.gap).phoneGlass(radius: PD.cardRadius).padding(.horizontal)
             }.padding(.vertical, 10)
         }
         .buttonStyle(.plain)
