@@ -17,14 +17,34 @@ struct PhonePalette: DynamicProperty {
     @AppStorage("phone.intensity") var intensity = 0.76
     @AppStorage("phone.gradient") var gradient = true
     @AppStorage("phone.blur") var blur = 10.0
+    /// Empty until the person picks one: then the older paper/hue pair still rules (AP2).
+    @AppStorage("phone.themeID") var themeID = ""
+    /// "theme" = the theme's own accent; empty = the older hue.
+    @AppStorage("phone.accentID") var accentID = ""
     @Environment(\.colorScheme) private var scheme
 
     var mode: ColorScheme? { theme == 1 ? .light : theme == 2 ? .dark : nil }
     var dark: Bool { (mode ?? scheme) == .dark }
     var ink: Color { Color(red: 0.073, green: 0.063, blue: 0.106) }
-    var bright: Color { mono ? .primary : Color(hue: hue, saturation: 0.73, brightness: 1) }
-    var glow: Color { Color(hue: (hue + 0.88).truncatingRemainder(dividingBy: 1), saturation: 0.78, brightness: 0.87) }
+    /// The chosen deep accent; nil keeps the older hue.
+    var accent: PhoneAccent? {
+        if accentID == "theme" { return PhoneTheme.find(themeID).flatMap { PhoneAccent.find($0.accent) } }
+        return PhoneAccent.find(accentID)
+    }
+    var bright: Color {
+        if let accent { return Color(rgb: accent.dark) }
+        return mono ? .primary : Color(hue: hue, saturation: 0.73, brightness: 1)
+    }
+    var glow: Color {
+        if accent != nil { return bright.turned(-10) }
+        return Color(hue: (hue + 0.88).truncatingRemainder(dividingBy: 1), saturation: 0.78, brightness: 0.87)
+    }
     var tint: Color {
+        if let accent { return Color(rgb: dark ? accent.dark : accent.light) }
+        return ownTint
+    }
+    /// The accent made from the older hue and intensity.
+    var ownTint: Color {
         if mono { return dark ? .white : .black }
         return Color(hue: hue, saturation: dark ? intensity : min(1, intensity + 0.16), brightness: dark ? 1 : (0.12...0.52).contains(hue) ? 0.43 : 0.73)
     }
@@ -40,7 +60,12 @@ struct PhonePalette: DynamicProperty {
         func c(_ b: Int) -> Double { min(1, w + f * Double(b & 255) / 255) }
         return Color(red: c(v >> 16), green: c(v >> 8), blue: c(v))
     }
-    var base: Color { paperColor(paper) }
+    var base: Color {
+        if let theme = PhoneTheme.find(themeID) { return Color(rgb: dark ? theme.dark : theme.light) }
+        return paperColor(paper)
+    }
+    /// Whether the backdrop is pure black or white, where a gradient would only dirty it.
+    var plainBackdrop: Bool { themeID.isEmpty ? paper == 0 : themeID == "oled" }
 }
 
 @MainActor
@@ -105,7 +130,7 @@ struct PhoneBackdrop: View {
                         .blur(radius: wallpaper.blurred == nil ? palette.blur : 0).opacity(palette.dark ? 0.35 : 0.10).clipped()
                 }
             }
-            if palette.paper != 0 && !solid && !limited && palette.gradient {
+            if !palette.plainBackdrop && !solid && !limited && palette.gradient {
                 RadialGradient(colors: [palette.bright.opacity(palette.dark ? 0.12 : 0.07), .clear], center: .topTrailing,
                                startRadius: 0, endRadius: 390)
             }
@@ -170,68 +195,32 @@ struct PhoneSettings: View {
     var palette = PhonePalette()
     @ObservedObject private var wallpaper = PhoneWallpaper.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var type
     @State private var photo: PhotosPickerItem?
     @State private var error: String?
-    @State private var position = 0.38
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 19) {
+            VStack(alignment: .leading, spacing: PD.gap) {
                 Text(T("Стиль інтерфейсу")).font(.headline)
                 if #available(iOS 26.0, *), palette.glass {
-                    GlassEffectContainer(spacing: 8) { styleOptions }
+                    GlassEffectContainer(spacing: PD.tight) { styleOptions }
                 } else { styleOptions }
-                VStack(spacing: 12) {
-                    HStack {
-                        RecordArt(seed: "Preview").frame(width: 48, height: 48)
-                        VStack(alignment: .leading) {
-                            Text(T("Назва пісні")).bold()
-                            Text("Privacy Music  ·  3:21").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Image(systemName: "play.circle.fill").font(.largeTitle).foregroundStyle(palette.tint)
-                    }
-                    Slider(value: $position).accessibilityLabel(T("Позиція"))
-                }.padding(16).phoneGlass(radius: palette.dense ? 12 : 25)
+                preview
                 Picker(T("Тема"), selection: palette.$theme) {
                     Text(T("Як у системі")).tag(0)
                     Text(T("Світла")).tag(1)
                     Text(T("Темна")).tag(2)
                 }.pickerStyle(.segmented)
-                presets
-                Text(T("Колір фону")).font(.headline)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 8) {
-                    ForEach(0..<PhonePalette.swatches.count, id: \.self) { n in
-                        swatch(palette.paperColor(n), selected: n == palette.paper, name: PhonePalette.names[n]) {
-                            palette.paper = n
-                        }
-                    }
-                }
+                themeGrid
                 Text(T("Акцентний колір")).font(.headline)
-                HStack(spacing: 6) {
-                    swatch(.primary, selected: palette.mono, name: T("Як у системі")) { palette.mono = true }
-                    ForEach([0.976, 0.065, 0.44, 0.59, 0.76], id: \.self) { hue in
-                        swatch(Color(hue: hue, saturation: 0.78, brightness: 0.98),
-                               selected: !palette.mono && abs(hue - palette.hue) < 0.002,
-                               name: T("Акцентний колір") + " " + String(Int(360 * hue)) + "°") {
-                            palette.hue = hue
-                            palette.mono = false
-                        }
-                    }
-                }
-                Slider(value: Binding(get: { palette.hue }, set: { palette.mono = false; palette.hue = $0 }))
-                    .tint(.clear).accessibilityLabel(T("Акцентний колір"))
-                    .background {
-                        Capsule().fill(LinearGradient(colors: (0...12).map {
-                            Color(hue: Double($0) / 12, saturation: 0.8, brightness: 0.96)
-                        }, startPoint: .leading, endPoint: .trailing)).frame(height: 8)
-                    }
+                accentGrid
                 extras
-            }.padding(18)
+            }.padding(PD.margin)
         }
         .phoneSurface()
         .navigationTitle(T("Оформлення"))
-        .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: palette.dense)
+        .animation(reduceMotion ? nil : PM.quick, value: palette.dense)
         .task(id: photo) {
             guard let photo else { return }
             do {
@@ -242,31 +231,117 @@ struct PhoneSettings: View {
         }
     }
 
-    private var presets: some View {
-        let presets: [(String, Int, Double)] = [("Північ", 2, 0.57), ("Інжир", 5, 0.79), ("Роса", 6, 0.48),
-            ("Теракота", 15, 0.055), ("Сакура", 12, 0.935), ("Кедр", 14, 0.29), ("Кварц", 8, 0.64), ("Мед", 7, 0.106)]
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 12) {
-                ForEach(presets, id: \.0) { name, paper, hue in
-                    let color = Color(hue: hue, saturation: 0.68, brightness: 0.95)
-                    Button {
+    private var preview: some View {
+        HStack(spacing: PD.gap) {
+            RecordArt(seed: "Preview").frame(width: PD.rowArt, height: PD.rowArt)
+            VStack(alignment: .leading) {
+                Text(T("Назва пісні")).bold()
+                Text("Privacy Music  ·  3:21").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Image(systemName: "play.circle.fill").font(.largeTitle).foregroundStyle(palette.tint)
+        }
+        .padding(PD.gap + PD.tight / 2)
+        .phoneGlass(radius: palette.dense ? PD.heroRadius : PD.cardRadius)
+    }
+
+    private var themeGrid: some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: PD.gap), count: type >= .xLarge ? 2 : 3)
+        return LazyVGrid(columns: columns, spacing: PD.gap) {
+            if palette.themeID.isEmpty {
+                themeCard(T("Власна"), back: palette.paperColor(palette.paper), accent: palette.ownTint, selected: true) {}
+            }
+            ForEach(PhoneTheme.all) { theme in
+                themeCard(theme.name, back: Color(rgb: palette.dark ? theme.dark : theme.light),
+                          accent: PhoneAccent.find(theme.accent).map { Color(rgb: palette.dark ? $0.dark : $0.light) } ?? .primary,
+                          selected: palette.themeID == theme.id) {
+                    withAnimation(reduceMotion ? nil : PM.standard) {
+                        palette.themeID = theme.id
+                        palette.accentID = "theme"
                         palette.mono = false
-                        palette.paper = paper
-                        palette.hue = hue
-                        palette.intensity = 0.68
-                    } label: {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Image(systemName: "waveform").font(.title2.bold())
-                            Text(name).font(.subheadline.bold())
-                        }.padding(14).frame(minWidth: 118, alignment: .leading)
-                        .foregroundStyle(.white)
-                        .background(LinearGradient(colors: [color, color.opacity(0.25), .black.opacity(0.45)],
-                            startPoint: .topTrailing, endPoint: .bottomLeading))
-                        .background(Color.black).clipShape(RoundedRectangle(cornerRadius: PD.cardRadius))
-                    }.buttonStyle(.plain)
+                    }
                 }
             }
         }
+    }
+
+    /// A small picture of the real interface in this theme.
+    private func themeCard(_ name: String, back: Color, accent: Color, selected: Bool,
+                           action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: PD.tight) {
+                VStack(alignment: .leading, spacing: PD.tight) {
+                    HStack(spacing: PD.tight - 2) {
+                        RoundedRectangle(cornerRadius: 5, style: .continuous).fill(accent.opacity(0.5))
+                            .frame(width: 22, height: 22)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Capsule().fill(Color.primary.opacity(0.55)).frame(width: 40, height: 6)
+                            Capsule().fill(Color.primary.opacity(0.28)).frame(width: 28, height: 6)
+                        }
+                    }
+                    .padding(PD.tight - 2)
+                    .background(PhoneCardFill(palette: palette, radius: PD.rowArtRadius))
+                    Capsule().fill(accent).frame(width: 30, height: 12)
+                }
+                .frame(maxWidth: .infinity, minHeight: 80)
+                .background(back, in: RoundedRectangle(cornerRadius: PD.heroRadius, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: PD.heroRadius, style: .continuous)
+                        .strokeBorder(selected ? accent : palette.cardStroke, lineWidth: selected ? 2 : 0.5)
+                }
+                .overlay(alignment: .topTrailing) {
+                    if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(accent).padding(PD.tight - 2) }
+                }
+                Text(verbatim: name).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var accentGrid: some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: PD.tight), count: 6)
+        return LazyVGrid(columns: columns, spacing: PD.gap) {
+            if palette.accentID.isEmpty {
+                swatch(AnyShapeStyle(palette.ownTint), selected: true, name: T("Власний")) {}
+            }
+            if !palette.themeID.isEmpty {
+                let own = PhoneTheme.find(palette.themeID).flatMap { PhoneAccent.find($0.accent) }
+                swatch(AnyShapeStyle(LinearGradient(stops: [
+                        .init(color: Color(rgb: own?.dark ?? 0xCDD1D9), location: 0.5),
+                        .init(color: Color(rgb: own?.light ?? 0x4E5562), location: 0.5)],
+                        startPoint: .leading, endPoint: .trailing)),
+                       selected: palette.accentID == "theme", name: T("Як у темі")) {
+                    palette.accentID = "theme"
+                    palette.mono = false
+                }
+            }
+            ForEach(PhoneAccent.all) { accent in
+                swatch(AnyShapeStyle(Color(rgb: palette.dark ? accent.dark : accent.light)),
+                       selected: palette.accentID == accent.id, name: accent.name) {
+                    palette.accentID = accent.id
+                    palette.mono = false
+                }
+            }
+        }
+    }
+
+    private func swatch(_ fill: AnyShapeStyle, selected: Bool, name: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Circle().fill(fill)
+                .frame(width: 40, height: 40)
+                .padding(3)
+                .overlay {
+                    if selected {
+                        Circle().strokeBorder(Color.primary, lineWidth: 2)
+                        Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(.white).shadow(radius: 2)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var extras: some View {
@@ -294,8 +369,6 @@ struct PhoneSettings: View {
                     .accessibilityLabel("Прозорість")
             }
             Toggle("Градієнт фону", isOn: palette.$gradient)
-            Text("Насиченість акценту").font(.headline)
-            Slider(value: palette.$intensity, in: 0.3...1).accessibilityLabel(T("Насиченість"))
             Toggle(T("Фон з обкладинки"), isOn: palette.$ambient)
             Toggle(T("Компактний мініплеєр"), isOn: palette.$compact)
             Text(T("Розмір тексту")).font(.headline)
@@ -326,6 +399,8 @@ struct PhoneSettings: View {
         palette.intensity = 0.76
         palette.gradient = true
         palette.blur = 10
+        palette.themeID = ""
+        palette.accentID = ""
         resetImage()
     }
 
@@ -350,18 +425,6 @@ struct PhoneSettings: View {
             .padding(12).phoneGlass(radius: PD.heroRadius)
             .overlay { RoundedRectangle(cornerRadius: PD.heroRadius).stroke(palette.dense == dense ? Color.primary : .clear, lineWidth: 2) }
         }.buttonStyle(.plain).accessibilityAddTraits(palette.dense == dense ? .isSelected : [])
-    }
-
-    private func swatch(_ color: Color, selected: Bool, name: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Circle().fill(color).overlay { Circle().strokeBorder(.secondary.opacity(0.5)) }
-                .padding(4).overlay {
-                    if selected {
-                        Circle().strokeBorder(.primary, lineWidth: 2)
-                        Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(.white).shadow(radius: 2)
-                    }
-                }.frame(maxWidth: 52).aspectRatio(1, contentMode: .fit)
-        }.buttonStyle(.plain).accessibilityLabel(name).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 /// A record cut from concentric grooves, with a different label for each local track.
