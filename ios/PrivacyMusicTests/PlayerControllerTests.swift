@@ -488,6 +488,9 @@ final class PlayerControllerTests: XCTestCase {
         player.play([song("A")], startAt: 0)
         try await resolver.waitForRequests("A")
         await resolver.complete("A", with: .failure(URLError(.cancelled)))
+        // A cancellation by the system is asked again once (F30); the second one pauses quietly.
+        try await resolver.waitForRequests("A")
+        await resolver.complete("A", with: .failure(URLError(.cancelled)))
         try await eventually("resolve delivered") { player.phase != .resolving }
         XCTAssertNil(player.failure)
         XCTAssertFalse(player.isPlaying)
