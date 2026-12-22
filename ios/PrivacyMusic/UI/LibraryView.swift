@@ -87,7 +87,7 @@ struct LibraryView: View {
                                     Color.clear.aspectRatio(1, contentMode: .fit)
                                         .overlay { PlaylistCover(playlist: list) }
                                         .clipShape(RoundedRectangle(cornerRadius: PD.heroRadius))
-                                    Text(list.name).font(.headline).lineLimit(1)
+                                    Text(list.name).font(.headline).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
                                     Text(T("Пісень: {0}", list.songs.count)).font(.caption).foregroundStyle(.secondary)
                                 }
                             }
