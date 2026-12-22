@@ -20,7 +20,6 @@ struct DevicesView: View {
                     .disabled(PhonePolicy.offline)
             } header: {
                 HStack {
-                    Text(T("Пристрої поруч"))
                     Spacer()
                     InfoTip(title: T("Пристрої поруч"), text: T("Зв'язок із вашим комп'ютером у тій самій мережі Wi‑Fi, із наскрізним шифруванням. Жодних серверів."))
                 }
@@ -58,7 +57,6 @@ struct DevicesView: View {
                     }
                 } header: {
                     HStack {
-                        Text(T("Синхронізація"))
                         Spacer()
                         InfoTip(title: T("Синхронізація"), text: T("Вибір однаковий на обох пристроях: змінили тут — зміниться й на комп'ютері. Файли, що є лише на телефоні, не передаються."))
                     }

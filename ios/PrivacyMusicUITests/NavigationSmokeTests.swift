@@ -93,7 +93,8 @@ final class NavigationSmokeTests: XCTestCase {
 
     func testStatisticsIsReachableFromAccount() {
         app.tabBars.buttons["Головна"].tap()
-        let account = app.navigationBars.buttons["Акаунт"].firstMatch
+        // The toolbar gives the label to the avatar inside the bar button, not to the button itself.
+        let account = app.navigationBars.descendants(matching: .any)["Акаунт"].firstMatch
         XCTAssertTrue(account.waitForExistence(timeout: 10), "Немає аватара на Головній")
         account.tap()
         snapshot("Акаунт")

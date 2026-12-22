@@ -78,7 +78,7 @@ struct PlaylistsView: View {
             HStack(spacing: 12) {
                 PlaylistCover(playlist: list).frame(width: 56, height: 56)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(list.name).font(.headline).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
+                    Text(list.name).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
                     Text(T("Пісень: {0}", list.songs.count)).font(.caption).foregroundStyle(.secondary)
                     if list.modified > 0 {
                         Text(Date(timeIntervalSince1970: Double(list.modified) / 1000), style: .date)

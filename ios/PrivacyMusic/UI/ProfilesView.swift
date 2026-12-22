@@ -41,7 +41,6 @@ struct ProfilesView: View {
                 }
             } header: {
                 HStack {
-                    Text(T("Профілі"))
                     Spacer()
                     InfoTip(title: T("Профілі"), text: T("Файли й завантаження спільні. Історія окрема."))
                 }

@@ -82,20 +82,31 @@ struct AccountView: View {
                 ProfileAvatar(id: store.active, size: 96, revision: revision)
                     .overlay { Circle().strokeBorder(palette.base, lineWidth: 3) }
                 Spacer(minLength: PD.tight)
-                Button { editing = true } label: {
-                    Text(T("Редагувати")).font(.subheadline.weight(.semibold)).lineLimit(1)
-                        .padding(.horizontal, PD.gap).frame(height: PD.chipHeight)
-                        .phoneGlass(radius: PD.chipHeight / 2, interactive: true)
-                }
-                Button { sharing = true } label: {
-                    Text(T("Поділитися")).font(.subheadline.weight(.semibold)).lineLimit(1)
-                        .foregroundStyle(palette.onTint)
-                        .padding(.horizontal, PD.gap).frame(height: PD.chipHeight)
-                        .background(palette.tint, in: Capsule())
+                // Side by side when they fit, one over the other with enlarged text: never a cut label.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: PD.tight) { editButton; shareButton }
+                    VStack(alignment: .trailing, spacing: PD.tight) { editButton; shareButton }
                 }
             }
             .buttonStyle(.plain)
             .padding(.horizontal, PD.margin)
+        }
+    }
+
+    private var editButton: some View {
+        Button { editing = true } label: {
+            Text(T("Редагувати")).font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize()
+                .padding(.horizontal, PD.gap).frame(height: PD.chipHeight)
+                .phoneGlass(radius: PD.chipHeight / 2, interactive: true)
+        }
+    }
+
+    private var shareButton: some View {
+        Button { sharing = true } label: {
+            Text(T("Поділитися")).font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize()
+                .foregroundStyle(palette.onTint)
+                .padding(.horizontal, PD.gap).frame(height: PD.chipHeight)
+                .background(palette.tint, in: Capsule())
         }
     }
 
@@ -134,10 +145,12 @@ struct AccountView: View {
         var parts: [String] = []
         if let since {
             let date = Date(timeIntervalSince1970: Double(since) / 1000)
-            let text = date.formatted(.dateTime.month(.wide).year().locale(Locale(identifier: I18n.current)))
+            // With the day, so that Ukrainian and Polish get the right case of the month.
+            let text = date.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: I18n.current)))
             parts.append(T("Слухаєте з {0}", text))
         }
-        parts.append(T("{0} год музики", (all?.minutes ?? 0) / 60))
+        let hours = (all?.minutes ?? 0) / 60
+        if hours > 0 { parts.append(T("{0} год музики", hours)) }
         return parts.joined(separator: " · ")
     }
 
