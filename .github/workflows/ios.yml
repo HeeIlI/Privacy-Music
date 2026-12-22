@@ -60,7 +60,7 @@ jobs:
     # lack of capacity ("The job was not acquired by Runner of type hosted").
     runs-on: ${{ github.repository_owner == 'CEOofFameIndustry' && 'macos-26' || 'macos-26-intel' }}
     # The Intel runner needs 36 to 47 minutes without the live checks (installing XcodeGen alone can take 7).
-    timeout-minutes: ${{ inputs.live && 75 || 60 }}
+    timeout-minutes: ${{ inputs.live && 105 || 90 }}
     defaults:
       run:
         working-directory: ios
