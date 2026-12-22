@@ -32,6 +32,8 @@ struct CollectionHeader<Cover: View>: View {
                 .clipShape(RoundedRectangle(cornerRadius: PD.heroRadius, style: .continuous))
                 .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
                 .padding(.horizontal, PD.margin + PD.hit)
+                // Clear of the buttons in the bar (F39).
+                .padding(.top, 16)
             Text(title)
                 .font(.title2.bold()).lineLimit(2).minimumScaleFactor(0.85)
                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)

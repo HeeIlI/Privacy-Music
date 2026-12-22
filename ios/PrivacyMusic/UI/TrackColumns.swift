@@ -32,7 +32,8 @@ struct TrackColumns<Cover: View, Marks: View>: View {
                 }
             }
             Spacer(minLength: 8)
-            marks()
+            // A slot that is there with a mark or without, so that lengths stand in one column (F39).
+            HStack(spacing: 4) { marks() }.frame(minWidth: 20, alignment: .trailing)
             if let duration {
                 Text(formatTime(duration))
                     .font(.subheadline.monospacedDigit())

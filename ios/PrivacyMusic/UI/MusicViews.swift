@@ -1211,11 +1211,8 @@ struct BrowsePageView: View {
     }
 
     private func collectionHeader(_ h: PageHeader, songs: [Song]) -> some View {
-        // A subtitle without «•» is the author; otherwise it is part of the line of facts.
-        let author = h.subtitle.contains(" • ") ? nil : h.subtitle
-        let facts = (author == nil ? [h.subtitle, h.secondSubtitle] : [h.secondSubtitle])
-            .filter { !$0.isEmpty }.joined(separator: " · ")
-        return CollectionHeader(title: h.title, primary: author, meta: facts, metaLines: 2,
+        let (author, facts) = CollectionFacts.split(h.subtitle, h.secondSubtitle)
+        return CollectionHeader(title: h.title, primary: author, meta: facts, metaLines: 1,
                                 note: h.kind == .album ? nil : h.description,
                                 canPlay: !(songs.isEmpty && h.playlistId == nil && h.radioPlaylistId == nil), starting: starting,
                                 play: { play(h, songs: songs, shuffled: false) },
@@ -1235,7 +1232,8 @@ struct BrowsePageView: View {
                 } label: {
                     SongRow(song: s, index: numbered ? i : nil, hideArtist: albumArtist)
                         .padding(.horizontal, PD.margin).padding(.vertical, PD.tight - 2)
-                        .frame(minHeight: PD.trackRow)
+                        // Rows of one list are one height, with a second line or without (F39).
+                        .frame(minHeight: numbered ? 56 : 60)
                 }.buttonStyle(.plain)
             }
         }
