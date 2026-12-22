@@ -104,9 +104,9 @@ struct EqualizerSheet: View {
 
                 songRow
 
-                VStack(alignment: .leading, spacing: 4) { actions }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
+                HStack(spacing: PD.gap) { actions }
+                    .buttonStyle(.pmSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(PD.margin)
         }
@@ -236,13 +236,18 @@ struct EqualizerSheet: View {
     }
 
     @ViewBuilder private var actions: some View {
-        Button(T("Зберегти як пресет")) { naming = true }
+        Button { naming = true } label: { actionLabel(T("Зберегти як пресет")) }
             .disabled(!gains.contains { abs($0) > 0.05 })
         if songMode && on, let id = songID {
-            Button(T("Прибрати налаштування цієї пісні")) { eq.clearSong(id) }.contentTransition(.opacity)
+            Button { eq.clearSong(id) } label: { actionLabel(T("Прибрати налаштування цієї пісні")) }
+                .contentTransition(.opacity)
         } else {
-            Button(T("Скинути")) { store(Equalizer.flat) }.contentTransition(.opacity)
+            Button { store(Equalizer.flat) } label: { actionLabel(T("Скинути")) }.contentTransition(.opacity)
         }
+    }
+
+    private func actionLabel(_ text: String) -> some View {
+        Text(text).font(.subheadline).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func heading(_ title: String) -> some View {

@@ -352,7 +352,7 @@ private struct MusicAgeGame: View {
                 Stepper("Ваш прогноз", value: $guess, in: 0...150).transition(.phoneFade)
             }
             Button(revealed ? "Ще раз" : "Перевірити") { withAnimation(PM.standard) { revealed.toggle() } }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.pmPrimary)
             Text("Уявімо, що в рік виходу типової пісні вам було 16. Це гра. Пісень із роком · \(count).")
                 .font(.footnote)
         }

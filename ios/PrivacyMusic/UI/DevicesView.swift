@@ -52,9 +52,9 @@ struct DevicesView: View {
                     if link.syncOn {
                         ForEach(rows.indices, id: \.self) { i in DirectionRow(cat: rows[i].0, title: rows[i].1, icon: rows[i].2) }
                         Button { link.syncNow() } label: {
-                            Text(T("Синхронізувати")).font(.headline).frame(maxWidth: .infinity, minHeight: 34)
+                            Text(T("Синхронізувати")).font(.headline).frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.pmPrimary)
                         .disabled(link.status != .connected)
                         if let d = link.lastSync { Text(T("Останній обмін: {0}", d.formatted(date: .omitted, time: .shortened))).font(.footnote).foregroundStyle(.secondary) }
                     }

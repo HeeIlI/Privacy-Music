@@ -361,7 +361,7 @@ struct PhoneSettings: View {
             HStack {
                 PhotosPicker(selection: $photo, matching: .images) {
                     Label(T("Вибрати зображення"), systemImage: "photo")
-                }.buttonStyle(.bordered)
+                }.buttonStyle(.pmSecondary)
                 Spacer()
                 Button(role: .destructive) { resetImage() } label: { Image(systemName: "trash") }
                     .accessibilityLabel(T("Видалити"))
@@ -389,11 +389,7 @@ struct PhoneSettings: View {
                 Text(T("Як у системі")).tag(0)
                 Text("A+").tag(1)
             }.pickerStyle(.segmented)
-            if #available(iOS 26.0, *), palette.glass {
-                Button(T("Скинути оформлення"), action: resetStyle).buttonStyle(.glass)
-            } else {
-                Button(T("Скинути оформлення"), action: resetStyle).buttonStyle(.bordered)
-            }
+            Button(T("Скинути оформлення"), action: resetStyle).buttonStyle(.pmSecondary)
         }.padding(16).background(.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: PD.cardRadius))
     }
 

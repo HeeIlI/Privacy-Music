@@ -95,19 +95,16 @@ struct AccountView: View {
 
     private var editButton: some View {
         Button { editing = true } label: {
-            Text(T("Редагувати")).font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize()
-                .padding(.horizontal, PD.gap).frame(height: PD.chipHeight)
-                .phoneGlass(radius: PD.chipHeight / 2, interactive: true)
+            Text(T("Редагувати")).font(.subheadline).lineLimit(1).fixedSize()
         }
+        .buttonStyle(PMCapsule(prominent: false, small: true))
     }
 
     private var shareButton: some View {
         Button { sharing = true } label: {
-            Text(T("Поділитися")).font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize()
-                .foregroundStyle(palette.onTint)
-                .padding(.horizontal, PD.gap).frame(height: PD.chipHeight)
-                .background(palette.tint, in: Capsule())
+            Text(T("Поділитися")).font(.subheadline).lineLimit(1).fixedSize()
         }
+        .buttonStyle(PMCapsule(prominent: true, small: true))
     }
 
     @ViewBuilder private var bannerView: some View {

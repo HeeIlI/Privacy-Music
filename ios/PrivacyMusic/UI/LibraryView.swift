@@ -238,7 +238,7 @@ struct LibraryView: View {
             Label(T("Медіатека порожня"), systemImage: "music.note.house")
                 .font(.headline)
             Button(action: add) { Label(T("Додати музику"), systemImage: "plus.circle.fill") }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.pmPrimary)
         }
         .padding(.vertical, 8)
     }
@@ -256,27 +256,15 @@ struct TrackRow: View {
 
     var body: some View {
         let hidden = filter.blocks(track)
-        HStack(spacing: 12) {
-            CoverView(track: track, size: 44)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(track.displayTitle)
-                    .font(.body.weight(isCurrent ? .semibold : .regular))
-                    .foregroundStyle(isCurrent ? Color.accentColor : Color.primary)
-                    .lineLimit(1)
-                Text(track.displayArtist)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 8)
+        TrackColumns(title: track.displayTitle, subtitle: track.displayArtist,
+                     duration: showsDuration ? SavedLengths.shown(track.videoId, catalogue: track.duration) : nil,
+                     isCurrent: isCurrent, emphasized: isCurrent) {
+            CoverView(track: track, size: 48)
+                .clipShape(RoundedRectangle(cornerRadius: PD.rowArtRadius, style: .continuous))
+        } marks: {
             if hidden {
                 Image(systemName: "nosign").font(.caption2).foregroundStyle(.secondary)
                     .accessibilityLabel(T("Приховано фільтром"))
-            }
-            if showsDuration, let duration = SavedLengths.shown(track.videoId, catalogue: track.duration) {
-                Text(formatTime(duration))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
             }
         }
         .opacity(hidden ? 0.45 : 1)

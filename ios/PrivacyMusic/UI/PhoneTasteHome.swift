@@ -173,22 +173,20 @@ struct PhoneTasteHome: View {
         let showRepeats = repeats.count > 1 && repeats != picks
         if otherMixes.isEmpty && !showRepeats {
             if feed.freshReady {
-                HStack { Spacer(minLength: 0); updateButton }.padding(.horizontal).transition(.phoneFade)
+                HStack { Spacer(minLength: 0); updateButton }.padding(.horizontal, PD.margin).transition(.phoneFade)
             }
             singleMix(picks)
         } else {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .center) {
-                    Text(T("Мікси для вас")).font(.headline.bold()).accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 8)
+            VStack(alignment: .leading, spacing: PD.gap) {
+                PhoneSectionHeader(title: T("Мікси для вас")) {
                     updateButton.phoneReveal(feed.freshReady)
-                }.frame(minHeight: 44).padding(.horizontal)
+                }.frame(minHeight: PD.hit)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 12) {
                         mixCard(T("Для вас"), picks)
                         ForEach(otherMixes) { mix in mixCard(mix.artist.name, mix.songs) }
                         if showRepeats { mixCard(T("Часто слухаєте"), repeats) }
-                    }.padding(.horizontal)
+                    }.padding(.horizontal, PD.margin)
                 }
             }
         }
@@ -219,7 +217,7 @@ struct PhoneTasteHome: View {
                 }.accessibilityLabel(T("Більше") + ", " + song.title)
             }
         }
-        .padding(.horizontal)
+        .padding(.horizontal, PD.margin)
     }
 
     private func mixCard(_ title: String, _ tracks: [Song]) -> some View {
@@ -275,7 +273,7 @@ struct PhoneTasteHome: View {
                 }
             }
             .buttonStyle(.plain)
-            .padding(.horizontal)
+            .padding(.horizontal, PD.margin)
         }
     }
 
@@ -297,36 +295,32 @@ struct PhoneTasteHome: View {
     }
 
     private func quickPicks(_ tracks: [Song]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Text(T("Швидкий вибір")).font(.headline.bold())
-                Spacer()
+        VStack(alignment: .leading, spacing: PD.gap) {
+            PhoneSectionHeader(title: T("Швидкий вибір")) {
                 Button {
                     withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { feed.refreshPicks(inputs) }
                 } label: {
-                    Image(systemName: "arrow.clockwise").frame(width: 44, height: 44).phoneGlass(radius: PD.cardRadius)
-                }.accessibilityLabel(T("Оновити"))
+                    Image(systemName: "arrow.clockwise")
+                }.buttonStyle(.pmIcon).accessibilityLabel(T("Оновити"))
                 Button { playHere(tracks, startAt: 0, shuffled: true) } label: {
-                    Image(systemName: "shuffle").frame(width: 44, height: 44).phoneGlass(radius: PD.cardRadius)
-                }.accessibilityLabel(T("Перемішати"))
-            }.padding(.horizontal)
+                    Image(systemName: "shuffle")
+                }.buttonStyle(.pmIcon).accessibilityLabel(T("Перемішати"))
+            }
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 0) {
                     ForEach(Array(stride(from: 0, to: min(16, tracks.count), by: 4)), id: \.self) { start in
                         VStack(spacing: palette.dense ? 6 : 10) {
                             ForEach(start..<min(start + 4, tracks.count), id: \.self) { index in
                                 let song = tracks[index]
-                                HStack(spacing: 4) {
-                                    Button { playHere(tracks, startAt: index) } label: {
-                                        SongRow(song: song)
-                                    }.buttonStyle(.plain)
-                                    Menu { SongMenu(song: song) } label: {
-                                        Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 44, height: 44)
-                                    }.accessibilityLabel(T("Більше") + ", " + song.title)
+                                Button { playHere(tracks, startAt: index) } label: {
+                                    SongRow(song: song, marksDownload: true)
                                 }
+                                .buttonStyle(.plain)
+                                // The menu is the long press; VoiceOver gets the same entries as actions.
+                                .accessibilityActions { SongMenu(song: song) }
                             }
                         }
-                        .padding(.horizontal)
+                        .padding(.horizontal, PD.margin)
                         .containerRelativeFrame(.horizontal)
                     }
                 }.scrollTargetLayout()
@@ -335,8 +329,8 @@ struct PhoneTasteHome: View {
     }
 
     private func artistRow(_ title: String, _ artists: [TasteArtist]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.headline.bold()).accessibilityAddTraits(.isHeader).padding(.horizontal)
+        VStack(alignment: .leading, spacing: PD.gap) {
+            PhoneSectionHeader(title)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(artists) { artist in
@@ -348,7 +342,7 @@ struct PhoneTasteHome: View {
                                 }
                             }
                     }
-                }.buttonStyle(.plain).padding(.horizontal)
+                }.buttonStyle(.plain).padding(.horizontal, PD.margin)
             }
         }
     }

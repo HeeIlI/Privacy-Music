@@ -198,6 +198,7 @@ struct OfflineMusicView: View {
             }
             .phoneAction(prominent: true)
             .disabled(selected.isEmpty || blocked)
+            .phoneReveal(!selected.isEmpty)
             if shown.isEmpty {
                 Text(T("Нічого не знайдено")).font(.footnote).foregroundStyle(.secondary).transition(.phoneFade)
             }

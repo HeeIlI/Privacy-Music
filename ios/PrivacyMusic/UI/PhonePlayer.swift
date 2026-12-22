@@ -300,9 +300,8 @@ struct PhonePlayer: View {
                 Text(T("Змінити порядок")).font(.headline)
                 Spacer(minLength: 0)
                 Button(T("Готово")) { withAnimation(PM.standard) { queueEditing = false } }
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(palette.onTint)
-                    .padding(.horizontal, PD.gap + 4).frame(height: PD.chipHeight)
-                    .background(palette.tint, in: Capsule())
+                    .font(.subheadline)
+                    .buttonStyle(PMCapsule(prominent: true, small: true))
             } else {
                 if canSuggest {
                     Picker("", selection: Binding(get: { panel ?? .queue }, set: { show($0) })) {

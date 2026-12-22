@@ -179,24 +179,6 @@ extension View {
     func phoneRows() -> some View { modifier(PhoneRows()) }
 }
 
-/// Primary/secondary actions: Liquid Glass on iOS 26, bordered capsules before.
-struct PhoneActionStyle: ViewModifier {
-    let prominent: Bool
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            if prominent { content.buttonStyle(.glassProminent) } else { content.buttonStyle(.glass) }
-        } else {
-            if prominent { content.buttonStyle(.borderedProminent) } else { content.buttonStyle(.bordered) }
-        }
-    }
-}
-
-extension View {
-    func phoneAction(prominent: Bool = false) -> some View {
-        modifier(PhoneActionStyle(prominent: prominent)).controlSize(.large).buttonBorderShape(.capsule)
-    }
-}
-
 extension View {
     @ViewBuilder func phoneSoftEdges() -> some View {
         if #available(iOS 26.0, *) { scrollEdgeEffectStyle(.soft, for: .all) } else { self }

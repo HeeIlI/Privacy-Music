@@ -150,8 +150,8 @@ struct PhoneTastePicker: View {
                 Text(T("Вибрано: {0}", choices.count)).font(.subheadline.bold())
                 Spacer()
                 Button(T("Готово")) { finish(save: true) }
-                    .font(.headline).buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                    .controlSize(.large).disabled(choices.isEmpty && !complete)
+                    .font(.headline).buttonStyle(.pmPrimary)
+                    .disabled(choices.isEmpty && !complete)
             }
             .padding(.horizontal, 16).padding(.vertical, 6)
             .phoneGlass(radius: PD.cardRadius).padding(.horizontal, 12).padding(.bottom, 4)

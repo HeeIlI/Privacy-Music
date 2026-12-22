@@ -82,10 +82,14 @@ struct SongRow: View {
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var music: MusicLibrary
     @ObservedObject private var filter = RussianFilter.shared
+    /// Quick picks mark what is already on the phone. Not observed: every progress tick would redraw each row.
+    var marksDownload = false
 
     var body: some View {
         let hidden = filter.blocks(song)
-        HStack(spacing: 12) {
+        TrackColumns(title: song.title, subtitle: song.artistText == hideArtist ? "" : song.artistText,
+                     duration: SavedLengths.shown(song.id, catalogue: song.duration.map(Double.init)),
+                     isCurrent: player.current?.videoId == song.id) {
             if let index {
                 ZStack {
                     if player.current?.videoId == song.id {
@@ -98,19 +102,18 @@ struct SongRow: View {
                 .frame(width: PD.section)
             } else {
                 RemoteImage(url: YTParser.resize(song.thumbnail, 120), thumbnail: true).frame(width: 48, height: 48)
+                    .clipShape(RoundedRectangle(cornerRadius: PD.rowArtRadius, style: .continuous))
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(song.title).lineLimit(type.isAccessibilitySize ? nil : 2)
-                    .foregroundStyle(player.current?.videoId == song.id ? Color.accentColor : Color.primary)
-                Text([song.artistText == hideArtist ? "" : song.artistText, SavedLengths.shown(song.id, catalogue: song.duration.map(Double.init)).map { formatTime($0) } ?? ""].filter { !$0.isEmpty }.joined(separator: " • "))
-                    .font(.subheadline).foregroundStyle(.secondary).lineLimit(type.isAccessibilitySize ? nil : 1)
-            }
-            Spacer(minLength: 0)
+        } marks: {
             if hidden {
                 Image(systemName: "nosign").font(.caption2).foregroundStyle(.secondary)
                     .accessibilityLabel(T("Приховано фільтром"))
             }
             if music.isLiked(song.id) { Image(systemName: "heart.fill").font(.footnote).foregroundStyle(.tertiary) }
+            if marksDownload, Downloads.shared.isDownloaded(song.id) {
+                Image(systemName: "arrow.down.circle.fill").font(.footnote).foregroundStyle(.secondary)
+                    .accessibilityLabel(T("Завантажено"))
+            }
         }
         .opacity(hidden ? 0.45 : 1)
         .contentShape(Rectangle())
@@ -279,7 +282,9 @@ struct ShelfView: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let title = shelf.title { Text(title).font(.title3.bold()).padding(.horizontal, side) }
+            if let title = shelf.title {
+                if phone { PhoneSectionHeader(title) } else { Text(title).font(.title3.bold()).padding(.horizontal, side) }
+            }
             if shelf.style == .carousel {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 14) {
@@ -390,18 +395,13 @@ struct HomeView: View {
 
                 if !HomeSection.hidden(hiddenSections).contains(HomeSection.youtube), !shelves.isEmpty || loading || error != nil {
                     VStack(alignment: .leading, spacing: 16) {
-                        HStack {
-                            Text(T("Добірки YouTube Music"))
-                                .font(.headline)
-                                .accessibilityAddTraits(.isHeader)
-                            Spacer()
+                        PhoneSectionHeader(title: T("Добірки YouTube Music")) {
                             Button(showMore ? T("Сховати") : T("Показати")) {
                                 withAnimation(PM.standard) { showMore.toggle() }
                             }
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(palette.tint)
-                            .frame(minHeight: PD.hit)
+                            .font(.subheadline.weight(.semibold))
+                            .buttonStyle(.pmText)
                         }
-                        .padding(.horizontal)
                         if showMore { ForEach(visibleShelves) { ShelfView(shelf: $0) } }
                         if loading && shelves.isEmpty {
                             PhoneLoading().transition(.phoneFade)
@@ -467,11 +467,8 @@ struct HomeTrackShelf: View {
 
     var body: some View {
         if !tracks.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(title)
-                    .font(.title3.bold())
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.horizontal)
+            VStack(alignment: .leading, spacing: PD.gap) {
+                PhoneSectionHeader(title)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 14) {
                         ForEach(Array(tracks.enumerated()), id: \.offset) { index, track in
@@ -1160,9 +1157,9 @@ struct BrowsePageView: View {
                 ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
             actions {
                 Button { play(h, songs: songs, shuffled: false) } label: { Label(T("Відтворити"), systemImage: "play.fill").frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.pmPrimary)
                 Button { play(h, songs: songs, shuffled: true) } label: { Label(T("Перемішати"), systemImage: "shuffle").frame(maxWidth: .infinity) }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.pmSecondary)
             }
             .disabled(starting || (songs.isEmpty && h.playlistId == nil && h.radioPlaylistId == nil))
             .padding(.horizontal)

@@ -323,8 +323,8 @@ struct PhonePlayerLyrics: View {
             Text(T("Шукати синхронні тексти в LRCLIB? Сервіс отримує лише назву, виконавця й довжину пісні."))
                 .font(.subheadline)
             HStack(spacing: 10) {
-                Button(T("Так")) { answerLRCLib(true) }.buttonStyle(.borderedProminent)
-                Button(T("Ні")) { answerLRCLib(false) }.buttonStyle(.bordered)
+                Button(T("Так")) { answerLRCLib(true) }.buttonStyle(.pmPrimary)
+                Button(T("Ні")) { answerLRCLib(false) }.buttonStyle(.pmSecondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -429,7 +429,7 @@ struct PhonePlayerLyrics: View {
                 .overlay(alignment: .topTrailing) {
                     if tenths != 0 || mismatched { Circle().fill(palette.tint).frame(width: 8, height: 8).padding(6) } // optical: corner dot
                 }
-                .phoneGlass(radius: PD.cardRadius, interactive: true)
+                .phoneGlass(radius: PD.cardRadius, interactive: true, backing: true)
         }
         .accessibilityLabel(T("Точність підсвічування тексту"))
         .padding(.trailing, 12).padding(.top, 4)
@@ -523,7 +523,7 @@ struct PhonePlayerLyrics: View {
                         Button(T("Синхронізовані тексти (LRCLIB)")) {
                             UserDefaults.standard.set(true, forKey: "phone.lrclib")
                             attempt += 1
-                        }.font(.subheadline.bold()).buttonStyle(.bordered)
+                        }.font(.subheadline.bold()).buttonStyle(.pmSecondary)
                         Text(T("LRCLIB (тексти в такт): отримує назву, виконавця й тривалість пісні, текст якої ви відкриваєте."))
                             .font(.caption).foregroundStyle(.secondary)
                     }
