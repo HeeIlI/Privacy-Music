@@ -123,7 +123,7 @@ final class Downloads: ObservableObject {
     private func fetch(_ song: Song) async {
         do {
             try Task.checkCancellation()
-            let source = try await StreamResolver.shared.stream(for: song.id)
+            let source = try await StreamResolver.shared.stream(for: song.id, remember: false)
             let url = source.url
             let tmp = Self.file(for: song.id).appendingPathExtension("part")
             try Data().write(to: tmp, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])

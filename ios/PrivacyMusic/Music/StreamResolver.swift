@@ -92,7 +92,9 @@ actor StreamResolver {
         try await stream(for: videoId).url
     }
 
-    func stream(for videoId: String, urgent: Bool = false) async throws -> Resolved {
+    /// `remember: false` (bulk downloads) leaves the 40 kept addresses to playback: a long download run would
+    /// otherwise push out the addresses prepared for the next songs of the queue.
+    func stream(for videoId: String, urgent: Bool = false, remember: Bool = true) async throws -> Resolved {
         guard !PhonePolicy.offline else { throw URLError(.notConnectedToInternet) }
         let quality = UserDefaults.standard.string(forKey: "phone.quality") ?? "auto"
         let key = YTMusic.language + ":" + YTMusic.region + ":" + quality + ":" + videoId
@@ -113,6 +115,10 @@ actor StreamResolver {
         }
         try Task.checkCancellation()
         guard running[key]?.id == generation, !PhonePolicy.offline else { throw CancellationError() }
+        guard remember else {
+            resolved.joined = joined
+            return resolved
+        }
         if cache[key] == nil, cache.count >= 40 {
             cache = cache.filter { $0.value.expires > Date().addingTimeInterval(120) }
             if cache.count >= 40, let oldest = cache.min(by: { $0.value.expires < $1.value.expires })?.key {
