@@ -28,6 +28,8 @@ struct PhonePager<Page: View, Accessory: View>: View {
                 accessory()
                 bar.padding(.horizontal, PD.margin)
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("phone.dock")
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
             .ignoresSafeArea(.keyboard, edges: .bottom)
         }
@@ -83,13 +85,14 @@ struct PhonePager<Page: View, Accessory: View>: View {
     private func stack(_ index: Int) -> some View {
         NavigationStack {
             content(index)
-                .background(BarMargins().frame(width: 0, height: 0))
+                // The dock's height goes to UIKit: a SwiftUI `safeAreaInset` on a NavigationStack does not reach
+                // the pages inside it, so their last rows stayed under the mini player (F2).
+                .background(BarMargins(dock: barHeight > 0 ? barHeight + PD.gap : 0, active: page == index))
                 .phoneSurface()
                 .musicDestinations()
                 .onAppear { pushed.remove(index) }
                 .onDisappear { pushed.insert(index) }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: barHeight) }
         .id(resets[index, default: 0])
     }
 
@@ -157,19 +160,47 @@ private struct PagerHighlight: View {
 }
 
 /// Inside the paging strip the navigation bar gets no side margin, and large titles sat on the screen's edge.
+/// The same probe keeps every page of the stack clear of the dock (mini player and tab bar): the navigation
+/// controller's extra safe area reaches the root, pushed pages and their scroll views alike.
 private struct BarMargins: UIViewControllerRepresentable {
+    var dock: CGFloat
+    var active: Bool
+
     final class Probe: UIViewController {
+        var dock: CGFloat = 0
+
         override func didMove(toParent parent: UIViewController?) { super.didMove(toParent: parent); apply() }
         override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); apply() }
+        override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); apply() }
+        override func viewSafeAreaInsetsDidChange() { super.viewSafeAreaInsetsDidChange(); apply() }
 
-        private func apply() {
-            guard let bar = navigationController?.navigationBar else { return }
+        func apply() {
+            guard let navigation = navigationController else { return }
+            let bar = navigation.navigationBar
             bar.preservesSuperviewLayoutMargins = true
             bar.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 16, bottom: 0,
                                                                    trailing: 16) // the system’s own
+            guard let window = navigation.view.window, dock > 0 else { return }
+            // The pages ignore the safe area, so whatever the stack does not get from the screen is added here.
+            let inherited = navigation.view.safeAreaInsets.bottom - navigation.additionalSafeAreaInsets.bottom
+            let wanted = max(0, dock + window.safeAreaInsets.bottom - max(0, inherited))
+            if abs(navigation.additionalSafeAreaInsets.bottom - wanted) > 0.5 {
+                navigation.additionalSafeAreaInsets.bottom = wanted
+            }
         }
     }
 
-    func makeUIViewController(context: Context) -> Probe { Probe() }
-    func updateUIViewController(_ controller: Probe, context: Context) {}
+    func makeUIViewController(context: Context) -> Probe {
+        let probe = Probe()
+        probe.view.isUserInteractionEnabled = false
+        probe.view.backgroundColor = .clear
+        return probe
+    }
+
+    func updateUIViewController(_ controller: Probe, context: Context) {
+        controller.dock = dock
+        // Also when the tab comes into view: an off-screen page may have had different safe areas.
+        _ = active
+        DispatchQueue.main.async { [weak controller] in controller?.apply() }
+    }
 }

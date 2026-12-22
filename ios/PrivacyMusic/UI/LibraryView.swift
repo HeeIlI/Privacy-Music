@@ -31,7 +31,7 @@ struct LibraryView: View {
             ZStack {
                 if library.isImporting {
                     PhoneToast(text: T("Імпорт…"), symbol: "square.and.arrow.down")
-                        .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, PD.overlayBottom)
+                        .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, UIDevice.current.userInterfaceIdiom == .phone ? PD.tight : PD.overlayBottom)
                         .transition(.phoneFade)
                 }
             }
@@ -130,7 +130,7 @@ struct LibraryView: View {
                     ZStack {
                         if library.isImporting {
                             PhoneToast(text: T("Імпорт…"), symbol: "square.and.arrow.down")
-                                .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, PD.overlayBottom)
+                                .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, UIDevice.current.userInterfaceIdiom == .phone ? PD.tight : PD.overlayBottom)
                                 .transition(.phoneFade)
                         }
                     }
