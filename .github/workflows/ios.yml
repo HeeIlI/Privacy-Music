@@ -36,8 +36,8 @@ jobs:
     # Forks use the Intel image (same macOS 26 and Xcode 26.6): Apple silicon runners there were not assigned for
     # lack of capacity ("The job was not acquired by Runner of type hosted").
     runs-on: ${{ github.repository_owner == 'CEOofFameIndustry' && 'macos-26' || 'macos-26-intel' }}
-    # The Intel runner needs about 36 minutes without the live checks; with them 45 was always cut off.
-    timeout-minutes: ${{ inputs.live && 75 || 45 }}
+    # The Intel runner needs 36 to 47 minutes without the live checks (installing XcodeGen alone can take 7).
+    timeout-minutes: ${{ inputs.live && 75 || 60 }}
     defaults:
       run:
         working-directory: ios
