@@ -152,7 +152,7 @@ struct PlayerCreditPage: View {
                 Button { chosen = person } label: {
                     HStack(spacing: PD.gap) {
                         TastePortrait(artist: person).frame(width: PD.hit, height: PD.hit)
-                        Text(person.name).font(.body.weight(.semibold)).lineLimit(1)
+                        Text(person.shownName).font(.body.weight(.semibold)).lineLimit(1)
                         Spacer(minLength: 0)
                     }
                     .frame(minHeight: PD.hit).contentShape(Rectangle())
@@ -160,7 +160,7 @@ struct PlayerCreditPage: View {
                 .buttonStyle(.plain)
             }.phoneRows()
         }
-        .navigationTitle(T("До виконавця: {0}", credit.name))
+        .navigationTitle(T("До виконавця"))
     }
 
     private var localTracks: some View {

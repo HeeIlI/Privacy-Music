@@ -25,9 +25,12 @@ struct RemoteImage: View {
     @State private var failure: (key: String, at: Date)?
 
     var body: some View {
-        Rectangle().fill(.quaternary)
-            .overlay {
-                if let image = picture?.0 == imageKey ? picture?.1 : CoverMemory.hit(imageKey) {
+        let image = picture?.0 == imageKey ? picture?.1 : CoverMemory.hit(imageKey)
+        // A tall portrait in a circle keeps its top, where the face is (F9).
+        let tall = round && image.map { $0.size.height > $0.size.width * 1.15 } == true
+        return Rectangle().fill(.quaternary)
+            .overlay(alignment: tall ? .top : .center) {
+                if let image {
                     Image(uiImage: image).resizable().scaledToFill().transition(.opacity)
                 } else if url == nil || failure?.key == imageKey {
                     PhoneArtFallback(seed: url ?? "")

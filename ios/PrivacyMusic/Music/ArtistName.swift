@@ -114,3 +114,8 @@ enum SeedArtists {
     static func channel(of name: String) -> String? { byName[ArtistName.key(name)] }
     static func name(of channel: String) -> String? { byChannel[channel] }
 }
+
+extension TasteArtist {
+    /// The one spelling shown for a channel, whatever language its page answered in (F9).
+    var shownName: String { ArtistNames.shared.display(channel: browseID, fallback: name) }
+}

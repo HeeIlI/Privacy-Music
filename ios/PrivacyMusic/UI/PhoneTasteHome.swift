@@ -184,7 +184,7 @@ struct PhoneTasteHome: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 12) {
                         mixCard(T("Для вас"), picks)
-                        ForEach(otherMixes) { mix in mixCard(mix.artist.name, mix.songs) }
+                        ForEach(otherMixes) { mix in mixCard(mix.artist.shownName, mix.songs) }
                         if showRepeats { mixCard(T("Часто слухаєте"), repeats) }
                     }.padding(.horizontal, PD.margin)
                 }
@@ -367,7 +367,7 @@ struct PhoneTasteHome: View {
         return VStack {
             TastePortrait(artist: artist).frame(width: diameter, height: diameter)
                 .contentShape(.contextMenuPreview, Circle())
-            Text(artist.name).font(.subheadline.weight(.medium)).lineLimit(2, reservesSpace: true)
+            Text(artist.shownName).font(.subheadline.weight(.medium)).lineLimit(2, reservesSpace: true)
                 .multilineTextAlignment(.center).allowsTightening(true).minimumScaleFactor(0.9)
         }.frame(width: diameter + 16)
             .contentShape(Rectangle())

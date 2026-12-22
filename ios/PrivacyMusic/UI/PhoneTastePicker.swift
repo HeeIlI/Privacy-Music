@@ -207,13 +207,13 @@ struct PhoneTastePicker: View {
                         }
                     }
                     .padding(2)
-                Text(artist.name).font(.footnote.weight(.semibold)).lineLimit(2, reservesSpace: true)
+                Text(artist.shownName).font(.footnote.weight(.semibold)).lineLimit(2, reservesSpace: true)
                     .multilineTextAlignment(.center)
             }
         }
         .buttonStyle(.plain)
         .contentShape(Rectangle())
-        .accessibilityLabel(artist.name)
+        .accessibilityLabel(artist.shownName)
         .accessibilityAddTraits(picked ? .isSelected : [])
         .task(id: PortraitRequest(artist: artist, active: phase != .background && !hot, offline: offline)) {
             guard phase != .background, !hot, artist.thumbnail == nil else { return }
@@ -266,6 +266,8 @@ struct PhoneTastePicker: View {
 struct TastePortrait: View {
     let artist: TasteArtist
     var palette = PhonePalette()
+    /// Looked up for circles that came without a picture, so initials are only a stopgap (F9).
+    @State private var looked: String?
 
     var body: some View {
         let offset = artist.id.utf8.reduce(0) { ($0 + Int($1)) % 14 }
@@ -275,11 +277,16 @@ struct TastePortrait: View {
             .overlay {
                 Text(artist.name.split(separator: " ").prefix(2).map { String($0.prefix(1)) }.joined())
                     .font(.title3.bold()).foregroundStyle(.white)
-                if let thumbnail = artist.thumbnail {
+                if let thumbnail = artist.thumbnail ?? looked {
                     RemoteImage(url: YTParser.resize(thumbnail, 280), round: true)
                 }
             }
             .aspectRatio(1, contentMode: .fit).contentShape(Circle())
             .accessibilityHidden(true)
+            .task(id: artist.id) {
+                looked = nil
+                guard artist.thumbnail == nil else { return }
+                looked = await PortraitLookup.shared.lookup(artist)?.thumbnail
+            }
     }
 }

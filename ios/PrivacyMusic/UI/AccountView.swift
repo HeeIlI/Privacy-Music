@@ -255,7 +255,7 @@ struct AccountView: View {
         } label: {
             VStack(spacing: PD.tight - 2) {
                 TastePortrait(artist: found).frame(width: 84, height: 84)
-                Text(verbatim: name).font(.subheadline.weight(.medium)).lineLimit(2, reservesSpace: true)
+                Text(verbatim: found.shownName).font(.subheadline.weight(.medium)).lineLimit(2, reservesSpace: true)
                     .multilineTextAlignment(.center).allowsTightening(true).minimumScaleFactor(0.9)
             }
             .frame(width: 100)
