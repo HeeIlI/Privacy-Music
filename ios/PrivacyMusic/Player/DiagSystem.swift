@@ -38,7 +38,7 @@ final class DiagSystem: NSObject, MXMetricManagerSubscriber {
         guard watchdog == nil else { return }
         let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
         timer.schedule(deadline: .now() + 1, repeating: 1, leeway: .milliseconds(100))
-        timer.setEventHandler { Self.ping() }
+        timer.setEventHandler { @Sendable in DiagSystem.ping() }
         timer.resume()
         watchdog = timer
     }

@@ -144,7 +144,7 @@ struct PhoneChoiceRow<Value: Hashable>: View {
     private var menu: some View {
         Menu {
             Picker(title, selection: $selection) {
-                ForEach(options, id: \.0) { Text($0.1).tag($0.0) }
+                ForEach(options.indices, id: \.self) { Text(options[$0].1).tag(options[$0].0) }
             }
         } label: {
             HStack(spacing: 4) {
