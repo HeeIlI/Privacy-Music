@@ -17,6 +17,14 @@ struct InfoTip: View {
                 .frame(width: PD.hit, height: PD.hit).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // The sheet's height is known before it opens, so it does not jump once shown (F33, A9).
+        .background {
+            if type > .large {
+                message.frame(width: UIScreen.main.bounds.width).fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                    .hidden().allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
         .accessibilityLabel(T("Детальніше") + ", " + title)
         .sensoryFeedback(.selection, trigger: shown)
         // With larger text a popover cuts the words off: a sheet as tall as they are.
@@ -30,10 +38,9 @@ struct InfoTip: View {
             .presentationBackground { PhoneBacking() }
         }
         .sheet(isPresented: presented(large: true)) {
-            ScrollView {
-                message.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-            }
-            .presentationDetents([.height(height + 40)])
+            ScrollView { message }
+            .scrollBounceBehavior(.basedOnSize)
+            .presentationDetents([.height(height + 24)])
             .presentationDragIndicator(.visible)
             .phoneSheet()
         }

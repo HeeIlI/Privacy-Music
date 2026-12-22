@@ -26,6 +26,9 @@ struct PhonePager<Page: View, Accessory: View>: View {
     /// Whether the drag now going on is along the bar; nil until it has moved enough to tell.
     @State private var horizontal: Bool?
     @State private var settle: Task<Void, Never>?
+    /// True while a finger is on the bar. It falls back by itself when the system cancels the drag, which
+    /// never calls `onEnded`, and the capsule stayed between two tabs (F33, A4).
+    @GestureState private var touching = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -89,8 +92,15 @@ struct PhonePager<Page: View, Accessory: View>: View {
             mounted.insert(page)
             if position != page { position = page }
         }
-        .onChange(of: position) { _, value in
-            if let value, value != page { page = value }
+        // The tab changes once the pages stand still: changing it mid-swipe rebuilt the screen under the finger.
+        .onScrollPhaseChange { _, phase in
+            if phase == .interacting { cancelDrag() }
+            if phase == .idle, let position, position != page { page = position }
+        }
+        // Every page is built right after launch, not under the first swipe.
+        .task {
+            try? await Task.sleep(for: .milliseconds(600))
+            if !Task.isCancelled { mounted = Set(items.indices) }
         }
         .onChange(of: page) { _, value in
             mounted.insert(value)
@@ -135,6 +145,10 @@ struct PhonePager<Page: View, Accessory: View>: View {
         // The capsule follows the finger along the bar; the page turns once it is let go, so that pages passed
         // on the way are neither built nor drawn.
         .simultaneousGesture(drag)
+        .onChange(of: touching) { _, now in
+            // After `onEnded`, which has cleared `horizontal` when the drag finished normally.
+            if !now { DispatchQueue.main.async { cancelDrag() } }
+        }
         .sensoryFeedback(.selection, trigger: hovered) { _, new in new != nil }
         // The highlight follows the finger.
         .background(alignment: .leading) {
@@ -149,6 +163,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
 
     private var drag: some Gesture {
         DragGesture(minimumDistance: 10)
+            .updating($touching) { _, state, _ in state = true }
             .onChanged { value in
                 if horizontal == nil { horizontal = abs(value.translation.width) > abs(value.translation.height) }
                 guard horizontal == true else { return }
@@ -180,6 +195,15 @@ struct PhonePager<Page: View, Accessory: View>: View {
                     if !Task.isCancelled { progress.drag = nil }
                 }
             }
+    }
+
+    /// Puts the capsule back on the open tab after a drag that did not finish.
+    private func cancelDrag() {
+        guard horizontal != nil else { return }
+        horizontal = nil
+        hovered = nil
+        progress.lifted = false
+        progress.drag = nil
     }
 
     private func tap(_ index: Int) {

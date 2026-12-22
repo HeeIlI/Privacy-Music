@@ -475,23 +475,24 @@ struct RecordArt: View {
 struct PhonePower: ViewModifier {
     @AppStorage("phone.eco") private var forced = false
     @State private var limited = PhonePolicy.energySaving
-    @State private var hot = ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
+    @State private var hot = PhonePolicy.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
     @Environment(\.accessibilityReduceMotion) private var reduced
     @EnvironmentObject private var player: PlayerController
 
     private func update() {
         limited = PhonePolicy.energySaving
-        hot = ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
+        hot = PhonePolicy.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
         player.powerChanged()
     }
 
+    /// Heat, battery, network and «Енергозбереження» never stop motion (F33): they only simplify the costly
+    /// layers. «Зменшення руху» keeps every change animated, as a short fade-like ease without springs.
+    static func adjust(_ transaction: inout Transaction, reduced: Bool) {
+        if reduced, transaction.animation != nil { transaction.animation = .easeOut(duration: 0.2) }
+    }
+
     func body(content: Content) -> some View {
-        content.transaction { t in
-            if forced || limited || reduced {
-                t.animation = nil
-                t.disablesAnimations = true
-            }
-        }
+        content.transaction { [reduced] t in Self.adjust(&t, reduced: reduced) }
         .environment(\.phoneLimited, limited || forced)
         .environment(\.phoneHot, hot)
         .onReceive(NotificationCenter.default.publisher(for: PhoneResources.changed)) { _ in update() }

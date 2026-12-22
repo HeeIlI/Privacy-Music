@@ -114,13 +114,25 @@ enum PhonePolicy {
         forced || low || state != .nominal
     }
 
+    /// `-PMThermal fair|serious` pretends the phone is warm, for tests (debug builds only).
+    static var thermalState: ProcessInfo.ThermalState {
+        #if DEBUG
+        switch UserDefaults.standard.string(forKey: "PMThermal") {
+        case "fair": return .fair
+        case "serious": return .serious
+        default: break
+        }
+        #endif
+        return ProcessInfo.processInfo.thermalState
+    }
+
     static var energySaving: Bool {
         let process = ProcessInfo.processInfo
-        return PhoneResources.shared.limited || limited(state: process.thermalState, forced: UserDefaults.standard.bool(forKey: "phone.eco"),
+        return PhoneResources.shared.limited || limited(state: thermalState, forced: UserDefaults.standard.bool(forKey: "phone.eco"),
                        low: process.isLowPowerModeEnabled)
     }
     static var deferExtras: Bool {
-        let state = ProcessInfo.processInfo.thermalState
+        let state = thermalState
         return PhoneResources.shared.inactive || state == .serious || state == .critical
     }
     /// A few KB (one JSON request and a solved address): removes the wait before the next song.

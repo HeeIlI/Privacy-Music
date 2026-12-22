@@ -46,13 +46,16 @@ final class NavigationSmokeTests: XCTestCase {
 
     /// Taps a row (scrolling once if it is below the fold), checks the title, keeps a screenshot, goes back.
     private func visit(_ row: String, title: String) {
-        let target = button(row)
+        var target = button(row)
         if !target.waitForExistence(timeout: 4) {
             app.swipeUp()
             _ = target.waitForExistence(timeout: 3)
         }
         XCTAssertTrue(target.exists, "Немає кнопки «\(row)»")
         guard target.exists else { return }
+        // Every tab is alive off screen: take the match that can be touched.
+        target = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row))
+            .allElementsBoundByIndex.first(where: { $0.isHittable }) ?? target
         target.tap()
         // Collection pages (F26) keep their name in the header, not in the bar, until scrolled.
         XCTAssertTrue(shows(title) || app.staticTexts[title].firstMatch.exists, "Не відкрився екран «\(title)» після «\(row)»")
