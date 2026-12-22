@@ -23,6 +23,9 @@ struct PhoneEmptyState<Actions: View>: View {
         .multilineTextAlignment(.center)
         .padding(.horizontal, PD.section).padding(.vertical, PD.margin)
         .frame(maxWidth: .infinity)
+        // Inside a List: on the screen's own background, not on a grey system row.
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
     }
 }
 
