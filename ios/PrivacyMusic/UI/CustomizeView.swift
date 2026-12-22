@@ -6,7 +6,7 @@ struct CustomizeView: View {
     @AppStorage(Customize.backgroundKey) private var background = "cover"
     @AppStorage(Customize.coverShapeKey) private var coverShape = "rounded"
     @AppStorage(Customize.lyricsSizeKey) private var lyricsSize = "m"
-    @State private var icon = UIApplication.shared.alternateIconName
+    @State private var icon: String?
     @State private var iconFailed = false
     var palette = PhonePalette()
 
@@ -68,6 +68,7 @@ struct CustomizeView: View {
         }
         .phoneSurface()
         .navigationTitle(T("Кастомізація")).phonePageTitle()
+        .onAppear { icon = UIApplication.shared.alternateIconName }
         .alert(T("Не вдалося змінити іконку"), isPresented: $iconFailed) { Button(T("Готово")) {} }
     }
 
