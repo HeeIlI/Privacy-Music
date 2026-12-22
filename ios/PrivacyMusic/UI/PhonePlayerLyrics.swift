@@ -1,12 +1,19 @@
+import AVFoundation
 import SwiftUI
 import UniformTypeIdentifiers
 
 /// Explicit timestamps win. Plain text stays distinguishable from synchronized lyrics.
 struct PhoneLyrics {
+    struct Word: Equatable {
+        let text: String
+        let start: Double
+    }
     struct Line: Equatable {
         let text: String
         let start: Double?
         var end: Double? = nil
+        /// Real word times (enhanced LRC); most sources have only line times.
+        var words: [Word]? = nil
     }
 
     let lines: [Line]
@@ -81,7 +88,9 @@ struct PhoneLyrics {
                 remaining = remaining[remaining.index(after: end)...]
             }
             guard !times.isEmpty else { return nil }
-            let text = remaining.trimmingCharacters(in: .whitespaces)
+            var text = remaining.trimmingCharacters(in: .whitespaces)
+            var words: [Word]?
+            if let parsed = enhanced(text) { (text, words) = parsed }
             guard result.count + times.count <= 10_000 else { return nil }
             if text.isEmpty {
                 // Empty LRC cues delimit instrumental sections.
@@ -89,13 +98,43 @@ struct PhoneLyrics {
                     result[last].end = end
                 }
             } else {
-                result += times.map { Line(text: text, start: $0) }
+                // Word times belong to one place in the song: a repeated line keeps them on its first use only.
+                result += times.enumerated().map { Line(text: text, start: $0.element, words: $0.offset == 0 ? words : nil) }
             }
         }
         guard !result.isEmpty else { return nil }
         return sorted(result.map { row in
-            Line(text: row.text, start: max(0, (row.start ?? 0) - offset), end: row.end.map { max(0, $0 - offset) })
+            Line(text: row.text, start: max(0, (row.start ?? 0) - offset), end: row.end.map { max(0, $0 - offset) },
+                 words: row.words?.map { Word(text: $0.text, start: max(0, $0.start - offset)) })
         })
+    }
+
+    /// "<00:12.34>Hello <00:12.90>world": the clean line and the time of each word. Nil when there are no tags.
+    static func enhanced(_ line: String) -> (String, [Word]?)? {
+        guard line.contains("<") else { return nil }
+        var words: [Word] = []
+        var clean = ""
+        var rest = line[...]
+        var time: Double?
+        func take(_ piece: Substring) {
+            guard !piece.isEmpty else { return }
+            clean += piece
+            if let time { words.append(Word(text: String(piece), start: time)) }
+        }
+        var found = false
+        while let open = rest.firstIndex(of: "<"), let close = rest[open...].firstIndex(of: ">") {
+            let parts = rest[rest.index(after: open)..<close].split(separator: ":")
+            guard parts.count == 2, let minutes = Int(parts[0]), let seconds = Double(parts[1]) else { break }
+            take(rest[..<open])
+            found = true
+            time = Double(minutes) * 60 + seconds
+            rest = rest[rest.index(after: close)...]
+        }
+        guard found else { return nil }
+        take(rest)
+        let text = clean.split(separator: " ").joined(separator: " ")
+        // Word lengths must add up to the line for the fill to match it.
+        return (text, words.map(\.text).joined() == text ? words : nil)
     }
 
     private static func sorted(_ rows: [Line]) -> [Line] {
@@ -119,12 +158,44 @@ struct PhoneLyrics {
         return low - 1
     }
 
+    var hasWords: Bool { lines.contains { $0.words != nil } }
+
+    /// Text made for another recording: it runs past the end of this one, or starts absurdly late.
+    func mismatch(duration: Double) -> Bool {
+        guard duration > 0, let first = lines.first?.start, let last = lines.last?.start else { return false }
+        return last > duration + 3 || (first > 60 && duration < 180)
+    }
+
     func fraction(_ index: Int, at position: Double, duration: Double) -> Double {
+        let line = lines[index]
         let start = time(index, duration: duration)
         let next = time(index + 1, duration: duration)
-        let end = min(next, lines[index].end ?? next)
-        let length = max(0.1, end - start)
-        return min(1, max(0, (position - start) / length))
+        var end = min(next, line.end ?? next)
+        if line.words == nil && !estimated { end = SungText.sungEnd(line.text, start: start, limit: end) }
+        return SungText.fraction(line.text, timed: line.words, start: start, end: max(start + 0.1, end), at: position)
+    }
+}
+
+/// The delay of an output (Bluetooth, AirPlay, car) that the person corrected, remembered for at most 8 outputs.
+enum LyricRouteOffset {
+    private static let key = "phone.lyricRouteOffset"
+    private static var output: AVAudioSessionPortDescription? { AVAudioSession.sharedInstance().currentRoute.outputs.first }
+    static var current: String { output?.portType.rawValue ?? "" }
+    static var name: String { output?.portName ?? "" }
+    static var external: Bool {
+        guard let port = output?.portType else { return false }
+        return port != .builtInSpeaker && port != .builtInReceiver
+    }
+
+    static func load(_ route: String, defaults: UserDefaults = .standard) -> Int {
+        (defaults.dictionary(forKey: key) as? [String: Int])?[route] ?? 0
+    }
+
+    static func save(_ tenths: Int, for route: String, defaults: UserDefaults = .standard) {
+        var all = defaults.dictionary(forKey: key) as? [String: Int] ?? [:]
+        all[route] = tenths == 0 ? nil : tenths
+        while all.count > 8, let other = all.keys.sorted().first(where: { $0 != route }) { all[other] = nil }
+        defaults.set(all, forKey: key)
     }
 }
 
@@ -172,11 +243,22 @@ struct PhonePlayerLyrics: View {
     /// Whether the person has already answered about LRCLIB (here or in Settings).
     @State private var lrclibAnswered = UserDefaults.standard.object(forKey: "phone.lrclib") != nil
     @State private var active: Int?
+    /// The line the list was last brought to; nil means the next one is reached without animation.
+    @State private var shown: Int?
+    @State private var placed = false
+    @State private var routeTenths = 0
+    @Environment(\.scenePhase) private var scenePhase
     let clock: PlaybackClock
     @Binding var tenths: Int
     let track: Track
 
-    private var offset: Double { Double(tenths) / 10 }
+    private var offset: Double { Double(tenths + routeTenths) / 10 }
+    private var mismatched: Bool { lyrics?.mismatch(duration: player.duration) == true }
+    /// Word-timed text is filled by word unless the person chose otherwise.
+    private var fills: Bool {
+        if UserDefaults.standard.object(forKey: "phone.lyrics.progressive") != nil { return progressive }
+        return lyrics?.hasWords == true && !mismatched
+    }
 
     var body: some View {
         VStack(spacing: 8) {
@@ -222,6 +304,10 @@ struct PhonePlayerLyrics: View {
             }
         }
         .task(id: attempt) { await loadLyrics() }
+        .onAppear { routeTenths = LyricRouteOffset.load(LyricRouteOffset.current) }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)
+            .receive(on: DispatchQueue.main)) { _ in routeTenths = LyricRouteOffset.load(LyricRouteOffset.current) }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { shown = nil } }
     }
 
     private var askLRCLib: Bool {
@@ -275,7 +361,9 @@ struct PhonePlayerLyrics: View {
                 guard !Task.isCancelled else { return }
                 lyrics = saved
                 imported = true
-            } else if !Task.isCancelled, !PhonePolicy.offline, let id = track.videoId {
+            } else if !Task.isCancelled, !PhonePolicy.offline, let listed = track.videoId {
+                // The text of the recording that actually plays (an album clip is played as its audio).
+                let id = AudioVersions.shared.known(listed) ?? listed
                 // Synced YouTube (same recording) → synced LRCLIB → plain YouTube → plain LRCLIB.
                 var youtube: PhoneLyrics?
                 var youtubeError: Error?
@@ -303,7 +391,7 @@ struct PhonePlayerLyrics: View {
             if lyrics?.estimated == true {
                 Toggle(phoneText("Приблизне підсвічування", "Estimated highlighting"), isOn: $estimate)
             }
-            Picker(T("Точність підсвічування тексту"), selection: $progressive) {
+            Picker(T("Точність підсвічування тексту"), selection: Binding(get: { fills }, set: { progressive = $0 })) {
                 Text(T("Рядками")).tag(false)
                 Text(T("Поступово")).tag(true)
             }.disabled(!timed)
@@ -321,7 +409,7 @@ struct PhonePlayerLyrics: View {
         } label: {
             Image(systemName: "textformat.size").font(.headline).frame(width: 44, height: 44)
                 .overlay(alignment: .topTrailing) {
-                    if tenths != 0 { Circle().fill(palette.tint).frame(width: 8, height: 8).padding(6) }
+                    if tenths != 0 || mismatched { Circle().fill(palette.tint).frame(width: 8, height: 8).padding(6) }
                 }
                 .phoneGlass(radius: 22, interactive: true)
         }
@@ -340,19 +428,36 @@ struct PhonePlayerLyrics: View {
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
+    /// Headphones and speakers add their own delay: there the shift is remembered for the output, not the song.
+    private var shift: Int { LyricRouteOffset.external ? routeTenths : tenths }
+    private func setShift(_ value: Int) {
+        let value = min(300, max(-300, value))
+        if LyricRouteOffset.external {
+            routeTenths = value
+            LyricRouteOffset.save(value, for: LyricRouteOffset.current)
+        } else {
+            tenths = value
+        }
+    }
+
     private var offsetControls: some View {
         HStack(spacing: 0) {
-            Button { tenths = max(-300, tenths - 1) } label: {
+            Button { setShift(shift - 1) } label: {
                 Image(systemName: "minus").frame(width: 44, height: 44)
             }.buttonRepeatBehavior(.enabled).accessibilityLabel(T("Текст раніше"))
-            Button { tenths = 0 } label: {
-                Text(String(format: "%+.1f с", offset)).font(.body.monospacedDigit()).frame(minHeight: 44)
-                    .lineLimit(1).minimumScaleFactor(0.8)
+            Button { setShift(0) } label: {
+                VStack(spacing: 0) {
+                    Text(String(format: "%+.1f с", Double(shift) / 10)).font(.body.monospacedDigit())
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                    if LyricRouteOffset.external {
+                        Text(LyricRouteOffset.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }.frame(minHeight: 44)
             }
             .accessibilityLabel(T("Зсув тексту"))
-            .accessibilityValue(String(format: "%+.1f с", offset))
+            .accessibilityValue(String(format: "%+.1f с", Double(shift) / 10))
             .accessibilityHint(T("Скинути"))
-            Button { tenths = min(300, tenths + 1) } label: {
+            Button { setShift(shift + 1) } label: {
                 Image(systemName: "plus").frame(width: 44, height: 44)
             }.buttonRepeatBehavior(.enabled).accessibilityLabel(T("Текст пізніше"))
         }
@@ -369,8 +474,8 @@ struct PhonePlayerLyrics: View {
                                 follow = true
                             } label: {
                                 Group {
-                                    if i == active && progressive {
-                                        ProgressiveLine(clock: clock, text: song.lines[i].text, offset: offset + player.outputLatency) {
+                                    if i == active && fills {
+                                        ProgressiveLine(clock: clock, player: player, text: song.lines[i].text, offset: offset) {
                                             song.fraction(i, at: $0, duration: player.duration)
                                         }
                                     } else {
@@ -409,9 +514,16 @@ struct PhonePlayerLyrics: View {
                                          .init(color: .black, location: 0.9), .init(color: .clear, location: 1)],
                                  startPoint: .top, endPoint: .bottom))
             .modifier(StopFollowingOnScroll(follow: $follow))
+            .opacity(placed || !timed ? 1 : 0)
+            .onAppear { DispatchQueue.main.async { withAnimation(.easeOut(duration: 0.15)) { placed = true } } }
+            .onDisappear { shown = nil; placed = false }
             .onChange(of: active, initial: true) { _, index in
                 guard follow, let index else { return }
-                withAnimation(reduceMotion ? nil : .smooth(duration: 0.45)) {
+                let glide = LyricsScrollPlan.decide(from: shown, to: index) == .animate && !reduceMotion
+                shown = index
+                var transaction = Transaction(animation: glide ? .smooth(duration: 0.45) : nil)
+                transaction.disablesAnimations = !glide
+                withTransaction(transaction) {
                     proxy.scrollTo(index, anchor: UnitPoint(x: 0.5, y: 0.3))
                 }
             }
@@ -449,7 +561,7 @@ private struct LyricClock: View {
     @Binding var active: Int?
 
     /// What is heard now, in the lyrics' time.
-    private var heard: Double { player.preciseTime - offset - player.outputLatency }
+    private var heard: Double { player.lyricPosition() - offset }
 
     private var current: Int? {
         // `clock.position` is read so that every tick of the clock recomputes this.
@@ -474,14 +586,18 @@ private struct LyricClock: View {
 
 /// The active line filled as it is sung (the "progressive" setting). Only this one line follows the clock.
 private struct ProgressiveLine: View {
+    /// Redraws after a seek while paused.
     @ObservedObject var clock: PlaybackClock
+    let player: PlayerController
     let text: String
     let offset: Double
     let fraction: (Double) -> Double
     var body: some View {
-        let f = min(1, max(0, fraction(clock.position - offset)))
-        let split = text.index(text.startIndex, offsetBy: Int(f * Double(text.count)))
-        return Text(verbatim: String(text[..<split])) + Text(verbatim: String(text[split...])).foregroundColor(.secondary)
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !player.isPlaying || player.isBuffering)) { _ in
+            let f = min(1, max(0, fraction(player.lyricPosition() - offset)))
+            let split = text.index(text.startIndex, offsetBy: Int(f * Double(text.count)))
+            Text(verbatim: String(text[..<split])) + Text(verbatim: String(text[split...])).foregroundColor(.secondary)
+        }
     }
 }
 

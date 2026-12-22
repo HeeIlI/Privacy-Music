@@ -1,6 +1,7 @@
 import AVFoundation
 import UIKit
 import Foundation
+import QuartzCore
 import SwiftUI // IndexSet-based move/remove used by the queue list
 
 @MainActor
@@ -40,8 +41,19 @@ final class PlayerController: ObservableObject {
     /// How late the sound is heard (headphones add to it). Read on route changes, not on every frame.
     private(set) var outputLatency = 0.0
     private func refreshLatency() {
-        let value = AVAudioSession.sharedInstance().outputLatency
+        let session = AVAudioSession.sharedInstance()
+        var value = session.outputLatency
+        // AirPlay buffers on top of its reported latency.
+        if session.currentRoute.outputs.first?.portType == .airPlay { value += session.ioBufferDuration }
         outputLatency = value.isFinite && value > 0 ? min(value, 1) : 0
+    }
+
+    private var lyricTime = LyricTime()
+    /// What is heard now, smooth between the clock's ticks.
+    func lyricPosition(host: Double = CACurrentMediaTime()) -> Double {
+        lyricTime.anchor(position: preciseTime, host: host,
+                         rate: player.timeControlStatus == .playing ? Double(player.rate) : 0)
+        return lyricTime.time(at: host) - outputLatency
     }
     /// The player's own time, finer than the clock's ticks.
     var preciseTime: Double {

@@ -40,6 +40,8 @@ final class AudioVersions {
     static let shared = AudioVersions()
     private var known: [String: String] = [:]
 
+    func known(_ videoId: String) -> String? { known[videoId] }
+
     func id(for track: Track) async -> String? {
         guard let videoId = track.videoId else { return nil }
         if let found = known[videoId] { return found }
