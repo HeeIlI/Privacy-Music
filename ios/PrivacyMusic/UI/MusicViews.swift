@@ -725,7 +725,12 @@ struct SearchView: View {
                         }
                         recentList(Array(music.searches.prefix(8)))
                     }
-                    Text(T("Плейлисти") + " · " + T("Жанри й настрій")).font(.title3.bold())
+                    // Personal first, general lower (F22.2).
+                    VStack(alignment: .leading, spacing: 0) {
+                        ReleasesSection()
+                        MoodsSection()
+                    }
+                    Text(T("Жанри")).font(.title3.bold()).accessibilityAddTraits(.isHeader)
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: PD.gap), GridItem(.flexible(), spacing: PD.gap)],
                               spacing: PD.gap) {
                         ForEach(PhoneGenre.names, id: \.self) { genre in
@@ -735,6 +740,7 @@ struct SearchView: View {
                             }.buttonStyle(.plain)
                         }
                     }
+                    ChartSection()
                     Text(T("Пісні, альбоми, виконавці й плейлисти. Запити не прив'язані до акаунта."))
                         .font(.footnote).foregroundStyle(.secondary)
                 } else {

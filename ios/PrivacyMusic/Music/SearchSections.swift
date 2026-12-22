@@ -1,0 +1,148 @@
+import Foundation
+
+/// A button of YouTube Music's "Moods & genres" page: a mood or a moment.
+struct MoodLink: Codable, Hashable, Identifiable {
+    var title: String
+    var browseId: String
+    var params: String?
+    var id: String { browseId + (params ?? "") }
+}
+
+extension YTParser {
+    /// The buttons of the first grid that has them: moods and moments. The genres further down are our own tiles.
+    static func moods(_ json: JSONObj) -> [MoodLink] {
+        let sections = json.o("contents", "singleColumnBrowseResultsRenderer")?.a("tabs").first?
+            .o("tabRenderer", "content", "sectionListRenderer")?.a("contents") ?? []
+        for section in sections {
+            let links = section.o("gridRenderer")?.a("items").compactMap { item -> MoodLink? in
+                guard let button = item["musicNavigationButtonRenderer"] as? JSONObj,
+                      case .browse(let id, let params, _)? = endpoint(button["clickCommand"] as? JSONObj) else { return nil }
+                let title = text(button["buttonText"] as? JSONObj)
+                return title.isEmpty ? nil : MoodLink(title: title, browseId: id, params: params)
+            } ?? []
+            if !links.isEmpty { return links }
+        }
+        return []
+    }
+}
+
+extension YTMusic {
+    func moods() async throws -> [MoodLink] {
+        YTParser.moods(try await post("browse", ["browseId": "FEmusic_moods_and_genres"]))
+    }
+}
+
+/// The sections of the Search page beside the genre tiles (F22.2): new releases of the artists listened to most,
+/// moods and the chart. Each is loaded when it comes near the screen, kept on disk and hidden when empty.
+/// A warm or saving phone and Privacy mode show only what is already saved.
+@MainActor
+final class SearchSections: ObservableObject {
+    static let shared = SearchSections()
+
+    static let releasesLife: TimeInterval = 24 * 3600
+    static let moodsLife: TimeInterval = 7 * 24 * 3600
+    static let chartLife: TimeInterval = 12 * 3600
+
+    @Published private(set) var releases: [Item] = []
+    @Published private(set) var moods: [MoodLink] = []
+    @Published private(set) var chart: [Item] = []
+    private var busy = Set<String>()
+
+    private struct Saved<Value: Codable>: Codable {
+        var key: String
+        var date: Date
+        var value: Value
+    }
+
+    private static var key: String { PhoneProfile.currentID + ":" + YTMusic.language + ":" + YTMusic.region }
+
+    nonisolated static func fresh(_ date: Date, life: TimeInterval, now: Date = Date()) -> Bool {
+        let age = now.timeIntervalSince(date)
+        return age >= 0 && age < life
+    }
+
+    private static func file(_ name: String) -> URL {
+        Storage.imageCache.deletingLastPathComponent().appendingPathComponent("search-\(name).json")
+    }
+
+    /// Shows the saved value and asks the network only when it is old.
+    private func load<Value: Codable>(_ name: String, life: TimeInterval, show: (Value) -> Void,
+                                      fetch: () async -> Value?) async {
+        let key = Self.key
+        let saved = (try? Data(contentsOf: Self.file(name)))
+            .flatMap { try? JSONDecoder().decode(Saved<Value>.self, from: $0) }
+        if let saved, saved.key == key {
+            show(saved.value)
+            if Self.fresh(saved.date, life: life) { return }
+        }
+        guard !busy.contains(name), !PhonePolicy.offline, !PhonePolicy.deferExtras, !PhonePolicy.energySaving else { return }
+        busy.insert(name)
+        defer { busy.remove(name) }
+        guard let value = await fetch(), key == Self.key else { return }
+        show(value)
+        if let data = try? JSONEncoder().encode(Saved(key: key, date: Date(), value: value)) {
+            try? data.write(to: Self.file(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+    }
+
+    func loadMoods() async {
+        await load("moods", life: Self.moodsLife, show: { moods = $0 }) {
+            let links = (try? await YTMusic.shared.moods()) ?? []
+            return links.isEmpty ? nil : links
+        }
+    }
+
+    func loadChart() async {
+        await load("chart", life: Self.chartLife, show: { chart = $0 }) {
+            guard let page = try? await YTMusic.shared.browse("FEmusic_charts") else { return nil }
+            let items = Self.chartItems(page.shelves)
+            return items.isEmpty ? nil : items
+        }
+    }
+
+    /// The first five songs when the chart page has songs, otherwise its first row of cards.
+    nonisolated static func chartItems(_ shelves: [Shelf]) -> [Item] {
+        for shelf in shelves {
+            let songs = shelf.items.filter { $0.song != nil }
+            if !songs.isEmpty { return Array(songs.prefix(5)) }
+        }
+        return Array(shelves.first { !$0.items.isEmpty }?.items.prefix(10) ?? [])
+    }
+
+    /// Channels of the artists played most.
+    nonisolated static func topChannels(plays: [PlayRecord], songs: [String: Song], limit: Int = 10) -> [String] {
+        var counts: [String: Int] = [:]
+        for play in plays {
+            if let channel = songs[play.song]?.artists.first?.id { counts[channel, default: 0] += 1 }
+        }
+        return counts.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }.prefix(limit).map(\.key)
+    }
+
+    /// The first album or single of this year on an artist's page; in January the last year counts too.
+    nonisolated static func newRelease(_ shelves: [Shelf], now: Date = Date()) -> Item? {
+        let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month], from: now)
+        guard let year = parts.year else { return nil }
+        let years = parts.month == 1 ? [String(year), String(year - 1)] : [String(year)]
+        return shelves.lazy.flatMap(\.items).first { item in
+            guard case .album(let album) = item else { return false }
+            return years.contains { album.subtitle.contains($0) }
+        }
+    }
+
+    func loadReleases(channels: [String]) async {
+        guard !channels.isEmpty else { releases = []; return }
+        await load("releases", life: Self.releasesLife, show: { releases = $0 }) {
+            var found: [Item] = []
+            var answered = false
+            for channel in channels {
+                guard !Task.isCancelled, !PhonePolicy.offline, !PhonePolicy.deferExtras else { return nil }
+                guard let page = try? await YTMusic.shared.browse(channel) else { continue }
+                answered = true
+                if let release = Self.newRelease(page.shelves), !found.contains(where: { $0.id == release.id }) {
+                    found.append(release)
+                }
+            }
+            return answered ? found : nil
+        }
+    }
+}

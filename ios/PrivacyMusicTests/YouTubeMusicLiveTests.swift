@@ -55,6 +55,14 @@ final class YouTubeMusicLiveTests: XCTestCase {
         XCTAssertEqual(failed, [], "seeds that did not resolve")
     }
 
+    func testMoodsAndChartPagesParse() async throws {
+        try await online()
+        let moods = try await YTMusic.shared.moods()
+        XCTAssertFalse(moods.isEmpty, "no mood buttons")
+        let chart = SearchSections.chartItems(try await YTMusic.shared.browse("FEmusic_charts").shelves)
+        XCTAssertFalse(chart.isEmpty, "no chart items")
+    }
+
     func testHomeHasShelves() async throws {
         try await online()
         let page = try await YTMusic.shared.home()

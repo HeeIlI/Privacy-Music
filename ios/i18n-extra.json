@@ -2854,5 +2854,77 @@
     "pt": "Ainda não há nada parecido",
     "tr": "Henüz benzer bir şey yok",
     "zh": "暂时没有相似歌曲"
+  },
+  "Жанри": {
+    "de": "Genres",
+    "en": "Genres",
+    "es": "Géneros",
+    "fr": "Genres",
+    "it": "Generi",
+    "ja": "ジャンル",
+    "pl": "Gatunki",
+    "pt": "Gêneros",
+    "tr": "Türler",
+    "zh": "流派"
+  },
+  "Новинки ваших виконавців": {
+    "de": "Neues von deinen Künstlern",
+    "en": "New from your artists",
+    "es": "Novedades de tus artistas",
+    "fr": "Nouveautés de vos artistes",
+    "it": "Novità dei tuoi artisti",
+    "ja": "アーティストの新作",
+    "pl": "Nowości Twoich wykonawców",
+    "pt": "Novidades dos seus artistas",
+    "tr": "Sanatçılarınızdan yenilikler",
+    "zh": "你的艺人的新作"
+  },
+  "Під настрій і заняття": {
+    "de": "Stimmungen und Aktivitäten",
+    "en": "Moods and moments",
+    "es": "Para cada ánimo y momento",
+    "fr": "Ambiances et activités",
+    "it": "Umore e attività",
+    "ja": "気分とシーン",
+    "pl": "Na nastrój i okazję",
+    "pt": "Climas e momentos",
+    "tr": "Ruh hali ve etkinlik",
+    "zh": "心情与场景"
+  },
+  "Чарт": {
+    "de": "Charts",
+    "en": "Charts",
+    "es": "Listas de éxitos",
+    "fr": "Classement",
+    "it": "Classifica",
+    "ja": "チャート",
+    "pl": "Listy przebojów",
+    "pt": "Paradas",
+    "tr": "Listeler",
+    "zh": "排行榜"
+  },
+  "Щоб знайти новинки, застосунок відкриває сторінки ваших виконавців на YouTube. Акаунт не потрібен.": {
+    "de": "Um Neues zu finden, öffnet die App die YouTube-Seiten deiner Künstler. Ein Konto ist nicht nötig.",
+    "en": "To find new releases, the app opens your artists’ pages on YouTube. No account is needed.",
+    "es": "Para encontrar novedades, la app abre las páginas de tus artistas en YouTube. No hace falta cuenta.",
+    "fr": "Pour trouver les nouveautés, l’app ouvre les pages de vos artistes sur YouTube. Aucun compte n’est nécessaire.",
+    "it": "Per trovare le novità, l’app apre le pagine dei tuoi artisti su YouTube. Non serve un account.",
+    "ja": "新作を探すため、アプリはYouTubeのアーティストページを開きます。アカウントは不要です。",
+    "pl": "Aby znaleźć nowości, aplikacja otwiera strony Twoich wykonawców na YouTube. Konto nie jest potrzebne.",
+    "pt": "Para achar novidades, o app abre as páginas dos seus artistas no YouTube. Não precisa de conta.",
+    "tr": "Yeni çıkanları bulmak için uygulama YouTube’da sanatçılarınızın sayfalarını açar. Hesap gerekmez.",
+    "zh": "为了查找新作，应用会打开你的艺人在 YouTube 上的页面。无需账号。"
+  },
+  "Увесь чарт": {
+    "de": "Ganze Liste",
+    "en": "Full chart",
+    "es": "Lista completa",
+    "fr": "Tout le classement",
+    "it": "Classifica completa",
+    "ja": "チャート全体",
+    "pl": "Cała lista",
+    "pt": "Parada completa",
+    "tr": "Tüm liste",
+    "zh": "完整榜单"
   }
 }
