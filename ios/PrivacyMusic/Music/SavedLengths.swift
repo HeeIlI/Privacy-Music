@@ -26,6 +26,17 @@ final class LengthStore: @unchecked Sendable {
         return index[id]
     }
 
+    /// Forgets the lengths that `wrong` rejects, so that they are measured again.
+    func drop(where wrong: (String, Double) -> Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        let kept = entries.filter { !wrong($0.id, $0.seconds) }
+        guard kept.count != entries.count else { return }
+        entries = kept
+        index = Dictionary(kept.map { ($0.id, $0.seconds) }, uniquingKeysWith: { _, new in new })
+        if let data = try? JSONEncoder().encode(entries) { try? Storage.write(data, to: file) }
+    }
+
     func set(_ id: String, _ seconds: Double) {
         guard !id.isEmpty, seconds.isFinite, seconds > 0 else { return }
         lock.lock()
@@ -45,6 +56,12 @@ enum SavedLengths {
     static let store = LengthStore(file: Storage.root.appendingPathComponent("lengths.json"))
     static func get(_ id: String) -> Double? { store.get(id) }
     static func set(_ id: String, _ seconds: Double?) { if let seconds { store.set(id, seconds) } }
+
+    /// F29: a saved length that is half as long again as the catalogue's is a container's, not the song's.
+    static func inflated(_ saved: Double, catalogue: Double?) -> Bool {
+        guard let catalogue, catalogue >= 10 else { return false }
+        return saved >= catalogue * 1.5
+    }
 
     /// The number a list row shows: the measured length when it is close to the catalogue's (the same recording),
     /// otherwise the catalogue's.

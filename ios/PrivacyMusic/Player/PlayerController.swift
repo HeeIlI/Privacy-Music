@@ -1158,6 +1158,27 @@ final class PlayerController: ObservableObject {
         }
     }
 
+    /// F29: a saved file that goes on in silence to its end. The song ends where the sound does, also for the last
+    /// song of the queue and inside an album, and that length is remembered.
+    private func checkSilentEnd(_ item: AVPlayerItem, track: Track) {
+        guard UIDevice.current.userInterfaceIdiom == .phone, !PhonePolicy.deferExtras,
+              UserDefaults.standard.object(forKey: "phone.trimTail") as? Bool != false,
+              let url = (item.asset as? AVURLAsset)?.url, url.isFileURL, !track.isBundled else { return }
+        Task { [weak self] in
+            let scan = Task.detached(priority: .utility) { QuietTail.silentFrom(url: url) }
+            guard let end = await scan.value, let self, self.player.currentItem === item, end < self.duration else { return }
+            if let id = track.videoId { SavedLengths.set(id, end) }
+            Diag.log("length", ["tag": Diag.tag(track.videoId), "path": "file", "rule": "silence", "applied": "\(end)"])
+            self.tailTask?.cancel()
+            self.hardEnd = CMTime(seconds: end, preferredTimescale: 600)
+            item.forwardPlaybackEndTime = self.hardEnd
+            self.sourceDuration = end
+            self.duration = end
+            if self.position >= end, self.isPlaying { self.finishedCurrent() }
+            else { self.publishState() }
+        }
+    }
+
     private func checkTail(_ item: AVPlayerItem, track: Track) {
         guard PhonePolicy.canMix, UIDevice.current.userInterfaceIdiom == .phone, hasNext, repeatMode != .one,
               UserDefaults.standard.object(forKey: "phone.trimTail") as? Bool != false,
@@ -1189,14 +1210,20 @@ final class PlayerController: ObservableObject {
             let seconds = item.duration.seconds
             containerDuration = seconds.isFinite && seconds > 0 ? seconds : nil
             let videoId = track.videoId
-            if videoId != nil, let limit = PlaybackTiming.trueLength(container: seconds, source: sourceDuration,
-                    saved: videoId.flatMap(SavedLengths.get), catalogue: track.duration, audioEnd: nil) {
+            let saved = videoId.flatMap(SavedLengths.get)
+            let limit = videoId == nil ? nil : PlaybackTiming.trueLength(container: seconds, source: sourceDuration,
+                    saved: saved, catalogue: track.duration, audioEnd: nil)
+            if videoId != nil {
+                // Always written, so that a report shows where a wrong length came from (F29).
+                Diag.log("length", ["tag": Diag.tag(videoId), "path": streaming ? "stream" : "file",
+                                    "container": "\(seconds)", "source": "\(sourceDuration ?? 0)", "saved": "\(saved ?? 0)",
+                                    "catalogue": "\(track.duration ?? 0)", "applied": "\(limit ?? 0)"])
+            }
+            if let limit {
                 #if DEBUG
                 print("Adjusting native duration from \(seconds) to \(limit)")
                 #endif
                 duration = limit
-                Diag.log("length", ["tag": Diag.tag(videoId), "container": "\(seconds)", "source": "\(sourceDuration ?? 0)",
-                                    "catalogue": "\(track.duration ?? 0)", "applied": "\(limit)"])
                 hardEnd = CMTime(seconds: limit, preferredTimescale: 600)
                 item.forwardPlaybackEndTime = hardEnd
             } else if seconds.isFinite && seconds > 0 {
@@ -1210,6 +1237,7 @@ final class PlayerController: ObservableObject {
             startIfReady()
             guard integrated else { return }
             checkTail(item, track: track)
+            checkSilentEnd(item, track: track)
             // Some containers continue long after their only audio track. Don't truncate
             // genuine extended versions based on catalogue estimates or another track's clock.
             Task { [weak self] in

@@ -30,6 +30,41 @@ enum QuietTail {
         return nil
     }
 
+    /// F29: silence that lasts to the very end of the file is not part of the song, however long it is. The file is
+    /// read backwards from the end, two seconds at a time, so a hidden track after a long silence stays.
+    static func silentFrom(url: URL) -> Double? {
+        guard url.isFileURL, let file = try? AVAudioFile(forReading: url) else { return nil }
+        let format = file.processingFormat
+        let rate = format.sampleRate
+        guard (8000...192000).contains(rate), (1...2).contains(format.channelCount), !format.isInterleaved,
+              Double(file.length) > rate * 10 else { return nil }
+        let block = Int64(rate * 2)
+        guard let samples = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(block)) else { return nil }
+        var end = file.length
+        while end > 0 {
+            guard !Task.isCancelled else { return nil }
+            let start = max(0, end - block)
+            file.framePosition = start
+            samples.frameLength = 0
+            do { try file.read(into: samples, frameCount: AVAudioFrameCount(end - start)) } catch { return nil }
+            guard samples.frameLength > 0, let data = samples.floatChannelData else { return nil }
+            for i in (0..<Int(samples.frameLength)).reversed() {
+                for channel in 0..<Int(format.channelCount) where !(abs(data[channel][i]) <= 0.001) {
+                    return silentCut(duration: Double(file.length) / rate, lastSound: Double(start + Int64(i + 1)) / rate)
+                }
+            }
+            end = start
+        }
+        return nil
+    }
+
+    /// Long silence only: eight seconds, or a fifth of the song. A fade-out or an album's gap is shorter.
+    static func silentCut(duration: Double, lastSound: Double) -> Double? {
+        let silent = duration - lastSound
+        guard lastSound >= 2, silent >= 8 || (silent >= 4.5 && silent >= duration * 0.2) else { return nil }
+        return lastSound + 0.4
+    }
+
     static func cut(duration: Double, lastSound: Double) -> Double? {
         guard lastSound >= 2, duration - lastSound >= 1.5 else { return nil }
         return lastSound + 0.4

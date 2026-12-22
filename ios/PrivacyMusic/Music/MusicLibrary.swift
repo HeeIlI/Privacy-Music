@@ -109,6 +109,7 @@ final class MusicLibrary: ObservableObject {
         }
         likedIDs = Set(liked.map(\.id))
         if !statsUnavailable { repairLengths() }
+        forgetInflatedLengths()
         initialized = true
         NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification,
                                                object: nil, queue: .main) { [weak self] _ in
@@ -126,6 +127,18 @@ final class MusicLibrary: ObservableObject {
         }
         songs = StatsMigration.fixed(songs) { SavedLengths.get($0) ?? catalogue[$0] }
         defaults.set(true, forKey: StatsMigration.flag)
+    }
+
+    /// Once (F29): lengths saved as twice the song's are dropped and measured again.
+    private func forgetInflatedLengths(_ defaults: UserDefaults = .standard) {
+        let flag = "migration.lengths.072.inflated"
+        guard !defaults.bool(forKey: flag) else { return }
+        var catalogue: [String: Double] = [:]
+        for song in liked + playlists.flatMap(\.songs) {
+            if let seconds = song.duration { catalogue[song.id] = Double(seconds) }
+        }
+        SavedLengths.store.drop { id, saved in SavedLengths.inflated(saved, catalogue: catalogue[id]) }
+        defaults.set(true, forKey: flag)
     }
 
     private func loadPrivateData(in directory: URL, legacy: Stored?) throws {
