@@ -140,8 +140,8 @@ private struct BarMargins: UIViewControllerRepresentable {
         private func apply() {
             guard let bar = navigationController?.navigationBar else { return }
             bar.preservesSuperviewLayoutMargins = true
-            bar.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: PD.margin, bottom: 0,
-                                                                   trailing: PD.margin)
+            bar.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 16, bottom: 0,
+                                                                   trailing: 16) // the system’s own
         }
     }
 
