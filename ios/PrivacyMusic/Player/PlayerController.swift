@@ -154,6 +154,9 @@ final class PlayerController: ObservableObject {
     }
     #endif
     private var tailTask: Task<Void, Never>?
+    /// The next song is scheduled on the host clock to start where this one ends.
+    private var stitching = false
+    private var stitchTask: Task<Void, Never>?
     private var prepareTask: Task<Void, Never>?
     private var preparingID: String?
     private var radioRequest = UUID()
@@ -619,7 +622,8 @@ final class PlayerController: ObservableObject {
         let center = NotificationCenter.default
         itemObservers.append(center.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.player.currentItem === item, self.isPlaying else { return }
+                // A scheduled stitch moves the queue on itself: the old song's end must not move it a second time.
+                guard let self, self.player.currentItem === item, self.isPlaying, !self.stitching else { return }
                 self.finishedCurrent(ObjectIdentifier(item), generation: generation)
             }
         })
@@ -667,7 +671,7 @@ final class PlayerController: ObservableObject {
     }
 
     func powerChanged() {
-        if !PhonePolicy.canBufferAhead { standby = nil }
+        if !PhonePolicy.canBufferAhead { cancelStitch(); standby = nil }
         if !PhonePolicy.canResolveAhead { cancelPreparation(); aheadTask?.cancel() }
         guard limitedPower != PhonePolicy.energySaving || observedBackground != PhoneResources.shared.inactive else { return }
         if !PhonePolicy.canBufferAhead {
@@ -683,7 +687,7 @@ final class PlayerController: ObservableObject {
 
     /// Wi‑Fi ↔ mobile: addresses from the old network may be refused. Forget them and prepare the next songs again.
     func networkChanged() {
-        if let entry = standby, !entry.url.isFileURL { standby = nil }
+        if let entry = standby, !entry.url.isFileURL { cancelStitch(); standby = nil }
         Task { [weak self] in
             await StreamResolver.shared.dropAddresses()
             guard let self, self.isPlaying, self.started, !self.resolving else { return }
@@ -698,6 +702,7 @@ final class PlayerController: ObservableObject {
     }
 
     func clearPreloading() {
+        cancelStitch()
         cancelPreparation()
         standby = nil
     }
@@ -752,6 +757,7 @@ final class PlayerController: ObservableObject {
         silent.isMuted = true
         silent.allowsExternalPlayback = false
         standby = Standby(id: id, url: url, duration: duration, player: silent)
+        if integrated { Equalizer.shared.prepare(item, song: id) }
         // Both statuses must be ready before preroll. A stale callback must never
         // target an already promoted player or a newer queue entry.
         standbyItemObservation = item.observe(\.status, options: [.initial, .new]) { [weak self, weak silent] _, _ in
@@ -773,7 +779,56 @@ final class PlayerController: ObservableObject {
         if candidate.status == .readyToPlay && item.status == .readyToPlay {
             standbyItemObservation = nil
             standbyPlayerObservation = nil
-            candidate.preroll(atRate: 1) { _ in }
+            candidate.preroll(atRate: 1) { [weak self] _ in
+                Task { @MainActor in self?.planStitch() }
+            }
+        }
+    }
+
+    /// Albums (and songs the fade does not fit) join with no gap: the buffered next song is started on the host
+    /// clock exactly where this one ends.
+    private func planStitch() {
+        guard isPlaying, started, !resolving, transitionPoint == nil, !stitching, pendingSeek == nil,
+              let item = player.currentItem, let current, index + 1 < queue.count else { return }
+        let next = queue[index + 1]
+        let length = tailEnd ?? duration
+        guard let nextID = next.videoId, let standby, standby.id == nextID,
+              standby.player.currentItem?.status == .readyToPlay, standby.player.status == .readyToPlay,
+              position < length - TransitionPlan.lead - 0.2,
+              TransitionPlan.kind(sameAlbum: current.album != nil && current.album == next.album,
+                                  fadeSeconds: UserDefaults.standard.double(forKey: "phone.transition"),
+                                  length: length, nextReady: true, externalRoute: externalRoute,
+                                  repeatOne: repeatMode == .one) == .stitch else { return }
+        let point = NSValue(time: CMTime(seconds: length - TransitionPlan.lead, preferredTimescale: 600))
+        transitionPoint = player.addBoundaryTimeObserver(forTimes: [point], queue: .main) { [weak self] in
+            Task { @MainActor in self?.stitch(item, next: next, nextID: nextID, length: length) }
+        }
+    }
+
+    private func stitch(_ item: AVPlayerItem, next: Track, nextID: String, length: Double) {
+        guard isPlaying, !externalRoute, player.currentItem === item, pendingSeek == nil, repeatMode != .one,
+              index + 1 < queue.count, queue[index + 1] == next, let standby, standby.id == nextID,
+              standby.player.currentItem?.status == .readyToPlay else { return }
+        cancelTransition()
+        let waiting = standby.player
+        let now = CMClockGetTime(CMClockGetHostTimeClock())
+        let host = TransitionPlan.stitchHostTime(nowHost: now, position: item.currentTime().seconds, length: length)
+        waiting.automaticallyWaitsToMinimizeStalling = false
+        waiting.isMuted = false
+        waiting.volume = 1
+        waiting.setRate(1, time: .invalid, atHostTime: host)
+        stitching = true
+        let generation = loadGeneration
+        let wait = max(0, CMTimeGetSeconds(CMTimeSubtract(host, now))) + 0.02
+        stitchTask = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: UInt64(wait * 1e9)) } catch { return }
+            guard let self, self.stitching, self.loadGeneration == generation, self.index + 1 < self.queue.count,
+                  self.queue[self.index + 1] == next else { return }
+            self.stitching = false
+            self.stitchTask = nil
+            self.index += 1
+            self.loadCurrent(autoplay: true)
+            self.player.automaticallyWaitsToMinimizeStalling = true
         }
     }
 
@@ -871,6 +926,7 @@ final class PlayerController: ObservableObject {
         AheadCache.shared.prefetch(upcoming(2))
         if let item = player.currentItem, item.status == .readyToPlay {
             if current?.isRemote == true { planStreamTransition(item) } else { planTransition(item) }
+            planStitch()
         }
         let next = repeatMode == .one ? current : (index + 1 < queue.count ? queue[index + 1] : (wraps ? queue.first : nil))
         guard let next else { clearPreloading(); return }
@@ -879,7 +935,19 @@ final class PlayerController: ObservableObject {
         schedulePreparation(next, delay: delay, queued: true)
     }
 
+    /// Undoes a scheduled stitch: the waiting player is stopped and rewound.
+    private func cancelStitch() {
+        stitchTask?.cancel()
+        stitchTask = nil
+        guard stitching else { return }
+        stitching = false
+        standby?.player.pause()
+        standby?.player.automaticallyWaitsToMinimizeStalling = true
+        standby?.player.currentItem?.seek(to: .zero, completionHandler: nil)
+    }
+
     private func cancelTransition() {
+        cancelStitch()
         mixTask?.cancel()
         mixTask = nil
         if let transitionPoint { player.removeTimeObserver(transitionPoint) }

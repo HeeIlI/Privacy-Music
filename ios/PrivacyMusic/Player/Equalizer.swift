@@ -118,6 +118,21 @@ final class Equalizer: ObservableObject {
     private weak var boundItem: AVPlayerItem?
     private var install: Task<Void, Never>?
 
+    /// The tap of the next song, installed while it waits, so that it starts without waiting for the equalizer.
+    private var waiting: (item: ObjectIdentifier, tap: EqualizerAudioTap, install: Task<Void, Never>)?
+
+    func prepare(_ item: AVPlayerItem, song: String) {
+        waiting?.install.cancel()
+        waiting = nil
+        guard let gains = state.songs[song] ?? (generalOn ? generalGains : nil),
+              gains.contains(where: { abs($0) > 0.05 }) else { return }
+        let tap = EqualizerAudioTap()
+        tap.set(gains)
+        let task = Task { await Self.attach(to: item, processor: tap) }
+        waiting = (ObjectIdentifier(item), tap, task)
+    }
+
+    /// Nil when there is nothing to wait for: no equalizer, or it is already installed on this item.
     @discardableResult
     func bind(_ item: AVPlayerItem?, song: String? = nil) -> Task<Void, Never>? {
         processor = nil
@@ -125,8 +140,15 @@ final class Equalizer: ObservableObject {
         install?.cancel()
         install = nil
         boundItem = item
+        var ready = false
+        if let item, let next = waiting, next.item == ObjectIdentifier(item) {
+            waiting = nil
+            processor = next.tap
+            ready = item.audioMix != nil
+            if !ready { install = next.install }
+        }
         apply()
-        return install
+        return ready ? nil : install
     }
 
     private func apply() {

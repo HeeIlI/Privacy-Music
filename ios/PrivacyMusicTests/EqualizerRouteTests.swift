@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import PrivacyMusic
 
@@ -56,5 +57,16 @@ final class EqualizerRouteTests: XCTestCase {
         XCTAssertEqual(RouteKey.from(.bluetoothA2DP, name: "AirPods Pro").key, "bt:AirPods Pro")
         XCTAssertEqual(RouteKey.from(.headphones, name: "").key, "wired")
         XCTAssertEqual(RouteKey.from(.carAudio, name: "").key, "car")
+    }
+
+    func testPreparedNextSongDoesNotMakeThePlayerWaitAgain() async {
+        let eq = equalizer()
+        eq.setGains([6, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+        let item = AVPlayerItem(url: URL(fileURLWithPath: "/dev/null"))
+        eq.prepare(item, song: "next")
+        // /dev/null has no audio track: the pending installation is handed over instead of starting a second one.
+        let pending = eq.bind(item, song: "next")
+        XCTAssertNotNil(pending)
+        await pending?.value
     }
 }
