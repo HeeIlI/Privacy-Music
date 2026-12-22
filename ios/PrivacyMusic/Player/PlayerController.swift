@@ -551,6 +551,7 @@ final class PlayerController: ObservableObject {
                     if track.artist?.isEmpty != false, let artist = source.artist, !artist.isEmpty,
                        self.current?.id == track.id {
                         self.queue[self.index].artist = artist
+                        if self.integrated { MusicLibrary.shared.fillArtist(id: videoId, name: artist) }
                     }
                     SavedLengths.set(playID, source.duration)
                     self.sourceDuration = PlaybackTiming.expectedLength(source: source.duration, saved: SavedLengths.get(playID))

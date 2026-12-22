@@ -117,3 +117,41 @@ struct SettingsLabel: View {
         }
     }
 }
+
+/// A settings row with a menu: the value is at the right of the title, or right under it, never in between.
+struct PhoneChoiceRow<Value: Hashable>: View {
+    let title: String
+    @Binding var selection: Value
+    let options: [(Value, String)]
+    var palette = PhonePalette()
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                Text(title).fixedSize()
+                Spacer(minLength: PD.gap)
+                menu
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                menu
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(minHeight: PD.hit)
+    }
+
+    private var menu: some View {
+        Menu {
+            Picker(title, selection: $selection) {
+                ForEach(options, id: \.0) { Text($0.1).tag($0.0) }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(options.first { $0.0 == selection }?.1 ?? "").lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").font(.footnote)
+            }
+            .foregroundStyle(palette.tint)
+        }
+    }
+}

@@ -85,7 +85,7 @@ struct LibraryView: View {
                                         .overlay { PlaylistCover(playlist: list) }
                                         .clipShape(RoundedRectangle(cornerRadius: 15))
                                     Text(list.name).font(.headline).lineLimit(1)
-                                    Text(T("{0} пісень", list.songs.count)).font(.caption).foregroundStyle(.secondary)
+                                    Text(T("Пісень: {0}", list.songs.count)).font(.caption).foregroundStyle(.secondary)
                                 }
                             }
                         }
@@ -310,7 +310,7 @@ private struct LibraryGroups: View {
                                 .clipShape(RoundedRectangle(cornerRadius: albums ? 9 : 27))
                             VStack(alignment: .leading) {
                                 Text(title(first)).font(.headline)
-                                Text(T("{0} пісень", items.count)).font(.caption).foregroundStyle(.secondary)
+                                Text(T("Пісень: {0}", items.count)).font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }

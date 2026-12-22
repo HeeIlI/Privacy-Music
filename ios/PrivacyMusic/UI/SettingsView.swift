@@ -76,12 +76,8 @@ struct SettingsView: View {
     private var tabletSettings: some View {
         Form {
             Section(T("Мова інтерфейсу")) {
-                Picker(T("Мова"), selection: $language) {
-                    Text(T("Як у системі")).tag("system")
-                    ForEach(I18n.languages) { lang in
-                        Text(lang.name).tag(lang.code)
-                    }
-                }
+                PhoneChoiceRow(title: T("Мова"), selection: $language,
+                               options: [("system", T("Як у системі"))] + I18n.languages.map { ($0.code, $0.name) })
             }.phoneRows()
             if UIDevice.current.userInterfaceIdiom != .phone {
                 Section {
@@ -163,11 +159,9 @@ struct PlaybackOptions: View {
                 Text("Відкриває відео через YouTube IFrame API. Відео працює у відкритому вікні. YouTube отримує дані запиту й може попросити ввійти.")
             }.phoneRows()
             Section(T("Відтворення")) {
-                Picker(T("Якість звуку"), selection: $quality) {
-                    Text(T("Авто")).tag("auto")
-                    Text(T("Висока")).tag("high")
-                    Text(T("Економна")).tag("low")
-                }.disabled(official)
+                PhoneChoiceRow(title: T("Якість звуку"), selection: $quality,
+                               options: [("auto", T("Авто")), ("high", T("Висока")), ("low", T("Економна"))])
+                    .disabled(official)
                 Toggle(T("Швидкий старт"), isOn: $preheat)
                     .onChange(of: preheat) { _, enabled in if !enabled { player.clearPreloading() } }
                     .disabled(official || eco)
@@ -176,23 +170,17 @@ struct PlaybackOptions: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }.phoneRows()
             Section {
-                Picker(T("Коли черга закінчилась"), selection: $queueEnd) {
-                    Text(T("Схожі пісні")).tag("similar")
-                    Text(T("Почати спочатку")).tag("restart")
-                    Text(T("Зупинитись")).tag("stop")
-                }
+                PhoneChoiceRow(title: T("Коли черга закінчилась"), selection: $queueEnd,
+                               options: [("similar", T("Схожі пісні")), ("restart", T("Почати спочатку")), ("stop", T("Зупинитись"))])
                 .onChange(of: queueEnd) { _, value in
                     player.setQueueEnd(PlayerController.QueueEnd(rawValue: value) ?? .similar)
                 }
             }.phoneRows()
             Section {
                 // A playlist that no longer exists shows as "Liked songs", which is what the heart does then.
-                Picker(T("Сердечко зберігає в"), selection: Binding(
-                    get: { music.heartPlaylist(heartTarget)?.id ?? "" }, set: { heartTarget = $0 })) {
-                    Text(T("Вподобані")).tag("")
-                    ForEach(music.playlists) { Text($0.name).tag($0.id) }
-                }
-                .pickerStyle(.menu)
+                PhoneChoiceRow(title: T("Сердечко зберігає в"), selection: Binding(
+                    get: { music.heartPlaylist(heartTarget)?.id ?? "" }, set: { heartTarget = $0 }),
+                               options: [("", T("Вподобані"))] + music.playlists.map { ($0.id, $0.name) })
                 Button { playlistName = ""; namingPlaylist = true } label: {
                     Label(T("Новий плейлист"), systemImage: "plus")
                 }
@@ -257,13 +245,10 @@ struct PrivacyOptions: View {
                     .onChange(of: hidden) { _, _ in player.publishState() }
                 Toggle("Не зберігати пошук", isOn: $noSearch)
                 Toggle(T("Збирати статистику"), isOn: $music.statsOn)
-                Picker("Регіон каталогу", selection: $region) {
-                    Text("Стандартний (США)").tag("global")
-                    Text("З iPhone").tag("device")
-                    ForEach(regions, id: \.self) { code in
-                        Text(Locale.current.localizedString(forRegionCode: code) ?? code).tag(code)
-                    }
-                }.onChange(of: region) { _, _ in
+                PhoneChoiceRow(title: "Регіон каталогу", selection: $region,
+                               options: [("global", "Стандартний (США)"), ("device", "З iPhone")]
+                                   + regions.map { ($0, Locale.current.localizedString(forRegionCode: $0) ?? $0) })
+                .onChange(of: region) { _, _ in
                     player.clearPreloading()
                     Task { await YTMusic.shared.resetVisitor() }
                 }

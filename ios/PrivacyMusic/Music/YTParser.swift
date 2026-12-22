@@ -89,6 +89,12 @@ enum YTParser {
                 rest.append(joined)
             }
         }
+        // Some artists arrive as plain text, without a link: a song row (it has a length) still has its performer.
+        if m.artists.isEmpty, m.duration != nil, let first = rest.first,
+           first.rangeOfCharacter(from: .decimalDigits) == nil, !["Song", "Video", "Пісня", "Відео"].contains(first) {
+            m.artists = [NameRef(name: first, id: nil)]
+            rest.removeFirst()
+        }
         m.rest = rest.joined(separator: " • ")
         return m
     }

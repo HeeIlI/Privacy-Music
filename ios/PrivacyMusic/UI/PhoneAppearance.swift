@@ -155,8 +155,10 @@ extension View {
         if UIDevice.current.userInterfaceIdiom == .phone {
             if #available(iOS 26.0, *) {
                 scrollContentBackground(.hidden).background { PhoneBackdrop() }
+                    .listSectionSpacing(PD.section).phoneSoftEdges()
             } else {
                 scrollContentBackground(.hidden).background { PhoneBackdrop() }
+                    .listSectionSpacing(PD.section)
                     .toolbarBackground(.regularMaterial, for: .navigationBar)
                     .toolbarBackground(.visible, for: .navigationBar)
             }

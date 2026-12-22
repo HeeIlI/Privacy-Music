@@ -79,7 +79,7 @@ struct PlaylistsView: View {
                 PlaylistCover(playlist: list).frame(width: 56, height: 56)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(list.name).font(.headline).lineLimit(1)
-                    Text(T("{0} пісень", list.songs.count)).font(.caption).foregroundStyle(.secondary)
+                    Text(T("Пісень: {0}", list.songs.count)).font(.caption).foregroundStyle(.secondary)
                     if list.modified > 0 {
                         Text(Date(timeIntervalSince1970: Double(list.modified) / 1000), style: .date)
                             .font(.caption2).foregroundStyle(.secondary)
@@ -352,7 +352,7 @@ struct ImportPlaylistSheet: View {
             Form {
                 if let f = found {
                     Section(f.name.isEmpty ? T("Плейлист від друга") : f.name) {
-                        Text(T("{0} пісень", f.songs.count)).foregroundStyle(.secondary)
+                        Text(T("Пісень: {0}", f.songs.count)).foregroundStyle(.secondary)
                         ForEach(Array(f.songs.prefix(8).enumerated()), id: \.offset) { _, s in
                             Text("\(s.artistText) — \(s.title)").lineLimit(1)
                         }

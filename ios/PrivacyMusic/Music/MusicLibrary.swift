@@ -176,6 +176,32 @@ final class MusicLibrary: ObservableObject {
     /// Something that syncs changed outside this store (equalizer presets).
     func touch() { version += 1 }
 
+    /// Completes saved songs that lack a performer. Not an edit by the person: dates and removals stay as they are.
+    func fillArtist(id: String, name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        var changed = false
+        func fill(_ song: inout Song) {
+            guard song.id == id, song.artists.isEmpty else { return }
+            song.artists = [NameRef(name: name, id: nil)]
+            changed = true
+        }
+        var newLiked = liked
+        for i in newLiked.indices { fill(&newLiked[i]) }
+        var newPlaylists = playlists
+        for p in newPlaylists.indices {
+            for i in newPlaylists[p].songs.indices { fill(&newPlaylists[p].songs[i]) }
+        }
+        if var song = songs[id] {
+            fill(&song)
+            songs[id] = song
+        }
+        guard changed else { return }
+        liked = newLiked
+        playlists = newPlaylists
+        save()
+    }
+
     func save() {
         version += 1
         persistLibrary()

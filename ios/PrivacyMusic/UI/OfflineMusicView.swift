@@ -270,7 +270,7 @@ struct OfflineMusicView: View {
                 LabeledContent(T("Вибрати"), value: T("Вибрано: {0}", selection.count)).frame(minHeight: PD.hit)
             }.disabled(upcoming.isEmpty)
             if !selection.isEmpty {
-                Text(T("{0} пісень • {1} МБ", selection.count, Self.megabytes(selection.map(\.duration))))
+                Text(T("Пісень: {0}", selection.count) + " • " + T("{0} МБ", Self.megabytes(selection.map(\.duration))))
                     .font(.footnote).foregroundStyle(.secondary)
             }
             if cache.busy {

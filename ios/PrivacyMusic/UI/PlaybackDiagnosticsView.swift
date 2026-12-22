@@ -31,6 +31,17 @@ struct PlaybackDiagnosticsView: View {
                     }
                     LabeledContent("Підготовка AVPlayer", value: milliseconds(sample.ready - sample.attach))
                 }.phoneRows()
+                // The stages of the last start from the network stay visible after later starts from the device.
+                if sample.source != .online, let online = metrics.samples.last(where: { $0.source == .online && $0.stages != nil }),
+                   let stages = online.stages {
+                    Section("Останній онлайн-запуск") {
+                        LabeledContent("Ініціалізація та мережа", value: milliseconds(stages.setup))
+                        LabeledContent("Запит до каталогу", value: milliseconds(stages.catalog))
+                        LabeledContent("Обробка адреси", value: milliseconds(stages.processing))
+                        LabeledContent("Очікування доступу", value: milliseconds(stages.wait))
+                        LabeledContent("Рух таймера", value: milliseconds(online.progress))
+                    }.phoneRows()
+                }
                 Section {
                     LabeledContent("Готовність", value: milliseconds(sample.ready))
                     LabeledContent("Стан відтворення", value: milliseconds(sample.playing))
@@ -46,7 +57,7 @@ struct PlaybackDiagnosticsView: View {
                         }.phoneRows()
                     }
                 }
-                Button("Очистити виміри", role: .destructive) { metrics.reset() }
+                Section { Button("Очистити виміри", role: .destructive) { metrics.reset() } }.phoneRows()
             }
             #if PM_DIAGNOSTICS
             DiagSections()

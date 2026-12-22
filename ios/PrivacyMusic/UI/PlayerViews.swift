@@ -5,10 +5,15 @@ import SwiftUI
 @available(iOS 26.0, *)
 struct PlayerAccessory: View {
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    var palette = PhonePalette()
     let open: () -> Void
 
     var body: some View {
         MiniPlayer(open: open, accessory: true, inline: placement == .inline)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Text under the glass must not compete with the song's name.
+            .background(palette.base.opacity(reduceTransparency ? 0 : 0.5), in: Capsule())
     }
 }
 
@@ -60,17 +65,22 @@ struct MiniPlayer: View {
         MiniClock(clock: player.clock, duration: player.duration)
     }
 
+    private var titleText: some View {
+        Text(player.current?.displayTitle ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
+    }
+    private var artistText: some View {
+        Text(player.current?.displayArtist ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+    }
+
     private var content: some View {
         HStack(spacing: phone ? 1 : 8) {
             Button(action: open) {
                 HStack(spacing: inline ? 6 : 10) {
                     CoverView(track: player.current, size: accessory || compact ? 32 : 40)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(player.current?.displayTitle ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
-                        if !inline {
-                            Text(player.current?.displayArtist ?? "")
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        }
+                    // By the height there really is: the accessory placement can lag behind the tab bar.
+                    ViewThatFits(in: .vertical) {
+                        VStack(alignment: .leading, spacing: 2) { titleText; artistText }
+                        titleText
                     }
                     Spacer(minLength: 0)
                 }

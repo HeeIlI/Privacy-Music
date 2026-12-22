@@ -421,7 +421,7 @@ actor StreamResolver {
             }
             throw last
         }
-        let hedge: UInt64 = 600_000_000
+        let hedge: UInt64 = 350_000_000
         return try await withThrowingTaskGroup(of: Answer?.self) { group in
             var failures: [Error] = []
             // The second client starts after the hedge, or at once when the first one has already failed.
