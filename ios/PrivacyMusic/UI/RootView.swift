@@ -23,15 +23,19 @@ struct RootView: View {
         navigation
         .environment(\.dynamicTypeSize, type)
         .modifier(PhonePower())
+        // No scroll bars anywhere; covers and sheets have their own trees and set it again.
+        .scrollIndicators(.hidden, axes: .vertical)
         .tint(phone ? palette.tint : nil)
         .preferredColorScheme(phone ? palette.mode : nil)
         // Dates and numbers follow the app language, not the iPhone region ("13 грудня 2026", not "13 December 2026").
         .environment(\.locale, language == "system" ? Locale.autoupdatingCurrent : Locale(identifier: I18n.current))
         .fullScreenCover(isPresented: Binding(get: { phone && !complete }, set: { _ in })) {
             PhoneTastePicker().modifier(PhonePower()).environment(\.dynamicTypeSize, type).interactiveDismissDisabled()
+                .scrollIndicators(.hidden, axes: .vertical)
         }
         .fullScreenCover(isPresented: $showNowPlaying) {
             NowPlayingView().environment(\.dynamicTypeSize, type).tint(phone ? palette.tint : nil).modifier(PhonePower())
+                .scrollIndicators(.hidden, axes: .vertical)
                 .modifier(ZoomDestination(id: "player", namespace: playerZoom))
                 .modifier(PlaybackFailureAlert(enabled: true))
         }
@@ -123,6 +127,7 @@ private struct PlaybackFailureAlert: ViewModifier {
     @State private var embedded: Track?
     @State private var alternative: Track?
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
@@ -140,17 +145,19 @@ private struct PlaybackFailureAlert: ViewModifier {
                 (StreamResolver.ageCheck(failure.message) ? "YouTube просить підтвердити вік. Відкрийте пісню в YouTube." :
                  "YouTube просить увійти. Спробуйте вбудований плеєр або відкрийте оригінал.") : failure.message))
         }
-        .sheet(item: $embedded) { track in YouTubePlayback(track: track) }
+        .sheet(item: $embedded) { track in YouTubePlayback(track: track).phoneSheet() }
         .sheet(item: Binding(get: { enabled ? player.officialTrack : nil }, set: { if enabled { player.officialTrack = $0 } })) { track in
-            YouTubePlayback(track: track)
+            YouTubePlayback(track: track).phoneSheet()
         }
-        .sheet(item: $alternative) { track in AlternativeView(track: track) }
+        .sheet(item: $alternative) { track in AlternativeView(track: track).phoneSheet() }
         .overlay(alignment: .bottom) {
+            ZStack(alignment: .bottom) {
             if enabled, let failure = player.failure, failure.needsLogin {
                 LoginFailureBanner(track: failure.track, id: failure.id,
                                    watch: { embedded = failure.track },
                                    skip: { if player.loadGeneration == failure.id { player.skipFailed() } })
                     .padding(.horizontal, 16).padding(.bottom, 84)
+                    .transition(noticeTransition)
             }
             if enabled, let note = player.notice {
                 Text(note)
@@ -158,8 +165,16 @@ private struct PlaybackFailureAlert: ViewModifier {
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .phoneGlass(radius: 18)
                     .padding(.bottom, 84)
+                    .transition(noticeTransition)
             }
+            }
+            .animation(PM.standard, value: player.notice)
+            .animation(PM.standard, value: player.failure?.needsLogin == true)
         }
+    }
+
+    private var noticeTransition: AnyTransition {
+        reduceMotion ? .phoneFade : .move(edge: .bottom).combined(with: .opacity)
     }
 
     private var failureShown: Binding<Bool> {

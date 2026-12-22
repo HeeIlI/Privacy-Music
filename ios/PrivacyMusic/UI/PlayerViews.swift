@@ -12,8 +12,8 @@ struct PlayerAccessory: View {
     var body: some View {
         MiniPlayer(open: open, accessory: true, inline: placement == .inline)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // Text under the glass must not compete with the song's name.
-            .background(palette.base.opacity(reduceTransparency ? 0 : 0.5), in: Capsule())
+            // Text under the glass must not compete with the song's name (same backing as the sheets).
+            .background { PhoneBacking().clipShape(Capsule()).opacity(reduceTransparency ? 0 : 1) }
     }
 }
 
@@ -129,6 +129,8 @@ struct PlayPauseButton: View {
             ZStack {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: size))
+                    .contentTransition(.symbolEffect(.replace))
+                    .animation(PM.quick, value: player.isPlaying)
                     .opacity(player.isBuffering && ring ? 0.4 : 1)
                 if player.isBuffering && ring {
                     BufferingRing(lineWidth: max(2, size / 11))
@@ -164,9 +166,9 @@ struct NowPlayingView: View {
     private var tablet: some View {
         NavigationStack {
             tabletPlayer
-            .sheet(isPresented: $showQueue) { NavigationStack { QueueView() } }
-            .sheet(isPresented: $showLyrics) { if let t = player.current { LyricsSheet(track: t) } }
-            .sheet(isPresented: $showEq) { EqualizerSheet() }
+            .sheet(isPresented: $showQueue) { NavigationStack { QueueView() }.phoneSheet() }
+            .sheet(isPresented: $showLyrics) { if let t = player.current { LyricsSheet(track: t).phoneSheet() } }
+            .sheet(isPresented: $showEq) { EqualizerSheet().phoneSheet() }
             .sheet(item: $music.addToPlaylist) { pick in AddToPlaylistSheet(songs: pick.songs) }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

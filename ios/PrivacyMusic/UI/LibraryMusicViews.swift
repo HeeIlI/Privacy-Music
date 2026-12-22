@@ -121,7 +121,7 @@ struct PlaylistActionPresentation: ViewModifier {
                     if !name.trimmingCharacters(in: .whitespaces).isEmpty { music.createPlaylist(name) }
                 }
             }
-            .sheet(isPresented: $importing) { ImportPlaylistSheet() }
+            .sheet(isPresented: $importing) { ImportPlaylistSheet().phoneSheet() }
     }
 }
 
@@ -151,7 +151,9 @@ struct UserPlaylistView: View {
         }
         .navigationTitle(playlist?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: phoneText("Пісня, виконавець або альбом", "Song, artist or album"))
+        // A long list keeps its search field in sight: with no scroll bar that is how you find your place.
+        .searchable(text: $query, placement: (playlist?.songs.count ?? 0) >= 200 ? .navigationBarDrawer(displayMode: .always) : .automatic,
+                    prompt: phoneText("Пісня, виконавець або альбом", "Song, artist or album"))
     }
 
     private func content(_ list: UserPlaylist) -> some View {
@@ -178,8 +180,10 @@ struct UserPlaylistView: View {
                             if downloaded.contains(songs[i].id) {
                                 Image(systemName: "arrow.down.circle.fill").foregroundStyle(.green).font(.caption)
                                     .accessibilityLabel(T("Завантажено"))
+                                    .transition(.phoneFade)
                             }
                         }
+                        .animation(PM.quick, value: downloaded.contains(songs[i].id))
                     }.buttonStyle(.plain).moveDisabled(!movable)
                 }
                 .onDelete { offsets in
@@ -223,7 +227,7 @@ struct UserPlaylistView: View {
                 if let id, !name.isEmpty { music.edit(id) { $0.name = name; $0.description = details } }
             }
         }
-        .sheet(isPresented: $editingCover) { PlaylistArtPicker(playlist: list) }
+        .sheet(isPresented: $editingCover) { PlaylistArtPicker(playlist: list).phoneSheet() }
         .fileExporter(isPresented: $exporting, document: exportedFile, contentType: .json,
                       defaultFilename: "PrivacyMusic.pmplaylist.json") { result in
             exportedFile = nil
@@ -305,34 +309,105 @@ struct UserPlaylistView: View {
 /// "Add to playlist" for one or more songs.
 struct AddToPlaylistSheet: View {
     let songs: [Song]
+    var palette = PhonePalette()
     @EnvironmentObject private var music: MusicLibrary
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("phone.heartTarget") private var heartTarget = ""
     @State private var name = ""
+    @State private var naming = false
+    @FocusState private var focused: Bool
+
+    private var trimmed: String { name.trimmingCharacters(in: .whitespaces) }
+
+    /// The heart's playlist first, then the most recently changed.
+    private var ordered: [UserPlaylist] {
+        let lists = music.playlists.sorted { $0.modified > $1.modified }
+        guard let heart = music.heartPlaylist(heartTarget) else { return lists }
+        return lists.filter { $0.id == heart.id } + lists.filter { $0.id != heart.id }
+    }
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    HStack {
-                        TextField(T("Новий плейлист"), text: $name)
-                        Button(T("Створити")) { music.createPlaylist(name, songs: songs); dismiss() }
-                            .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-                    }
-                }.phoneRows()
-                Section {
-                    ForEach(music.playlists) { p in
-                        Button { music.add(songs, to: p.id); dismiss() } label: {
-                            HStack { Text(p.name); Spacer(); Text("\(p.songs.count)").foregroundStyle(.secondary) }
-                        }
-                        .foregroundStyle(.primary)
-                    }
-                }.phoneRows()
+            ScrollView {
+                LazyVStack(spacing: PD.gap) {
+                    newPlaylist
+                    ForEach(ordered) { list in row(list) }
+                }
+                .padding(.horizontal, PD.margin)
+                .padding(.vertical, PD.tight)
             }
             .navigationTitle(T("Додати до плейлиста"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(T("Скасувати")) { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { SheetCloseButton { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
+        .phoneSheet()
+    }
+
+    private var newPlaylist: some View {
+        VStack(spacing: PD.tight) {
+            Button {
+                withAnimation(PM.standard) { naming.toggle() }
+            } label: {
+                HStack(spacing: PD.gap) {
+                    Image(systemName: "plus").font(.title3.bold()).foregroundStyle(.white)
+                        .frame(width: PD.rowArt, height: PD.rowArt)
+                        .background(palette.tint, in: RoundedRectangle(cornerRadius: PD.rowArtRadius, style: .continuous))
+                    Text(T("Новий плейлист")).font(.body.weight(.semibold)).foregroundStyle(palette.tint)
+                    Spacer(minLength: 0)
+                }
+                .frame(minHeight: PD.sheetRow - PD.gap)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if naming {
+                HStack(spacing: PD.tight) {
+                    TextField(T("Новий плейлист"), text: $name)
+                        .focused($focused)
+                        .submitLabel(.done)
+                        .onSubmit(create)
+                        .frame(minHeight: PD.hit)
+                    Button(T("Створити"), action: create)
+                        .phoneAction(prominent: true)
+                        .phoneReveal(!trimmed.isEmpty)
+                }
+                .onAppear { focused = true }
+                .transition(.phoneFade)
+            }
+        }
+        .padding(PD.gap)
+        .phoneGlass(radius: PD.cardRadius)
+    }
+
+    private func create() {
+        guard !trimmed.isEmpty else { return }
+        music.createPlaylist(trimmed, songs: songs)
+        dismiss()
+    }
+
+    private func row(_ list: UserPlaylist) -> some View {
+        let ids = Set(list.songs.map(\.id))
+        let added = !songs.isEmpty && songs.allSatisfy { ids.contains($0.id) }
+        return Button { music.add(songs, to: list.id); dismiss() } label: {
+            HStack(spacing: PD.gap) {
+                PlaylistCover(playlist: list).frame(width: PD.rowArt, height: PD.rowArt)
+                VStack(alignment: .leading, spacing: PD.tight / 2) {
+                    Text(list.name).font(.body).lineLimit(1)
+                    Text(T("Пісень: {0}", list.songs.count)).font(.footnote).foregroundStyle(palette.secondaryText)
+                }
+                Spacer(minLength: PD.tight)
+                if added {
+                    Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(palette.tint)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(minHeight: PD.sheetRow - PD.gap)
+            .padding(PD.gap / 2) // optical: 64-pt row around a 48-pt cover
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(added ? .isSelected : [])
+        .phoneGlass(radius: PD.cardRadius)
     }
 }
 
@@ -563,10 +638,13 @@ struct LyricsSheet: View {
                 }
             }
             .overlay {
-                if lyrics == nil {
-                    if state == 0 { ProgressView() }
-                    else { ContentUnavailableView(state == 1 ? T("Тексту немає") : T("Не вдалося завантажити"), systemImage: "text.quote") }
+                ZStack {
+                    if lyrics == nil {
+                        if state == 0 { ProgressView().transition(.phoneFade) }
+                        else { ContentUnavailableView(state == 1 ? T("Тексту немає") : T("Не вдалося завантажити"), systemImage: "text.quote").transition(.phoneFade) }
+                    }
                 }
+                .animation(PM.standard, value: state)
             }
             .navigationTitle(track.displayTitle)
             .navigationBarTitleDisplayMode(.inline)
@@ -833,11 +911,11 @@ private struct MusicAgeGame: View {
             Text("Скільки вам за музичним смаком?").font(.title.bold())
             Text("\(revealed ? age : guess)").font(.system(size: 88, weight: .black, design: .rounded))
             if revealed {
-                Text(age == guess ? "Влучно!" : "Ваш прогноз · \(guess)").bold()
+                Text(age == guess ? "Влучно!" : "Ваш прогноз · \(guess)").bold().transition(.phoneFade)
             } else {
-                Stepper("Ваш прогноз", value: $guess, in: 0...150)
+                Stepper("Ваш прогноз", value: $guess, in: 0...150).transition(.phoneFade)
             }
-            Button(revealed ? "Ще раз" : "Перевірити") { revealed.toggle() }
+            Button(revealed ? "Ще раз" : "Перевірити") { withAnimation(PM.standard) { revealed.toggle() } }
                 .buttonStyle(.borderedProminent).tint(.white).foregroundStyle(.black)
             Text("Уявімо, що в рік виходу типової пісні вам було 16. Це гра. Пісень із роком · \(count).")
                 .font(.footnote)
@@ -853,9 +931,8 @@ struct StatsUnavailableRow: View {
         VStack(alignment: .leading, spacing: 8) {
             Label(T("Статистика тимчасово недоступна, пробуємо ще раз…"), systemImage: "lock.fill")
             Button(T("Спробувати ще раз")) { retryFailed = !music.retryStats() }.font(.subheadline.bold())
-            if retryFailed && music.canStartStatsOver {
-                Button(T("Почати заново")) { confirm = true }.font(.subheadline.bold())
-            }
+            Button(T("Почати заново")) { confirm = true }.font(.subheadline.bold())
+                .phoneReveal(retryFailed && music.canStartStatsOver)
         }
         .task { music.retryStats() }
         .confirmationDialog(T("Почати заново"), isPresented: $confirm) {

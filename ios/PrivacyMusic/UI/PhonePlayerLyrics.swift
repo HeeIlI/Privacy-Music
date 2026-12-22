@@ -262,13 +262,13 @@ struct PhonePlayerLyrics: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if askLRCLib { lrclibQuestion }
+            if askLRCLib { lrclibQuestion.transition(.phoneFade) }
             if let lyrics {
-                lines(lyrics).id(imported)
+                lines(lyrics).id(imported).transition(.phoneFade)
             } else if loading {
-                ProgressView().frame(maxHeight: .infinity)
+                ProgressView().frame(maxHeight: .infinity).transition(.phoneFade)
             } else if failed {
-                LoadError(message: T("Не вдалося завантажити текст")) { attempt += 1 }
+                LoadError(message: T("Не вдалося завантажити текст")) { attempt += 1 }.transition(.phoneFade)
             } else {
                 ContentUnavailableView {
                     Label(T("Тексту немає"), systemImage: "text.quote")
@@ -277,8 +277,12 @@ struct PhonePlayerLyrics: View {
                 } actions: {
                     Button(phoneText("Імпортувати LRC", "Import LRC")) { importing = true }.buttonStyle(.bordered)
                 }
+                .transition(.phoneFade)
             }
         }
+        .animation(PM.standard, value: lyrics == nil)
+        .animation(PM.standard, value: loading)
+        .animation(PM.standard, value: askLRCLib)
         .overlay(alignment: .topTrailing) { controls }
         .overlay(alignment: .bottom) { if showOffset && timed { offsetStrip } }
         .fileImporter(isPresented: $importing, allowedContentTypes: [
@@ -401,7 +405,7 @@ struct PhonePlayerLyrics: View {
                 Text(T("Поступово")).tag(true)
             }.disabled(!timed)
             if timed {
-                Button { withAnimation(.smooth(duration: 0.25)) { showOffset = true } } label: {
+                Button { withAnimation(PM.standard) { showOffset = true } } label: {
                     Label(T("Зсув тексту"), systemImage: "timer")
                 }
             }
@@ -425,12 +429,12 @@ struct PhonePlayerLyrics: View {
     private var offsetStrip: some View {
         HStack(spacing: 0) {
             offsetControls
-            Button { withAnimation(.smooth(duration: 0.25)) { showOffset = false } } label: {
+            Button { withAnimation(PM.standard) { showOffset = false } } label: {
                 Image(systemName: "xmark").font(.footnote.bold()).frame(width: 44, height: 44)
             }.accessibilityLabel(T("Закрити"))
         }
         .padding(.horizontal, 6).phoneGlass(radius: 22).padding(.bottom, 8)
-        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .transition(reduceMotion ? .phoneFade : .move(edge: .bottom).combined(with: .opacity))
     }
 
     /// Headphones and speakers add their own delay: there the shift is remembered for the output, not the song.
@@ -533,15 +537,18 @@ struct PhonePlayerLyrics: View {
                 }
             }
             .overlay(alignment: .bottomTrailing) {
-                if timed && !follow {
-                    Button {
-                        follow = true
-                        if let active { proxy.scrollTo(active, anchor: .center) }
-                    } label: {
-                        Image(systemName: "waveform").frame(width: 44, height: 44)
-                            .background(.regularMaterial, in: Circle())
-                    }.accessibilityLabel(T("Текст у такт музиці"))
+                ZStack {
+                    if timed && !follow {
+                        Button {
+                            follow = true
+                            if let active { proxy.scrollTo(active, anchor: .center) }
+                        } label: {
+                            Image(systemName: "waveform").frame(width: 44, height: 44)
+                                .background(.regularMaterial, in: Circle())
+                        }.accessibilityLabel(T("Текст у такт музиці")).transition(.phoneFade)
+                    }
                 }
+                .animation(PM.quick, value: follow)
             }
         }
     }

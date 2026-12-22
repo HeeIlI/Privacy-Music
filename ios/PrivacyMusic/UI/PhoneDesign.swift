@@ -13,6 +13,10 @@ enum PD {
     static let rowArt: CGFloat = 48
     static let rowArtRadius: CGFloat = 8
     static let heroRadius: CGFloat = 14
+    /// The full-screen player's side margin (J11): covers, title, controls and lists share it.
+    static let playerMargin: CGFloat = margin + 4
+    /// Rows you pick from in a sheet.
+    static let sheetRow: CGFloat = 64
     /// Inner corner = outer corner − inset (Apple's concentric rule).
     static func inner(_ outer: CGFloat, inset: CGFloat) -> CGFloat { max(4, outer - inset) }
 }
@@ -22,6 +26,95 @@ extension PhonePalette {
     var card: Color { dark ? Color.white.opacity(0.075) : Color.white.opacity(0.82) }
     var cardStroke: Color { dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06) }
     var hairline: Color { dark ? Color.white.opacity(0.10) : Color.black.opacity(0.08) }
+}
+
+/// Motion: the only curves and durations of the phone UI (J6). Appearing and disappearing is opacity only.
+enum PM {
+    static let quick = Animation.easeOut(duration: 0.18)
+    static let standard = Animation.smooth(duration: 0.3)
+    static let sheet = Animation.spring(response: 0.42, dampingFraction: 0.86)
+    /// An indicator shows only when its state outlasts this, so short waits do not blink.
+    static let settle: Duration = .milliseconds(250)
+}
+
+extension AnyTransition {
+    /// For `if`/`else` branches inside a ZStack or a fixed frame.
+    static var phoneFade: AnyTransition { .opacity }
+}
+
+extension View {
+    /// The place stays reserved: the element only fades out and stops taking touches, so neighbours never jump.
+    func phoneReveal(_ shown: Bool) -> some View {
+        opacity(shown ? 1 : 0).allowsHitTesting(shown).accessibilityHidden(!shown).animation(PM.quick, value: shown)
+    }
+}
+
+/// Loading / error / empty / content in one box that cross-fades when `key` changes.
+/// Not for long lazy lists: the content is laid out as one block.
+struct PhonePhase<Key: Hashable, Content: View>: View {
+    let key: Key
+    var spacing: CGFloat = PD.tight
+    var minHeight: CGFloat = 0
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            VStack(spacing: spacing) { content() }
+                .frame(maxWidth: .infinity)
+                .id(key).transition(.phoneFade)
+        }
+        .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .top)
+        .animation(PM.standard, value: key)
+    }
+}
+
+extension PhonePalette {
+    /// Theme colour under glass: it stays glass (blur and edge), and text reads over anything behind it.
+    static let backingOpacity = 0.80
+    var backing: Color { base.opacity(Self.backingOpacity) }
+    /// Secondary text on translucent surfaces: the system `.secondary` is too faint there.
+    var secondaryText: Color { Color.primary.opacity(0.72) }
+}
+
+extension View {
+    /// The touch area stays 44 pt, but layout sees only the glyph, so the glyph's edge sits on the grid (J11.2).
+    func opticalWidth(_ glyph: CGFloat, hit: CGFloat = PD.hit) -> some View {
+        frame(width: hit, height: hit).contentShape(Rectangle()).padding(.horizontal, -(hit - glyph) / 2)
+    }
+}
+
+/// Measured widths of SF Symbols, so nothing is nudged by eye.
+enum PlayerGlyphs {
+    static func width(_ symbol: String, style: UIFont.TextStyle) -> CGFloat {
+        let configuration = UIImage.SymbolConfiguration(textStyle: style)
+        return min(PD.hit, UIImage(systemName: symbol, withConfiguration: configuration)?.size.width ?? PD.hit)
+    }
+}
+
+struct PhoneBacking: View {
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.colorSchemeContrast) private var contrast
+    var palette = PhonePalette()
+    var body: some View {
+        if solid || contrast == .increased {
+            palette.base
+        } else {
+            ZStack { Rectangle().fill(.ultraThinMaterial); palette.backing }
+        }
+    }
+}
+
+private struct PhoneSheetBacking: ViewModifier {
+    func body(content: Content) -> some View {
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            content.presentationBackground { PhoneBacking() }.scrollIndicators(.hidden, axes: .vertical)
+        } else { content }
+    }
+}
+
+extension View {
+    /// On the root of every sheet, instead of the see-through system background.
+    func phoneSheet() -> some View { modifier(PhoneSheetBacking()) }
 }
 
 struct PhoneCardFill: View {

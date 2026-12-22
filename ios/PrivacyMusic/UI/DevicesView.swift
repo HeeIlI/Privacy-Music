@@ -185,7 +185,7 @@ private struct LinkHero: View {
             HStack(spacing: 14) {
                 Image(systemName: "iphone").font(.system(size: 34))
                 Capsule().fill(color.gradient).frame(height: 4)
-                    .overlay { if link.status == .connecting { ProgressView().controlSize(.small) } }
+                    .overlay { ProgressView().controlSize(.small).phoneReveal(link.status == .connecting) }
                 Image(systemName: "laptopcomputer").font(.system(size: 34))
                     .symbolEffect(.pulse, isActive: link.remotePlaying && !reduceMotion)
             }

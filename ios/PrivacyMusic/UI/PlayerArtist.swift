@@ -103,7 +103,7 @@ struct PlayerCreditPage: View {
                 if credit.useLocal(offline: offline) {
                     localTracks
                 } else if !checked && needsCredit {
-                    ProgressView()
+                    ProgressView().transition(.phoneFade)
                 } else if choosing {
                     chooser
                 } else if credit.kind == .artist {

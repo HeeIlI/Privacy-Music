@@ -69,8 +69,8 @@ struct SettingsView: View {
         }
         .phoneSurface()
         .navigationTitle(T("Налаштування"))
-        .sheet(isPresented: $showEq) { EqualizerSheet() }
-        .fullScreenCover(isPresented: $taste) { PhoneTastePicker() }
+        .sheet(isPresented: $showEq) { EqualizerSheet().phoneSheet() }
+        .fullScreenCover(isPresented: $taste) { PhoneTastePicker().scrollIndicators(.hidden, axes: .vertical) }
     }
 
     private var tabletSettings: some View {
@@ -124,7 +124,7 @@ struct SettingsView: View {
             }.phoneRows()
         }
         .navigationTitle(T("Налаштування"))
-        .sheet(isPresented: $showEq) { EqualizerSheet() }
+        .sheet(isPresented: $showEq) { EqualizerSheet().phoneSheet() }
     }
 
     private var appVersion: String {

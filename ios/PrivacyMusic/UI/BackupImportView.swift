@@ -39,7 +39,7 @@ struct BackupImportView: View {
                     Button(T("Переглянути копію")) { inspect() }
                         .disabled(encrypted && !usingSaved && keyText.isEmpty)
                 }
-                if busy { ProgressView() }
+                if busy { ProgressView().transition(.phoneFade) }
             } footer: {
                 Text(phoneText("Виберіть .pmbackup або .json. Спочатку ви побачите вміст копії. Дані профілю зміняться лише після підтвердження.", "Choose a .pmbackup or .json file. Review the contents before confirming changes to this profile."))
             }.phoneRows()

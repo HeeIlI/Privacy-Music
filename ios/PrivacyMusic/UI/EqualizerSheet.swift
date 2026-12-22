@@ -128,7 +128,8 @@ struct EqualizerSheet: View {
                 scopePicker.pickerStyle(.segmented)
                 if songMode {
                     Text(on ? T("Ця пісня звучить зі своїм налаштуванням.") : T("Змініть будь-яку смугу — і ця пісня завжди звучатиме саме так."))
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(.secondary).contentTransition(.opacity)
+                        .animation(PM.quick, value: on)
                 } else {
                     globalToggle
                 }
@@ -183,9 +184,9 @@ struct EqualizerSheet: View {
         Button(T("Зберегти як пресет")) { name = ""; naming = true }
             .disabled(!gains.contains { abs($0) > 0.05 })
         if songMode && on, let id = songID {
-            Button(T("Прибрати налаштування цієї пісні")) { eq.clearSong(id) }
+            Button(T("Прибрати налаштування цієї пісні")) { eq.clearSong(id) }.contentTransition(.opacity)
         } else {
-            Button(T("Скинути")) { store(Equalizer.flat) }
+            Button(T("Скинути")) { store(Equalizer.flat) }.contentTransition(.opacity)
         }
     }
 

@@ -8,6 +8,8 @@ struct PhonePlayerRating: View {
     let negative: Bool
     var asRow = false
     @AppStorage("phone.heartTarget") private var heartTarget = ""
+    /// Bounces the heart once when the person likes a song, not when a liked song is shown.
+    @State private var liked = 0
 
     private var target: UserPlaylist? { negative ? nil : music.heartPlaylist(heartTarget) }
     private var active: Bool {
@@ -27,6 +29,7 @@ struct PhonePlayerRating: View {
                 taste.toggleHidden(song)
             } else {
                 if !active && taste.isHidden(song.id) { taste.toggleHidden(song) }
+                if !active { liked += 1 }
                 if let target { music.toggle(song, in: target.id) } else { music.toggleLike(song) }
             }
         } label: {
@@ -36,6 +39,9 @@ struct PhonePlayerRating: View {
             } else {
                 Image(systemName: symbol).font(.title2.weight(.medium)).frame(width: 44, height: 44)
                     .foregroundStyle(active && !negative ? palette.tint : Color.primary)
+                    .contentTransition(.symbolEffect(.replace))
+                    .symbolEffect(.bounce, value: liked)
+                    .animation(PM.quick, value: active)
             }
         }
         .accessibilityLabel(title)
@@ -61,6 +67,8 @@ struct PhoneSleepMenu: View {
             } else {
                 Image(systemName: minutes > 0 ? "moon.fill" : "moon").font(.title3)
                     .frame(width: 44, height: 44)
+                    .contentTransition(.symbolEffect(.replace))
+                    .animation(PM.quick, value: minutes > 0)
             }
         }.accessibilityLabel(title)
     }
@@ -72,7 +80,8 @@ private struct PhoneActionRow: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: symbol).font(.title3).frame(width: 44)
-            Text(title).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                .contentTransition(.symbolEffect(.replace))
+            Text(title).contentTransition(.numericText()).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(.vertical, 4)
@@ -187,8 +196,8 @@ struct PhonePlayerActions: View {
         }
         .presentationDetents([.fraction(0.78), .large])
         .presentationDragIndicator(.visible)
-        .sheet(item: $credit) { PlayerCreditPage(credit: $0) }
-        .sheet(isPresented: $equalizer) { EqualizerSheet() }
+        .sheet(item: $credit) { PlayerCreditPage(credit: $0).phoneSheet() }
+        .sheet(isPresented: $equalizer) { EqualizerSheet().phoneSheet() }
         .sheet(item: Binding(get: { credit == nil ? music.addToPlaylist : nil },
                              set: { if credit == nil { music.addToPlaylist = $0 } })) { pick in
             AddToPlaylistSheet(songs: pick.songs)

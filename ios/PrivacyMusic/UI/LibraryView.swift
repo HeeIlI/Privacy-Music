@@ -28,11 +28,15 @@ struct LibraryView: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: [.audio], allowsMultipleSelection: true,
                       onCompletion: handleImport)
         .overlay {
-            if library.isImporting {
-                ProgressView(T("Імпорт…"))
-                    .padding()
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            ZStack {
+                if library.isImporting {
+                    ProgressView(T("Імпорт…"))
+                        .padding()
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                        .transition(.phoneFade)
+                }
             }
+            .animation(PM.standard, value: library.isImporting)
         }
         .alert(T("Не вдалося імпортувати"), isPresented: errorsShown) {
             Button(T("Закрити"), role: .cancel) {}
@@ -129,10 +133,14 @@ struct LibraryView: View {
                 .fileImporter(isPresented: $importingHere, allowedContentTypes: [.audio], allowsMultipleSelection: true,
                               onCompletion: handleImport)
                 .overlay {
-                    if library.isImporting {
-                        ProgressView(T("Імпорт…")).padding()
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    ZStack {
+                        if library.isImporting {
+                            ProgressView(T("Імпорт…")).padding()
+                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                                .transition(.phoneFade)
+                        }
                     }
+                    .animation(PM.standard, value: library.isImporting)
                 }
         }
     }

@@ -276,14 +276,14 @@ struct PhoneSettings: View {
                     Label(T("Вибрати зображення"), systemImage: "photo")
                 }.buttonStyle(.bordered)
                 Spacer()
-                if wallpaper.image != nil {
-                    Button(role: .destructive) { resetImage() } label: { Image(systemName: "trash") }
-                        .accessibilityLabel(T("Видалити"))
-                }
+                Button(role: .destructive) { resetImage() } label: { Image(systemName: "trash") }
+                    .accessibilityLabel(T("Видалити"))
+                    .phoneReveal(wallpaper.image != nil)
             }
             if let error { Text(error).font(.caption).foregroundStyle(.secondary) }
             if wallpaper.image != nil {
                 Text(T("Розмиття: {0}", Int(palette.blur))).font(.footnote)
+                    .contentTransition(.numericText()).animation(PM.quick, value: Int(palette.blur))
                 Slider(value: palette.$blur, in: 0...38)
                     .accessibilityLabel(T("Розмиття"))
             }

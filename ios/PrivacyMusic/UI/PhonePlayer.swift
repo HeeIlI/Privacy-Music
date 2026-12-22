@@ -46,7 +46,7 @@ struct PhonePlayer: View {
                 if let track = player.current, let panel {
                     panelContents(panel, track: track)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, panel == .queue ? 0 : 16)
                 } else {
                     artwork(side: coverSide(proxy.size)).padding(.top, 8)
                     Spacer(minLength: 12)
@@ -104,7 +104,8 @@ struct PhonePlayer: View {
                     sheet = nil
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { show(.about) }
                 })
-            case .credit(let target): PlayerCreditPage(credit: target)
+                .phoneSheet()
+            case .credit(let target): PlayerCreditPage(credit: target).phoneSheet()
             case .devices:
                 NavigationStack {
                     DevicesView()
@@ -120,6 +121,7 @@ struct PhonePlayer: View {
                 }
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
+                .phoneSheet()
             }
         }
         .sheet(item: Binding(get: { sheet == nil ? music.addToPlaylist : nil },
@@ -263,6 +265,7 @@ struct PhonePlayer: View {
                         Text(T("Черга")).tag(Panel.queue)
                         Text(T("Схожі")).tag(Panel.related)
                     }.pickerStyle(.segmented)
+                    .padding(.horizontal, self.panel == .queue ? PD.playerMargin : 0)
                 }
                 if panel == .related { PhonePlayerRelated(track: track).id(track.id) }
                 else { PhonePlayerQueue() }
@@ -339,8 +342,10 @@ struct PhonePlayer: View {
     private var repeatButton: some View {
         Button { player.cycleRepeat() } label: {
             icon(player.repeatMode == .one ? "repeat.1" : "repeat")
+                .contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(player.repeatMode == .off ? Color.primary : palette.tint)
                 .background(Color.primary.opacity(player.repeatMode == .off ? 0 : 0.15), in: Circle())
+                .animation(PM.quick, value: player.repeatMode)
         }
         .accessibilityLabel(player.repeatMode == .one ? T("Повторювати цей трек") : player.repeatMode == .all ? T("Повторювати чергу / плейлист") : T("Повтор вимкнено"))
     }
@@ -349,6 +354,7 @@ struct PhonePlayer: View {
         Button { player.toggleShuffle() } label: {
             icon("shuffle").foregroundStyle(player.shuffled ? palette.tint : Color.primary)
                 .background(Color.primary.opacity(player.shuffled ? 0.15 : 0), in: Circle())
+                .animation(PM.quick, value: player.shuffled)
         }.disabled(player.queue.count < 2)
         .accessibilityLabel(player.shuffled ? T("Перемішування увімкнено") : T("Перемішування вимкнено"))
     }
@@ -359,7 +365,7 @@ struct PhonePlayer: View {
     }
 
     private func show(_ next: Panel?) {
-        withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { panel = next }
+        withAnimation(reduceMotion ? nil : PM.standard) { panel = next }
     }
 }
 

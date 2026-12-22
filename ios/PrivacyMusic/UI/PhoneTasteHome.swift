@@ -61,14 +61,14 @@ struct PhoneTasteHome: View {
                 featured(choices, picks: picks, repeats: repeatSongs, blocked: blocked)
                 if picks.count > 1 { quickPicks(picks) }
             } else if loading {
-                ProgressView().frame(maxWidth: .infinity)
+                ProgressView().frame(maxWidth: .infinity).transition(.phoneFade)
             }
             if !taste.artists.isEmpty {
                 artistRow(T("Ваші виконавці"), editable: true, taste.artists.map { artist in
                     choices.first(where: { $0.artist.matches(artist) })?.artist ?? artist
                 })
                 if !offline && !loading && choices.allSatisfy({ $0.songs.isEmpty }) {
-                    Button(T("Спробувати ще раз")) { retry += 1 }.padding(.horizontal)
+                    Button(T("Спробувати ще раз")) { retry += 1 }.padding(.horizontal).transition(.phoneFade)
                 }
             }
             if !discoveries.isEmpty { songs(T("Схожі"), discoveries) }
@@ -77,6 +77,8 @@ struct PhoneTasteHome: View {
             if !displayLiked.isEmpty { songs(T("Вподобані"), Array(displayLiked.prefix(12))) }
             HomeTrackShelf(title: T("Нещодавно додані"), tracks: Array(library.tracks.reversed().prefix(8)))
         }
+        .animation(PM.standard, value: loading)
+        .animation(PM.standard, value: picks.isEmpty)
         .task(id: request) { await fetch(request) }
         .onChange(of: phase) { _, new in if new == .active && loaded == nil { retry += 1 } }
         .onAppear {
@@ -94,7 +96,7 @@ struct PhoneTasteHome: View {
             frequent = HomeRecommendations.frequentSongs(plays: music.plays, songs: music.songs, limit: 24)
             feed.remember(inputs)
         }
-        .fullScreenCover(isPresented: $selecting) { PhoneTastePicker() }
+        .fullScreenCover(isPresented: $selecting) { PhoneTastePicker().scrollIndicators(.hidden, axes: .vertical) }
     }
 
     private var inputs: HomeFeed.Inputs {
@@ -166,7 +168,7 @@ struct PhoneTasteHome: View {
         let showRepeats = repeats.count > 1 && repeats != picks
         if otherMixes.isEmpty && !showRepeats {
             if feed.freshReady {
-                HStack { Spacer(minLength: 0); updateButton }.padding(.horizontal)
+                HStack { Spacer(minLength: 0); updateButton }.padding(.horizontal).transition(.phoneFade)
             }
             singleMix(picks)
         } else {
@@ -174,7 +176,7 @@ struct PhoneTasteHome: View {
                 HStack(alignment: .center) {
                     Text(T("Мікси для вас")).font(.headline.bold()).accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 8)
-                    if feed.freshReady { updateButton }
+                    updateButton.phoneReveal(feed.freshReady)
                 }.frame(minHeight: 44).padding(.horizontal)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 12) {

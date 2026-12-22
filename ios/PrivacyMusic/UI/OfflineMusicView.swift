@@ -145,7 +145,7 @@ struct OfflineMusicView: View {
         return card(glass: false) {
             searchField
             if shown.isEmpty {
-                Text(T("Поки немає даних")).font(.footnote).foregroundStyle(.secondary)
+                Text(T("Поки немає даних")).font(.footnote).foregroundStyle(.secondary).transition(.phoneFade)
             }
             LazyVStack(spacing: PD.tight) {
                 ForEach(shown) { album in albumRow(album, saved: saved) }
@@ -187,7 +187,7 @@ struct OfflineMusicView: View {
             TextField(phoneText("Пісня, виконавець або альбом", "Song, artist or album"), text: $query)
                 .textFieldStyle(.roundedBorder).autocorrectionDisabled()
             if blocked && !PhonePolicy.offline {
-                Text(T("Лише через Wi‑Fi")).font(.caption).foregroundStyle(.secondary)
+                Text(T("Лише через Wi‑Fi")).font(.caption).foregroundStyle(.secondary).transition(.phoneFade)
             }
         }
     }
@@ -210,12 +210,13 @@ struct OfflineMusicView: View {
                 marked = []
             } label: {
                 Text(T("Завантажити {0} · {1} МБ", selected.count, megabytes))
+                    .contentTransition(.numericText())
                     .font(.headline).frame(maxWidth: .infinity)
             }
             .phoneAction(prominent: true)
             .disabled(selected.isEmpty || blocked)
             if shown.isEmpty {
-                Text(T("Нічого не знайдено")).font(.footnote).foregroundStyle(.secondary)
+                Text(T("Нічого не знайдено")).font(.footnote).foregroundStyle(.secondary).transition(.phoneFade)
             }
             LazyVStack(spacing: PD.tight) {
                 ForEach(shown) { song in
@@ -269,12 +270,14 @@ struct OfflineMusicView: View {
             } label: {
                 LabeledContent(T("Вибрати"), value: T("Вибрано: {0}", selection.count)).frame(minHeight: PD.hit)
             }.disabled(upcoming.isEmpty)
-            if !selection.isEmpty {
-                Text(T("Пісень: {0}", selection.count) + " • " + T("{0} МБ", Self.megabytes(selection.map(\.duration))))
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
+            Text(T("Пісень: {0}", selection.count) + " • " + T("{0} МБ", Self.megabytes(selection.map(\.duration))))
+                .font(.footnote).foregroundStyle(.secondary)
+                .contentTransition(.numericText())
+                .animation(PM.quick, value: selection.count)
+                .phoneReveal(!selection.isEmpty)
+            ZStack {
             if cache.busy {
-                Button(T("Зупинити"), role: .cancel) { cache.cancel() }.frame(minHeight: PD.hit)
+                Button(T("Зупинити"), role: .cancel) { cache.cancel() }.frame(minHeight: PD.hit).transition(.phoneFade)
             } else {
                 Button {
                     cache.prepare(selection, count: selection.count)
@@ -286,7 +289,10 @@ struct OfflineMusicView: View {
                 }
                 .phoneAction(prominent: true)
                 .disabled(PhonePolicy.offline || clearing || selection.isEmpty)
+                .transition(.phoneFade)
             }
+            }
+            .animation(PM.standard, value: cache.busy)
             if !cache.message.isEmpty && !done { Text(cache.message).font(.footnote) }
             Text(T("Від поточної пісні, до 400 МБ. Використовує інтернет. iOS може звільнити цей кеш. Для тривалого зберігання виберіть «Завантажити»."))
                 .font(.caption).foregroundStyle(.secondary)

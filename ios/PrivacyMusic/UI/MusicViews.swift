@@ -297,11 +297,12 @@ struct HomeView: View {
                             .padding(.horizontal)
                         ForEach(visibleShelves) { ShelfView(shelf: $0) }
                         if loading && shelves.isEmpty {
-                            ProgressView().frame(maxWidth: .infinity).padding()
+                            ProgressView().frame(maxWidth: .infinity).padding().transition(.phoneFade)
                         } else if let error {
-                            LoadError(message: error) { Task { await load() } }
+                            LoadError(message: error) { Task { await load() } }.transition(.phoneFade)
                         }
                     }
+                    .animation(PM.standard, value: loading)
                 }
             }
             .padding(.top, 4).padding(.bottom)
@@ -483,10 +484,10 @@ struct SearchView: View {
                             }
                         }
                         if playlistRequest && results.isEmpty {
-                            if loading { ProgressView().frame(maxWidth: .infinity) }
-                            else if let error { LoadError(message: error) { retry += 1 } }
+                            if loading { ProgressView().frame(maxWidth: .infinity).transition(.phoneFade) }
+                            else if let error { LoadError(message: error) { retry += 1 }.transition(.phoneFade) }
                             else if !music.playlists.contains(where: { $0.name.localizedCaseInsensitiveContains(submitted) }) {
-                                ContentUnavailableView.search(text: submitted)
+                                ContentUnavailableView.search(text: submitted).transition(.phoneFade)
                             }
                         }
                         if filter == .all {
@@ -503,9 +504,12 @@ struct SearchView: View {
                 }
                 .overlay {
                     if !playlistRequest && results.isEmpty && !(phone && music.playlists.contains { $0.name.localizedCaseInsensitiveContains(submitted) }) {
-                        if loading { ProgressView() }
-                        else if let error { LoadError(message: error) { retry += 1 } }
-                        else { ContentUnavailableView.search(text: submitted) }
+                        ZStack {
+                            if loading { ProgressView().transition(.phoneFade) }
+                            else if let error { LoadError(message: error) { retry += 1 }.transition(.phoneFade) }
+                            else { ContentUnavailableView.search(text: submitted).transition(.phoneFade) }
+                        }
+                        .animation(PM.standard, value: loading)
                     }
                 }
             }
@@ -762,9 +766,13 @@ struct BrowsePageView: View {
             }
         }
         .overlay {
-            if page == nil {
-                if let error { LoadError(message: error) { Task { await load() } } } else { ProgressView() }
+            ZStack {
+                if page == nil {
+                    if let error { LoadError(message: error) { Task { await load() } }.transition(.phoneFade) }
+                    else { ProgressView().transition(.phoneFade) }
+                }
             }
+            .animation(PM.standard, value: page == nil)
         }
         .navigationTitle(UIDevice.current.userInterfaceIdiom == .phone ? "" : (page?.header?.title ?? ""))
         .navigationBarTitleDisplayMode(.inline)
@@ -878,10 +886,11 @@ struct BrowsePageView: View {
                             .phoneGlass(radius: 24, interactive: true)
                     }.accessibilityLabel(T("Перемішати"))
                     Button { play(header, songs: songs, shuffled: false) } label: {
-                        Group {
-                            if starting { ProgressView().tint(.white) }
-                            else { Image(systemName: "play.fill").font(.title2) }
+                        ZStack {
+                            if starting { ProgressView().tint(.white).transition(.phoneFade) }
+                            else { Image(systemName: "play.fill").font(.title2).transition(.phoneFade) }
                         }
+                        .animation(PM.quick, value: starting)
                         .foregroundStyle(.white).frame(width: 56, height: 56)
                         .background(palette.tint, in: Circle())
                     }.accessibilityLabel(T("Відтворити"))
@@ -891,7 +900,7 @@ struct BrowsePageView: View {
             }.padding(.horizontal, PD.margin)
 
             if let description = header.description, !description.isEmpty {
-                Button { withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { expanded.toggle() } } label: {
+                Button { withAnimation(reduceMotion ? nil : PM.standard) { expanded.toggle() } } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(T("Про виконавця")).font(.headline)
                         Text(description).font(.subheadline).foregroundStyle(.secondary)

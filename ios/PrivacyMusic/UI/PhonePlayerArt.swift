@@ -31,12 +31,14 @@ struct PhonePlayerArt: View {
                             .frame(minHeight: 44)
                     }
                     .disabled(saving || saved)
+                    .contentTransition(.opacity)
                 } else if failed {
-                    LoadError(message: phoneText("Не вдалося завантажити обкладинку", "Could not load artwork")) { attempt += 1 }
+                    LoadError(message: phoneText("Не вдалося завантажити обкладинку", "Could not load artwork")) { attempt += 1 }.transition(.phoneFade)
                 } else {
-                    ProgressView()
+                    ProgressView().transition(.phoneFade)
                 }
             }
+            .animation(PM.standard, value: failed)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
