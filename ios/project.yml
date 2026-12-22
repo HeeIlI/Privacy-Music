@@ -54,6 +54,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.ceooffameindustry.privacymusic
         PRODUCT_NAME: PrivacyMusic
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Settings → Customization: the other icons the person can switch to.
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "AppIconGraphite AppIconViolet"
         GENERATE_INFOPLIST_FILE: NO
         # Developer diagnostics: delete this line before a public release.
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) PM_DIAGNOSTICS"

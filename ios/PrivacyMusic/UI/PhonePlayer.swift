@@ -38,6 +38,7 @@ struct PhonePlayer: View {
     @State private var artworkID: String?
     var palette = PhonePalette()
     @AppStorage("phone.offline") private var offline = false
+    @AppStorage(Customize.backgroundKey) private var playerBackground = "cover"
     private var remote: Bool { player.current?.isRemote == true }
     private var canSuggest: Bool { remote && !offline }
 
@@ -111,7 +112,11 @@ struct PhonePlayer: View {
         GeometryReader { proxy in
             ZStack {
                 palette.base
-                if palette.ambient && !solid && !limited, let image = artworkImage {
+                if playerBackground == "gradient" && !solid && !limited {
+                    LinearGradient(colors: [palette.bright.opacity(palette.dark ? 0.35 : 0.22), palette.base],
+                                   startPoint: .top, endPoint: .bottom)
+                }
+                if playerBackground == "cover" && palette.ambient && !solid && !limited, let image = artworkImage {
                     ZStack {
                     let side = max(proxy.size.width, proxy.size.height)
                     Image(uiImage: image).resizable().scaledToFill()

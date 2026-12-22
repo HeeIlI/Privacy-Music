@@ -20,15 +20,16 @@ struct PlayerCoverPage: View {
     let track: Track
     let side: CGFloat
     @State private var picture: (String, UIImage)?
+    @AppStorage(Customize.coverShapeKey) private var shape = "rounded"
 
     var body: some View {
         Group {
             if let image = picture?.0 == track.id ? picture?.1 : CoverMemory.hit(track.thumbnail) {
                 Image(uiImage: image).resizable().scaledToFill()
                     .frame(width: side, height: side)
-                    .clipShape(RoundedRectangle(cornerRadius: PD.heroRadius, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: shape == "square" ? 0 : PD.heroRadius, style: .continuous))
             } else {
-                CoverView(track: track, size: side)
+                CoverView(track: track, size: side, corner: shape == "square" ? 0 : nil)
             }
         }
         .accessibilityHidden(true)

@@ -350,6 +350,7 @@ struct HomeView: View {
     @State private var loading = false
     /// The YouTube Music shelves stay folded until asked for, so Home starts with what is yours.
     @State private var showMore = false
+    @AppStorage(Customize.hiddenKey) private var hiddenSections = ""
     let openSearch: () -> Void
     let openLibrary: () -> Void
 
@@ -387,7 +388,7 @@ struct HomeView: View {
             LazyVStack(alignment: .leading, spacing: palette.dense ? 20 : 28) {
                 PhoneTasteHome(refresh: refresh, openSearch: openSearch, openLibrary: openLibrary)
 
-                if !shelves.isEmpty || loading || error != nil {
+                if !HomeSection.hidden(hiddenSections).contains(HomeSection.youtube), !shelves.isEmpty || loading || error != nil {
                     VStack(alignment: .leading, spacing: 16) {
                         HStack {
                             Text(T("Добірки YouTube Music"))

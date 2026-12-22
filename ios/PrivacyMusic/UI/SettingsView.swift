@@ -36,6 +36,9 @@ struct SettingsView: View {
                 NavigationLink { PhoneSettings().phoneBack() } label: {
                     SettingsLabel(T("Кольори, фон і обкладинки"), "paintpalette.fill", .orange)
                 }
+                NavigationLink { CustomizeView().phoneBack() } label: {
+                    SettingsLabel(T("Кастомізація"), "slider.horizontal.3", .purple)
+                }
                 NavigationLink { LanguageList(language: $language).phoneBack() } label: {
                     LabeledContent {
                         Text(language == "system" ? T("Як у системі")

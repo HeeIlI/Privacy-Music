@@ -228,6 +228,7 @@ struct PhonePlayerLyrics: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("phone.lyrics.progressive") private var progressive = false
     @AppStorage("phone.lyrics.estimate") private var estimate = false
+    @AppStorage(Customize.lyricsSizeKey) private var lyricsSize = "m"
     @State private var showOffset = false
     var palette = PhonePalette()
     @State private var lyrics: PhoneLyrics?
@@ -469,6 +470,10 @@ struct PhonePlayerLyrics: View {
         }
     }
 
+    private var lyricFont: Font {
+        .system(lyricsSize == "s" ? .title2 : lyricsSize == "l" ? .largeTitle : .title, design: .default, weight: .bold)
+    }
+
     private func lines(_ song: PhoneLyrics) -> some View {
         return ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
@@ -488,7 +493,7 @@ struct PhonePlayerLyrics: View {
                                         Text(verbatim: song.lines[i].text)
                                     }
                                 }
-                                    .font(.system(.title, design: .default, weight: .bold)).multilineTextAlignment(.leading)
+                                    .font(lyricFont).multilineTextAlignment(.leading)
                                     .opacity(level(i))
                                     .scaleEffect(i == active ? 1 : 0.97, anchor: .leading)
                                     .animation(reduceMotion ? nil : PM.sheet, value: active)
@@ -498,7 +503,7 @@ struct PhonePlayerLyrics: View {
                             .disabled(song.estimated && player.duration <= 0)
                             .id(i)
                         } else {
-                            Text(verbatim: song.lines[i].text).font(.system(.title, design: .default, weight: .bold))
+                            Text(verbatim: song.lines[i].text).font(lyricFont)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }

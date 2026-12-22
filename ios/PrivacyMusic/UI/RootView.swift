@@ -11,9 +11,18 @@ struct RootView: View {
     @AppStorage(I18n.defaultsKey) private var language = I18n.defaultLanguage
     @State private var showNowPlaying = false
     @Namespace private var playerZoom
-    @State private var selection = Tab.home
+    @State private var selection = RootView.startTab
     @AppStorage("phone.classicTabs") private var classicTabs = false
     var palette = PhonePalette()
+    /// The tab the app opens on (Settings → Customization).
+    private static var startTab: Tab {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return .home }
+        switch UserDefaults.standard.string(forKey: Customize.startTabKey) {
+        case "library": return .library
+        case "search": return .search
+        default: return .home
+        }
+    }
     private var phone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
     private var type: DynamicTypeSize {
         if !phone || size.isAccessibilitySize || palette.scale == 0 { return size }

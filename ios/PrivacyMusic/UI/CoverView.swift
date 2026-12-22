@@ -5,6 +5,8 @@ import UIKit
 struct CoverView: View {
     let track: Track?
     let size: CGFloat
+    /// nil keeps the usual rounding of a small cover.
+    var corner: CGFloat? = nil
     var palette = PhonePalette()
     @State private var picture: (String, UIImage)?
     @Environment(\.displayScale) private var scale
@@ -31,7 +33,7 @@ struct CoverView: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: size * 0.12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: corner ?? size * 0.12, style: .continuous))
         .accessibilityHidden(true)
         .task(id: phase == .background ? nil : imageID) {
             let key = imageID

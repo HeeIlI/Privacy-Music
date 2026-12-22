@@ -15,6 +15,8 @@ struct PhoneTasteHome: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var feed = HomeFeed.shared
     @ObservedObject private var filter = RussianFilter.shared
+    @AppStorage(Customize.sectionsKey) private var sectionOrder = ""
+    @AppStorage(Customize.hiddenKey) private var hiddenSections = ""
     @State private var loading = false
     private struct Request: Equatable {
         let profile: String
@@ -48,24 +50,37 @@ struct PhoneTasteHome: View {
         let displayRecent = recent.filter { !quickIDs.contains($0.id) }
         let displayLiked = liked.filter { !quickIDs.contains($0.id) }
         LazyVStack(alignment: .leading, spacing: palette.dense ? 14 : 18) {
-            quickAccess
-            if !taste.pins.isEmpty { songs(T("Закріплене"), taste.pins) }
-            if !picks.isEmpty {
-                featured(choices, picks: picks, repeats: repeatSongs, blocked: blocked)
-                if picks.count > 1 { quickPicks(picks) }
-            } else if loading {
-                PhoneLoading().transition(.phoneFade)
+            // Order and visibility: Settings → Customization.
+            ForEach(HomeSection.visible(order: sectionOrder, hidden: hiddenSections), id: \.self) { section in
+                switch section {
+                case .quick: quickAccess
+                case .pins:
+                    if !taste.pins.isEmpty { songs(T("Закріплене"), taste.pins) }
+                case .mixes:
+                    if !picks.isEmpty {
+                        featured(choices, picks: picks, repeats: repeatSongs, blocked: blocked)
+                    } else if loading {
+                        PhoneLoading().transition(.phoneFade)
+                    }
+                    // The choice from the first launch is changed in Settings only; Home just offers a retry when it gave nothing.
+                    if !taste.artists.isEmpty && !offline && !loading && choices.allSatisfy({ $0.songs.isEmpty }) {
+                        Button(T("Спробувати ще раз")) { retry += 1 }.padding(.horizontal).transition(.phoneFade)
+                    }
+                case .picks:
+                    if picks.count > 1 { quickPicks(picks) }
+                case .discoveries:
+                    if !discoveries.isEmpty { songs(T("Схожі"), discoveries) }
+                case .related:
+                    if !related.isEmpty { artistRow(T("Подібні виконавці"), Array(related.prefix(12))) }
+                case .recent:
+                    if !displayRecent.isEmpty { songs(T("Нещодавно слухали"), displayRecent) }
+                case .liked:
+                    if !displayLiked.isEmpty { songs(T("Вподобані"), Array(displayLiked.prefix(12))) }
+                case .added:
+                    HomeTrackShelf(title: T("Нещодавно додані"),
+                                   tracks: Array(library.tracks.reversed().filter { !filter.blocks($0) }.prefix(8)))
+                }
             }
-            // The choice from the first launch is changed in Settings only; Home just offers a retry when it gave nothing.
-            if !taste.artists.isEmpty && !offline && !loading && choices.allSatisfy({ $0.songs.isEmpty }) {
-                Button(T("Спробувати ще раз")) { retry += 1 }.padding(.horizontal).transition(.phoneFade)
-            }
-            if !discoveries.isEmpty { songs(T("Схожі"), discoveries) }
-            if !related.isEmpty { artistRow(T("Подібні виконавці"), Array(related.prefix(12))) }
-            if !displayRecent.isEmpty { songs(T("Нещодавно слухали"), displayRecent) }
-            if !displayLiked.isEmpty { songs(T("Вподобані"), Array(displayLiked.prefix(12))) }
-            HomeTrackShelf(title: T("Нещодавно додані"),
-                           tracks: Array(library.tracks.reversed().filter { !filter.blocks($0) }.prefix(8)))
         }
         .animation(PM.standard, value: loading)
         .animation(PM.standard, value: picks.isEmpty)
