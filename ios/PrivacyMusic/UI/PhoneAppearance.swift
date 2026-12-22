@@ -119,7 +119,18 @@ struct PhoneBackdrop: View {
     @Environment(\.phoneLimited) private var limited
     @Environment(\.accessibilityReduceTransparency) private var solid
     var palette = PhonePalette()
+    /// The picture stands still on the screen while a page slides over it, so two pages side by side have no seam (F12).
     var body: some View {
+        Color.clear
+            .overlay {
+                layers.visualEffect { content, proxy in content.offset(x: -proxy.frame(in: .global).minX) }
+            }
+            .clipped()
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+    }
+
+    private var layers: some View {
         ZStack {
             palette.base
                 .task(id: palette.blur) { wallpaper.rebuild(radius: palette.blur) }
@@ -134,7 +145,7 @@ struct PhoneBackdrop: View {
                 RadialGradient(colors: [palette.bright.opacity(palette.dark ? 0.12 : 0.07), .clear], center: .topTrailing,
                                startRadius: 0, endRadius: 390)
             }
-        }.ignoresSafeArea().allowsHitTesting(false)
+        }
     }
 }
 
