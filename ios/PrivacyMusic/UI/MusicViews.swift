@@ -121,8 +121,7 @@ struct SongRow: View {
         }
         .opacity(hidden ? 0.45 : 1)
         .contentShape(Rectangle())
-        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: PD.rowArtRadius, style: .continuous))
-        .contextMenu { SongMenu(song: song) }
+        .phoneSongMenu(song)
     }
 }
 
@@ -133,11 +132,28 @@ struct SongMenu: View {
     let song: Song
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var music: MusicLibrary
+    /// One plain list, for VoiceOver actions and the «…» button; the long press has a row of three on top.
+    var flat = false
 
     var body: some View {
-        Button { player.playNext(song.track) } label: { Label(T("Відтворити наступним"), systemImage: "text.insert") }
-        Button { player.enqueue(song.track) } label: { Label(T("Додати в чергу"), systemImage: "text.append") }
+        if flat {
+            queueActions
+            libraryActions
+            moreActions
+        } else {
+            ControlGroup { queueActions }
+            libraryActions
+            Menu { moreActions } label: { Label(T("Ще"), systemImage: "ellipsis") }
+        }
+    }
+
+    @ViewBuilder private var queueActions: some View {
+        Button { player.playNext(song.track) } label: { Label(T("Наступною"), systemImage: "text.insert") }
+        Button { player.enqueue(song.track) } label: { Label(T("У чергу"), systemImage: "text.append") }
         Button { player.playRadio(song) } label: { Label(T("Радіо"), systemImage: "dot.radiowaves.left.and.right") }
+    }
+
+    @ViewBuilder private var libraryActions: some View {
         Button { music.addToPlaylist = MusicLibrary.Pick(songs: [song]) } label: { Label(T("Додати до плейлиста"), systemImage: "text.badge.plus") }
         if downloads.progress[song.id] != nil {
             Button { downloads.cancel(song.id) } label: { Label(T("Скасувати завантаження"), systemImage: "xmark.circle") }
@@ -154,6 +170,9 @@ struct SongMenu: View {
         } label: {
             Label(music.isLiked(song.id) ? T("Прибрати лайк") : T("Подобається"), systemImage: music.isLiked(song.id) ? "heart.fill" : "heart")
         }
+    }
+
+    @ViewBuilder private var moreActions: some View {
         if UIDevice.current.userInterfaceIdiom == .phone {
             Button {
                 if !taste.isHidden(song.id), music.isLiked(song.id) { music.setLiked(song, false) }
@@ -182,8 +201,6 @@ struct ItemCard: View {
         VStack(alignment: .leading, spacing: 6) {
             RemoteImage(url: YTParser.resize(item.thumbnail, 400), round: item.isArtist)
                 .frame(width: width, height: wide ? width * 9 / 16 : width)
-                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: item.isArtist ? width / 2 : PD.rowArtRadius,
-                                                                    style: .continuous))
             Text(item.title).font(.subheadline.weight(.medium)).lineLimit(2)
             if !item.subtitle.isEmpty { Text(item.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
         }
@@ -205,7 +222,7 @@ struct ItemLink<Content: View>: View {
                 if let i = queue.firstIndex(where: { $0.id == s.id }), queue.count > 1 { player.playSongs(queue, startAt: i) } else { player.playRadio(s) }
             } label: { content() }
             .buttonStyle(.plain)
-            .contextMenu { SongMenu(song: s) }
+            .phoneSongMenu(s)
         case .album(let a):
             NavigationLink(value: MusicRoute.album(a.browseId)) { content() }.buttonStyle(.plain).modifier(CardMenu(item: item))
         case .playlist(let p):
@@ -225,7 +242,7 @@ private struct CardMenu: ViewModifier {
 
     func body(content: Content) -> some View {
         if UIDevice.current.userInterfaceIdiom == .phone {
-            content.contextMenu { ItemMenu(item: item) }
+            content.phoneItemMenu(item)
         } else {
             content
         }

@@ -212,7 +212,7 @@ struct PhoneTasteHome: View {
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityHint(T("Відтворити"))
             if let song = tracks.first {
-                Menu { SongMenu(song: song) } label: {
+                Menu { SongMenu(song: song, flat: true) } label: {
                     Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 44, height: 44)
                 }.accessibilityLabel(T("Більше") + ", " + song.title)
             }
@@ -227,15 +227,21 @@ struct PhoneTasteHome: View {
                 RemoteImage(url: YTParser.resize(tracks.first?.thumbnail, 420))
                     .frame(width: width, height: width)
                     .clipShape(RoundedRectangle(cornerRadius: PD.heroRadius, style: .continuous))
-                    .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: PD.heroRadius, style: .continuous))
                 Text(title).font(.headline).lineLimit(type.isAccessibilitySize ? nil : 1)
                 Text(mixSubtitle(tracks)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }.frame(width: width, alignment: .leading).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .contextMenu {
-            Button { playHere(tracks, startAt: 0) } label: { Label(T("Відтворити"), systemImage: "play") }
-            Button { playHere(tracks, startAt: 0, shuffled: true) } label: { Label(T("Перемішати"), systemImage: "shuffle") }
+            ControlGroup {
+                Button { playHere(tracks, startAt: 0) } label: { Label(T("Слухати"), systemImage: "play") }
+                Button { playHere(tracks, startAt: 0, shuffled: true) } label: { Label(T("Перемішати"), systemImage: "shuffle") }
+                if let first = tracks.first {
+                    Button { player.playRadio(first) } label: { Label(T("Радіо"), systemImage: "dot.radiowaves.left.and.right") }
+                }
+            }
+        } preview: {
+            MenuPreview(artwork: tracks.first?.thumbnail, title: title, subtitle: mixSubtitle(tracks))
         }
         .accessibilityLabel(T("Відтворити") + ", " + title)
     }
@@ -332,7 +338,7 @@ struct PhoneTasteHome: View {
                                 }
                                 .buttonStyle(.plain)
                                 // The menu is the long press; VoiceOver gets the same entries as actions.
-                                .accessibilityActions { SongMenu(song: song) }
+                                .accessibilityActions { SongMenu(song: song, flat: true) }
                             }
                         }
                         .padding(.horizontal, PD.margin)
@@ -355,6 +361,8 @@ struct PhoneTasteHome: View {
                                     ItemMenu(item: .artist(ArtistItem(browseId: id, name: artist.name, subtitle: "",
                                                                       thumbnail: artist.thumbnail)))
                                 }
+                            } preview: {
+                                MenuPreview(artwork: artist.thumbnail, round: true, title: artist.shownName)
                             }
                     }
                 }.buttonStyle(.plain).padding(.horizontal, PD.margin)
@@ -366,7 +374,6 @@ struct PhoneTasteHome: View {
         let diameter: CGFloat = type.isAccessibilitySize ? 120 : palette.dense ? 68 : 84
         return VStack {
             TastePortrait(artist: artist).frame(width: diameter, height: diameter)
-                .contentShape(.contextMenuPreview, Circle())
             Text(artist.shownName).font(.subheadline.weight(.medium)).lineLimit(2, reservesSpace: true)
                 .multilineTextAlignment(.center).allowsTightening(true).minimumScaleFactor(0.9)
         }.frame(width: diameter + 16)

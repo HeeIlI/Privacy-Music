@@ -63,6 +63,8 @@ struct PhonePlayerQueue: View {
                         Label(T("Видалити з черги"), systemImage: "minus.circle")
                     }
                 }
+            } preview: {
+                MenuPreview(artwork: track.thumbnail, title: track.title, subtitle: track.artist ?? "")
             }
         }
     }

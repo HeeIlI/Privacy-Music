@@ -2926,5 +2926,8 @@
     "pt": "Parada completa",
     "tr": "Tüm liste",
     "zh": "完整榜单"
-  }
+  },
+  "У чергу": {"de": "In die Warteschlange", "en": "Queue", "es": "A la cola", "fr": "À la file", "it": "In coda", "ja": "キューへ", "pl": "Do kolejki", "pt": "Na fila", "tr": "Sıraya", "zh": "排队"},
+  "Слухати": {"de": "Abspielen", "en": "Play", "es": "Reproducir", "fr": "Écouter", "it": "Ascolta", "ja": "再生", "pl": "Odtwórz", "pt": "Ouvir", "tr": "Dinle", "zh": "播放"},
+  "Ще": {"de": "Mehr", "en": "More", "es": "Más", "fr": "Plus", "it": "Altro", "ja": "その他", "pl": "Więcej", "pt": "Mais", "tr": "Diğer", "zh": "更多"}
 }
