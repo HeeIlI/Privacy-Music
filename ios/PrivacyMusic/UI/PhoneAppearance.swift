@@ -478,6 +478,8 @@ struct PhonePower: ViewModifier {
             CoverMemory.clear()
             player.clearPreloading()
         }
+        // Decoded pictures are read again from disk; the app is smaller while it plays in the background.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in CoverMemory.clear() }
         .onChange(of: forced) { _, _ in update() }
         .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in update() }
         .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)) { _ in update() }

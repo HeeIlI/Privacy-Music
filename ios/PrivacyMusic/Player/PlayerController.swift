@@ -736,11 +736,16 @@ final class PlayerController: ObservableObject {
         observePlayer()
     }
 
-    /// Wi‑Fi ↔ mobile: addresses from the old network may be refused. Forget them and prepare the next songs again.
+    /// A move to another network: old addresses may be refused. Nothing is thrown away unless it really is;
+    /// only the song already buffered for next is checked now.
     func networkChanged() {
-        if let entry = standby, !entry.url.isFileURL { cancelStitch(); standby = nil }
         Task { [weak self] in
-            await StreamResolver.shared.dropAddresses()
+            await StreamResolver.shared.networkMoved()
+            if let entry = self?.standby, !entry.url.isFileURL,
+               !(await StreamResolver.shared.stillGood(entry.url)) {
+                await StreamResolver.shared.forget(entry.id)
+                if let self, self.standby?.url == entry.url { self.cancelStitch(); self.standby = nil }
+            }
             guard let self, self.isPlaying, self.started, !self.resolving else { return }
             self.prepareNext()
         }

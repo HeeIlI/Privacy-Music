@@ -234,6 +234,8 @@ struct PhonePlayerLyrics: View {
     @State private var lyrics: PhoneLyrics?
     @State private var importing = false
     @State private var selectedFile: URL?
+    /// Texts fetched since launch, in memory only.
+    @MainActor private static var memory: [String: PhoneLyrics] = [:]
     @State private var imported = false
     @State private var fileError = false
     @State private var confirmRemove = false
@@ -366,6 +368,9 @@ struct PhonePlayerLyrics: View {
             } else if !Task.isCancelled, !PhonePolicy.offline, let listed = track.videoId {
                 // The text of the recording that actually plays (an album clip is played as its audio).
                 let id = AudioVersions.shared.known(listed) ?? listed
+                // Opening and closing the panel must not ask for the same text again (F3).
+                let key = id + (LRCLib.enabled ? "+lrclib" : "")
+                if let hit = Self.memory[key] { lyrics = hit; return }
                 // Synced YouTube (same recording) → synced LRCLIB → plain YouTube → plain LRCLIB.
                 var youtube: PhoneLyrics?
                 var youtubeError: Error?
@@ -379,6 +384,8 @@ struct PhonePlayerLyrics: View {
                 }
                 if result == nil, let youtubeError { throw youtubeError }
                 if !Task.isCancelled {
+                    if Self.memory.count >= 60 { Self.memory.removeAll() }
+                    Self.memory[key] = result
                     lyrics = result
                     Diag.log("lyrics", ["source": result?.source.isEmpty == false ? (result?.source == "LRCLIB" ? "lrclib" : "youtube") : "none",
                                         "timing": result.map { $0.hasWords ? "words" : $0.estimated ? "none" : "lines" } ?? "none",

@@ -26,7 +26,7 @@ final class DiagSystem: NSObject, MXMetricManagerSubscriber {
         watch(ProcessInfo.thermalStateDidChangeNotification) { ["thermal": "\(ProcessInfo.processInfo.thermalState.rawValue)"] }
         watch(.NSProcessInfoPowerStateDidChange) { ["lowPower": "\(ProcessInfo.processInfo.isLowPowerModeEnabled)"] }
         watch(UIApplication.didReceiveMemoryWarningNotification) { ["memory": "warning"] }
-        watch(PhoneResources.networkChanged) { ["network": "changed"] }
+        watch(PhoneResources.networkChanged) { ["network": "moved"] }
         watch(AVAudioSession.routeChangeNotification) {
             ["route": AVAudioSession.sharedInstance().currentRoute.outputs.first?.portType.rawValue ?? "none"]
         }

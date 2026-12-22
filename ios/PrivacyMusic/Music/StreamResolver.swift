@@ -91,6 +91,9 @@ actor StreamResolver {
 
     private var initialization = SingleFlight<(url: String, sts: Int, visitor: String?)>()
     private var cache: [String: Resolved] = [:]
+    /// Counts network moves; an address issued before the last one is checked before it is used again.
+    private var epoch = 0
+    private var issued: [String: Int] = [:]
     private var flights = SingleFlight<Resolved>()
     private var running: [String: (id: UUID, count: Int, urgent: Bool)] = [:]
     private var pendingCode: (url: String, text: String)?
@@ -110,7 +113,18 @@ actor StreamResolver {
         let quality = UserDefaults.standard.string(forKey: "phone.quality") ?? "auto"
         let key = YTMusic.language + ":" + YTMusic.region + ":" + quality + ":" + videoId
         try Task.checkCancellation()
-        if let hit = cache[key], hit.expires > Date().addingTimeInterval(120) { return hit }
+        if let hit = cache[key], hit.expires > Date().addingTimeInterval(120) {
+            if issued[key, default: 0] == epoch { return hit }
+            let now = epoch
+            if await stillGood(hit.url) {
+                issued[key] = now
+                Diag.count("addresses.revalidated")
+                return hit
+            }
+            try Task.checkCancellation()
+            cache[key] = nil
+            Diag.count("addresses.refetched")
+        }
         if let no = refused[videoId], no.until > Date() { throw no.failure }
         if urgent {
             pacer.tapped(Date())
@@ -134,7 +148,7 @@ actor StreamResolver {
             }
         }
         var resolved: Resolved
-        Diag.count(urgent ? "resolve.tap" : "resolve.background")
+        Diag.count(joined ? "resolve.joined" : urgent ? "resolve.tap" : "resolve.background")
         do {
             resolved = try await flights.run(key + generation.uuidString) {
                 try await self.resolve(videoId, quality: quality, urgent: urgent)
@@ -144,7 +158,7 @@ actor StreamResolver {
             throw error
         }
         pacer.succeeded()
-        if let s = resolved.stages {
+        if !joined, let s = resolved.stages {
             Diag.log("resolve", ["tag": Diag.tag(videoId), "client": s.client, "urgent": "\(urgent)",
                                  "setup": "\(Int(s.setup * 1000))", "catalog": "\(Int(s.catalog * 1000))",
                                  "wait": "\(Int(s.wait * 1000))", "window": "\(s.window)"])
@@ -163,6 +177,7 @@ actor StreamResolver {
         }
         cache[key] = resolved
         cache[key]?.stages = nil
+        issued[key] = epoch
         resolved.joined = joined
         return resolved
     }
@@ -192,8 +207,21 @@ actor StreamResolver {
         return ["User-Agent": client.userAgent]
     }
 
-    /// Song addresses belong to the network they were issued on. After a move, ask again.
-    func dropAddresses() { cache.removeAll() }
+    /// Song addresses belong to the network they were issued on. After a move they are kept, and each is checked
+    /// with a two-byte request when it is next needed.
+    func networkMoved() { epoch += 1 }
+
+    func stillGood(_ url: URL) async -> Bool {
+        var request = URLRequest(url: url, timeoutInterval: 1)
+        request.setValue("bytes=0-1", forHTTPHeaderField: "Range")
+        for (field, value) in Self.mediaHeaders(for: url) { request.setValue(value, forHTTPHeaderField: field) }
+        do {
+            _ = try await Net.response(request, for: .media)
+            return true
+        } catch {
+            return false
+        }
+    }
 
     nonisolated static func accessReason(_ reason: String?) -> String {
         if let reason, ["Sign in to confirm you’re not a bot", "Sign in to confirm your age",
