@@ -119,7 +119,9 @@ final class PlayerController: ObservableObject {
     /// The controller the Live Activity buttons drive (see PlaybackIntentHandler).
     private(set) static weak var shared: PlayerController?
 
-    private var player = AVPlayer()
+    /// F30: a clip with a picture must not pause when the app leaves the screen.
+    private var player = AVPlayer() { didSet { player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible } }
+    private var startTask = UIBackgroundTaskIdentifier.invalid
     private let nowPlaying = NowPlaying()
     private let liveActivity = LiveActivity()
     private let library: LibraryStore
@@ -235,6 +237,7 @@ final class PlayerController: ObservableObject {
         self.dependencies = dependencies
         self.library = library
         player.allowsExternalPlayback = true
+        player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
         if !integrated { repeatMode = .off; restoreState(); return }
         configureSession()
         observePlayer()
@@ -262,14 +265,38 @@ final class PlayerController: ObservableObject {
                 return
             }
             // Headphones (wired or Bluetooth) went away: never continue on the speaker.
-            Task { @MainActor in self?.pause() }
+            Task { @MainActor in self?.pause(reason: "route") }
         })
         sessionObservers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
             guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
                   AVAudioSession.InterruptionType(rawValue: raw) == .began else { return }
             // The system already paused us. On .ended we deliberately do nothing: no auto-resume after calls/Siri.
-            Task { @MainActor in self?.pause() }
+            guard PlayerController.shouldPause(forInterruption: note.userInfo) else { return }
+            Task { @MainActor in self?.pause(reason: "interruption") }
         })
+    }
+
+    /// F30: "the app was suspended" arrives late and says nothing about the song now starting.
+    nonisolated static func shouldPause(forInterruption info: [AnyHashable: Any]?) -> Bool {
+        // 1 is AVAudioSession.InterruptionReason.appWasSuspended (the name is deprecated).
+        (info?[AVAudioSessionInterruptionReasonKey] as? UInt) != 1
+    }
+
+    /// F30: the session is active and the app is kept awake from the tap on, not only once the sound is ready:
+    /// locking the phone while the address is being looked up suspended the app and paused the song.
+    private func holdAwake() {
+        guard integrated else { return }
+        try? AVAudioSession.sharedInstance().setActive(true) // a failure is reported by startIfReady
+        guard startTask == .invalid else { return }
+        startTask = UIApplication.shared.beginBackgroundTask(withName: "start") { [weak self] in
+            MainActor.assumeIsolated { self?.letSleep() }
+        }
+    }
+
+    private func letSleep() {
+        guard startTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(startTask)
+        startTask = .invalid
     }
 
     private func startIfReady() {
@@ -414,6 +441,7 @@ final class PlayerController: ObservableObject {
             if let item = player.currentItem, item.preferredForwardBufferDuration < 30 { item.preferredForwardBufferDuration = 30 }
             if startup != nil { noteFirstProgress() }
             countListening(delta: seconds - position)
+            letSleep()
         }
         position = seconds
         if isPlaying, current?.videoId != nil, let containerDuration, let expected = sourceDuration ?? current?.duration,
@@ -478,6 +506,7 @@ final class PlayerController: ObservableObject {
         }
         // Lock screen and Dynamic Island name the new song at once, not after its address is found.
         publishState()
+        if autoplay { holdAwake() }
         if integrated, autoplay, !retry, startAt == 0, !PhonePolicy.offline, PlaybackDiagnostics.shared.enabled {
             startup = .shared
             startup?.begin()
@@ -579,7 +608,12 @@ final class PlayerController: ObservableObject {
                     guard let self else { return }
                     guard self.loadToken == token else { self.staleResultsIgnored += 1; return }
                     self.resolving = false
-                    if StreamResolver.kind(of: error) == .cancelled { self.pause(); return }
+                    // A cancellation of ours changes the load token; this one is the system's: ask once more.
+                    if StreamResolver.kind(of: error) == .cancelled {
+                        if !retry, self.isPlaying { self.loadCurrent(autoplay: true, startAt: self.position, retry: true) }
+                        else { self.pause(reason: "resolveCancelled") }
+                        return
+                    }
                     let login = (error as? StreamResolver.Failure)?.needsLogin == true
                     Diag.log("error", ["tag": Diag.tag(videoId), "kind": "\(StreamResolver.kind(of: error))", "retry": "\(retry)"])
                     // A song behind a sign-in is never an alert: another version of it plays, or it is skipped.
@@ -1259,7 +1293,7 @@ final class PlayerController: ObservableObject {
     }
 
     private func report(_ track: Track, _ message: String, login: Bool = false) {
-        pause()
+        pause(reason: "failure")
         player.replaceCurrentItem(with: nil)
         pendingSeek = nil
         failure = Failure(id: loadGeneration, track: track, message: message, needsLogin: login)
@@ -1407,13 +1441,21 @@ final class PlayerController: ObservableObject {
             return
         }
         isPlaying = true
+        holdAwake()
         monitorProgress()
         startIfReady()
         refreshClock()
         publishState()
     }
 
-    func pause() {
+    func pause() { pause(reason: "user") }
+
+    /// The reason goes into the diagnostics report, so that an unexpected pause can be explained.
+    func pause(reason: String) {
+        if isPlaying {
+            Diag.log("pause", ["reason": reason, "started": "\(started)", "resolving": "\(resolving)"])
+        }
+        letSleep()
         started = false
         radioTask?.cancel()
         radioRequest = UUID()
@@ -1568,7 +1610,7 @@ final class PlayerController: ObservableObject {
         sleepTask = Task { [weak self] in
             while !Task.isCancelled {
                 let remaining = end.timeIntervalSinceNow
-                if remaining <= 0 { self?.sleepMinutes = 0; self?.pause(); return }
+                if remaining <= 0 { self?.sleepMinutes = 0; self?.pause(reason: "sleepTimer"); return }
                 self?.sleepMinutes = Int(ceil(remaining / 60))
                 do { try await Task.sleep(nanoseconds: UInt64(min(60, remaining) * 1e9)) } catch { return }
             }
