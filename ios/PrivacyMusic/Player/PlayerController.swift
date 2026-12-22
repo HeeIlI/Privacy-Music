@@ -147,7 +147,9 @@ final class PlayerController: ObservableObject {
     /// How many times the safety net had to move on from a song that kept running past its end.
     private(set) var overruns = 0
     private var streaming = false
-    private var retried = false
+    private var recovery = StreamRecovery()
+    /// A quiet attempt is waiting for its moment or for the network (F36).
+    private var recoveryTask: Task<Void, Never>?
     private var seekToken = UUID()
     // One muted, paused buffer shared by the queue and the visible suggestion.
     private struct Standby {
@@ -357,9 +359,10 @@ final class PlayerController: ObservableObject {
                 guard !Task.isCancelled, let self, self.isPlaying, let track = self.current else { return }
                 let seconds = self.player.currentItem?.currentTime().seconds ?? self.position
                 let action = self.timing.check(now: ProcessInfo.processInfo.systemUptime, position: seconds,
-                                               resolving: self.resolving, retried: self.retried)
+                                               resolving: self.resolving, retried: self.recovery.exhausted)
                 switch action {
                 case .play:
+                    self.recovery.progressed(seconds)
                     self.refreshClock()
                 case .buffer:
                     if !self.isBuffering { self.isBuffering = true; self.publishState() }
@@ -372,12 +375,53 @@ final class PlayerController: ObservableObject {
     }
 
     private func streamFailure(_ track: Track, allowRetry: Bool = false) {
-        guard isPlaying, failure == nil else { return }
-        if streaming && !retried && allowRetry && !PhonePolicy.offline {
-            if integrated { PlaybackDiagnostics.shared.stallRetry() }
-            loadCurrent(autoplay: true, startAt: position, retry: true)
-        } else {
-            report(track, streaming ? T("Зв'язок із YouTube перервався.") : T("Файл пошкоджено або цей формат не підтримується."))
+        guard isPlaying, failure == nil, recoveryTask == nil else { return }
+        let status = player.currentItem?.errorLog()?.events.last?.errorStatusCode
+        if streaming && allowRetry && !PhonePolicy.offline,
+           let attempt = recovery.next(now: ProcessInfo.processInfo.systemUptime, position: position) {
+            recover(attempt, status: status)
+            return
+        }
+        guard streaming else {
+            report(track, T("Файл пошкоджено або цей формат не підтримується."))
+            return
+        }
+        let cause = StreamRecovery.cause(online: dependencies != nil || PhoneResources.shared.online, status: status)
+        switch cause {
+        case .offline: report(track, T("Немає інтернету."))
+        case .refused: report(track, T("YouTube не віддав цю пісню."))
+        case .other: report(track, T("Зв'язок із YouTube перервався."))
+        }
+        // The queue goes on by itself; without a network every next song would fail the same way.
+        guard cause != .offline, hasNext, let shown = failure?.id else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            guard let self, self.failure?.id == shown else { return }
+            self.skipFailed()
+        }
+    }
+
+    private func recover(_ attempt: Int, status: Int?) {
+        if integrated { PlaybackDiagnostics.shared.stallRetry() }
+        Diag.log("recover", ["attempt": "\(attempt)", "status": "\(status ?? 0)",
+                             "online": "\(PhoneResources.shared.online)"])
+        isBuffering = true
+        publishState()
+        let generation = loadGeneration
+        let test = dependencies != nil
+        recoveryTask = Task { [weak self] in
+            let delay = test ? 0 : StreamRecovery.delay(attempt)
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            // Waiting for the network is not an attempt.
+            var waited = 0.0
+            while !test, !PhoneResources.shared.online, waited < 10, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+                waited += 0.5
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.recoveryTask = nil
+            guard self.isPlaying, self.loadGeneration == generation else { return }
+            self.loadCurrent(autoplay: true, startAt: self.position, retry: true, fresh: StreamRecovery.fresh(attempt))
         }
     }
 
@@ -460,7 +504,7 @@ final class PlayerController: ObservableObject {
 
     // MARK: Loading items
 
-    private func loadCurrent(autoplay: Bool, startAt: Double = 0, retry: Bool = false) {
+    private func loadCurrent(autoplay: Bool, startAt: Double = 0, retry: Bool = false, fresh: Bool = true) {
         loadGeneration = UUID()
         started = false
         waitingForEQ = false
@@ -476,7 +520,9 @@ final class PlayerController: ObservableObject {
         stopFade()
         cancelTransition()
         tailTask?.cancel()
-        retried = retry
+        recoveryTask?.cancel()
+        recoveryTask = nil
+        if !retry { recovery = StreamRecovery() }
         streaming = false
         sourceDuration = nil
         containerDuration = nil
@@ -561,7 +607,7 @@ final class PlayerController: ObservableObject {
             loadTask = Task { [weak self, dependencies] in
                 do {
                     try Task.checkCancellation()
-                    if retry { await StreamResolver.shared.forget(videoId) }
+                    if retry && fresh { await StreamResolver.shared.forget(videoId) }
                     // An album row that is a music video plays the album's audio; the queue keeps its own id.
                     var playID = videoId
                     // While the pair is looked up, the clip's own address is fetched too: guests usually get no
@@ -615,6 +661,12 @@ final class PlayerController: ObservableObject {
                         return
                     }
                     let login = (error as? StreamResolver.Failure)?.needsLogin == true
+                    // A lookup that fails while recovering counts as one of the quiet attempts.
+                    if !login, self.recovery.attempts > 0, self.isPlaying {
+                        self.streaming = true
+                        self.streamFailure(track, allowRetry: true)
+                        return
+                    }
                     Diag.log("error", ["tag": Diag.tag(videoId), "kind": "\(StreamResolver.kind(of: error))", "retry": "\(retry)"])
                     // A song behind a sign-in is never an alert: another version of it plays, or it is skipped.
                     // A bot check is about the phone, not the song: it is shown once, without more requests.

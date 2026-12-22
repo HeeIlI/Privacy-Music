@@ -18,7 +18,7 @@ struct PlaybackIssueCard: View {
     var body: some View {
         VStack(spacing: PD.gap) {
             HStack(spacing: PD.gap) {
-                CoverView(track: track, size: PD.hit)
+                CoverView(track: track, size: PD.trackRow)
                 VStack(alignment: .leading, spacing: PD.tight / 4) {
                     Text(track.displayTitle).font(.subheadline.weight(.semibold)).lineLimit(1)
                     Text(verbatim: reason).font(.footnote).foregroundStyle(palette.secondaryText)
@@ -33,22 +33,11 @@ struct PlaybackIssueCard: View {
                 }
                 .accessibilityLabel(T("Закрити"))
             }
-            // One row when the names fit whole, otherwise one under the other: never "Try ag…".
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: PD.tight) {
-                    skipButton.fixedSize()
-                    if canRetry { retryButton.fixedSize() }
-                    Spacer(minLength: 0)
-                    moreMenu
-                }
-                VStack(alignment: .leading, spacing: PD.tight) {
-                    HStack(spacing: PD.tight) {
-                        skipButton
-                        Spacer(minLength: 0)
-                        moreMenu
-                    }
-                    if canRetry { retryButton }
-                }
+            // One row of equal halves with the menu on the same line (F36.4).
+            HStack(spacing: PD.tight) {
+                skipButton
+                if canRetry { retryButton }
+                moreMenu
             }
             .font(.subheadline.weight(.semibold))
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -63,16 +52,16 @@ struct PlaybackIssueCard: View {
 
     private var skipButton: some View {
         Button(action: skip) {
-            Text(T("Пропустити")).lineLimit(1).foregroundStyle(palette.onTint)
-                .padding(.horizontal, PD.gap).frame(minHeight: PD.chipHeight)
+            Text(T("Пропустити")).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(palette.onTint)
+                .padding(.horizontal, PD.tight).frame(maxWidth: .infinity, minHeight: PD.hit)
                 .background(palette.tint, in: Capsule())
         }
     }
 
     private var retryButton: some View {
         Button(action: retry) {
-            Text(T("Спробувати ще раз")).lineLimit(1)
-                .padding(.horizontal, PD.gap).frame(minHeight: PD.chipHeight)
+            Text(T("Ще раз")).lineLimit(1).minimumScaleFactor(0.8)
+                .padding(.horizontal, PD.tight).frame(maxWidth: .infinity, minHeight: PD.hit)
                 .phoneGlass(radius: PD.cardRadius, interactive: true)
         }
     }
@@ -84,7 +73,7 @@ struct PlaybackIssueCard: View {
                 Button(T("Інша версія"), action: alternative)
                 Button("YouTube") { openURL(youtube) }
             } label: {
-                Image(systemName: "ellipsis").frame(width: PD.chipHeight, height: PD.chipHeight)
+                Image(systemName: "ellipsis").frame(width: PD.hit, height: PD.hit)
                     .phoneGlass(radius: PD.cardRadius, interactive: true)
             }
             .accessibilityLabel(T("Більше"))

@@ -515,20 +515,21 @@ final class PlayerControllerTests: XCTestCase {
         player.pause()
     }
 
-    /// An address from another network fails once: exactly one fresh lookup follows, never a loop.
+    /// An address from another network fails once: a few fresh lookups follow, never a loop.
     func testFailedItemIsResolvedAgainOnce() async throws {
         let player = makePlayer()
         try FileManager.default.createDirectory(at: toneDirectory, withIntermediateDirectories: true)
         let broken = toneDirectory.appendingPathComponent("broken.m4a")
         try Data("not audio".utf8).write(to: broken)
         player.play([song("A")], startAt: 0)
-        try await resolver.waitForRequests("A")
-        await resolver.complete("A", with: .success(broken))
-        try await resolver.waitForRequests("A")
-        await resolver.complete("A", with: .success(broken))
+        // The first request and four quiet attempts (F36).
+        for _ in 0..<5 {
+            try await resolver.waitForRequests("A")
+            await resolver.complete("A", with: .success(broken))
+        }
         try await eventually("failure shown") { player.failure != nil }
         let calls = await resolver.calls
-        XCTAssertEqual(calls, ["A", "A"])
+        XCTAssertEqual(calls, Array(repeating: "A", count: 5))
     }
 }
 
