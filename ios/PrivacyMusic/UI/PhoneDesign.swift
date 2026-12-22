@@ -101,8 +101,15 @@ extension View {
 /// Measured widths of SF Symbols, so nothing is nudged by eye.
 enum PlayerGlyphs {
     static func width(_ symbol: String, style: UIFont.TextStyle) -> CGFloat {
-        let configuration = UIImage.SymbolConfiguration(textStyle: style)
-        return min(PD.hit, UIImage(systemName: symbol, withConfiguration: configuration)?.size.width ?? PD.hit)
+        measure(symbol, UIImage.SymbolConfiguration(textStyle: style))
+    }
+
+    static func width(_ symbol: String, size: CGFloat, weight: UIImage.SymbolWeight) -> CGFloat {
+        measure(symbol, UIImage.SymbolConfiguration(pointSize: size, weight: weight))
+    }
+
+    private static func measure(_ symbol: String, _ configuration: UIImage.SymbolConfiguration) -> CGFloat {
+        min(PD.hit, UIImage(systemName: symbol, withConfiguration: configuration)?.size.width ?? PD.hit)
     }
 }
 

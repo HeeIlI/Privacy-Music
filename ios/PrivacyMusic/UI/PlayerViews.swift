@@ -1,5 +1,4 @@
 import AVKit
-import MediaPlayer
 import SwiftUI
 
 @available(iOS 26.0, *)
@@ -94,55 +93,29 @@ struct MiniPlayer: View {
             }
             PlayPauseButton(size: 20)
             Button { player.next() } label: { Image(systemName: phone && palette.dense ? "forward.end.fill" : "forward.fill").font(.system(size: 18)).frame(width: 40, height: 40) }
-                .disabled(!player.hasNext)
+                .disabled(!player.canAdvance)
                 .accessibilityLabel(T("Наступна"))
         }
     }
 }
 
-/// Centered, so the transport row stays symmetric while waiting for data.
-struct BufferingRing: View {
-    var lineWidth: CGFloat = 2.5
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var spin = false
-    var body: some View {
-        if reduceMotion {
-            ProgressView()
-        } else {
-            Circle().trim(from: 0, to: 0.28)
-                .stroke(style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                .rotationEffect(.degrees(spin ? 360 : 0))
-                .animation(.linear(duration: 0.9).repeatForever(autoreverses: false), value: spin)
-                .onAppear { spin = true }
-        }
-    }
-}
-
-/// Play/pause with a ring while the player waits for data.
+/// Play/pause. It shows the person's intent at once; waiting for data is told quietly by the timeline (BR).
 struct PlayPauseButton: View {
     @EnvironmentObject private var player: PlayerController
     let size: CGFloat
-    var ring = true
 
     var body: some View {
         Button { player.togglePlayPause() } label: {
-            ZStack {
-                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: size))
-                    .contentTransition(.symbolEffect(.replace))
-                    .animation(PM.quick, value: player.isPlaying)
-                    .opacity(player.isBuffering && ring ? 0.4 : 1)
-                if player.isBuffering && ring {
-                    BufferingRing(lineWidth: max(2, size / 11))
-                        .frame(width: size * 1.75, height: size * 1.75)
-                        .accessibilityHidden(true)
-                }
-            }
-            .frame(width: size * 2, height: size * 2)
-            .contentShape(Rectangle())
+            Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                .font(.system(size: size))
+                .contentTransition(.symbolEffect(.replace))
+                .animation(PM.quick, value: player.isPlaying)
+                .frame(width: size * 2, height: size * 2)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(player.isPlaying ? T("Пауза") : T("Відтворити"))
+        .accessibilityValue(player.isBuffering ? T("Буферизація…") : "")
     }
 }
 
@@ -213,7 +186,7 @@ struct NowPlayingView: View {
                     .accessibilityLabel(T("Попередня"))
                 PlayPauseButton(size: 40)
                 Button { player.next() } label: { Image(systemName: "forward.fill").font(.system(size: 30)) }
-                    .disabled(!player.hasNext)
+                    .disabled(!player.canAdvance)
                     .accessibilityLabel(T("Наступна"))
             }
             HStack(spacing: 40) {
@@ -354,38 +327,5 @@ private struct MiniClock: View {
             Capsule().fill(.primary)
                 .frame(width: proxy.size.width * CGFloat(min(1, max(0, clock.position / max(1, duration)))))
         }.frame(height: 2).accessibilityHidden(true)
-    }
-}
-
-/// The system volume, as in Apple Music. MPVolumeView keeps the slider and the hardware buttons in step.
-struct PhoneVolumeSlider: UIViewRepresentable {
-    func makeUIView(context: Context) -> MPVolumeView {
-        let view = MPVolumeView(frame: .zero)
-        view.showsRouteButton = false // AirPlay lives in the devices sheet; deprecated but still hides the button
-        view.setVolumeThumbImage(Self.thumb, for: .normal)
-        for case let slider as UISlider in view.subviews {
-            slider.minimumTrackTintColor = .label
-            slider.maximumTrackTintColor = UIColor.label.withAlphaComponent(0.22)
-        }
-        return view
-    }
-
-    func updateUIView(_ uiView: MPVolumeView, context: Context) {}
-
-    private static let thumb: UIImage = UIGraphicsImageRenderer(size: CGSize(width: 14, height: 14)).image { _ in
-        UIColor.white.setFill()
-        UIBezierPath(ovalIn: CGRect(x: 0, y: 0, width: 14, height: 14)).fill()
-    }
-}
-
-struct PhoneVolumeRow: View {
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "speaker.fill").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
-            PhoneVolumeSlider().frame(height: 34)
-            Image(systemName: "speaker.wave.3.fill").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(T("Гучність"))
     }
 }

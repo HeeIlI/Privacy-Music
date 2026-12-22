@@ -84,6 +84,12 @@ final class PlayerController: ObservableObject {
 
     var current: Track? { queue.indices.contains(index) ? queue[index] : nil }
     var hasNext: Bool { index + 1 < queue.count || (wraps && !queue.isEmpty) }
+    /// Autoplay will bring more songs after the last one, so "next" stays active (BR3).
+    var autoplayEligible: Bool {
+        dependencies == nil && autoplayOn && repeatMode == .off && !PhonePolicy.offline && current?.videoId != nil
+    }
+    var canAdvance: Bool { hasNext || autoplayEligible }
+    private var waitingForMore = false
 
     /// What happens after the last song of the queue (Settings → Sound and transitions). The repeat button wins.
     enum QueueEnd: String { case similar, restart, stop }
@@ -1386,11 +1392,44 @@ final class PlayerController: ObservableObject {
     }
 
     func next() {
-        guard hasNext else { return }
+        guard hasNext else { advanceAfterAutoplay(); return }
         Diag.log("skip", ["by": "user", "tag": Diag.tag(current?.videoId)])
         let wasPlaying = isPlaying
         index = index + 1 < queue.count ? index + 1 : 0
         loadCurrent(autoplay: wasPlaying)
+    }
+
+    /// "Next" on the last song while the similar ones are still loading: waits for them (at most 6 s).
+    private func advanceAfterAutoplay() {
+        guard autoplayEligible, !waitingForMore else { return }
+        extendIfNeeded()
+        let generation = loadGeneration
+        waitingForMore = true
+        Task { [weak self] in
+            for _ in 0..<60 {
+                guard let self, self.autoplayTask != nil || self.radioPending != nil else { break }
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+            guard let self else { return }
+            self.waitingForMore = false
+            guard self.loadGeneration == generation else { return }
+            if self.hasNext { self.next() } else { self.showNotice(T("Схожих пісень не знайдено.")) }
+        }
+    }
+
+    /// The previous song itself, without the "more than 3 s in: start over" rule of the button (cover swipe).
+    func previousTrack() {
+        if index > 0 { show(index - 1) }
+        else if repeatMode == .all, queue.count > 1 { show(queue.count - 1) }
+    }
+
+    /// Moves to another song of the queue and keeps playing or staying paused.
+    func show(_ i: Int) {
+        guard queue.indices.contains(i), i != index else { return }
+        let wasPlaying = isPlaying
+        index = i
+        loadCurrent(autoplay: wasPlaying)
+        if isPlaying { resolveAhead() }
     }
 
     func cycleRepeat() {
@@ -1698,9 +1737,9 @@ final class PlayerController: ObservableObject {
         guard integrated else { return }
         let advancing = isPlaying && !isBuffering && pendingSeek == nil && player.timeControlStatus == .playing
         nowPlaying.update(track: current, isPlaying: advancing, position: position, duration: duration,
-                          index: index, count: queue.count, hasNext: hasNext)
+                          index: index, count: queue.count, hasNext: canAdvance)
         if UIDevice.current.userInterfaceIdiom != .phone {
-            liveActivity.update(track: current, isPlaying: advancing, position: position, duration: duration, hasNext: hasNext)
+            liveActivity.update(track: current, isPlaying: advancing, position: position, duration: duration, hasNext: canAdvance)
         }
     }
 

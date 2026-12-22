@@ -83,10 +83,9 @@ struct CollectionHeader<Cover: View>: View {
 
     private func label(_ title: String, _ symbol: String, busy: Bool = false) -> some View {
         HStack(spacing: PD.tight) {
-            ZStack {
-                Image(systemName: symbol).font(.footnote.bold()).opacity(busy ? 0 : 1)
-                if busy { ProgressView().controlSize(.small).transition(.phoneFade) }
-            }
+            // No spinner: the button shows "pause" at once, as the player does (BR1).
+            Image(systemName: busy ? "pause.fill" : symbol).font(.footnote.bold())
+                .contentTransition(.symbolEffect(.replace))
             Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
         }
         .animation(PM.quick, value: busy)
