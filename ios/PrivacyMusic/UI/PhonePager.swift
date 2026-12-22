@@ -90,6 +90,8 @@ struct PhonePager<Page: View, Accessory: View>: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(items[index].title)
+                // XCUITest does not report this bar as a TabBar element, so the UI tests find the tabs by this.
+                .accessibilityIdentifier("tab.\(index)")
                 .accessibilityAddTraits(page == index ? .isSelected : [])
             }
         }

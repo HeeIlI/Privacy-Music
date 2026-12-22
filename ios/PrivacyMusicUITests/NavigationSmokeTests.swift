@@ -16,6 +16,16 @@ final class NavigationSmokeTests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
     }
 
+    /// A tab of the app's own bar, or of the system one (classic navigation, iOS 17).
+    private func tabButton(_ label: String) -> XCUIElement {
+        let index = ["Головна", "Медіатека", "Пошук"].firstIndex(of: label) ?? 0
+        let own = app.buttons["tab.\(index)"].firstMatch
+        if own.waitForExistence(timeout: 10) { return own }
+        let system = app.tabBars.buttons[label]
+        if !system.exists { print(app.debugDescription) }
+        return system
+    }
+
     private func shows(_ title: String) -> Bool {
         app.navigationBars[title].waitForExistence(timeout: 6) || app.navigationBars.staticTexts[title].exists
     }
@@ -50,7 +60,7 @@ final class NavigationSmokeTests: XCTestCase {
     }
 
     private func openSettings() {
-        app.tabBars.buttons["Головна"].tap()
+        tabButton("Головна").tap()
         let gear = app.navigationBars.buttons["Налаштування"].firstMatch
         XCTAssertTrue(gear.waitForExistence(timeout: 10), "Немає кнопки налаштувань на Головній")
         gear.tap()
@@ -59,7 +69,7 @@ final class NavigationSmokeTests: XCTestCase {
 
     func testTabsOpen() {
         for tab in ["Головна", "Медіатека", "Пошук"] {
-            let item = app.tabBars.buttons[tab]
+            let item = tabButton(tab)
             XCTAssertTrue(item.waitForExistence(timeout: 10), "Немає вкладки «\(tab)»")
             item.tap()
             snapshot("Tab-" + tab)
@@ -68,7 +78,7 @@ final class NavigationSmokeTests: XCTestCase {
     }
 
     func testLibraryCategoriesOpen() {
-        app.tabBars.buttons["Медіатека"].tap()
+        tabButton("Медіатека").tap()
         for row in ["Плейлисти", "Вподобані", "Альбоми", "Виконавці", "Завантажено", "Історія", "На цьому пристрої"] {
             visit(row, title: row)
         }
@@ -92,7 +102,7 @@ final class NavigationSmokeTests: XCTestCase {
     }
 
     func testStatisticsIsReachableFromAccount() {
-        app.tabBars.buttons["Головна"].tap()
+        tabButton("Головна").tap()
         // The toolbar gives the label to the avatar inside the bar button, not to the button itself.
         let account = app.navigationBars.descendants(matching: .any)["Акаунт"].firstMatch
         XCTAssertTrue(account.waitForExistence(timeout: 10), "Немає аватара на Головній")
