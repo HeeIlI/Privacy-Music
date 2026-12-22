@@ -13,9 +13,16 @@ struct DiagSections: View {
         Section {
             Toggle(isOn: $collect) { Text(verbatim: "Збирати діагностику") }
             Toggle(isOn: $titles) { Text(verbatim: "Додавати назви пісень у звіт") }
+                .onChange(of: titles) { _, on in
+                    if on { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: DiagLog.titlesSinceKey) }
+                    report = nil
+                }
             Button { prepare() } label: { Text(verbatim: "Підготувати звіт") }
             if let report {
+                if titles { Text(verbatim: "Звіт містить назви пісень").font(.footnote).foregroundStyle(.red) }
+                // The switch goes off after the first share; the prepared file keeps what it was made with.
                 ShareLink(item: report) { Text(verbatim: "Поділитися звітом") }
+                    .simultaneousGesture(TapGesture().onEnded { UserDefaults.standard.set(0, forKey: DiagLog.titlesSinceKey) })
             }
             Button(role: .destructive) {
                 DiagLog.shared.clear()
@@ -36,7 +43,10 @@ struct DiagSections: View {
                 Text(verbatim: line).font(.caption.monospaced())
             }
         }.phoneRows()
-        .onAppear { reload() }
+        .onAppear {
+            if titles && !DiagLog.titlesOn() { titles = false }
+            reload()
+        }
         .onChange(of: filter) { _, _ in reload() }
     }
 

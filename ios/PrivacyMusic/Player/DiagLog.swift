@@ -27,7 +27,7 @@ enum Diag {
     /// The song's title, only when the person has switched that on for a report.
     static func title(_ title: String) -> [String: String] {
         #if PM_DIAGNOSTICS
-        return UserDefaults.standard.bool(forKey: DiagLog.titlesKey) ? ["title": title] : [:]
+        return DiagLog.titlesOn() ? ["title": title] : [:]
         #else
         return [:]
         #endif
@@ -48,6 +48,12 @@ final class DiagLog: @unchecked Sendable {
     static let capacity = 2000
     static let titlesKey = "phone.diagTitles"
     static let collectKey = "phone.diagCollect"
+    static let titlesSinceKey = "phone.diagTitlesSince"
+
+    /// Song names go into a report only for a day after the switch (F11): a forgotten switch must not leak them.
+    static func titlesOn(_ defaults: UserDefaults = .standard, now: Date = Date()) -> Bool {
+        defaults.bool(forKey: titlesKey) && now.timeIntervalSince1970 - defaults.double(forKey: titlesSinceKey) < 86_400
+    }
 
     private let lock = NSLock()
     private let salt: String
@@ -114,9 +120,14 @@ final class DiagLog: @unchecked Sendable {
         return (["+\(Int((event.time - started) * 1000))ms", event.kind] + fields).joined(separator: " ")
     }
 
-    func report(header: [String]) -> String {
+    /// Without the switch, names logged while it was on are left out too; with it, the header says so.
+    func report(header: [String], titles: Bool = DiagLog.titlesOn()) -> String {
         let counts = totals.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
-        return (header + ["", "[counters]"] + counts + ["", "[events]"] + events.map(line)).joined(separator: "\n")
+        let listed = events.map { event -> Event in
+            titles ? event : Event(time: event.time, kind: event.kind, fields: event.fields.filter { $0.key != "title" })
+        }
+        return (header + (titles ? ["titles=on"] : []) + ["", "[counters]"] + counts + ["", "[events]"] + listed.map(line))
+            .joined(separator: "\n")
     }
 }
 #endif

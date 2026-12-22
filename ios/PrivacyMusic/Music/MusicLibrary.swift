@@ -106,11 +106,24 @@ final class MusicLibrary: ObservableObject {
             statsFailure = "\(privateStep) · Keychain \(StatsVault.lastKeyStatus)"
         }
         likedIDs = Set(liked.map(\.id))
+        if !statsUnavailable { repairLengths() }
         initialized = true
         NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification,
                                                object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.retryStats() }
         }
+    }
+
+    /// Once (0.7.2): statistics kept the doubled container length of songs heard before the true length was
+    /// measured. Written out with the next save.
+    private func repairLengths(_ defaults: UserDefaults = .standard) {
+        guard !defaults.bool(forKey: StatsMigration.flag) else { return }
+        var catalogue: [String: Double] = [:]
+        for song in liked + playlists.flatMap(\.songs) {
+            if let seconds = song.duration { catalogue[song.id] = Double(seconds) }
+        }
+        songs = StatsMigration.fixed(songs) { SavedLengths.get($0) ?? catalogue[$0] }
+        defaults.set(true, forKey: StatsMigration.flag)
     }
 
     private func loadPrivateData(in directory: URL, legacy: Stored?) throws {
