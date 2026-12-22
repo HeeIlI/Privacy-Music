@@ -42,7 +42,7 @@ struct Song: Codable, Hashable, Identifiable {
     }
 }
 
-struct AlbumItem: Hashable {
+struct AlbumItem: Codable, Hashable {
     var browseId: String
     var playlistId: String?
     var title: String
@@ -50,7 +50,7 @@ struct AlbumItem: Hashable {
     var thumbnail: String?
 }
 
-struct PlaylistItem: Hashable {
+struct PlaylistItem: Codable, Hashable {
     var browseId: String
     var title: String
     var subtitle: String
@@ -58,14 +58,14 @@ struct PlaylistItem: Hashable {
     var playlistId: String?
 }
 
-struct ArtistItem: Hashable {
+struct ArtistItem: Codable, Hashable {
     var browseId: String
     var name: String
     var subtitle: String
     var thumbnail: String?
 }
 
-enum Item: Hashable, Identifiable {
+enum Item: Codable, Hashable, Identifiable {
     case song(Song)
     case album(AlbumItem)
     case playlist(PlaylistItem)
@@ -107,14 +107,17 @@ enum Item: Hashable, Identifiable {
     var isArtist: Bool { if case .artist = self { return true }; return false }
 }
 
-enum ShelfStyle { case list, carousel }
+enum ShelfStyle: String, Codable { case list, carousel }
 
-struct Shelf: Identifiable {
+struct Shelf: Codable, Identifiable {
     let id = UUID()
     var title: String?
     var items: [Item]
     var style: ShelfStyle
     var isTopResult = false
+
+    /// The identity is for the screen only and is new in every launch.
+    private enum CodingKeys: String, CodingKey { case title, items, style, isTopResult }
 }
 
 enum PageKind { case album, playlist, artist, other }

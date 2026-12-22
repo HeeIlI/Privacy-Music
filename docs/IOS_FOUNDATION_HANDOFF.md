@@ -104,3 +104,8 @@
 | Профіль, холодний старт, енергія | `UI/ProfilesView.swift`, `UI/PhoneTasteHome.swift`, `Music/HomeSnapshot.swift`, `UI/RootView.swift` | знімки | очікує CI |
 
 Причина F2 (статистика «0» після оновлення): ключ у Keychain прив'язаний до Team ID. Перепідписувати IPA тим самим Apple ID, що й попередню збірку, щоб повернути статистику.
+
+## Claude · цикл 5 (гілка `claude/ios-071`, draft PR 5 у форку в `claude/ios-latency`)
+
+Правило версій: кожен IPA, що йде власниці, отримує новий patch (`MARKETING_VERSION` у `ios/project.yml`);
+після прийняття координатор ставить тег `ios-v0.7.x` у форку. Номер збірки власниця не бачить (лише в Діагностиці).

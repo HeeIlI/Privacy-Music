@@ -9,6 +9,7 @@ actor LRCLib {
     private struct Hit: Decodable {
         let duration: Double?
         let syncedLyrics: String?
+        let plainLyrics: String?
     }
     private var cache: [String: PhoneLyrics] = [:]
     private var misses = Set<String>()
@@ -21,18 +22,21 @@ actor LRCLib {
         get.queryItems = [URLQueryItem(name: "track_name", value: name), URLQueryItem(name: "artist_name", value: artist)]
         if let duration, duration > 0 { get.queryItems?.append(URLQueryItem(name: "duration", value: String(Int(duration.rounded())))) }
         var found: PhoneLyrics?
-        if let url = get.url, let hit: Hit = await fetch(url) { found = Self.synced(hit) }
+        var plain: PhoneLyrics?
+        if let url = get.url, let hit: Hit = await fetch(url) { found = Self.synced(hit); plain = Self.plain(hit) }
         if found == nil {
             var search = URLComponents(string: "https://lrclib.net/api/search")!
             search.queryItems = [URLQueryItem(name: "q", value: artist + " " + name)]
             if let url = search.url, let hits: [Hit] = await fetch(url) {
                 let length = duration ?? 0
-                let near = hits.filter { $0.syncedLyrics?.isEmpty == false && (length <= 0 || abs(($0.duration ?? 0) - length) <= 6) }
-                    .min { abs(($0.duration ?? 0) - length) < abs(($1.duration ?? 0) - length) }
-                found = near.flatMap(Self.synced)
+                let near = hits.filter { length <= 0 || abs(($0.duration ?? 0) - length) <= Self.tolerance }
+                    .sorted { abs(($0.duration ?? 0) - length) < abs(($1.duration ?? 0) - length) }
+                found = near.lazy.compactMap(Self.synced).first
+                if plain == nil { plain = near.lazy.compactMap(Self.plain).first }
             }
         }
-        if let found {
+        // Plain text is a fallback: it is returned only when there is nothing synced.
+        if let found = found ?? plain {
             if cache.count >= 60 { cache.removeAll() }
             cache[id] = found
         } else { misses.insert(id) }
@@ -55,6 +59,16 @@ actor LRCLib {
         guard let lines = PhoneLyrics.stamped(rows), lines.count >= 2 else { return nil }
         return PhoneLyrics(lines: lines, source: "LRCLIB")
     }
+
+    private static func plain(_ hit: Hit) -> PhoneLyrics? {
+        let rows = (hit.plainLyrics ?? "").components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard rows.count >= 2 else { return nil }
+        return PhoneLyrics(lines: rows.map { PhoneLyrics.Line(text: $0, start: nil) }, source: "LRCLIB")
+    }
+
+    /// Another recording of the song is usually timed differently.
+    private static let tolerance = 2.0
 
     /// Same cleanup as Android: drop (feat. …), [Remastered], " - Live" etc.
     static func clean(_ title: String) -> String {

@@ -14,11 +14,11 @@ struct EqualizerSheet: View {
     private var hasOverride: Bool { songID.flatMap { eq.state.songs[$0] } != nil }
     private var songMode: Bool { perSong && songID != nil }
     private var gains: [Float] {
-        let selected = songMode ? (songID.flatMap { eq.state.songs[$0] } ?? eq.state.gains) : eq.state.gains
+        let selected = songMode ? (songID.flatMap { eq.state.songs[$0] } ?? eq.generalGains) : eq.generalGains
         guard selected.count == Equalizer.freqs.count, selected.allSatisfy(\.isFinite) else { return Equalizer.flat }
         return selected.map { min(12, max(-12, $0)) }
     }
-    private var on: Bool { songMode ? hasOverride : eq.state.on }
+    private var on: Bool { songMode ? hasOverride : eq.generalOn }
 
     private func store(_ gains: [Float]) {
         if songMode, let id = songID {
@@ -60,6 +60,8 @@ struct EqualizerSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 VStack(alignment: .leading, spacing: 12) {
+                    outputControls
+                    Divider()
                     if textSize.isAccessibilitySize {
                         scopePicker.pickerStyle(.menu)
                     } else {
@@ -122,6 +124,7 @@ struct EqualizerSheet: View {
     private var tabletControls: some View {
         Form {
             Section {
+                outputControls
                 scopePicker.pickerStyle(.segmented)
                 if songMode {
                     Text(on ? T("Ця пісня звучить зі своїм налаштуванням.") : T("Змініть будь-яку смугу — і ця пісня завжди звучатиме саме так."))
@@ -148,6 +151,21 @@ struct EqualizerSheet: View {
         }
     }
 
+    @ViewBuilder private var outputControls: some View {
+        Label(T("Вихід: {0}", eq.route.name), systemImage: outputIcon)
+            .font(.subheadline)
+        Toggle(T("Окремо для кожного виходу"), isOn: Binding(get: { eq.perRoute }, set: { eq.setPerRoute($0) }))
+    }
+
+    private var outputIcon: String {
+        switch eq.route.key {
+        case "speaker": return "speaker.wave.2"
+        case "airplay": return "airplayaudio"
+        case "car": return "car"
+        default: return "headphones"
+        }
+    }
+
     private var scopePicker: some View {
         Picker(T("Еквалайзер"), selection: $perSong) {
             Text(T("Для всіх пісень")).tag(false)
@@ -158,7 +176,7 @@ struct EqualizerSheet: View {
     }
 
     private var globalToggle: some View {
-        Toggle(T("Еквалайзер"), isOn: Binding(get: { eq.state.on }, set: { eq.setOn($0) }))
+        Toggle(T("Еквалайзер"), isOn: Binding(get: { eq.generalOn }, set: { eq.setOn($0) }))
     }
 
     @ViewBuilder private var actions: some View {

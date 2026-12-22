@@ -12,8 +12,9 @@ struct PlaybackDiagnosticsView: View {
         Form {
             Section {
                 Toggle("Вимірювати час запуску", isOn: $metrics.enabled).disabled(offline)
+                LabeledContent(T("Збірка"), value: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?")
                 if MusicLibrary.shared.statsUnavailable {
-                    LabeledContent(T("Статистика"), value: "Keychain \(StatsVault.lastKeyStatus)")
+                    LabeledContent(T("Статистика"), value: MusicLibrary.shared.statsFailure ?? "Keychain \(StatsVault.lastKeyStatus)")
                 }
             } footer: {
                 Text("Увімкніть і запустіть кілька пісень. Останні 64 успішні старти зберігаються лише в пам’яті, без назв і посилань. Вимкнення стирає виміри.")
@@ -25,6 +26,8 @@ struct PlaybackDiagnosticsView: View {
                         LabeledContent("Запит до каталогу", value: milliseconds(stages.catalog))
                         LabeledContent("Обробка адреси", value: milliseconds(stages.processing))
                         LabeledContent("Очікування доступу", value: milliseconds(stages.wait))
+                        LabeledContent(T("Клієнт YouTube"), value: stages.client)
+                        LabeledContent(T("Вікно реклами"), value: milliseconds(stages.window))
                     }
                     LabeledContent("Підготовка AVPlayer", value: milliseconds(sample.ready - sample.attach))
                 }.phoneRows()

@@ -9,6 +9,8 @@ final class TripCache: ObservableObject {
     nonisolated static let limit = 400_000_000
     @Published private(set) var busy = false
     @Published private(set) var message = ""
+    /// The last preparation stopped by an error: the button offers a retry.
+    @Published private(set) var failed = false
     private var job: Task<Void, Never>?
 
     nonisolated static func file(_ id: String) -> URL? {
@@ -28,8 +30,9 @@ final class TripCache: ObservableObject {
         var seen = Set<String>()
         let ids = tracks.compactMap(\.videoId).filter { PlaylistShare.isID($0) && seen.insert($0).inserted }
             .prefix(min(Self.maxSongs, max(0, count)))
-        guard !ids.isEmpty else { message = "Додайте пісні в чергу"; return }
+        guard !ids.isEmpty else { message = T("Додайте пісні в чергу"); return }
         busy = true
+        failed = false
         job = Task {
             defer { busy = false }
             do {
@@ -38,16 +41,21 @@ final class TripCache: ObservableObject {
                 for id in ids {
                     try Task.checkCancellation()
                     guard !PhonePolicy.offline else { throw CancellationError() }
-                    message = "Готово \(ready) з \(ids.count)"
+                    message = T("Готово {0} з {1}", ready, ids.count)
                     if Downloads.localFile(id) == nil, Self.local(id) == nil, let file = Self.file(id) {
                         let url = try await StreamResolver.shared.url(for: id)
                         try await Self.fetch(url, to: file, cap: Self.limit)
                     }
                     ready += 1
                 }
-                message = "Готово до прослуховування · \(ready)"
-            } catch is CancellationError { message = "Зупинено" }
-            catch { message = error.localizedDescription }
+                message = T("Готово до прослуховування · {0}", ready)
+            } catch is CancellationError { message = T("Зупинено") }
+            catch {
+                if Task.isCancelled { message = T("Зупинено"); return }
+                failed = true
+                message = (error as? URLError)?.code == .cancelled
+                    ? T("Завантаження перервано. Спробуйте ще раз.") : error.userMessage
+            }
         }
     }
 
@@ -70,6 +78,7 @@ final class TripCache: ObservableObject {
             try Task.checkCancellation()
             guard !PhonePolicy.offline else { throw CancellationError() }
             var request = URLRequest(url: url)
+            for (k, v) in StreamResolver.mediaHeaders(for: url) { request.setValue(v, forHTTPHeaderField: k) }
             request.setValue("bytes=\(offset)-\(offset + 999999)", forHTTPHeaderField: "Range")
             let (data, http) = try await Net.response(request, for: .media)
             guard http.statusCode == 206, data.count <= 1_000_000,

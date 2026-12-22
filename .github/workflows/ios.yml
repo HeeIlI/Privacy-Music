@@ -36,7 +36,8 @@ jobs:
     # Forks use the Intel image (same macOS 26 and Xcode 26.6): Apple silicon runners there were not assigned for
     # lack of capacity ("The job was not acquired by Runner of type hosted").
     runs-on: ${{ github.repository_owner == 'CEOofFameIndustry' && 'macos-26' || 'macos-26-intel' }}
-    timeout-minutes: 45
+    # The Intel runner needs about 36 minutes without the live checks; with them 45 was always cut off.
+    timeout-minutes: ${{ inputs.live && 75 || 45 }}
     defaults:
       run:
         working-directory: ios
@@ -150,7 +151,9 @@ jobs:
           APP=build/DerivedData/Build/Products/Release-iphoneos/PrivacyMusic.app
           PLIST="$APP/Info.plist"
           VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$PLIST")
-          [ "$VERSION" = "0.7.0" ] || { echo "Unexpected release version"; exit 1; }
+          EXPECTED=$(grep -m1 'MARKETING_VERSION:' project.yml | sed -E 's/.*"([^"]+)".*/\1/')
+          [ "$VERSION" = "$EXPECTED" ] || { echo "::error::version $VERSION != project.yml $EXPECTED"; exit 1; }
+          echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
           plutil -p "$PLIST" | tee build/logs/Info.plist.txt
           [ "$(/usr/libexec/PlistBuddy -c "Print MinimumOSVersion" "$PLIST")" = 17.0 ]
           if /usr/libexec/PlistBuddy -c 'Print UIDesignRequiresCompatibility' "$PLIST" 2>/dev/null | grep -qx true; then
@@ -177,7 +180,7 @@ jobs:
           done
           mkdir -p build/ipa/Payload
           cp -R "$APP" build/ipa/Payload/
-          NAME="PrivacyMusic-$VERSION-$BUILD_NUMBER-unsigned.ipa"
+          NAME="PrivacyMusic-$VERSION.ipa"
           (cd build/ipa && zip -qry "$NAME" Payload && shasum -a 256 "$NAME" > "$NAME.sha256")
           # Written to a file first: `tee | grep -q` fails under pipefail when grep stops early (SIGPIPE).
           unzip -l "build/ipa/$NAME" > build/logs/ipa-contents.txt
@@ -193,13 +196,13 @@ jobs:
             echo "sdk=$(xcrun --sdk iphoneos --show-sdk-version)"
             echo "sha256=$(cut -d' ' -f1 "build/ipa/$NAME.sha256")"
           } | tee build/ipa/build-info.txt
-          echo "### Privacy Music iOS $VERSION ($BUILD_NUMBER)" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Privacy Music iOS $VERSION" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"; cat build/ipa/build-info.txt >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: PrivacyMusic-ios-${{ github.run_number }}
+          name: PrivacyMusic-iOS-${{ env.APP_VERSION }}
           path: |
             ios/build/ipa/*.ipa
             ios/build/ipa/*.sha256

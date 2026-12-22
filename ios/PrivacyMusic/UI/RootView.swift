@@ -30,7 +30,7 @@ struct RootView: View {
         .fullScreenCover(isPresented: Binding(get: { phone && !complete }, set: { _ in })) {
             PhoneTastePicker().modifier(PhonePower()).environment(\.dynamicTypeSize, type).interactiveDismissDisabled()
         }
-        .sheet(isPresented: $showNowPlaying) {
+        .fullScreenCover(isPresented: $showNowPlaying) {
             NowPlayingView().environment(\.dynamicTypeSize, type).tint(phone ? palette.tint : nil).modifier(PhonePower())
                 .modifier(ZoomDestination(id: "player", namespace: playerZoom))
                 .modifier(PlaybackFailureAlert(enabled: true))
@@ -106,29 +106,11 @@ struct RootView: View {
     }
 }
 
-/// Both gestures commit a single dismissal, independent of the speed of the finger.
+/// The system back button (with its edge swipe that follows the finger), shown as a chevron only.
 private struct PhoneBack: ViewModifier {
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    @Environment(\.layoutDirection) private var direction
-    private func back() { dismiss() }
-
     func body(content: Content) -> some View {
         if UIDevice.current.userInterfaceIdiom == .phone {
-            content.navigationBarBackButtonHidden(true)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button(action: back) { Image(systemName: "chevron.backward").font(.headline) }
-                            .accessibilityLabel(T("Назад"))
-                    }
-                }
-                .overlay(alignment: .leading) {
-                    Color.clear.frame(width: 18).contentShape(Rectangle()).accessibilityHidden(true)
-                        .gesture(DragGesture(minimumDistance: 16).onEnded { event in
-                            let x = event.translation.width * (direction == .rightToLeft ? -1 : 1)
-                            if x > 44 && x > abs(event.translation.height) { back() }
-                        })
-                }
+            content.toolbarRole(.editor)
         } else { content }
     }
 }
@@ -163,10 +145,26 @@ private struct PlaybackFailureAlert: ViewModifier {
             YouTubePlayback(track: track)
         }
         .sheet(item: $alternative) { track in AlternativeView(track: track) }
+        .overlay(alignment: .bottom) {
+            if enabled, let failure = player.failure, failure.needsLogin {
+                LoginFailureBanner(track: failure.track, id: failure.id,
+                                   watch: { embedded = failure.track },
+                                   skip: { if player.loadGeneration == failure.id { player.skipFailed() } })
+                    .padding(.horizontal, 16).padding(.bottom, 84)
+            }
+            if enabled, let note = player.notice {
+                Text(note)
+                    .font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .phoneGlass(radius: 18)
+                    .padding(.bottom, 84)
+            }
+        }
     }
 
     private var failureShown: Binding<Bool> {
-        Binding(get: { enabled && player.failure != nil }, set: { shown in if enabled && !shown { player.failure = nil } })
+        Binding(get: { enabled && player.failure != nil && player.failure?.needsLogin != true },
+                set: { shown in if enabled && !shown { player.failure = nil } })
     }
 }
 
@@ -203,6 +201,38 @@ private struct AlternativeView: View {
                     player.preheat(songs)
                 } catch { self.error = error.userMessage }
             }
+        }
+    }
+}
+
+/// Shown instead of an alert when YouTube asks for a sign-in. Moves on by itself after 4 s if the queue has a next song.
+private struct LoginFailureBanner: View {
+    @EnvironmentObject private var player: PlayerController
+    let track: Track
+    let id: UUID
+    let watch: () -> Void
+    let skip: () -> Void
+    @State private var held = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            // Two lines: a long title must not cut off "unavailable" at the end.
+            Text(T("{0} недоступна", track.displayTitle))
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            if !PhonePolicy.offline, track.videoId != nil {
+                Button(T("Плеєр YouTube")) { held = true; watch() }
+            }
+            Button(T("Пропустити")) { held = true; skip() }
+        }
+        .padding(12)
+        .phoneGlass(radius: 16)
+        .task(id: id) {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard !Task.isCancelled, !held, player.hasNext, player.loadGeneration == id else { return }
+            skip()
         }
     }
 }

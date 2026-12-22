@@ -37,8 +37,8 @@ final class AheadCache {
         let ids = ids.filter { PlaylistShare.isID($0) && OfflineAudio.file($0) == nil }
         guard ids != wanted else { return }
         job?.cancel()
+        guard Self.allowed, !ids.isEmpty else { job = nil; wanted = []; return }
         wanted = ids
-        guard Self.allowed, !ids.isEmpty else { job = nil; return }
         job = Task(priority: .utility) {
             for id in ids {
                 guard !Task.isCancelled, Self.allowed else { return }

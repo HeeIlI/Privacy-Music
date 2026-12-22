@@ -47,12 +47,12 @@ struct SettingsView: View {
                 NavigationLink { PlaybackOptions().phoneBack() } label: {
                     SettingsLabel("Звук і переходи", "waveform", .pink)
                 }
-                NavigationLink { CacheOptions().phoneBack() } label: {
-                    SettingsLabel("У дорогу й кеш", "suitcase.fill", .indigo)
+                NavigationLink { OfflineMusicView().phoneBack() } label: {
+                    SettingsLabel(T("Офлайн-музика"), "arrow.down.circle.fill", .green)
                 }
-                NavigationLink { DevicesView().phoneSurface().phoneBack() } label: {
-                    SettingsLabel(T("Пристрої поруч"), "laptopcomputer.and.iphone", .teal)
-                }.disabled(offline)
+                NavigationLink { DevicesView(backups: true).phoneSurface().phoneBack() } label: {
+                    SettingsLabel(T("Синхронізація"), "arrow.triangle.2.circlepath", .teal)
+                }
                 Button { showEq = true } label: { SettingsLabel(T("Еквалайзер"), "slider.vertical.3", .red) }
             }.phoneRows()
             Section("Дані й доступ") {
@@ -61,9 +61,6 @@ struct SettingsView: View {
                 }
                 NavigationLink { StatsView().phoneBack() } label: {
                     SettingsLabel(T("Статистика"), "chart.bar.fill", .purple)
-                }
-                NavigationLink { PhoneBackupView().phoneBack() } label: {
-                    SettingsLabel(T("Резервні копії"), "lock.doc.fill", .gray)
                 }
             }.phoneRows()
             Section {
@@ -136,16 +133,19 @@ struct SettingsView: View {
 
     private var appVersion: String {
         let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
-        let build = info?["CFBundleVersion"] as? String ?? "?"
-        return "\(version) (\(build))"
+        return info?["CFBundleShortVersionString"] as? String ?? "?"
     }
 }
 
 struct PlaybackOptions: View {
     @EnvironmentObject private var player: PlayerController
+    @EnvironmentObject private var music: MusicLibrary
+    @AppStorage("phone.heartTarget") private var heartTarget = ""
+    @State private var namingPlaylist = false
+    @State private var playlistName = ""
     @AppStorage("phone.preheat") private var preheat = true
     @AppStorage("phone.quality") private var quality = "auto"
+    @AppStorage("phone.queueEnd") private var queueEnd = "similar"
     @AppStorage("phone.trimTail") private var trimTail = true
     @AppStorage("phone.transition") private var duration = 0.0
     @AppStorage("phone.eco") private var eco = false
@@ -176,6 +176,28 @@ struct PlaybackOptions: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }.phoneRows()
             Section {
+                Picker(T("Коли черга закінчилась"), selection: $queueEnd) {
+                    Text(T("Схожі пісні")).tag("similar")
+                    Text(T("Почати спочатку")).tag("restart")
+                    Text(T("Зупинитись")).tag("stop")
+                }
+                .onChange(of: queueEnd) { _, value in
+                    player.setQueueEnd(PlayerController.QueueEnd(rawValue: value) ?? .similar)
+                }
+            }.phoneRows()
+            Section {
+                // A playlist that no longer exists shows as "Liked songs", which is what the heart does then.
+                Picker(T("Сердечко зберігає в"), selection: Binding(
+                    get: { music.heartPlaylist(heartTarget)?.id ?? "" }, set: { heartTarget = $0 })) {
+                    Text(T("Вподобані")).tag("")
+                    ForEach(music.playlists) { Text($0.name).tag($0.id) }
+                }
+                .pickerStyle(.menu)
+                Button { playlistName = ""; namingPlaylist = true } label: {
+                    Label(T("Новий плейлист"), systemImage: "plus")
+                }
+            }.phoneRows()
+            Section {
                 Toggle(T("Скорочувати тишу в кінці файлів"), isOn: $trimTail)
                 LabeledContent("Перехід до", value: duration == 0 ? T("Вимкнено") : String(format: "%.1f с", duration))
                 Slider(value: $duration, in: 0...5, step: 0.5).accessibilityLabel("Тривалість переходу")
@@ -197,8 +219,18 @@ struct PlaybackOptions: View {
                 NavigationLink { PlaybackDiagnosticsView().phoneBack() } label: {
                     Label("Діагностика", systemImage: "stethoscope")
                 }
+                .accessibilityIdentifier("settings.diagnostics")
             }.phoneRows()
         }.phoneSurface().navigationTitle("Звук і переходи").navigationBarTitleDisplayMode(.inline)
+        .alert(T("Новий плейлист"), isPresented: $namingPlaylist) {
+            TextField(T("Назва"), text: $playlistName)
+            Button(T("Скасувати"), role: .cancel) {}
+            Button(T("Створити")) {
+                if !playlistName.trimmingCharacters(in: .whitespaces).isEmpty {
+                    heartTarget = music.createPlaylist(playlistName).id
+                }
+            }
+        }
     }
 }
 
@@ -248,128 +280,6 @@ struct PrivacyOptions: View {
     }
 }
 
-struct CacheOptions: View {
-    @EnvironmentObject private var player: PlayerController
-    @ObservedObject private var cache = TripCache.shared
-    @State private var count = 5
-    @State private var chosen: Set<String>?
-    @State private var bytes = 0
-    @State private var usage = (downloads: 0, trip: 0, cache: 0, free: 0)
-    @State private var clearing = false
-    @State private var done = false
-    @State private var confirm = false
-    @State private var error: String?
-    private static let directories = [Storage.imageCache, Storage.playerJSCache, TripCache.directory, AheadCache.directory]
-
-    private var upcoming: [Track] {
-        var seen = Set<String>()
-        let rest = player.queue.dropFirst(player.index).filter { track in
-            guard let id = track.videoId, PlaylistShare.isID(id) else { return false }
-            return seen.insert(id).inserted
-        }
-        return Array(rest.prefix(TripCache.maxSongs))
-    }
-
-    private var selected: [Track] {
-        if let chosen { return upcoming.filter { chosen.contains($0.id) } }
-        return Array(upcoming.prefix(count))
-    }
-
-    /// ≈128 kbit/s AAC; 3.5 min when YouTube did not give a length.
-    private func megabytes(_ tracks: [Track]) -> Int {
-        Int((tracks.reduce(0) { $0 + ($1.duration ?? 210) } * 16_000 / 1_000_000).rounded())
-    }
-
-    var body: some View {
-        Form {
-            Section {
-                Picker("Пісень із черги", selection: $count) {
-                    ForEach([5, 10, 20, TripCache.maxSongs], id: \.self) { Text("\($0)").tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .onChange(of: count) { _, _ in chosen = nil }
-                NavigationLink {
-                    TripPicker(songs: upcoming, chosen: Binding(get: { chosen ?? Set(upcoming.prefix(count).map(\.id)) },
-                                                                set: { chosen = $0 })).phoneBack()
-                } label: {
-                    LabeledContent(T("Вибрати"), value: T("Вибрано: {0}", selected.count))
-                }.disabled(upcoming.isEmpty)
-                if !selected.isEmpty {
-                    Text(T("{0} пісень • {1} МБ", selected.count, megabytes(selected))).font(.footnote).foregroundStyle(.secondary)
-                }
-                if cache.busy {
-                    Button("Зупинити", role: .cancel) { cache.cancel() }
-                } else {
-                    Button {
-                        cache.prepare(selected, count: selected.count)
-                        done = false
-                    } label: { Label("Підготувати в дорогу", systemImage: "suitcase.fill") }
-                        .disabled(PhonePolicy.offline || clearing || selected.isEmpty)
-                }
-                if !cache.message.isEmpty && !done { Text(cache.message).font(.footnote) }
-            } header: { Text("Пісень із черги") } footer: {
-                Text("Від поточної пісні, до 400 МБ. Використовує інтернет. iOS може звільнити цей кеш. Для тривалого зберігання виберіть «Завантажити».")
-            }.phoneRows()
-            Section {
-                StorageBar(downloads: usage.downloads, trip: usage.trip, cache: usage.cache, free: usage.free)
-                LabeledContent("Обкладинки й тимчасові файли", value: ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
-                Button(role: .destructive) { confirm = true } label: {
-                    HStack {
-                        Label(done ? T("Кеш очищено") : T("Очистити кеш"), systemImage: done ? "checkmark.circle.fill" : "trash")
-                            .contentTransition(.symbolEffect(.replace))
-                        if clearing { ProgressView() }
-                    }
-                }.disabled(cache.busy || clearing)
-                if let error { Text(error).font(.footnote) }
-            } footer: { Text("Завантаження, власні обкладинки, плейлисти й історія залишаться.") }.phoneRows()
-        }
-        .phoneSurface().navigationTitle("У дорогу й кеш").navigationBarTitleDisplayMode(.inline)
-        .task(id: cache.busy) { await refresh() }
-        .confirmationDialog("Очистити кеш?", isPresented: $confirm) {
-            Button(T("Очистити"), role: .destructive) { Task { await purge() } }
-        }
-    }
-
-    private func refresh() async {
-        let folders = Self.directories
-        let result = await Task.detached(priority: .utility) { () -> (Int, Int, Int, Int, Int) in
-            let all = folders.reduce(0) { $0 + TripCache.bytes($1) }
-            let trip = TripCache.bytes(TripCache.directory)
-            let downloads = TripCache.bytes(Storage.downloads)
-            let free = (try? URL(fileURLWithPath: NSHomeDirectory())
-                .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-                .volumeAvailableCapacityForImportantUsage).map { Int($0) } ?? 0
-            return (all, downloads, trip, all - trip, free)
-        }.value
-        bytes = result.0
-        usage = (downloads: result.1, trip: result.2, cache: result.3, free: result.4)
-    }
-
-    private func purge() async {
-        clearing = true
-        error = nil
-        done = false
-        player.clearPreloading()
-        AheadCache.shared.cancel()
-        await ImageCache.shared.clear()
-        await StreamResolver.shared.clear()
-        let folders = Self.directories
-        do {
-            try await Task.detached(priority: .utility) {
-                let fm = FileManager.default
-                for folder in folders where fm.fileExists(atPath: folder.path) {
-                    for file in try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) {
-                        try fm.removeItem(at: file)
-                    }
-                }
-            }.value
-            withAnimation(.easeOut(duration: 0.2)) { done = true }
-        } catch { self.error = error.userMessage }
-        await refresh()
-        clearing = false
-    }
-}
-
 /// The app language as a plain list with a checkmark, instead of a menu picker.
 struct LanguageList: View {
     @Binding var language: String
@@ -399,8 +309,16 @@ struct LanguageList: View {
     }
 }
 
+/// A size in the app's own language ("245 МБ", "63,4 ГБ"), never "Zero KB".
+func sizeText(_ bytes: Int64) -> String {
+    if bytes >= 1_000_000_000 {
+        return T("{0} ГБ", (Double(bytes) / 1_000_000_000).formatted(.number.precision(.fractionLength(1))))
+    }
+    return T("{0} МБ", bytes <= 0 ? 0 : max(1, Int(bytes / 1_000_000)))
+}
+
 /// Where the app's space goes, and what iPhone still has free.
-private struct StorageBar: View {
+struct StorageBar: View {
     let downloads: Int, trip: Int, cache: Int, free: Int
     var palette = PhonePalette()
 
@@ -421,7 +339,7 @@ private struct StorageBar: View {
                 VStack(alignment: .leading, spacing: 6) { legend }
             }
             if free > 0 {
-                Text(T("Вільно на iPhone: {0}", ByteCountFormatter.string(fromByteCount: Int64(free), countStyle: .file)))
+                Text(T("Вільно на iPhone: {0}", sizeText(Int64(free))))
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
@@ -439,7 +357,7 @@ private struct StorageBar: View {
         HStack(spacing: 6) {
             Circle().fill(color).frame(width: 8, height: 8)
             Text(title).font(.caption)
-            Text(ByteCountFormatter.string(fromByteCount: Int64(value), countStyle: .file))
+            Text(sizeText(Int64(value)))
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }
     }

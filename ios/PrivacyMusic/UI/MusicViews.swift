@@ -16,6 +16,7 @@ struct RemoteImage: View {
     var thumbnail = false
     @Environment(\.scenePhase) private var phase
     @AppStorage("phone.offline") private var offline = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var imageKey: String? { url.map { thumbnail ? $0 + "#square150" : $0 } }
     @State private var picture: (String, UIImage)?
 
@@ -23,13 +24,11 @@ struct RemoteImage: View {
         Rectangle().fill(.quaternary)
             .overlay {
                 if let image = picture?.0 == imageKey ? picture?.1 : CoverMemory.hit(imageKey) {
-                    Image(uiImage: image).resizable().scaledToFill()
-                } else {
-                    LinearGradient(colors: [.indigo.opacity(0.4), .pink.opacity(0.28), .purple.opacity(0.2)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing)
-                    Image(systemName: "music.note").foregroundStyle(.secondary)
+                    Image(uiImage: image).resizable().scaledToFill().transition(.opacity)
                 }
             }
+            // Only a cover that arrives later fades in; one already in memory is there in the first frame.
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: picture?.0)
         .contentShape(Rectangle())
         .clipShape(round ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 8, style: .continuous)))
         .task(id: phase == .background ? nil : imageKey.map { $0 + (offline ? "#disk" : "") }) {
@@ -186,6 +185,14 @@ struct ShelfView: View {
     private var phone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
     let shelf: Shelf
 
+    /// Decodes the next four covers of a carousel before they scroll into view.
+    private func warm(after item: Item) {
+        guard !PhonePolicy.energySaving, let i = shelf.items.firstIndex(where: { $0.id == item.id }) else { return }
+        let urls = shelf.items.dropFirst(i + 1).prefix(4).map { YTParser.resize($0.thumbnail, 400) }
+        guard !urls.isEmpty else { return }
+        Task { await CoverWarmup.warm(urls) }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let title = shelf.title { Text(title).font(.title3.bold()).padding(.horizontal) }
@@ -197,6 +204,7 @@ struct ShelfView: View {
                             ItemLink(item: item, queue: songs) {
                                 ItemCard(item: item, width: phone ? (palette.dense ? 132 : 166) : 150)
                             }
+                            .onAppear { warm(after: item) }
                         }
                     }
                     .padding(.horizontal)
@@ -270,7 +278,7 @@ struct HomeView: View {
             }
         }
         .navigationTitle(T("Головна"))
-        .refreshable { refresh += 1; await load() }
+        .refreshable { refresh += 1; await load(force: true) }
         .task { if shelves.isEmpty { await load() } }
     }
 
@@ -325,13 +333,22 @@ struct HomeView: View {
         }
     }
 
-    private func load() async {
+    /// Shows the saved shelves at once and asks the network only when they are old or the person pulled.
+    /// Shelves already on screen are not swapped under the person: the fresh ones show at the next launch.
+    private func load(force: Bool = false) async {
+        let key = HomeShelves.key
+        if !force, !PhonePolicy.offline, let saved = HomeShelves.load(key: key) {
+            if shelves.isEmpty { shelves = saved.shelves }
+            if Date().timeIntervalSince(saved.date) < HomeFeed.lifetime { return }
+        }
         loading = true; defer { loading = false }
         do {
-            shelves = try await YTMusic.shared.home().shelves
+            let fresh = try await YTMusic.shared.home().shelves
+            HomeShelves.save(fresh, key: key)
+            if force || shelves.isEmpty { shelves = fresh }
             error = nil
         } catch {
-            if !Task.isCancelled { self.error = error.userMessage }
+            if !Task.isCancelled, force || shelves.isEmpty { self.error = error.userMessage }
         }
     }
 }
@@ -952,10 +969,23 @@ struct BrowsePageView: View {
     private func trackList(_ songs: [Song], numbered: Bool) -> some View {
         VStack(spacing: 10) {
             ForEach(Array(songs.enumerated()), id: \.offset) { i, s in
-                Button { player.playSongs(songs, startAt: i) } label: { SongRow(song: s, index: numbered ? i : nil) }.buttonStyle(.plain)
+                Button {
+                    player.playSongs(songs, startAt: i)
+                    appendRest(after: songs)
+                } label: { SongRow(song: s, index: numbered ? i : nil) }.buttonStyle(.plain)
             }
         }
         .padding(.horizontal)
+    }
+
+    /// The page shows only the first songs of a long playlist: the rest join the queue once they are loaded.
+    private func appendRest(after shown: [Song]) {
+        guard let h = page?.header, h.kind != .artist, h.playlistId != nil else { return }
+        Task {
+            let all = await allSongs(h)
+            guard all.count > shown.count, all.first?.id == shown.first?.id else { return }
+            player.continueQueue(with: all, after: shown)
+        }
     }
 
     /// The whole album or playlist, not only the rows the page shows.

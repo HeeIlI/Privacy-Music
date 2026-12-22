@@ -128,6 +128,30 @@ struct PhoneLyrics {
     }
 }
 
+/// The lyrics shift set for a song is remembered (at most 300 songs, the oldest are dropped).
+enum LyricOffsets {
+    private struct Entry: Codable { let id: String; let tenths: Int }
+    private static let key = "phone.lyricOffsets"
+    static let limit = 300
+
+    private static func all(_ defaults: UserDefaults) -> [Entry] {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([Entry].self, from: $0) } ?? []
+    }
+
+    static func load(_ id: String, defaults: UserDefaults = .standard) -> Int {
+        all(defaults).first { $0.id == id }?.tenths ?? 0
+    }
+
+    static func save(_ tenths: Int, for id: String, defaults: UserDefaults = .standard) {
+        var entries = all(defaults)
+        guard entries.first(where: { $0.id == id })?.tenths ?? 0 != tenths else { return }
+        entries.removeAll { $0.id == id }
+        if tenths != 0 { entries.append(Entry(id: id, tenths: tenths)) }
+        if entries.count > limit { entries.removeFirst(entries.count - limit) }
+        if let data = try? JSONEncoder().encode(entries) { defaults.set(data, forKey: key) }
+    }
+}
+
 struct PhonePlayerLyrics: View {
     @EnvironmentObject private var player: PlayerController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -145,6 +169,8 @@ struct PhonePlayerLyrics: View {
     @State private var failed = false
     @State private var attempt = 0
     @State private var follow = true
+    /// Whether the person has already answered about LRCLIB (here or in Settings).
+    @State private var lrclibAnswered = UserDefaults.standard.object(forKey: "phone.lrclib") != nil
     @State private var active: Int?
     let clock: PlaybackClock
     @Binding var tenths: Int
@@ -154,6 +180,7 @@ struct PhonePlayerLyrics: View {
 
     var body: some View {
         VStack(spacing: 8) {
+            if askLRCLib { lrclibQuestion }
             if let lyrics {
                 lines(lyrics).id(imported)
             } else if loading {
@@ -197,6 +224,31 @@ struct PhonePlayerLyrics: View {
         .task(id: attempt) { await loadLyrics() }
     }
 
+    private var askLRCLib: Bool {
+        !lrclibAnswered && !loading && !imported && !PhonePolicy.offline && track.videoId != nil && lyrics?.estimated != false
+    }
+
+    private var lrclibQuestion: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(T("Шукати синхронні тексти в LRCLIB? Сервіс отримує лише назву, виконавця й довжину пісні."))
+                .font(.subheadline)
+            HStack(spacing: 10) {
+                Button(T("Так")) { answerLRCLib(true) }.buttonStyle(.borderedProminent)
+                Button(T("Ні")) { answerLRCLib(false) }.buttonStyle(.bordered)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16).phoneGlass(radius: 22)
+        // Leaves room for the text-size button in the corner.
+        .padding(.top, 52)
+    }
+
+    private func answerLRCLib(_ yes: Bool) {
+        UserDefaults.standard.set(yes, forKey: "phone.lrclib")
+        lrclibAnswered = true
+        if yes { attempt += 1 }
+    }
+
     @MainActor private func loadLyrics() async {
         loading = true
         failed = false
@@ -224,15 +276,18 @@ struct PhonePlayerLyrics: View {
                 lyrics = saved
                 imported = true
             } else if !Task.isCancelled, !PhonePolicy.offline, let id = track.videoId {
-                var result: PhoneLyrics?
-                if LRCLib.enabled {
+                // Synced YouTube (same recording) → synced LRCLIB → plain YouTube → plain LRCLIB.
+                var youtube: PhoneLyrics?
+                var youtubeError: Error?
+                do { youtube = try await PhoneLyrics.load(id) } catch { youtubeError = error }
+                var result = youtube
+                if youtube?.estimated != false, LRCLib.enabled, !Task.isCancelled {
                     let length = player.duration > 0 ? player.duration : track.duration
-                    result = await LRCLib.shared.lyrics(id: id, title: track.title, artist: track.displayArtist,
-                                                        album: track.album, duration: length)
+                    let found = await LRCLib.shared.lyrics(id: id, title: track.title, artist: track.displayArtist,
+                                                           album: track.album, duration: length)
+                    if let found, !found.estimated || youtube == nil { result = found }
                 }
-                if result == nil {
-                    result = try await PhoneLyrics.load(id)
-                }
+                if result == nil, let youtubeError { throw youtubeError }
                 if !Task.isCancelled { lyrics = result }
             }
         } catch { if !Task.isCancelled { failed = true } }
@@ -315,7 +370,7 @@ struct PhonePlayerLyrics: View {
                             } label: {
                                 Group {
                                     if i == active && progressive {
-                                        ProgressiveLine(clock: clock, text: song.lines[i].text, offset: offset) {
+                                        ProgressiveLine(clock: clock, text: song.lines[i].text, offset: offset + player.outputLatency) {
                                             song.fraction(i, at: $0, duration: player.duration)
                                         }
                                     } else {
@@ -336,7 +391,7 @@ struct PhonePlayerLyrics: View {
                         }
                     }
                     if !song.source.isEmpty { Text(song.source).font(.caption).foregroundStyle(.secondary) }
-                    if !LRCLib.enabled && song.estimated && !PhonePolicy.offline {
+                    if !LRCLib.enabled && song.estimated && !PhonePolicy.offline && !askLRCLib {
                         Button(T("Синхронізовані тексти (LRCLIB)")) {
                             UserDefaults.standard.set(true, forKey: "phone.lrclib")
                             attempt += 1
@@ -348,7 +403,7 @@ struct PhonePlayerLyrics: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .contentMargins(.top, 52, for: .scrollContent)
-            .background(LyricClock(clock: clock, song: song, offset: offset, duration: player.duration,
+            .background(LyricClock(clock: clock, player: player, song: song, offset: offset, duration: player.duration,
                                    enabled: timed, playing: player.isPlaying && !player.isBuffering, active: $active))
             .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.08),
                                          .init(color: .black, location: 0.9), .init(color: .clear, location: 1)],
@@ -385,6 +440,7 @@ struct PhonePlayerLyrics: View {
 /// a change of the active line, and switches exactly on time between the clock's ticks.
 private struct LyricClock: View {
     @ObservedObject var clock: PlaybackClock
+    let player: PlayerController
     let song: PhoneLyrics
     let offset: Double
     let duration: Double
@@ -392,7 +448,14 @@ private struct LyricClock: View {
     let playing: Bool
     @Binding var active: Int?
 
-    private var current: Int? { enabled ? song.active(at: clock.position - offset, duration: duration) : nil }
+    /// What is heard now, in the lyrics' time.
+    private var heard: Double { player.preciseTime - offset - player.outputLatency }
+
+    private var current: Int? {
+        // `clock.position` is read so that every tick of the clock recomputes this.
+        _ = clock.position
+        return enabled ? song.active(at: heard, duration: duration) : nil
+    }
 
     var body: some View {
         Color.clear.allowsHitTesting(false).accessibilityHidden(true)
@@ -401,7 +464,7 @@ private struct LyricClock: View {
                 guard enabled, playing else { return }
                 let next = (active ?? -1) + 1
                 guard song.lines.indices.contains(next) else { return }
-                let wait = song.time(next, duration: duration) - (clock.position - offset)
+                let wait = song.time(next, duration: duration) - heard
                 guard wait > 0, wait < 10 else { return }
                 do { try await Task.sleep(nanoseconds: UInt64(wait * 1e9)) } catch { return }
                 active = next

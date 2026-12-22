@@ -7,10 +7,16 @@ struct PhonePlayerRating: View {
     let song: Song
     let negative: Bool
     var asRow = false
+    @AppStorage("phone.heartTarget") private var heartTarget = ""
 
-    private var active: Bool { negative ? taste.isHidden(song.id) : music.isLiked(song.id) }
+    private var target: UserPlaylist? { negative ? nil : music.heartPlaylist(heartTarget) }
+    private var active: Bool {
+        if negative { return taste.isHidden(song.id) }
+        return target.map { music.inPlaylist(song.id, $0.id) } ?? music.isLiked(song.id)
+    }
     private var title: String {
         if negative { return active ? T("Прибрати «Не цікавить»") : T("Не цікавить") }
+        if let target { return active ? T("Прибрати з «{0}»", target.name) : T("Зберегти в «{0}»", target.name) }
         return active ? T("Прибрати лайк") : T("Подобається")
     }
 
@@ -21,7 +27,7 @@ struct PhonePlayerRating: View {
                 taste.toggleHidden(song)
             } else {
                 if !active && taste.isHidden(song.id) { taste.toggleHidden(song) }
-                music.toggleLike(song)
+                if let target { music.toggle(song, in: target.id) } else { music.toggleLike(song) }
             }
         } label: {
             let symbol = (negative ? "heart.slash" : "heart") + (active ? ".fill" : "")

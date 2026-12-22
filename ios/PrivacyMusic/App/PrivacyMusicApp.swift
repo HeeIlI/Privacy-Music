@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 /// Privacy Music for iPhone and iPad: YouTube Music (home, search, albums, artists, playlists, streaming) as a guest,
@@ -51,11 +52,22 @@ struct PrivacyMusicApp: App {
             .environmentObject(link)
             // T() reads the language directly, so rebuilding the tree on change re-translates every screen.
             .id(language + profiles.active)
+        // Playlists kept offline fetch their new songs by themselves.
+        .onReceive(MusicLibrary.shared.$version.receive(on: DispatchQueue.main)) { _ in
+            downloads.syncOffline(MusicLibrary.shared)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: PhoneResources.networkChanged).receive(on: DispatchQueue.main)) { _ in
+            downloads.syncOffline(MusicLibrary.shared)
+        }
         .onChange(of: scenePhase) { _, phase in
             if UIDevice.current.userInterfaceIdiom == .phone {
                 PhoneResources.shared.update(background: phase == .background)
             }
             if phase == .active {
+                MusicLibrary.shared.retryStats()
+                downloads.syncOffline(MusicLibrary.shared)
+                // The computer may have come back while the app was away; syncing follows the connection.
+                if link.enabled { link.connect() }
                 // Starts the Live Activity if playback began while the app was in the background.
                 player.publishState()
                 player.warmUp()

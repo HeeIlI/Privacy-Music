@@ -41,7 +41,7 @@ final class PhoneLayoutTests: XCTestCase {
             ("Profiles", AnyView(NavigationStack { ProfilesView() }), 393, 852),
             ("Sound", AnyView(NavigationStack { PlaybackOptions() }), 393, 852),
             ("Privacy", AnyView(NavigationStack { PrivacyOptions() }), 393, 852),
-            ("Cache", AnyView(NavigationStack { CacheOptions() }), 393, 852),
+            ("Cache", AnyView(NavigationStack { OfflineMusicView() }), 393, 852),
             ("TripPicker", AnyView(NavigationStack { TripPicker(songs: [song.track], chosen: .constant([song.track.id])) }), 393, 852),
             ("LargeType", AnyView(RootView().dynamicTypeSize(.accessibility2)), 375, 740),
             ("LargePlayer", AnyView(NowPlayingView().dynamicTypeSize(.accessibility2)), 375, 690),

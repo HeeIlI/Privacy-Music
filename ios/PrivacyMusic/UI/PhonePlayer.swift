@@ -30,6 +30,7 @@ struct PhonePlayer: View {
     }
     @State private var preview: Preview?
     @State private var lyricOffset = 0
+    private var lyricKey: String? { player.current.map { $0.videoId ?? $0.id } }
     @State private var dragX: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var textSize
     var palette = PhonePalette()
@@ -41,7 +42,7 @@ struct PhonePlayer: View {
     var body: some View {
         GeometryReader { proxy in
             VStack(spacing: 0) {
-                header
+                header.contentShape(Rectangle()).simultaneousGesture(closeSwipe)
                 if let track = player.current, let panel {
                     panelContents(panel, track: track)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -66,11 +67,12 @@ struct PhonePlayer: View {
             .buttonStyle(.plain)
             .background { backdrop }
         }
-        .presentationDragIndicator(.hidden)
         .preferredColorScheme(palette.mode)
         .task(id: player.current?.id) {
             artworkImage = nil
             guard let track = player.current else { return }
+            // Show the small cover already in memory until the large one is read.
+            artworkImage = CoverMemory.hit(track.thumbnail)
             var path = track.coverURL
             if path == nil, !PhonePolicy.offline, let thumbnail = track.thumbnail {
                 path = await ImageCache.shared.load(thumbnail)
@@ -80,7 +82,14 @@ struct PhonePlayer: View {
                   !Task.isCancelled else { return }
             artworkImage = image
         }
-        .onChange(of: player.current?.id) { _, _ in lyricOffset = 0 }
+        .onChange(of: lyricOffset) { _, value in
+            if let key = lyricKey { LyricOffsets.save(value, for: key) }
+        }
+        .onChange(of: player.current?.id, initial: true) { _, _ in
+            lyricOffset = lyricKey.map { LyricOffsets.load($0) } ?? 0
+            // The actions sheet was opened for the previous song.
+            if case .actions? = sheet { sheet = nil }
+        }
         .onChange(of: player.current == nil) { _, empty in if empty { dismiss() } }
         .onChange(of: canSuggest) { _, online in
             if !online && panel == .related { panel = nil }
@@ -151,6 +160,21 @@ struct PhonePlayer: View {
         return max(120, min(size.width - 2 * (PD.margin + 4), size.height - reserved))
     }
 
+    /// With the zoom transition (iOS 18+, Reduce Motion off) the full-screen player follows a swipe down by itself.
+    /// Without it (iOS 17, Reduce Motion) a swipe down on the header or the cover closes it, as the sheet did before.
+    private var swipeClosesItself: Bool {
+        if #available(iOS 18.0, *) { return !reduceMotion }
+        return false
+    }
+
+    private var closeSwipe: some Gesture {
+        DragGesture(minimumDistance: 24).onEnded { drag in
+            let delta = drag.translation
+            guard !swipeClosesItself, delta.height > 90, delta.height > abs(delta.width) * 1.5 else { return }
+            dismiss()
+        }
+    }
+
     @ViewBuilder private var header: some View {
         if let track = player.current, panel != nil {
             HStack(spacing: 4) {
@@ -209,6 +233,8 @@ struct PhonePlayer: View {
                 let delta = drag.translation
                 if abs(delta.width) > abs(delta.height), abs(delta.width) > 50 {
                     if delta.width < 0 { player.next() } else { player.previous() }
+                } else if !swipeClosesItself, delta.height > 90, delta.height > abs(delta.width) * 1.5 {
+                    dismiss()
                 }
                 withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.82)) { dragX = 0 }
             })

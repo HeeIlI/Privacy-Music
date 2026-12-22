@@ -492,7 +492,7 @@ struct DownloadsView: View {
                 }
                 .onDelete { idx in for id in idx.map({ songs[$0].id }) { downloads.remove(id) } }
             } footer: {
-                if !downloads.songs.isEmpty { Text(ByteCountFormatter.string(fromByteCount: downloads.bytesUsed, countStyle: .file)) }
+                if !downloads.songs.isEmpty { Text(sizeText(downloads.bytesUsed)) }
             }.phoneRows()
         }
         .navigationTitle(T("Завантажено"))
@@ -848,13 +848,16 @@ private struct MusicAgeGame: View {
 struct StatsUnavailableRow: View {
     @EnvironmentObject private var music: MusicLibrary
     @State private var confirm = false
+    @State private var retryFailed = false
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(T("Дані недоступні"), systemImage: "lock.fill")
-            if music.canStartStatsOver {
+            Label(T("Статистика тимчасово недоступна, пробуємо ще раз…"), systemImage: "lock.fill")
+            Button(T("Спробувати ще раз")) { retryFailed = !music.retryStats() }.font(.subheadline.bold())
+            if retryFailed && music.canStartStatsOver {
                 Button(T("Почати заново")) { confirm = true }.font(.subheadline.bold())
             }
         }
+        .task { music.retryStats() }
         .confirmationDialog(T("Почати заново"), isPresented: $confirm) {
             Button(T("Почати заново"), role: .destructive) { music.startStatsOver() }
             Button(T("Скасувати"), role: .cancel) {}
