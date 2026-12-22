@@ -172,10 +172,6 @@ struct AccountView: View {
             }
             .buttonStyle(.plain)
             .background(PhoneCardFill(radius: PD.heroRadius))
-            HStack(spacing: 0) {
-                Text(T("Профіль зберігається лише на цьому iPhone")).font(.footnote).foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-            }
         }
         .padding(.horizontal, PD.margin)
     }

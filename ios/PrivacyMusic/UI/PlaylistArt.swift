@@ -114,8 +114,6 @@ struct PlaylistArtPicker: View {
                         }
                     }
                     Button { save(nil) } label: { Label(phoneText("Стандартна обкладинка", "Default artwork"), systemImage: "arrow.uturn.backward") }
-                } footer: {
-                    Text(phoneText("Власна обкладинка зберігається лише в цьому профілі на пристрої.", "Custom artwork stays in this profile on this device."))
                 }.phoneRows()
                 if let failure { Text(failure).foregroundStyle(.red) }
                 if !songs.isEmpty {

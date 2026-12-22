@@ -268,8 +268,8 @@ struct PhonePlayerRelated: View {
         let excluded = Set(player.queue.compactMap(\.videoId)).union(taste.hidden.map(\.id))
         let choices = PhoneQueueChoices.select(songs, excluding: excluded, previous: previous)
         VStack(spacing: 0) {
+            // The segment above already says what this is (F19): only the refresh stays.
             HStack {
-                Text(phoneText("Пропозиції для черги", "Queue suggestions")).font(.headline)
                 Spacer()
                 Button { refresh += 1 } label: {
                     Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
@@ -299,7 +299,10 @@ struct PhonePlayerRelated: View {
                         } else if loading {
                             PhoneLoading(rows: choices.isEmpty ? 6 : 2).transition(.phoneFade)
                         } else if choices.isEmpty {
-                            Text(T("Схожих пісень не знайдено.")).foregroundStyle(.secondary).transition(.phoneFade)
+                            PhoneEmptyState(title: T("Схожих поки немає"), symbol: "music.note.list") {
+                                Button(T("Оновити")) { refresh += 1 }.phoneAction()
+                            }
+                            .transition(.phoneFade)
                         }
                     }
                     .animation(PM.standard, value: failed)

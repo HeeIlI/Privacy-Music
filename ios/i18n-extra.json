@@ -2842,5 +2842,17 @@
     "pt": "Foto",
     "tr": "Fotoğraf",
     "zh": "照片"
+  },
+  "Схожих поки немає": {
+    "de": "Noch nichts Ähnliches",
+    "en": "Nothing similar yet",
+    "es": "Aún no hay nada parecido",
+    "fr": "Rien de similaire pour l’instant",
+    "it": "Ancora niente di simile",
+    "ja": "似た曲はまだありません",
+    "pl": "Na razie nic podobnego",
+    "pt": "Ainda não há nada parecido",
+    "tr": "Henüz benzer bir şey yok",
+    "zh": "暂时没有相似歌曲"
   }
 }
