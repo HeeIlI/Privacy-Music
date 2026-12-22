@@ -99,6 +99,21 @@ final class NavigationSmokeTests: XCTestCase {
         XCTAssertTrue(sound.waitForExistence(timeout: 6))
         sound.tap()
         XCTAssertTrue(shows("Звук і переходи"))
-        visit("Діагностика", title: "Діагностика")
+        // The row is the last one of a long form: scroll the form itself (not the middle of the screen, where a
+        // slider may take the drag) and look it up by its identifier.
+        let row = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label BEGINSWITH %@",
+                                                   "settings.diagnostics", "Діагностика")).firstMatch
+        // The form of this screen (the Settings list below it in the stack is a collection view too).
+        let form = app.collectionViews.containing(NSPredicate(format: "label == %@", "Енергозбереження")).firstMatch
+        for _ in 0..<4 where !(row.exists && row.isHittable) {
+            if form.exists { form.swipeUp(velocity: .slow) } else { app.swipeUp() }
+            _ = row.waitForExistence(timeout: 3)
+        }
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "Немає кнопки «Діагностика»")
+        guard row.exists else { return }
+        row.tap()
+        XCTAssertTrue(shows("Діагностика"), "Не відкрився екран «Діагностика»")
+        snapshot("Діагностика")
+        back()
     }
 }

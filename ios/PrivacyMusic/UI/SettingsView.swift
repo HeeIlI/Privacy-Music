@@ -219,6 +219,7 @@ struct PlaybackOptions: View {
                 NavigationLink { PlaybackDiagnosticsView().phoneBack() } label: {
                     Label("Діагностика", systemImage: "stethoscope")
                 }
+                .accessibilityIdentifier("settings.diagnostics")
             }.phoneRows()
         }.phoneSurface().navigationTitle("Звук і переходи").navigationBarTitleDisplayMode(.inline)
         .alert(T("Новий плейлист"), isPresented: $namingPlaylist) {

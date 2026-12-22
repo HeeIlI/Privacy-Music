@@ -32,6 +32,10 @@ final class Downloads: ObservableObject {
     private var pending: [Song] = []
     /// Downloads that failed since launch: offered for a retry, and not retried by the automatic ones in a loop.
     @Published private(set) var failedSongs: [Song] = []
+    /// Songs fetched for a playlist kept offline: their failures go to the retry card, not to an alert each.
+    private var automatic = Set<String>()
+    /// "Little free space" is said once per launch, not on every library change.
+    private var warnedLowSpace = false
     private var draining = false
     private var active: (id: String, task: Task<Void, Never>)?
     private var writable = true
@@ -92,9 +96,10 @@ final class Downloads: ObservableObject {
         active?.task.cancel()
     }
 
-    func download(_ list: [Song]) {
+    func download(_ list: [Song], automatic: Bool = false) {
         guard writable, !PhonePolicy.offline else { return }
         for s in list where Self.validID(s.id) && !isDownloaded(s.id) && progress[s.id] == nil && !s.isVideo {
+            if automatic { self.automatic.insert(s.id) } else { self.automatic.remove(s.id) }
             failedSongs.removeAll { $0.id == s.id }
             setExcluded(s.id, false)
             progress[s.id] = 0
@@ -185,9 +190,12 @@ final class Downloads: ObservableObject {
                 // Never a raw system word such as "cancelled".
                 let reason = (error as? URLError)?.code == .cancelled
                     ? T("Завантаження перервано. Спробуйте ще раз.") : error.userMessage
-                lastError = T("Не вдалося завантажити «{0}»: {1}", song.title, reason)
+                if !automatic.contains(song.id) {
+                    lastError = T("Не вдалося завантажити «{0}»: {1}", song.title, reason)
+                }
             }
         }
+        automatic.remove(song.id)
         progress[song.id] = nil
     }
 
@@ -195,6 +203,7 @@ final class Downloads: ObservableObject {
         if active?.id == id { active?.task.cancel() }
         else {
             pending.removeAll { $0.id == id }
+            automatic.remove(id)
             progress[id] = nil
         }
     }
@@ -273,8 +282,11 @@ final class Downloads: ObservableObject {
         let batch = Self.missing(ids.sorted().map { Self.songs(of: $0, in: music) }, known: known,
                                  room: max(0, Self.autoLimit - songs.count - progress.count))
         guard !batch.isEmpty else { return }
-        guard Self.freeBytes() >= Self.minimumFree else { lastError = T("Мало вільного місця"); return }
-        download(batch)
+        guard Self.freeBytes() >= Self.minimumFree else {
+            if !warnedLowSpace { warnedLowSpace = true; lastError = T("Мало вільного місця") }
+            return
+        }
+        download(batch, automatic: true)
     }
 
     var bytesUsed: Int64 {
