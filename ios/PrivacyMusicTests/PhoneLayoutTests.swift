@@ -66,10 +66,19 @@ final class PhoneLayoutTests: XCTestCase {
             ("light-playlist", AnyView(NavigationStack { UserPlaylistView(id: weekend.id).phoneSurface() }), 393, 852),
             ("light-queue", AnyView(NavigationStack { QueueView().phoneSurface() }), 393, 852),
             ("light-search", AnyView(NavigationStack { SearchView().phoneSurface() }), 393, 852),
-            ("light-player", AnyView(NowPlayingView()), 393, 790)
+            ("light-player", AnyView(NowPlayingView()), 393, 790),
+            ("XLHome", AnyView(RootView().dynamicTypeSize(.xLarge)), 393, 852),
+            ("XLPlaylist", AnyView(NavigationStack { UserPlaylistView(id: weekend.id).phoneSurface() }.dynamicTypeSize(.xLarge)), 393, 852),
+            ("XLLiked", AnyView(NavigationStack { LikedSongsView().phoneSurface() }.dynamicTypeSize(.xLarge)), 393, 852),
+            ("XLDownloads", AnyView(NavigationStack { DownloadsView().phoneSurface() }.dynamicTypeSize(.xLarge)), 393, 852),
+            ("light-add", AnyView(AddToPlaylistSheet(songs: [song])), 393, 852),
+            ("IssueCard", AnyView(PlaybackIssueCard(track: song.track, reason: "YouTube просить увійти. Спробуйте вбудований плеєр або відкрийте оригінал.",
+                                                    canRetry: true, youtube: URL(string: "https://www.youtube.com"), skip: {}, retry: {},
+                                                    watch: {}, alternative: {}, close: {}).dynamicTypeSize(.xLarge)), 393, 300),
+            ("NameSheet", AnyView(NameSheet(title: "Новий плейлист", confirm: "Створити") { _, _ in }), 393, 400)
         ] {
             let dark = !["Compact", "Settings", "HomeLight", "LibraryLight", "PlayerLight",
-                         "light-settings", "light-playlist", "light-queue", "light-search", "light-player"].contains(label)
+                         "light-settings", "light-playlist", "light-queue", "light-search", "light-player", "light-add"].contains(label)
             defaults.set(dark ? 2 : 1, forKey: "phone.theme")
             defaults.set(label == "Dense" || label == "Compact", forKey: "phone.dense")
             let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -82,7 +91,7 @@ final class PhoneLayoutTests: XCTestCase {
             window.rootViewController = root
             window.isHidden = false
             defer { window.isHidden = true }
-            try await Task.sleep(nanoseconds: ["Home", "Taste", "HomeLight"].contains(label) ? 3_000_000_000 : 550_000_000)
+            try await Task.sleep(nanoseconds: ["Home", "Taste", "HomeLight", "XLHome"].contains(label) ? 3_000_000_000 : 550_000_000)
             root.view.layoutIfNeeded()
             let image = UIGraphicsImageRenderer(bounds: root.view.bounds).image { _ in
                 root.view.drawHierarchy(in: root.view.bounds, afterScreenUpdates: true)
