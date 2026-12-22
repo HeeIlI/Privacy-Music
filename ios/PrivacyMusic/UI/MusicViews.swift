@@ -1220,10 +1220,19 @@ struct BrowsePageView: View {
         guard let pid else { player.playSongs(songs, startAt: 0, shuffled: shuffled); return }
         starting = true
         Task {
-            let all = (try? await YTMusic.shared.playlistSongs(pid)) ?? []
+            // BR1: the button never waits longer than 8 s; after that the songs already on the page play.
+            let fetch = Task { (try? await YTMusic.shared.playlistSongs(pid)) ?? [] }
+            let timeout = Task {
+                try? await Task.sleep(nanoseconds: 8_000_000_000)
+                if !Task.isCancelled { fetch.cancel() }
+            }
+            let all = await fetch.value
+            timeout.cancel()
             starting = false
             let playable = all.filter { !$0.isVideo || h.kind != .artist }
-            player.playSongs(playable.isEmpty ? songs : playable, startAt: 0, shuffled: shuffled)
+            let chosen = playable.isEmpty ? songs : playable
+            if chosen.isEmpty { notice = T("Не вдалося завантажити"); return }
+            player.playSongs(chosen, startAt: 0, shuffled: shuffled)
         }
     }
 }
