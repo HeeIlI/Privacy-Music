@@ -414,7 +414,7 @@ struct PhonePlayerLyrics: View {
         } label: {
             Image(systemName: "textformat.size").font(.headline).frame(width: 44, height: 44)
                 .overlay(alignment: .topTrailing) {
-                    if tenths != 0 || mismatched { Circle().fill(palette.tint).frame(width: 8, height: 8).padding(6) }
+                    if tenths != 0 || mismatched { Circle().fill(palette.tint).frame(width: 8, height: 8).padding(6) } // optical: corner dot
                 }
                 .phoneGlass(radius: 22, interactive: true)
         }
@@ -451,13 +451,13 @@ struct PhonePlayerLyrics: View {
                 Image(systemName: "minus").frame(width: 44, height: 44)
             }.buttonRepeatBehavior(.enabled).accessibilityLabel(T("Текст раніше"))
             Button { setShift(0) } label: {
-                VStack(spacing: 0) {
+                VStack(spacing: 0) { // optical: rows keep their own 44-pt height
                     Text(String(format: "%+.1f с", Double(shift) / 10)).font(.body.monospacedDigit())
                         .lineLimit(1).minimumScaleFactor(0.8)
                     if LyricRouteOffset.external {
                         Text(LyricRouteOffset.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
-                }.frame(minHeight: 44)
+                }.frame(minHeight: PD.hit)
             }
             .accessibilityLabel(T("Зсув тексту"))
             .accessibilityValue(String(format: "%+.1f с", Double(shift) / 10))

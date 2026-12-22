@@ -79,7 +79,7 @@ struct MiniPlayer: View {
                     CoverView(track: player.current, size: accessory || compact ? 32 : 40)
                     // By the height there really is: the accessory placement can lag behind the tab bar.
                     ViewThatFits(in: .vertical) {
-                        VStack(alignment: .leading, spacing: 2) { titleText; artistText }
+                        VStack(alignment: .leading, spacing: 2) { titleText; artistText } // optical: two-line label
                         titleText
                     }
                     Spacer(minLength: 0)
@@ -271,15 +271,15 @@ struct PhoneAudioRouteRow: View {
 
     var body: some View {
         ZStack {
-            HStack(spacing: 8) {
-                Image(systemName: "airplay.audio").font(.title3).frame(width: 44)
-                VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: PD.tight) {
+                Image(systemName: "airplay.audio").font(.title3).frame(width: PD.hit)
+                VStack(alignment: .leading, spacing: 2) { // optical: two-line label
                     Text(T("Пристрій виводу звуку")).fixedSize(horizontal: false, vertical: true)
                     if !output.isEmpty { Text(output).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, 4) // optical: the row keeps the menu rhythm
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             PhoneAudioRoutePicker(tint: .clear, activeTint: .clear)
@@ -287,7 +287,7 @@ struct PhoneAudioRouteRow: View {
                 .accessibilityLabel(T("Пристрій виводу звуку"))
                 .accessibilityValue(output)
         }
-        .frame(minHeight: 48)
+        .frame(minHeight: PD.rowArt)
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)
             .receive(on: DispatchQueue.main)) { _ in output = Self.current }
     }

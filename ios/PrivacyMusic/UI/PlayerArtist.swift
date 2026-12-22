@@ -150,12 +150,12 @@ struct PlayerCreditPage: View {
         List {
             ForEach(people) { person in
                 Button { chosen = person } label: {
-                    HStack(spacing: 12) {
-                        TastePortrait(artist: person).frame(width: 44, height: 44)
+                    HStack(spacing: PD.gap) {
+                        TastePortrait(artist: person).frame(width: PD.hit, height: PD.hit)
                         Text(person.name).font(.body.weight(.semibold)).lineLimit(1)
                         Spacer(minLength: 0)
                     }
-                    .frame(minHeight: 44).contentShape(Rectangle())
+                    .frame(minHeight: PD.hit).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }.phoneRows()

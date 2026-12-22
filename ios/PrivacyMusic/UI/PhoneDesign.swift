@@ -132,7 +132,7 @@ struct PhoneChoiceRow<Value: Hashable>: View {
                 Spacer(minLength: PD.gap)
                 menu
             }
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 4) { // optical: value sits under its title
                 Text(title)
                 menu
             }
@@ -147,7 +147,7 @@ struct PhoneChoiceRow<Value: Hashable>: View {
                 ForEach(options.indices, id: \.self) { Text(options[$0].1).tag(options[$0].0) }
             }
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: 4) { // optical: value and its chevrons
                 Text(options.first { $0.0 == selection }?.1 ?? "").lineLimit(1)
                 Image(systemName: "chevron.up.chevron.down").font(.footnote)
             }
