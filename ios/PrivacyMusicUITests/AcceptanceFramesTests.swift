@@ -9,10 +9,10 @@ final class AcceptanceFramesTests: XCTestCase {
         continueAfterFailure = true
     }
 
-    private func launch(_ size: String = "UICTContentSizeCategoryXL") {
+    private func launch(_ size: String = "UICTContentSizeCategoryXL", extra: [String] = []) {
         app = XCUIApplication()
         app.launchArguments += ["-phone.tasteComplete", "YES", "-phone.offline", "YES", "-ui_lang", "uk",
-                                "-uiTestPlayer", "-uiTestSeed", "-UIPreferredContentSizeCategoryName", size]
+                                "-uiTestPlayer", "-uiTestSeed", "-UIPreferredContentSizeCategoryName", size] + extra
         app.launch()
         XCTAssertTrue(app.buttons["tab.0"].firstMatch.waitForExistence(timeout: 20))
     }
@@ -68,6 +68,16 @@ final class AcceptanceFramesTests: XCTestCase {
             .withOffset(CGVector(dx: -200, dy: -160))
         last.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.05, thenDragTo: above)
         XCTAssertTrue(last.isSelected)
+    }
+
+    /// F37: the glass of the dock, as it is and on a warm phone (the blur must stay).
+    func testDockGlass() {
+        for (state, name) in [("nominal", "F37-dock-glass"), ("serious", "F37-dock-hot")] {
+            launch(extra: ["-PMThermal", state])
+            app.swipeUp()
+            snapshot(name)
+            app.terminate()
+        }
     }
 
     func testHomeLibraryAndSearch() {

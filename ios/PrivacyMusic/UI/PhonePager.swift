@@ -43,11 +43,11 @@ struct PhonePager<Page: View, Accessory: View>: View {
             .accessibilityIdentifier("phone.dock")
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
             // What scrolls under the dock fades into the theme, so nothing is read through the captions.
-            // What scrolls under the dock fades into the theme, so nothing is read through the captions.
+            // A light fade only, so captions do not tear over bright covers: the glass does the work (F37).
             .background(alignment: .top) {
-                LinearGradient(colors: [palette.base.opacity(0), palette.base.opacity(0.92)], startPoint: .top,
+                LinearGradient(colors: [palette.base.opacity(0), palette.base.opacity(0.6)], startPoint: .top,
                                endPoint: .bottom)
-                    .padding(.top, -PD.section)
+                    .padding(.top, -40)
                     .ignoresSafeArea(edges: .bottom)
                     .allowsHitTesting(false)
             }
@@ -131,7 +131,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
                         Image(systemName: items[index].symbol).font(.system(size: 19, weight: .semibold))
                         Text(items[index].title).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
                     }
-                    .foregroundStyle((hovered ?? page) == index ? palette.onTint : palette.secondaryText)
+                    .foregroundStyle((hovered ?? page) == index ? palette.tint : Color.primary)
                     .frame(maxWidth: .infinity, minHeight: PD.rowArt)
                     .contentShape(Rectangle())
                 }
@@ -150,13 +150,13 @@ struct PhonePager<Page: View, Accessory: View>: View {
             // After `onEnded`, which has cleared `horizontal` when the drag finished normally.
             if !now { DispatchQueue.main.async { cancelDrag() } }
         }
-        .sensoryFeedback(.selection, trigger: hovered) { _, new in new != nil }
         // The highlight follows the finger.
         .background(alignment: .leading) {
             PagerHighlight(progress: progress, count: items.count, color: palette.tint)
+                .allowsHitTesting(false)
         }
         .padding(4) // optical: highlight inside the capsule
-        .phoneGlass(radius: (PD.rowArt + 8) / 2, backing: true)
+        .phoneGlass(radius: (PD.rowArt + 8) / 2, interactive: true)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isTabBar)
@@ -240,13 +240,24 @@ private struct PagerHighlight: View {
     let progress: PagerProgress
     let count: Int
     let color: Color
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.phoneHot) private var hot
+
+    /// A glass lens over the chosen tab, tinted, that follows the finger and the swipe (F37).
+    @ViewBuilder private var lens: some View {
+        if #available(iOS 26.0, *), !solid, !hot {
+            Color.clear.glassEffect(.regular.tint(color.opacity(0.28)).interactive(), in: Capsule())
+        } else {
+            Capsule().fill(color.opacity(0.22))
+        }
+    }
 
     var body: some View {
         GeometryReader { proxy in
             let width = proxy.size.width / CGFloat(max(1, count))
-            Capsule().fill(color)
+            lens
                 .frame(width: width)
-                .scaleEffect(progress.lifted ? 1.06 : 1)
+                .scaleEffect(progress.lifted ? 1.12 : 1)
                 .offset(x: min(CGFloat(count - 1), max(0, progress.drag ?? progress.value)) * width)
         }
     }

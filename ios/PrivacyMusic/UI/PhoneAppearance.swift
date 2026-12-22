@@ -172,8 +172,15 @@ private struct PhoneGlass: ViewModifier {
     }
 
     @ViewBuilder private func surface(_ content: Content, shape: RoundedRectangle) -> some View {
-        if hot || solid || !palette.glass || contrast == .increased {
+        if solid || contrast == .increased {
             content.background(PhoneCardFill(radius: radius))
+                .background(palette.base.opacity(0.96), in: shape)
+        } else if !palette.glass {
+            content.background(PhoneCardFill(radius: radius))
+        } else if hot {
+            // A warm phone gets the system's cheap blur, not a see-through film (F37).
+            content.background(palette.base.opacity(0.25), in: shape)
+                .background(.ultraThinMaterial, in: shape)
         } else if #available(iOS 26.0, *) {
             let glass = palette.dark ? Glass.regular.tint(palette.base.opacity(palette.opacity * 0.4)) : Glass.regular
             content.glassEffect(limited || reduceMotion || !interactive ? glass : glass.interactive(), in: shape)

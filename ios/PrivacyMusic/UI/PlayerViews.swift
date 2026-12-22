@@ -35,7 +35,7 @@ struct MiniPlayer: View {
             phoneContent
                 .frame(minHeight: palette.dense ? 52 : 56)
                 .overlay(alignment: .bottom) { progress.padding(.horizontal, 16).padding(.bottom, 1).opacity(0.7) }
-                .phoneGlass(radius: 22, backing: true)
+                .phoneGlass(radius: 22, interactive: true)
                 .shadow(color: .black.opacity(0.14), radius: 10, y: 3)
         } else if phone {
             if palette.dense {
