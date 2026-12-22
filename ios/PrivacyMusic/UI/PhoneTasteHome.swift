@@ -250,9 +250,19 @@ struct PhoneTasteHome: View {
         return names.count > 1 ? T("{0} і ще {1}", first, names.count - 1) : first
     }
 
+    /// No half-empty row (F7.10): an odd count takes the history tile too, or gives up the last playlist.
+    private var quickLists: ([UserPlaylist], Bool) {
+        var lists = Array(music.playlists.sorted { $0.modified > $1.modified }.prefix(4))
+        let odd = ((music.liked.isEmpty ? 0 : 1) + (downloads.songs.isEmpty ? 0 : 1) + lists.count) % 2 == 1
+        let showHistory = odd && !history.isEmpty
+        if odd, !showHistory, !lists.isEmpty { lists.removeLast() }
+        return (lists, showHistory)
+    }
+
     /// Liked, downloads and the latest playlists, two in a row (J1). Empty ones are not shown.
     @ViewBuilder private var quickAccess: some View {
-        let lists = Array(music.playlists.sorted { $0.modified > $1.modified }.prefix(4))
+        let quick = quickLists
+        let lists = quick.0, showHistory = quick.1
         if !music.liked.isEmpty || !downloads.songs.isEmpty || !lists.isEmpty {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: PD.tight), count: type.isAccessibilitySize ? 1 : 2),
                       spacing: PD.tight) {
@@ -271,6 +281,11 @@ struct PhoneTasteHome: View {
                         quickTile(list.name) { PlaylistCover(playlist: list) }
                     }
                 }
+                if showHistory {
+                    NavigationLink { HistoryView().phoneBack().phoneSurface() } label: {
+                        quickTile(T("Історія")) { quickSymbol("clock.fill") }
+                    }
+                }
             }
             .buttonStyle(.plain)
             .padding(.horizontal, PD.margin)
@@ -285,7 +300,7 @@ struct PhoneTasteHome: View {
     private func quickTile<Cover: View>(_ title: String, @ViewBuilder cover: () -> Cover) -> some View {
         HStack(spacing: PD.tight) {
             cover().frame(width: PD.trackRow, height: PD.trackRow).clipped()
-            Text(title).font(.footnote.weight(.semibold)).lineLimit(2)
+            Text(title).font(.footnote.weight(.semibold)).lineLimit(2, reservesSpace: true)
             Spacer(minLength: 0)
         }
         .frame(minHeight: PD.trackRow)
@@ -352,8 +367,9 @@ struct PhoneTasteHome: View {
         return VStack {
             TastePortrait(artist: artist).frame(width: diameter, height: diameter)
                 .contentShape(.contextMenuPreview, Circle())
-            Text(artist.name).font(.subheadline.bold()).lineLimit(2, reservesSpace: true).multilineTextAlignment(.center)
-        }.frame(width: type.isAccessibilitySize ? 136 : (palette.dense ? 74 : 90))
+            Text(artist.name).font(.subheadline.weight(.medium)).lineLimit(2, reservesSpace: true)
+                .multilineTextAlignment(.center).allowsTightening(true).minimumScaleFactor(0.9)
+        }.frame(width: diameter + 16)
             .contentShape(Rectangle())
     }
 

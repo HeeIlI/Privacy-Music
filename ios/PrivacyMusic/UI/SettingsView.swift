@@ -50,7 +50,14 @@ struct SettingsView: View {
                 NavigationLink { PlaybackOptions().phoneBack() } label: {
                     SettingsLabel(T("Звук і переходи"), "waveform", .pink)
                 }
-                Button { showEq = true } label: { SettingsLabel(T("Еквалайзер"), "slider.vertical.3", .red) }
+                Button { showEq = true } label: {
+                    HStack {
+                        SettingsLabel(T("Еквалайзер"), "slider.vertical.3", .red)
+                        Spacer()
+                        Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
+                    }
+                }
                     // Reads as a row like its neighbours, not as a red action.
                     .foregroundStyle(Color.primary)
                 NavigationLink { OfflineMusicView().phoneBack() } label: {
@@ -171,10 +178,15 @@ struct PlaybackOptions: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Плеєр YouTube для онлайн-пісень", isOn: $official)
-                    .onChange(of: official) { _, _ in player.clearPreloading() }
+                HStack {
+                    Toggle(T("Плеєр YouTube для онлайн-пісень"), isOn: $official)
+                        .onChange(of: official) { _, _ in player.clearPreloading() }
+                    InfoTip(title: T("Плеєр YouTube для онлайн-пісень"),
+                            text: T("Відео відкривається у вбудованому плеєрі YouTube і може попросити ввійти."))
+                }
             } footer: {
-                Text("Відкриває відео через YouTube IFrame API. Відео працює у відкритому вікні. YouTube отримує дані запиту й може попросити ввійти.")
+                // Stays visible: data leaves the phone.
+                Text(T("YouTube бачить, що ви дивитесь."))
             }.phoneRows()
             Section(T("Відтворення")) {
                 PhoneChoiceRow(title: T("Якість звуку"), selection: $quality,

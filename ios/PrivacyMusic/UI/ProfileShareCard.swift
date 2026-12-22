@@ -42,7 +42,7 @@ struct ProfileShareCard: View {
                     HStack(spacing: PD.tight) {
                         figure("\(month.minutes)", T("хвилин музики"))
                         figure("\(month.streams)", T("Прослуховувань"))
-                        figure("\(month.streak)", T("Днів поспіль"))
+                        figure("\(month.streak)", streakLabel(month.streak))
                     }
                     .padding(.top, PD.gap)
                 }

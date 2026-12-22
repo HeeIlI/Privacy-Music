@@ -196,7 +196,7 @@ struct AccountView: View {
         return LazyVGrid(columns: columns, spacing: PD.gap) {
             tile(empty ? "—" : "\(month?.minutes ?? 0)", T("хвилин цього місяця"))
             tile(empty ? "—" : "\(month?.streams ?? 0)", T("Прослуховувань"))
-            tile(empty ? "—" : "\(month?.streak ?? 0)", T("Днів поспіль"))
+            tile(empty ? "—" : "\(month?.streak ?? 0)", streakLabel(month?.streak ?? 0))
             tile(empty ? "—" : "\(month?.artists.count ?? 0)", T("Виконавці"))
         }
     }
@@ -233,6 +233,8 @@ struct AccountView: View {
                         ForEach(artists.prefix(10), id: \.0) { artist in artistCircle(artist.0) }
                     }
                 }
+                .contentMargins(.horizontal, PD.margin, for: .scrollContent)
+                .padding(.horizontal, -PD.margin)
             } else {
                 Text(T("Поки немає даних")).font(.footnote).foregroundStyle(.secondary)
             }
@@ -252,10 +254,11 @@ struct AccountView: View {
             BrowsePageView(browseId: found.browseID ?? "", expectedArtist: found).phoneSurface().phoneBack()
         } label: {
             VStack(spacing: PD.tight - 2) {
-                TastePortrait(artist: found).frame(width: 64, height: 64)
-                Text(verbatim: name).font(.caption2).lineLimit(1)
+                TastePortrait(artist: found).frame(width: 84, height: 84)
+                Text(verbatim: name).font(.subheadline.weight(.medium)).lineLimit(2, reservesSpace: true)
+                    .multilineTextAlignment(.center).allowsTightening(true).minimumScaleFactor(0.9)
             }
-            .frame(width: 72)
+            .frame(width: 100)
         }
         .accessibilityLabel(name)
     }
@@ -274,10 +277,11 @@ struct AccountView: View {
                 VStack(spacing: 0) {
                     ForEach(Array(songs.prefix(5).enumerated()), id: \.offset) { i, item in
                         Button { player.playSongs(songs.prefix(20).map { $0.0 }, startAt: i) } label: {
-                            SongRow(song: item.0).padding(.horizontal, PD.gap).frame(minHeight: PD.trackRow)
+                            SongRow(song: item.0, showsLike: false).padding(.horizontal, PD.gap).frame(minHeight: PD.trackRow)
                         }
                     }
                 }
+                .padding(.vertical, PD.tight)
                 .background(PhoneCardFill(radius: PD.heroRadius))
             }
             .buttonStyle(.plain)
@@ -337,29 +341,43 @@ struct AccountView: View {
             Achievement(id: "p1000", symbol: "star.circle.fill", title: T("{0} прослуховувань", 1000), earned: streams >= 1000),
             Achievement(id: "h10", symbol: "clock.fill", title: T("{0} год музики", 10), earned: hours >= 10),
             Achievement(id: "h100", symbol: "hourglass.circle.fill", title: T("{0} год музики", 100), earned: hours >= 100),
-            Achievement(id: "d7", symbol: "flame.fill", title: T("{0} днів поспіль з музикою", 7), earned: streak >= 7),
-            Achievement(id: "d30", symbol: "flame.circle.fill", title: T("{0} днів поспіль з музикою", 30), earned: streak >= 30),
+            Achievement(id: "d7", symbol: "flame.fill", title: streakSentence(7), earned: streak >= 7),
+            Achievement(id: "d30", symbol: "flame.circle.fill", title: streakSentence(30), earned: streak >= 30),
             Achievement(id: "a50", symbol: "music.mic", title: T("{0} виконавців", 50), earned: artists >= 50),
         ]
+    }
+
+    private func badgeTile(_ badge: Achievement) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: badge.symbol).font(.title2).foregroundStyle(palette.tint)
+            Text(badge.title).font(.caption2).lineLimit(3)
+        }
+        .multilineTextAlignment(.center)
+        .padding(PD.tight)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(PhoneCardFill(radius: PD.heroRadius))
+        .opacity(badge.earned ? 1 : 0.35)
+        .accessibilityElement(children: .combine)
     }
 
     private var achievements: some View {
         VStack(alignment: .leading, spacing: PD.tight) {
             sectionTitle(T("Досягнення"))
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: PD.tight)], spacing: PD.tight) {
-                ForEach(earned) { badge in
-                    VStack(spacing: 4) {
-                        Image(systemName: badge.symbol).font(.title2).foregroundStyle(palette.tint)
-                        Text(badge.title).font(.caption2).lineLimit(2, reservesSpace: true)
+            // Two equal columns; a last odd one takes the whole row (F8.6).
+            Grid(horizontalSpacing: PD.tight, verticalSpacing: PD.tight) {
+                let all = earned
+                ForEach(Array(stride(from: 0, to: all.count, by: 2)), id: \.self) { start in
+                    GridRow {
+                        if start + 1 < all.count {
+                            badgeTile(all[start])
+                            badgeTile(all[start + 1])
+                        } else {
+                            badgeTile(all[start]).gridCellColumns(2)
+                        }
                     }
-                    .multilineTextAlignment(.center)
-                    .padding(PD.tight)
-                    .frame(maxWidth: .infinity)
-                    .background(PhoneCardFill(radius: PD.heroRadius))
-                    .opacity(badge.earned ? 1 : 0.35)
-                    .accessibilityElement(children: .combine)
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -391,7 +409,14 @@ struct ProfileEditor: View {
     @State private var banner: UIImage?
     @State private var revision = UUID()
     @State private var error: String?
+    @State private var cropping: Crop?
     private let done: () -> Void
+
+    private struct Crop: Identifiable {
+        let id = UUID()
+        let image: UIImage
+        let avatar: Bool
+    }
 
     init(card: ProfileCard, done: @escaping () -> Void) {
         _card = State(initialValue: card)
@@ -408,8 +433,8 @@ struct ProfileEditor: View {
             ScrollView {
                 VStack(spacing: PD.gap) {
                     preview
-                    pictureCard(T("Банер"), selection: $bannerPick, file: ProfileCard.banner(in: directory))
-                    pictureCard(T("Фото профілю"), selection: $avatarPick, file: avatarURL)
+                    pictureCard(T("Банер"), selection: $bannerPick, file: ProfileCard.banner(in: directory), avatar: false)
+                    pictureCard(T("Фото"), selection: $avatarPick, file: avatarURL, avatar: true)
                     field(T("Нік"), text: $nick, limit: ProfileCard.nickLimit, lines: 1...1)
                     field(T("Біо"), text: $bio, limit: ProfileCard.bioLimit, lines: 2...3)
                     colours
@@ -426,8 +451,25 @@ struct ProfileEditor: View {
         }
         .presentationDetents([.large])
         .onAppear { banner = UIImage(contentsOfFile: ProfileCard.banner(in: directory).path) }
-        .task(id: avatarPick) { await keep(avatarPick, at: avatarURL, side: 640) }
-        .task(id: bannerPick) { await keep(bannerPick, at: ProfileCard.banner(in: directory), side: 1500) }
+        .task(id: avatarPick) { await load(avatarPick, avatar: true) }
+        .task(id: bannerPick) { await load(bannerPick, avatar: false) }
+        .fullScreenCover(item: $cropping) { crop in
+            // The banner's shape on the profile: the screen's width by the banner's 216 pt.
+            ImageCropSheet(image: crop.image, aspect: crop.avatar ? 1 : UIScreen.main.bounds.width / 216,
+                           circle: crop.avatar, pixels: crop.avatar ? 600 : 1600) { picture in
+                save(picture, to: crop.avatar ? avatarURL : ProfileCard.banner(in: directory))
+            } overlay: {
+                if !crop.avatar {
+                    HStack(alignment: .bottom) {
+                        ProfileAvatar(id: store.active, size: 96, revision: revision)
+                        Spacer()
+                    }
+                    .padding(.horizontal, PD.margin)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .offset(y: 48)
+                }
+            }
+        }
     }
 
     private var preview: some View {
@@ -449,13 +491,21 @@ struct ProfileEditor: View {
         }
     }
 
-    private func pictureCard(_ title: String, selection: Binding<PhotosPickerItem?>, file: URL) -> some View {
-        HStack(spacing: PD.gap) {
-            Text(title)
+    /// The name on one line, the actions as round icons (F8.7).
+    private func pictureCard(_ title: String, selection: Binding<PhotosPickerItem?>, file: URL,
+                             avatar: Bool) -> some View {
+        HStack(spacing: PD.tight) {
+            Text(title).lineLimit(1)
             Spacer(minLength: PD.tight)
-            PhotosPicker(selection: selection, matching: .images) { Text(T("Вибрати")).frame(minHeight: PD.hit) }
+            PhotosPicker(selection: selection, matching: .images) { Image(systemName: "photo") }
+                .buttonStyle(.pmIcon).accessibilityLabel(T("Вибрати"))
             if FileManager.default.fileExists(atPath: file.path) {
-                Button(T("Прибрати"), role: .destructive) { remove(file) }.frame(minHeight: PD.hit)
+                Button {
+                    if let image = UIImage(contentsOfFile: file.path) { cropping = Crop(image: image, avatar: avatar) }
+                } label: { Image(systemName: "crop") }
+                    .buttonStyle(.pmIcon).accessibilityLabel(T("Змінити кадр"))
+                Button { remove(file) } label: { Image(systemName: "trash") }
+                    .buttonStyle(.pmIcon).accessibilityLabel(T("Прибрати"))
             }
         }
         .padding(.horizontal, PD.gap + 4).frame(minHeight: PD.trackRow)
@@ -524,24 +574,33 @@ struct ProfileEditor: View {
         } catch { self.error = error.userMessage }
     }
 
-    private func keep(_ pick: PhotosPickerItem?, at url: URL, side: Int) async {
+    /// Reads the picked photo, upright and small enough to move around, and opens the editor on it.
+    private func load(_ pick: PhotosPickerItem?, avatar: Bool) async {
         guard let pick else { return }
         let profile = store.active
         do {
             let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: side]
+                kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 2400]
             guard let bytes = try await pick.loadTransferable(type: Data.self),
                   let source = CGImageSourceCreateWithData(bytes as CFData, nil),
-                  let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
-                  let data = UIImage(cgImage: thumb).jpegData(compressionQuality: 0.8)
+                  let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
             else { throw CocoaError(.fileReadCorruptFile) }
             guard !Task.isCancelled, profile == store.active else { return }
+            cropping = Crop(image: UIImage(cgImage: thumb), avatar: avatar)
+        } catch { if !Task.isCancelled { self.error = error.userMessage } }
+        // So the same photo can be picked again.
+        if avatar { avatarPick = nil } else { bannerPick = nil }
+    }
+
+    private func save(_ picture: UIImage, to url: URL) {
+        do {
+            guard let data = picture.jpegData(compressionQuality: 0.85) else { throw CocoaError(.fileWriteUnknown) }
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try Storage.write(data, to: url)
             banner = UIImage(contentsOfFile: ProfileCard.banner(in: directory).path)
             revision = UUID()
             done()
-        } catch { if !Task.isCancelled { self.error = error.userMessage } }
+        } catch { self.error = error.userMessage }
     }
 }
 

@@ -167,8 +167,7 @@ struct OfflineMusicView: View {
 
     private var searchField: some View {
         VStack(alignment: .leading, spacing: PD.tight) {
-            TextField(phoneText("Пісня, виконавець або альбом", "Song, artist or album"), text: $query)
-                .textFieldStyle(.roundedBorder).autocorrectionDisabled()
+            CollectionSearchField(text: $query)
             if blocked && !PhonePolicy.offline {
                 Text(T("Лише через Wi‑Fi")).font(.caption).foregroundStyle(.secondary).transition(.phoneFade)
             }
@@ -323,10 +322,12 @@ struct OfflineMusicView: View {
         card {
             Toggle(T("Лише через Wi‑Fi"), isOn: $wifiOnly).frame(minHeight: PD.hit)
                 .onChange(of: wifiOnly) { _, _ in downloads.syncOffline(music) }
-            Picker(T("Якість звуку"), selection: $quality) {
-                Text(T("Авто")).tag("auto")
-                Text(T("Висока")).tag("high")
-                Text(T("Економна")).tag("low")
+            LabeledContent(T("Якість звуку")) {
+                Picker(T("Якість звуку"), selection: $quality) {
+                    Text(T("Авто")).tag("auto")
+                    Text(T("Висока")).tag("high")
+                    Text(T("Економна")).tag("low")
+                }.pickerStyle(.menu).labelsHidden()
             }.frame(minHeight: PD.hit)
             NavigationLink { DownloadsView().phoneSurface().phoneBack() } label: {
                 LabeledContent(T("Завантажено"), value: "\(downloads.songs.count)").frame(minHeight: PD.hit)

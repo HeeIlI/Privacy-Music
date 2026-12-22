@@ -84,6 +84,7 @@ struct SongRow: View {
     @ObservedObject private var filter = RussianFilter.shared
     /// Quick picks mark what is already on the phone. Not observed: every progress tick would redraw each row.
     var marksDownload = false
+    var showsLike = true
 
     var body: some View {
         let hidden = filter.blocks(song)
@@ -109,7 +110,7 @@ struct SongRow: View {
                 Image(systemName: "nosign").font(.caption2).foregroundStyle(.secondary)
                     .accessibilityLabel(T("Приховано фільтром"))
             }
-            if music.isLiked(song.id) { Image(systemName: "heart.fill").font(.footnote).foregroundStyle(.tertiary) }
+            if showsLike, music.isLiked(song.id) { Image(systemName: "heart.fill").font(.footnote).foregroundStyle(.tertiary) }
             if marksDownload, Downloads.shared.isDownloaded(song.id) {
                 Image(systemName: "arrow.down.circle.fill").font(.footnote).foregroundStyle(.secondary)
                     .accessibilityLabel(T("Завантажено"))
@@ -509,7 +510,9 @@ private struct HomeTrackCard: View, Equatable {
             CoverView(track: track, size: width)
                 .shadow(color: .black.opacity(0.12), radius: 5, y: 3)
             Text(track.displayTitle).font(.subheadline.weight(.semibold)).lineLimit(2)
-            Text(track.displayArtist).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            if track.artist?.isEmpty == false {
+                Text(track.displayArtist).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
         }
         .frame(width: width, alignment: .leading)
         .accessibilityElement(children: .combine)

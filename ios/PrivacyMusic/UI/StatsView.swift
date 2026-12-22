@@ -329,7 +329,7 @@ struct StatsView: View {
                         Text(T("Найбільше музики · {0}", AccountView.weekdayName(peakDay))).font(.footnote).foregroundStyle(.secondary)
                     }
                 }
-                Text(T("{0} днів поспіль з музикою", c.streak)).font(.footnote.weight(.semibold))
+                Text(streakSentence(c.streak)).font(.footnote.weight(.semibold))
             }
         }
     }
@@ -342,19 +342,26 @@ private struct MusicAgeGame: View {
     @State private var guess = 25
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Label("Музичний вік", systemImage: "gamecontroller.fill").font(.title2.bold())
-            Text("Скільки вам за музичним смаком?").font(.headline)
-            Text("\(revealed ? age : guess)").font(.system(size: 52, weight: .bold, design: .rounded))
+        VStack(alignment: .leading, spacing: PD.gap) {
+            Text(T("Музичний вік")).font(.headline).accessibilityAddTraits(.isHeader)
+            Text(T("Скільки вам за музичним смаком?")).font(.subheadline).foregroundStyle(.secondary)
+            Text(verbatim: "\(revealed ? age : guess)").font(.largeTitle.bold().monospacedDigit())
+                .contentTransition(.numericText())
             if revealed {
-                Text(age == guess ? "Влучно!" : "Ваш прогноз · \(guess)").bold().transition(.phoneFade)
-            } else {
-                Stepper("Ваш прогноз", value: $guess, in: 0...150).transition(.phoneFade)
+                Text(age == guess ? T("Влучно!") : T("Ваш прогноз: {0}", guess)).font(.subheadline.bold()).transition(.phoneFade)
             }
-            Button(revealed ? "Ще раз" : "Перевірити") { withAnimation(PM.standard) { revealed.toggle() } }
-                .buttonStyle(.pmPrimary)
-            Text("Уявімо, що в рік виходу типової пісні вам було 16. Це гра. Пісень із роком · \(count).")
-                .font(.footnote)
+            HStack(spacing: PD.gap) {
+                Button { withAnimation(PM.quick) { guess = max(0, guess - 1) } } label: { Image(systemName: "minus") }
+                    .buttonStyle(.pmIcon).disabled(revealed).accessibilityLabel(T("Менше"))
+                Button { withAnimation(PM.quick) { guess = min(150, guess + 1) } } label: { Image(systemName: "plus") }
+                    .buttonStyle(.pmIcon).disabled(revealed).accessibilityLabel(T("Більше"))
+                Spacer()
+                Button(revealed ? T("Ще раз") : T("Перевірити")) { withAnimation(PM.standard) { revealed.toggle() } }
+                    .buttonStyle(.pmPrimary)
+            }
+            .buttonRepeatBehavior(.enabled)
+            Text(T("Уявімо, що в рік виходу типової пісні вам було 16. Це гра. Пісень із роком: {0}.", count))
+                .font(.footnote).foregroundStyle(.secondary)
         }
     }
 }

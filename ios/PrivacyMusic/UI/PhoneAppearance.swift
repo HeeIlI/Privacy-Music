@@ -193,6 +193,8 @@ extension View {
             if #available(iOS 26.0, *) {
                 scrollContentBackground(.hidden).background { PhoneBackdrop() }
                     .listSectionSpacing(PD.section).phoneSoftEdges()
+                    // Appears only once rows reach under the bar (F7.2).
+                    .toolbarBackground(.regularMaterial, for: .navigationBar)
             } else {
                 scrollContentBackground(.hidden).background { PhoneBackdrop() }
                     .listSectionSpacing(PD.section)

@@ -8,6 +8,8 @@ struct InfoTip: View {
     var privacy: String? = nil
     var palette = PhonePalette()
     @State private var shown = false
+    @State private var height: CGFloat = 240
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
         Button { shown = true } label: {
@@ -17,27 +19,41 @@ struct InfoTip: View {
         .buttonStyle(.plain)
         .accessibilityLabel(T("Детальніше") + ", " + title)
         .sensoryFeedback(.selection, trigger: shown)
-        .popover(isPresented: $shown, arrowEdge: .top) {
-            VStack(alignment: .leading, spacing: PD.tight) {
-                Text(title).font(.headline)
-                Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
-                if let privacy {
-                    Label { Text(privacy) } icon: { Image(systemName: "lock.shield.fill").foregroundStyle(palette.tint) }
-                        .font(.footnote).padding(.top, 4)
-                        .accessibilityLabel(T("Приватність") + ": " + privacy)
-                }
+        // With larger text a popover cuts the words off: a sheet as tall as they are.
+        .popover(isPresented: presented(large: false), arrowEdge: .top) {
+            ViewThatFits(in: .vertical) {
+                message
+                ScrollView { message }
             }
-            .padding(PD.margin - 4)
-            .frame(maxWidth: 320, alignment: .leading)
+            .frame(idealWidth: 320, maxWidth: 320, maxHeight: UIScreen.main.bounds.height * 0.6)
             .presentationCompactAdaptation(.popover)
-            .modifier(InfoTipBackground())
+            .presentationBackground { PhoneBacking() }
+        }
+        .sheet(isPresented: presented(large: true)) {
+            ScrollView {
+                message.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            }
+            .presentationDetents([.height(height + 40)])
+            .presentationDragIndicator(.visible)
+            .phoneSheet()
         }
     }
-}
 
-/// iOS 26 draws the popover as glass by itself.
-private struct InfoTipBackground: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) { content } else { content.presentationBackground(.regularMaterial) }
+    private func presented(large: Bool) -> Binding<Bool> {
+        Binding(get: { shown && (type > .large) == large }, set: { if !$0 { shown = false } })
+    }
+
+    private var message: some View {
+        VStack(alignment: .leading, spacing: PD.tight) {
+            Text(title).font(.headline)
+            Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            if let privacy {
+                Label { Text(privacy) } icon: { Image(systemName: "lock.shield.fill").foregroundStyle(palette.tint) }
+                    .font(.footnote).padding(.top, 4)
+                    .accessibilityLabel(T("Приватність") + ": " + privacy)
+            }
+        }
+        .padding(PD.margin - 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

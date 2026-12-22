@@ -136,16 +136,30 @@ struct DescriptionSheet: View {
 /// Lowest point of the status bar plus navigation bar, in screen coordinates.
 let collectionBarBottom: CGFloat = 110
 
-/// "1155 songs": Ukrainian and Polish have a third form, the rest two.
-func songCount(_ n: Int) -> String {
+/// The CLDR form for `n`: Ukrainian and Polish have a third one, the rest two. Every form is a literal T()
+/// at the call site, which is what the i18n script reads.
+func plural(_ n: Int, one: String, few: String, many: String) -> String {
     let language = I18n.current
-    if language == "uk" || language == "pl" {
-        let one = language == "uk" ? n % 10 == 1 && n % 100 != 11 : n == 1
-        if one { return T("{0} пісня", n) }
-        if (2...4).contains(n % 10), !(12...14).contains(n % 100) { return T("{0} пісні", n) }
-        return T("{0} пісень", n)
-    }
-    return n == 1 ? T("{0} пісня", n) : T("{0} пісень", n)
+    guard language == "uk" || language == "pl" else { return n == 1 ? one : many }
+    let isOne = language == "uk" ? n % 10 == 1 && n % 100 != 11 : n == 1
+    if isOne { return one }
+    return (2...4).contains(n % 10) && !(12...14).contains(n % 100) ? few : many
+}
+
+/// "1155 songs".
+func songCount(_ n: Int) -> String {
+    plural(n, one: T("{0} пісня", n), few: T("{0} пісні", n), many: T("{0} пісень", n))
+}
+
+/// The label under a streak's number: "days in a row".
+func streakLabel(_ n: Int) -> String {
+    plural(n, one: T("День поспіль"), few: T("Дні поспіль"), many: T("Днів поспіль"))
+}
+
+/// "2 days in a row with music".
+func streakSentence(_ n: Int) -> String {
+    plural(n, one: T("{0} день поспіль з музикою", n), few: T("{0} дні поспіль з музикою", n),
+           many: T("{0} днів поспіль з музикою", n))
 }
 
 /// "47 min" under an hour, "68 h" from there on.

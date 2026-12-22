@@ -141,6 +141,13 @@ struct EqualizerSheet: View {
     }
 
     private var presetCards: some View {
+        presetShelf
+            // To the screen's edge, so no card is cut exactly at the page margin (F7.4).
+            .contentMargins(.horizontal, PD.margin, for: .scrollContent)
+            .padding(.horizontal, -PD.margin)
+    }
+
+    private var presetShelf: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: PD.gap) {
                 ForEach(Equalizer.presets.indices, id: \.self) { index in

@@ -125,12 +125,13 @@ struct StorageSection: View {
             } label: {
                 HStack(spacing: PD.tight) {
                     Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(color(category))
-                    // Share and size never shorten; the name takes what is left and wraps only when it must.
-                    Text(category.title).lineLimit(2).multilineTextAlignment(.leading)
-                    // "0%" says nothing and took the room the name needed.
-                    if total > 0, size > 0 {
-                        Text(verbatim: "\(size * 100 / total)%").font(.footnote).foregroundStyle(palette.secondaryText)
-                            .lineLimit(1).fixedSize()
+                    // The share sits under the name, so the name has the whole width (F7.3).
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(category.title).lineLimit(2).multilineTextAlignment(.leading)
+                        // "0%" says nothing.
+                        if total > 0, size > 0 {
+                            Text(verbatim: "\(size * 100 / total)%").font(.footnote).foregroundStyle(palette.secondaryText)
+                        }
                     }
                     Spacer(minLength: PD.tight)
                     Text(sizeText(Int64(size))).font(.body.monospacedDigit()).lineLimit(1).fixedSize()
