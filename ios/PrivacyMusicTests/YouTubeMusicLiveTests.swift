@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import PrivacyMusic
 
@@ -163,6 +164,55 @@ final class YouTubeMusicLiveTests: XCTestCase {
         let (data, response) = try await Net.response(media, for: .media)
         XCTAssertEqual(response.statusCode, 206, "visionOS audio bytes")
         XCTAssertEqual(data.count, 100_000, "visionOS audio bytes")
+    }
+
+    /// F29, a probe and not a check: where does a doubled length come from? Prints, per song, what YouTube states
+    /// for each AAC format and what the downloaded file measures. The reviewer reads the LENGTHPROBE lines.
+    func testLiveLengthProbe() async throws {
+        try await online()
+        for query in ["Fat Papi FREAKED OUT", "Fat Papi ON MY MIND", "Rick Astley Never Gonna Give You Up",
+                      "The Weeknd Blinding Lights"] {
+            guard let song = try await YTMusic.shared.search(query).flatMap(\.items).compactMap(\.song).first else {
+                print("LENGTHPROBE \(query): not found"); continue
+            }
+            let client = StreamResolver.Client.vision
+            var context: JSONObj = ["clientName": client.name, "clientVersion": client.version,
+                                    "userAgent": client.userAgent, "hl": "en", "gl": "US"]
+            for (key, value) in client.device { context[key] = value }
+            let body: JSONObj = ["context": ["client": context], "videoId": song.id, "contentCheckOk": true,
+                                 "racyCheckOk": true]
+            var request = URLRequest(url: try XCTUnwrap(URL(string: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false")))
+            request.httpMethod = "POST"
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue(client.userAgent, forHTTPHeaderField: "User-Agent")
+            request.setValue(client.number, forHTTPHeaderField: "X-YouTube-Client-Name")
+            request.setValue(client.version, forHTTPHeaderField: "X-YouTube-Client-Version")
+            let answer = try await Net.json(request, for: .player)
+            let formats = (answer.o("streamingData")?.a("adaptiveFormats") ?? [])
+                .filter { ($0.s("mimeType") ?? "").hasPrefix("audio/mp4") }
+            let seconds = answer.o("videoDetails")?.s("lengthSeconds") ?? "-"
+            for format in formats {
+                print("LENGTHPROBE \(query) [\(song.id)] itag=\(format["itag"] ?? "-") \(format.s("mimeType") ?? "-") "
+                      + "approxDurationMs=\(format.s("approxDurationMs") ?? "-") lengthSeconds=\(seconds) catalogue=\(song.duration ?? 0)")
+                guard let address = format.s("url"), let url = URL(string: address) else { continue }
+                let wait = StreamResolver.adWait(answer)
+                if wait > 0 { try await Task.sleep(nanoseconds: UInt64((wait + 0.2) * 1_000_000_000)) }
+                var media = URLRequest(url: url)
+                for (k, v) in StreamResolver.mediaHeaders(for: url) { media.setValue(v, forHTTPHeaderField: k) }
+                media.setValue("bytes=0-6291455", forHTTPHeaderField: "Range")
+                guard let (data, _) = try? await Net.response(media, for: .media) else { continue }
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+                try data.write(to: file)
+                defer { try? FileManager.default.removeItem(at: file) }
+                let asset = AVURLAsset(url: file)
+                let container = (try? await asset.load(.duration))?.seconds ?? -1
+                let range = (try? await asset.loadTracks(withMediaType: .audio).first?.load(.timeRange))?.end.seconds ?? -1
+                let silent = QuietTail.silentFrom(url: file) ?? -1
+                print("LENGTHPROBE \(query) itag=\(format["itag"] ?? "-") bytes=\(data.count) container=\(container) "
+                      + "timeRange=\(range) silentFrom=\(silent)")
+            }
+        }
     }
 
     @MainActor
