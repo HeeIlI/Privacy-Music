@@ -111,7 +111,7 @@ final class Downloads: ObservableObject {
         Task {
             while !pending.isEmpty {
                 // Songs the person asked for come first; kept-offline ones wait for good conditions.
-                let manual = pending.firstIndex { !automatic.contains($0.id) }
+                let manual = pending.firstIndex { !self.automatic.contains($0.id) }
                 guard let next = manual ?? (WorkBudget.allowed(.bulk, .now) ? 0 : nil) else { dropAutomatic(); break }
                 let song = pending.remove(at: next)
                 let task = Task { await self.fetch(song) }
