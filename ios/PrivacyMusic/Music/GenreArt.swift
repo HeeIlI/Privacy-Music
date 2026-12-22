@@ -40,14 +40,15 @@ final class GenreArt: ObservableObject {
     func refreshIfNeeded() {
         guard !running, !PhonePolicy.offline, !PhoneResources.shared.inactive else { return }
         let now = Date().timeIntervalSince1970
-        var stamps = defaults.dictionary(forKey: stampKey) as? [String: Double] ?? [:]
-        let wanted = Self.wanted(names: PhoneGenre.names, covers: covers, stamps: stamps,
+        let old = defaults.dictionary(forKey: stampKey) as? [String: Double] ?? [:]
+        let wanted = Self.wanted(names: PhoneGenre.names, covers: covers, stamps: old,
                                  renewed: defaults.double(forKey: renewalKey), now: now)
         guard !wanted.isEmpty else { return }
         if wanted.contains(where: { covers[$0] != nil }) { defaults.set(now, forKey: renewalKey) }
         running = true
         Task {
             defer { running = false }
+            var stamps = old
             let slow = PhonePolicy.deferExtras
             var pending: [String: String] = [:]
             let started = Date()
