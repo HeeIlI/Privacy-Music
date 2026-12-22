@@ -43,13 +43,11 @@ struct PhonePager<Page: View, Accessory: View>: View {
             .accessibilityIdentifier("phone.dock")
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
             // What scrolls under the dock fades into the theme, so nothing is read through the captions.
-            // Nearly solid from the mini player down: rows were read through its glass (F35.1).
+            // What scrolls under the dock fades into the theme, so nothing is read through the captions.
             .background(alignment: .top) {
-                LinearGradient(stops: [.init(color: palette.base.opacity(0), location: 0),
-                                       .init(color: palette.base.opacity(0.90), location: 56 / (56 + max(1, barHeight))),
-                                       .init(color: palette.base.opacity(0.96), location: 1)],
-                               startPoint: .top, endPoint: .bottom)
-                    .padding(.top, -56)
+                LinearGradient(colors: [palette.base.opacity(0), palette.base.opacity(0.92)], startPoint: .top,
+                               endPoint: .bottom)
+                    .padding(.top, -PD.section)
                     .ignoresSafeArea(edges: .bottom)
                     .allowsHitTesting(false)
             }
