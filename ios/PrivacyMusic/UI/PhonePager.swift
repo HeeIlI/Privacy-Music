@@ -35,7 +35,15 @@ struct PhonePager<Page: View, Accessory: View>: View {
             pages
             VStack(spacing: PD.tight) {
                 accessory()
-                bar
+                // On iOS 26 the bar is the system's own: the glass, the lens and its drag are what the owner
+                // liked in Classic navigation, while the pages still swipe under it (F37-S). The system bar
+                // brings its own side margins.
+                if #available(iOS 26.0, *) {
+                    SystemTabBar(selected: page, items: items, tint: palette.tint, select: tap)
+                        .padding(.horizontal, -PD.margin)
+                } else {
+                    bar
+                }
             }
             .padding(.horizontal, PD.margin)
             .accessibilityElement(children: .contain)
@@ -282,6 +290,47 @@ private struct PagerHighlight: View {
                 .scaleEffect(progress.lifted ? 1.12 : 1)
                 .offset(x: min(CGFloat(count - 1), max(0, progress.drag ?? progress.value)) * width)
         }
+    }
+}
+
+/// The system's tab bar on its own, without a `TabView`, so that the pager stays under it.
+@available(iOS 26.0, *)
+private struct SystemTabBar: UIViewRepresentable {
+    let selected: Int
+    let items: [(title: String, symbol: String)]
+    let tint: Color
+    let select: (Int) -> Void
+
+    final class Coordinator: NSObject, UITabBarDelegate {
+        var select: (Int) -> Void = { _ in }
+        func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) { select(item.tag) }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UITabBar {
+        let bar = UITabBar()
+        bar.items = items.indices.map { index in
+            let item = UITabBarItem(title: items[index].title, image: UIImage(systemName: items[index].symbol), tag: index)
+            item.accessibilityIdentifier = "tab.\(index)"
+            return item
+        }
+        bar.delegate = context.coordinator
+        return bar
+    }
+
+    func updateUIView(_ bar: UITabBar, context: Context) {
+        context.coordinator.select = select
+        bar.tintColor = UIColor(tint)
+        for (index, item) in (bar.items ?? []).enumerated() where index < items.count { item.title = items[index].title }
+        if let all = bar.items, all.indices.contains(selected), bar.selectedItem !== all[selected] {
+            bar.selectedItem = all[selected]
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITabBar, context: Context) -> CGSize? {
+        let width = proposal.width ?? 320
+        return CGSize(width: width, height: uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
     }
 }
 
