@@ -749,9 +749,10 @@ struct SearchView: View {
         .scrollDismissesKeyboard(.interactively)
     }
 
+    /// Sixteen different hues; seven steps apart, so tiles side by side and one under the other never match.
     private func genreColor(_ genre: String) -> Color {
-        let hue = genre.utf8.reduce(0) { ($0 + Int($1)) % 37 }
-        return Color(hue: Double(hue) / 37, saturation: 0.69, brightness: 0.85)
+        let index = PhoneGenre.names.firstIndex(of: genre) ?? 0
+        return Color(hue: Double(index * 7 % 16) / 16, saturation: 0.69, brightness: 0.80)
     }
 
     /// A list, not chips of different widths: tap to search, ✕ to forget one (J5+).
@@ -1318,7 +1319,7 @@ private struct GenreTile: View {
             .aspectRatio(16 / 9, contentMode: .fit)
             .overlay {
                 if let art {
-                    RemoteImage(url: art, sharp: true)
+                    RemoteImage(url: art, sharp: true).transition(.phoneFade)
                 } else {
                     PhoneArtFallback(color: color)
                 }
