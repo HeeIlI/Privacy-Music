@@ -46,7 +46,8 @@ struct MoodsSection: View {
             if !sections.moods.isEmpty {
                 Text(T("Під настрій і заняття")).font(.title3.bold()).accessibilityAddTraits(.isHeader)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: PD.tight) {
+                    LazyHGrid(rows: [GridItem(.fixed(PD.hit), spacing: PD.tight), GridItem(.fixed(PD.hit))],
+                              spacing: PD.tight) {
                         ForEach(sections.moods) { mood in
                             NavigationLink {
                                 MoodPageView(link: mood).phoneSurface().phoneBack()

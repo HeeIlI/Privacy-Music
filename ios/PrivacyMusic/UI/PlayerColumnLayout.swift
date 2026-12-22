@@ -5,7 +5,7 @@ import SwiftUI
 enum PlayerColumn {
     static let top: CGFloat = 4
     /// header–cover, cover–title, title–timeline, timeline–transport, transport–bottom row, bottom row–edge.
-    static let gaps: [CGFloat] = [16, 24, 20, 20, 24, 8]
+    static let gaps: [CGFloat] = [16, 24, 20, 16, 28, 8]
     static let minCover: CGFloat = 120
 
     struct Heights: Equatable {
@@ -26,12 +26,12 @@ enum PlayerColumn {
         let cover = min(width, room)
         var spare = room - cover
         var used = gaps
-        // 1:1:1 into the three upper inner gaps, none beyond twice its base; the bottom row stays 24 pt
-        // under the transport.
-        let weights: [CGFloat] = [1, 1, 1, 0]
+        // 1:1 into the two upper inner gaps, none beyond twice its base: the timeline, the transport and the
+        // bottom row stay one block, 16 and 28 pt apart (F35.8).
+        let weights: [CGFloat] = [1, 1, 0, 0]
         let share = spare
         for (offset, weight) in weights.enumerated() {
-            let extra = min(gaps[offset + 1], share * weight / 3)
+            let extra = min(gaps[offset + 1], share * weight / 2)
             used[offset + 1] += extra
             spare -= extra
         }

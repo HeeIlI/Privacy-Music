@@ -49,32 +49,42 @@ struct PhonePlayerRating: View {
     }
 }
 
-struct PhoneSleepMenu: View {
+/// The sleep timer unfolds in place: a system submenu without a name lay over the sheet (F35.12).
+struct PhoneSleepRow: View {
     @EnvironmentObject private var player: PlayerController
-    var asRow = false
+    @State private var open = false
 
     var body: some View {
         let minutes = player.sleepMinutes
-        let title = T("Таймер сну") + (minutes > 0 ? " · " + T("{0} хв", minutes) : "")
-        Menu {
-            ForEach([5, 10, 15, 20, 30, 45, 60, 90], id: \.self) { value in
-                Button(T("{0} хв", value)) { player.setSleepTimer(value) }
+        VStack(alignment: .leading, spacing: 0) {
+            Button { withAnimation(PM.standard) { open.toggle() } } label: {
+                HStack {
+                    PhoneActionRow(title: T("Таймер сну"), symbol: minutes > 0 ? "moon.fill" : "moon")
+                    Text(minutes > 0 ? T("{0} хв", minutes) : T("Вимк.")).foregroundStyle(.secondary).padding(.trailing, 10)
+                }
             }
-            if minutes > 0 { Button(T("Вимкнути таймер")) { player.setSleepTimer(0) } }
-        } label: {
-            if asRow {
-                PhoneActionRow(title: title, symbol: minutes > 0 ? "moon.fill" : "moon")
-            } else {
-                Image(systemName: minutes > 0 ? "moon.fill" : "moon").font(.title3)
-                    .frame(width: 44, height: 44)
-                    .contentTransition(.symbolEffect(.replace))
-                    .animation(PM.quick, value: minutes > 0)
+            if open {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: PD.tight) {
+                        ForEach([5, 10, 15, 30, 45, 60, 90], id: \.self) { value in
+                            Button(T("{0} хв", value)) { choose(value) }.buttonStyle(.pmSecondary)
+                        }
+                        if minutes > 0 { Button(T("Вимкнути таймер")) { choose(0) }.buttonStyle(.pmSecondary) }
+                    }
+                    .padding(.horizontal, 10).padding(.bottom, PD.tight)
+                }
+                .transition(.phoneFade)
             }
-        }.accessibilityLabel(title)
+        }
+    }
+
+    private func choose(_ minutes: Int) {
+        player.setSleepTimer(minutes)
+        withAnimation(PM.standard) { open = false }
     }
 }
 
-private struct PhoneActionRow: View {
+struct PhoneActionRow: View {
     let title: String
     let symbol: String
     var body: some View {
@@ -165,11 +175,12 @@ struct PhonePlayerActions: View {
                             }
                         }
                     }
+                    if player.queue.count > 1 { actionCard { PhoneQueueActions() } }
                     actionCard {
                         Button { player.toggleShuffle() } label: {
                             PhoneActionRow(title: T("Перемішати"), symbol: player.shuffled ? "shuffle.circle.fill" : "shuffle")
                         }.disabled(player.queue.count < 2)
-                        PhoneSleepMenu(asRow: true)
+                        PhoneSleepRow()
                         Button { equalizer = true } label: {
                             PhoneActionRow(title: T("Еквалайзер"), symbol: "slider.horizontal.3")
                         }

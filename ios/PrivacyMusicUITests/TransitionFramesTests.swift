@@ -9,7 +9,9 @@ final class TransitionFramesTests: XCTestCase {
         continueAfterFailure = true
         app = XCUIApplication()
         app.launchArguments += ["-phone.tasteComplete", "YES", "-phone.offline", "YES", "-ui_lang", "uk", "-uiTestPlayer",
-                                "-PMSlowAnimations", "0.05"]
+                                "-PMSlowAnimations", "0.05",
+                                // A warm phone must animate all the same (F33).
+                                "-PMThermal", "fair"]
         app.launch()
     }
 

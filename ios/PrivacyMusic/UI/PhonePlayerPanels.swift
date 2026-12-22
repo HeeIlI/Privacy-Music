@@ -4,11 +4,9 @@ struct PhonePlayerQueue: View {
     @EnvironmentObject private var player: PlayerController
     /// The order is being changed: rows get handles and stop playing on a tap (F25).
     @Binding var editing: Bool
-    @Binding var clearing: Bool
+    @Binding var away: Bool
+    let jump: Int
     @State private var currentVisible = true
-    /// Follows `currentVisible` a moment later, so "To current" does not blink while scrolling.
-    @State private var showJump = false
-    @State private var jumpToCurrent = 0
     private struct Removed: Equatable {
         let track: Track
         let index: Int
@@ -117,7 +115,7 @@ struct PhonePlayerQueue: View {
         // Rows dissolve under the switch above and before the timeline below instead of being cut.
         .mask { PhoneFadedEdges() }
         .onAppear { proxy.scrollTo(current, anchor: .center) }
-        .onChange(of: jumpToCurrent) { _, _ in
+        .onChange(of: jump) { _, _ in
             proxy.scrollTo(current, anchor: .center)
             currentVisible = true
         }
@@ -132,10 +130,6 @@ struct PhonePlayerQueue: View {
         list
         .overlay(alignment: .bottom) {
             VStack(spacing: PD.tight) {
-                Button(T("До поточної")) { jumpToCurrent += 1 }
-                    .font(.subheadline.bold()).frame(minHeight: PD.chipHeight).padding(.horizontal, PD.gap)
-                    .background { PhoneBacking().clipShape(Capsule()) }
-                    .phoneReveal(showJump && !editing && removed == nil)
                 if let removed {
                     HStack(spacing: PD.gap) {
                         Text(T("Прибрано")).font(.subheadline)
@@ -160,18 +154,13 @@ struct PhonePlayerQueue: View {
             try? await Task.sleep(for: .seconds(4))
             if !Task.isCancelled { removed = nil }
         }
+        // A moment later, so the button does not blink while scrolling.
         .task(id: currentVisible) {
-            if currentVisible { showJump = false; return }
+            if currentVisible { away = false; return }
             try? await Task.sleep(for: .milliseconds(150))
-            if !Task.isCancelled { showJump = true }
+            if !Task.isCancelled { away = true }
         }
-        .onDisappear { editing = false }
-        .confirmationDialog(T("Очистити наступні"), isPresented: $clearing, titleVisibility: .visible) {
-            Button(T("Очистити наступні"), role: .destructive) {
-                let next = player.index + 1
-                if next < player.queue.count { player.remove(at: IndexSet(integersIn: next..<player.queue.count)) }
-            }
-        }
+        .onDisappear { editing = false; away = false }
     }
 }
 
@@ -188,49 +177,36 @@ struct PhoneFadedEdges: View {
     }
 }
 
-/// The queue's "•••": it stands in the row of the «Черга / Схожі» switch.
-struct PhoneQueueMenu: View {
+/// The queue's own actions, a section of the player's "•••" (F35.9).
+struct PhoneQueueActions: View {
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var music: MusicLibrary
-    @Binding var editing: Bool
-    @Binding var clearing: Bool
-
-    private var endTitle: String {
-        switch player.queueEnd {
-        case .similar: T("Схожі пісні")
-        case .restart: T("Почати спочатку")
-        case .stop: T("Зупинитись")
-        }
-    }
+    @State private var clearing = false
 
     var body: some View {
-        Menu {
+        VStack(spacing: 0) {
             if !player.queue.isEmpty && player.queue.allSatisfy(\.isRemote) {
                 Button {
                     let songs = player.queue.compactMap { MusicLibrary.song(from: $0) }
                     music.addToPlaylist = MusicLibrary.Pick(songs: songs)
-                } label: { Label(T("Зберегти як плейлист"), systemImage: "text.badge.plus") }
+                } label: { PhoneActionRow(title: T("Зберегти як плейлист"), symbol: "text.badge.plus") }
             }
-            Menu {
-                Picker(T("Коли черга закінчилась"), selection: Binding(get: { player.queueEnd },
-                                                                     set: { player.setQueueEnd($0) })) {
-                    Text(T("Схожі пісні")).tag(PlayerController.QueueEnd.similar)
-                    Text(T("Почати спочатку")).tag(PlayerController.QueueEnd.restart)
-                    Text(T("Зупинитись")).tag(PlayerController.QueueEnd.stop)
-                }
-            } label: {
-                Label { Text(T("Кінець черги")); Text(endTitle) } icon: { Image(systemName: "infinity") }
-            }
-            Button { withAnimation(PM.standard) { editing = true } } label: {
-                Label(T("Змінити порядок"), systemImage: "arrow.up.arrow.down")
-            }
+            PhoneChoiceRow(title: T("Коли черга закінчилась"),
+                           selection: Binding(get: { player.queueEnd.rawValue },
+                                              set: { player.setQueueEnd(PlayerController.QueueEnd(rawValue: $0) ?? .similar) }),
+                           options: [("similar", T("Схожі пісні")), ("restart", T("Почати спочатку")), ("stop", T("Зупинитись"))])
+                .padding(.horizontal, 10)
             Button(role: .destructive) { clearing = true } label: {
-                Label(T("Очистити наступні"), systemImage: "trash")
-            }.disabled(player.index + 1 >= player.queue.count)
-        } label: {
-            Image(systemName: "ellipsis").font(.headline)
-                .frame(width: PD.hit, height: PD.hit).contentShape(Rectangle())
-        }.accessibilityLabel(T("Більше"))
+                PhoneActionRow(title: T("Очистити наступні"), symbol: "trash")
+            }
+            .disabled(player.index + 1 >= player.queue.count)
+        }
+        .confirmationDialog(T("Очистити наступні"), isPresented: $clearing, titleVisibility: .visible) {
+            Button(T("Очистити наступні"), role: .destructive) {
+                let next = player.index + 1
+                if next < player.queue.count { player.remove(at: IndexSet(integersIn: next..<player.queue.count)) }
+            }
+        }
     }
 }
 
@@ -258,38 +234,37 @@ struct PhonePlayerRelated: View {
     @EnvironmentObject private var player: PlayerController
     @ObservedObject private var taste = PhoneTaste.shared
     let track: Track
+    /// Counted up by the button beside «Черга / Схожі».
+    let refresh: Int
     @State private var songs: [Song] = []
     @State private var previous = Set<String>()
     @State private var continuation: String?
     @State private var consumed = Set<String>()
     @State private var loading = false
     @State private var failed = false
-    @State private var refresh = 0
+    @State private var retry = 0
 
     var body: some View {
         let excluded = Set(player.queue.compactMap(\.videoId)).union(taste.hidden.map(\.id))
         let choices = PhoneQueueChoices.select(songs, excluding: excluded, previous: previous)
         VStack(spacing: 0) {
-            // The segment above already says what this is (F19): only the refresh stays.
-            HStack {
-                Spacer()
-                Button { refresh += 1 } label: {
-                    Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
-                }.accessibilityLabel(T("Оновити")).disabled(loading)
-            }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 10) {
                         Color.clear.frame(height: 1).id("top")
                         ForEach(choices) { song in
-                            HStack {
+                            // The duration ends on the same edge as in the queue; "+" stands before it (F35.11).
+                            HStack(spacing: PD.tight) {
                                 Button {
                                     player.playNext(song.track)
                                     player.jump(to: player.index + 1)
-                                } label: { SongRow(song: song) }
+                                } label: { SongRow(song: song, showsDuration: false) }
                                 Button { player.enqueue(song.track) } label: {
-                                    Image(systemName: "plus.circle").font(.title2).frame(width: 44, height: 44)
+                                    Image(systemName: "plus.circle").font(.title3).frame(width: 44, height: 44)
                                 }.accessibilityLabel(T("Додати в чергу") + " · " + song.title)
+                                if let seconds = SavedLengths.shown(song.id, catalogue: song.duration.map(Double.init)) {
+                                    Text(formatTime(seconds)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                                }
                             }
                         }
                         if failed {
@@ -302,7 +277,7 @@ struct PhonePlayerRelated: View {
                             PhoneLoading(rows: choices.isEmpty ? 6 : 2).transition(.phoneFade)
                         } else if choices.isEmpty {
                             PhoneEmptyState(title: T("Схожих поки немає"), symbol: "music.note.list") {
-                                Button(T("Оновити")) { refresh += 1 }.phoneAction()
+                                Button(T("Оновити")) { retry += 1 }.phoneAction()
                             }
                             .transition(.phoneFade)
                         }
@@ -310,11 +285,11 @@ struct PhonePlayerRelated: View {
                     .animation(PM.standard, value: failed)
                     .animation(PM.standard, value: loading)
                 }
-                .onChange(of: refresh) { _, _ in proxy.scrollTo("top", anchor: .top) }
+                .onChange(of: refresh + retry) { _, _ in proxy.scrollTo("top", anchor: .top) }
                 .mask { PhoneFadedEdges(top: 8) }
             }
         }
-        .task(id: refresh) { await load(token: continuation, replacing: true) }
+        .task(id: refresh + retry) { await load(token: continuation, replacing: true) }
     }
 
     @MainActor private func load(token: String?, replacing: Bool = false) async {

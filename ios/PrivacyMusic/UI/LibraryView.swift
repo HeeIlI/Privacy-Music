@@ -7,6 +7,7 @@ struct LibraryView: View {
     @EnvironmentObject private var player: PlayerController
     @State private var importing = false
     @State private var importingHere = false
+    @State private var namingPlaylist = false
     @EnvironmentObject private var music: MusicLibrary
     @EnvironmentObject private var downloads: Downloads
 
@@ -94,6 +95,8 @@ struct LibraryView: View {
                                 }
                             }
                         }
+                        // An odd count left a hole beside the last tile (F35.7).
+                        if music.playlists.count % 2 == 1 { newPlaylistTile }
                     }.padding(.horizontal)
                 }
                 HomeTrackShelf(title: T("Колекція"), tracks: Array(collection.prefix(24)))
@@ -106,6 +109,22 @@ struct LibraryView: View {
                     Label(T("Налаштування"), systemImage: "gearshape")
                 }
             }
+        }
+    }
+
+    private var newPlaylistTile: some View {
+        Button { namingPlaylist = true } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                RoundedRectangle(cornerRadius: PD.heroRadius)
+                    .strokeBorder(Color.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
+                    .aspectRatio(1, contentMode: .fit)
+                    .overlay { Image(systemName: "plus").font(.title).foregroundStyle(palette.tint) }
+                    .padding(.bottom, 6)
+                Text(T("Новий плейлист")).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
+            }
+        }
+        .sheet(isPresented: $namingPlaylist) {
+            NameSheet(title: T("Новий плейлист"), confirm: T("Створити")) { name, _ in music.createPlaylist(name) }.phoneSheet()
         }
     }
 

@@ -143,14 +143,10 @@ struct PhoneTasteHome: View {
         Button {
             withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { update() }
         } label: {
-            Label(T("Оновити добірки"), systemImage: "arrow.clockwise")
-                .font(.footnote.weight(.semibold))
-                .lineLimit(1)
-                .padding(.horizontal, 14).frame(minHeight: 34).phoneGlass(radius: PD.heroRadius, interactive: true)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+            Image(systemName: "arrow.clockwise")
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pmIcon)
+        .accessibilityLabel(T("Оновити добірки"))
         .transition(.opacity)
     }
 
@@ -228,7 +224,8 @@ struct PhoneTasteHome: View {
                     .frame(width: width, height: width)
                     .clipShape(RoundedRectangle(cornerRadius: PD.heroRadius, style: .continuous))
                 Text(title).font(.headline).lineLimit(type.isAccessibilitySize ? nil : 1)
-                Text(mixSubtitle(tracks)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(mixSubtitle(tracks)).font(.caption).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
+                    .multilineTextAlignment(.leading)
             }.frame(width: width, alignment: .leading).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -306,7 +303,7 @@ struct PhoneTasteHome: View {
     private func quickTile<Cover: View>(_ title: String, @ViewBuilder cover: () -> Cover) -> some View {
         HStack(spacing: PD.tight) {
             cover().frame(width: PD.trackRow, height: PD.trackRow).clipped()
-            Text(title).font(.footnote.weight(.semibold)).lineLimit(2, reservesSpace: true)
+            Text(title).font(.footnote.weight(.semibold)).lineLimit(2)
             Spacer(minLength: 0)
         }
         .frame(minHeight: PD.trackRow)

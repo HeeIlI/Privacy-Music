@@ -165,7 +165,7 @@ private struct PhoneGlass: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         if backing {
-            surface(content, shape: shape).background(palette.base.opacity(0.55), in: shape)
+            surface(content, shape: shape).background(palette.base.opacity(palette.dark ? 0.85 : 0.90), in: shape)
         } else {
             surface(content, shape: shape)
         }

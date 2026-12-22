@@ -22,7 +22,10 @@ struct PhonePlayer: View {
     @Environment(\.accessibilityReduceTransparency) private var solid
     @State private var panel: Panel?
     @State private var queueEditing = false
-    @State private var queueClearing = false
+    /// The playing song has scrolled out of the queue: the heading offers the way back (F35.10).
+    @State private var awayFromCurrent = false
+    @State private var jumpToCurrent = 0
+    @State private var relatedRefresh = 0
     @State private var sheet: Sheet?
     @Environment(\.phoneLimited) private var limited
     @Environment(\.dynamicTypeSize) private var textSize
@@ -232,6 +235,11 @@ struct PhonePlayer: View {
         HStack(spacing: PD.gap) {
             PhonePlayerHeading(track: track, showCover: { show(nil) }, coverHidden: flying,
                                coverFrame: { smallSlot = $0 }, open: { sheet = .credit($0) })
+            if panel == .queue {
+                Button { jumpToCurrent += 1 } label: { Image(systemName: "scope") }
+                    .buttonStyle(.pmIcon).accessibilityLabel(T("До поточної"))
+                    .phoneReveal(awayFromCurrent && !queueEditing)
+            }
             if let song = MusicLibrary.song(from: track) {
                 PhonePlayerRating(song: song, negative: false).opticalWidth(glyph("heart", 22))
             }
@@ -311,8 +319,16 @@ struct PhonePlayer: View {
                 } else {
                     Spacer(minLength: 0)
                 }
-                PhoneQueueMenu(editing: $queueEditing, clearing: $queueClearing)
-                    .phoneReveal(panel == .queue)
+                // One "•••" only, in the heading (F35.9): here stands the action of the open list.
+                if panel == .related {
+                    Button { relatedRefresh += 1 } label: { Image(systemName: "arrow.clockwise") }
+                        .buttonStyle(.pmIcon).accessibilityLabel(T("Оновити"))
+                } else {
+                    Button { withAnimation(PM.standard) { queueEditing = true } } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .buttonStyle(.pmIcon).accessibilityLabel(T("Змінити порядок"))
+                }
             }
         }
         .frame(minHeight: PD.hit)
@@ -321,8 +337,8 @@ struct PhonePlayer: View {
 
     @ViewBuilder private func panelContents(_ panel: Panel, track: Track) -> some View {
         switch panel {
-        case .queue: PhonePlayerQueue(editing: $queueEditing, clearing: $queueClearing)
-        case .related: PhonePlayerRelated(track: track).id(track.id)
+        case .queue: PhonePlayerQueue(editing: $queueEditing, away: $awayFromCurrent, jump: jumpToCurrent)
+        case .related: PhonePlayerRelated(track: track, refresh: relatedRefresh).id(track.id)
         case .lyrics: PhonePlayerLyrics(clock: player.clock, tenths: $lyricOffset, track: track).id(track.id)
         case .about: PhonePlayerInfo(track: track, open: { sheet = .credit($0) }).id(track.id)
         }

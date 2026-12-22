@@ -19,6 +19,14 @@ final class PlayerColumnTests: XCTestCase {
         XCTAssertEqual(frames.cover, 393 - 48, accuracy: 0.5)
     }
 
+    func testTimelineAndTransportStayOneBlock() {
+        for size in [CGSize(width: 375, height: 647), CGSize(width: 393, height: 759), CGSize(width: 430, height: 839)] {
+            let frames = PlayerColumn.frames(size: size, heights: heights)
+            XCTAssertEqual(frames.used[3], 16)
+            XCTAssertEqual(frames.used[4], 28)
+        }
+    }
+
     func testScrubIsRelativeAndClamped() {
         XCTAssertEqual(ScrubModel.dragged(from: 120, by: 75, width: 300, duration: 240), 180, accuracy: 0.01)
         XCTAssertEqual(ScrubModel.dragged(from: 10, by: -300, width: 300, duration: 240), 0, accuracy: 0.01)

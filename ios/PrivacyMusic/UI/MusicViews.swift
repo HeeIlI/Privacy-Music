@@ -88,11 +88,12 @@ struct SongRow: View {
     /// Quick picks mark what is already on the phone. Not observed: every progress tick would redraw each row.
     var marksDownload = false
     var showsLike = true
+    var showsDuration = true
 
     var body: some View {
         let hidden = filter.blocks(song)
         TrackColumns(title: song.title, subtitle: song.artistText == hideArtist ? "" : song.artistText,
-                     duration: SavedLengths.shown(song.id, catalogue: song.duration.map(Double.init)),
+                     duration: showsDuration ? SavedLengths.shown(song.id, catalogue: song.duration.map(Double.init)) : nil,
                      isCurrent: player.current?.videoId == song.id) {
             if let index {
                 ZStack {
