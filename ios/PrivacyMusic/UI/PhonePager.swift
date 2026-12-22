@@ -1,4 +1,5 @@
 import SwiftUI
+import Observation
 
 /// The phone's tabs as pages that slide under the finger, with the app's own glass tab bar (F4).
 /// Settings → Sound and transitions → Classic navigation brings the system tabs back.
@@ -11,7 +12,8 @@ struct PhonePager<Page: View, Accessory: View>: View {
     @ViewBuilder let accessory: () -> Accessory
 
     @State private var position: Int? = 0
-    @State private var progress: CGFloat = 0
+    /// Read only by the highlight: a swipe redraws the capsule, not the pages.
+    @State private var progress = PagerProgress()
     /// Tabs with a page pushed over their root: swiping there belongs to "back".
     @State private var pushed: Set<Int> = []
     /// A tab is built the first time it comes into view, so launch does no extra work.
@@ -59,9 +61,15 @@ struct PhonePager<Page: View, Accessory: View>: View {
         .onScrollGeometryChange(for: CGFloat.self) { geometry in
             geometry.contentOffset.x / max(1, geometry.containerSize.width)
         } action: { _, value in
-            progress = value
+            progress.value = value
             let low = max(0, Int(value.rounded(.down))), high = max(0, Int(value.rounded(.up)))
-            mounted.formUnion([min(low, items.count - 1), min(high, items.count - 1)])
+            let near: Set<Int> = [min(low, items.count - 1), min(high, items.count - 1)]
+            if !mounted.isSuperset(of: near) { mounted.formUnion(near) }
+        }
+        .onAppear {
+            // The tab chosen before the pager came (Classic navigation switched off on another tab).
+            mounted.insert(page)
+            if position != page { position = page }
         }
         .onChange(of: position) { _, value in
             if let value, value != page { page = value }
@@ -106,12 +114,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
         }
         // The highlight follows the finger.
         .background(alignment: .leading) {
-            GeometryReader { proxy in
-                let width = proxy.size.width / CGFloat(max(1, items.count))
-                Capsule().fill(palette.tint.opacity(0.22))
-                    .frame(width: width)
-                    .offset(x: min(CGFloat(items.count - 1), max(0, progress)) * width)
-            }
+            PagerHighlight(progress: progress, count: items.count, color: palette.tint.opacity(0.22))
         }
         .padding(4) // optical: highlight inside the capsule
         .phoneGlass(radius: (PD.rowArt + 8) / 2)
@@ -127,6 +130,28 @@ struct PhonePager<Page: View, Accessory: View>: View {
         } else {
             mounted.insert(index)
             page = index
+        }
+    }
+}
+
+@available(iOS 18.0, *)
+@Observable final class PagerProgress {
+    /// Pages scrolled from the first one: 0 on the first tab, 1.5 halfway between the second and the third.
+    var value: CGFloat = 0
+}
+
+@available(iOS 18.0, *)
+private struct PagerHighlight: View {
+    let progress: PagerProgress
+    let count: Int
+    let color: Color
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width / CGFloat(max(1, count))
+            Capsule().fill(color)
+                .frame(width: width)
+                .offset(x: min(CGFloat(count - 1), max(0, progress.value)) * width)
         }
     }
 }
