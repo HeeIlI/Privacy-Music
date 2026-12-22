@@ -27,7 +27,18 @@ final class YouTubeMusicLiveTests: XCTestCase {
         var failed: [String] = []
         for name in TasteArtist.builtInNames {
             do {
-                let shelves = try await YTMusic.shared.search(name, params: TasteArtist.artistsParams, language: "en")
+                // The runner's network sometimes times out on single requests: a timeout is asked again twice,
+                // anything else (no match, a rejected page) fails at once.
+                var attempt = 0
+                var answer: [Shelf]?
+                while answer == nil {
+                    do { answer = try await YTMusic.shared.search(name, params: TasteArtist.artistsParams, language: "en") }
+                    catch let error as URLError where error.code == .timedOut && attempt < 2 {
+                        attempt += 1
+                        try await Task.sleep(nanoseconds: 2_000_000_000)
+                    }
+                }
+                let shelves = answer ?? []
                 let wanted = TasteArtist(name: name)
                 guard let match = TasteArtist.catalogue(shelves).first(where: { $0.matches(wanted) }),
                       let channel = match.browseID else { failed.append(name + ": no exact match"); continue }
@@ -83,6 +94,13 @@ final class YouTubeMusicLiveTests: XCTestCase {
         if let clip = queue.first(where: { $0.videoType == "MUSIC_VIDEO_TYPE_OMV" }) {
             let radio = try await YTMusic.shared.queue(videoId: clip.id, playlistId: "RDAMVM" + clip.id).songs
             for song in radio.prefix(3) { print("PAIR_ROW \(song.id) \(song.videoType ?? "unknown") \(song.title)") }
+        }
+        // Does the songs-only search offer an audio version (ATV) of an album row that is a real clip?
+        for title in ["Open Hearts", "Timeless", "Cry For Me"] {
+            let found = try await YTMusic.shared.search("The Weeknd " + title, params: "EgWKAQIIAWoMEA4QChADEAQQCRAF")
+            for song in found.flatMap(\.items).compactMap(\.song).prefix(3) {
+                print("SONGS_ROW \(title) | \(song.id) \(song.videoType ?? "unknown") \(song.duration ?? -1) \(song.title)")
+            }
         }
     }
 

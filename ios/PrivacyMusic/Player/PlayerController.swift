@@ -529,19 +529,31 @@ final class PlayerController: ObservableObject {
                     if retry { await StreamResolver.shared.forget(videoId) }
                     // An album row that is a music video plays the album's audio; the queue keeps its own id.
                     var playID = videoId
+                    // While the pair is looked up, the clip's own address is fetched too: guests usually get no
+                    // pair, and the tap must not wait for two requests one after the other.
+                    var early: Task<StreamResolver.Resolved, Error>?
                     if track.needsAudioVersion {
+                        if dependencies == nil, AudioVersions.shared.known(videoId) == nil {
+                            early = Task { try await StreamResolver.shared.stream(for: videoId, urgent: true) }
+                        }
                         let audio: String?
                         if let dependencies { audio = await dependencies.audioVersion?(track) }
                         else { audio = await AudioVersions.shared.id(for: track) }
+                        if Task.isCancelled { early?.cancel() }
                         try Task.checkCancellation()
                         playID = audio ?? videoId
                         Diag.log("version", ["tag": Diag.tag(videoId), "type": track.videoType ?? "unknown",
                                              "action": playID == videoId ? "noPair" : "replaced"])
                     }
                     let source: StreamResolver.Resolved
-                    if let dependencies {
+                    if let early, playID == videoId {
+                        source = try await withTaskCancellationHandler(operation: { try await early.value },
+                                                                       onCancel: { early.cancel() })
+                    } else if let dependencies {
+                        early?.cancel()
                         source = .init(url: try await dependencies.resolve(playID), expires: .distantFuture, duration: nil)
                     } else {
+                        early?.cancel()
                         source = try await StreamResolver.shared.stream(for: playID, urgent: true)
                     }
                     guard let self else { return }
@@ -615,6 +627,8 @@ final class PlayerController: ObservableObject {
             item = buffered
             observePlayer()
         } else {
+            // A stitched song that could not be promoted must not keep playing next to the new item.
+            prepared?.player.pause()
             item = makeItem(url)
         }
         let promoted = player.currentItem === item
@@ -872,8 +886,15 @@ final class PlayerController: ObservableObject {
         let wait = max(0, CMTimeGetSeconds(CMTimeSubtract(host, now))) + 0.02
         stitchTask = Task { [weak self] in
             do { try await Task.sleep(nanoseconds: UInt64(wait * 1e9)) } catch { return }
-            guard let self, self.stitching, self.loadGeneration == generation, self.index + 1 < self.queue.count,
-                  self.queue[self.index + 1] == next else { return }
+            guard let self, self.stitching else { return }
+            guard self.loadGeneration == generation, self.index + 1 < self.queue.count,
+                  self.queue[self.index + 1] == next else {
+                // The queue changed in the last moment: stop the waiting song and let the ordinary end move on
+                // (the old song's end was ignored while the stitch was pending).
+                self.cancelStitch()
+                if self.loadGeneration == generation { self.finishedCurrent() }
+                return
+            }
             self.stitching = false
             self.stitchTask = nil
             self.index += 1
