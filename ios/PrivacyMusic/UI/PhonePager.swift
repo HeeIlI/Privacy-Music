@@ -75,6 +75,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
     private func stack(_ index: Int) -> some View {
         NavigationStack {
             content(index)
+                .background(BarMargins().frame(width: 0, height: 0))
                 .phoneSurface()
                 .musicDestinations()
                 .onAppear { pushed.remove(index) }
@@ -128,4 +129,22 @@ struct PhonePager<Page: View, Accessory: View>: View {
             page = index
         }
     }
+}
+
+/// Inside the paging strip the navigation bar gets no side margin, and large titles sat on the screen's edge.
+private struct BarMargins: UIViewControllerRepresentable {
+    final class Probe: UIViewController {
+        override func didMove(toParent parent: UIViewController?) { super.didMove(toParent: parent); apply() }
+        override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); apply() }
+
+        private func apply() {
+            guard let bar = navigationController?.navigationBar else { return }
+            bar.preservesSuperviewLayoutMargins = true
+            bar.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: PD.margin, bottom: 0,
+                                                                   trailing: PD.margin)
+        }
+    }
+
+    func makeUIViewController(context: Context) -> Probe { Probe() }
+    func updateUIViewController(_ controller: Probe, context: Context) {}
 }
