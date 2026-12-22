@@ -66,6 +66,7 @@ final class PhoneLayoutTests: XCTestCase {
             ("Actions", AnyView(PhonePlayerActions(track: song.track)), 393, 852),
             ("Equalizer", AnyView(EqualizerSheet()), 393, 852),
             ("Devices", AnyView(NavigationStack { DevicesView().phoneSurface() }), 393, 852),
+            ("XLDevices", AnyView(NavigationStack { DevicesView().phoneSurface() }.dynamicTypeSize(.xLarge)), 393, 852),
             ("AddToPlaylist", AnyView(AddToPlaylistSheet(songs: [song])), 393, 852),
             ("ImportPlaylist", AnyView(ImportPlaylistSheet()), 393, 852),
             ("HomeLight", AnyView(RootView()), 393, 852),

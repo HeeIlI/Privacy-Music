@@ -2410,5 +2410,113 @@
     "pt": "Leitor",
     "tr": "Oynatıcı",
     "zh": "播放器"
+  },
+  "Відновити з ПК": {
+    "de": "Vom PC wiederherstellen",
+    "en": "Restore from PC",
+    "es": "Restaurar desde el PC",
+    "fr": "Restaurer depuis le PC",
+    "it": "Ripristina dal PC",
+    "ja": "PCから復元",
+    "pl": "Przywróć z komputera",
+    "pt": "Restaurar do PC",
+    "tr": "Bilgisayardan geri yükle",
+    "zh": "从电脑恢复"
+  },
+  "Дозвольте камеру в Параметрах iPhone або введіть адресу комп'ютера.": {
+    "de": "Erlaube die Kamera in den iPhone-Einstellungen oder gib die Adresse des Computers ein.",
+    "en": "Allow the camera in iPhone Settings or enter the computer's address.",
+    "es": "Permite la cámara en Ajustes del iPhone o introduce la dirección del ordenador.",
+    "fr": "Autorisez l’appareil photo dans les Réglages de l’iPhone ou saisissez l’adresse de l’ordinateur.",
+    "it": "Consenti la fotocamera nelle Impostazioni di iPhone o inserisci l’indirizzo del computer.",
+    "ja": "iPhoneの設定でカメラを許可するか、コンピュータのアドレスを入力してください。",
+    "pl": "Zezwól na aparat w Ustawieniach iPhone’a lub wpisz adres komputera.",
+    "pt": "Permita a câmera nos Ajustes do iPhone ou digite o endereço do computador.",
+    "tr": "iPhone Ayarları'nda kameraya izin verin veya bilgisayarın adresini girin.",
+    "zh": "请在 iPhone 设置中允许使用相机，或输入电脑的地址。"
+  },
+  "Зберегти копію на ПК": {
+    "de": "Sicherung auf dem PC speichern",
+    "en": "Save a backup to PC",
+    "es": "Guardar copia en el PC",
+    "fr": "Enregistrer une copie sur le PC",
+    "it": "Salva copia sul PC",
+    "ja": "バックアップをPCに保存",
+    "pl": "Zapisz kopię na komputerze",
+    "pt": "Salvar cópia no PC",
+    "tr": "Yedeği bilgisayara kaydet",
+    "zh": "将备份保存到电脑"
+  },
+  "Камера недоступна": {
+    "de": "Kamera nicht verfügbar",
+    "en": "Camera unavailable",
+    "es": "Cámara no disponible",
+    "fr": "Appareil photo indisponible",
+    "it": "Fotocamera non disponibile",
+    "ja": "カメラを使用できません",
+    "pl": "Aparat niedostępny",
+    "pt": "Câmera indisponível",
+    "tr": "Kamera kullanılamıyor",
+    "zh": "相机不可用"
+  },
+  "На комп'ютері в Privacy Music натисніть кнопку пристроїв біля гучності й увімкніть «Пристрої поруч» — там буде QR-код і адреса. iPhone попросить дозволу на доступ до локальної мережі.": {
+    "de": "Klicke in Privacy Music auf dem Computer auf die Geräte-Taste neben der Lautstärke und aktiviere „Geräte in der Nähe“ – dort erscheinen QR-Code und Adresse. Das iPhone fragt nach Zugriff auf das lokale Netzwerk.",
+    "en": "In Privacy Music on the computer, click the devices button next to the volume and turn on “Devices nearby” — the QR code and address appear there. iPhone will ask for access to the local network.",
+    "es": "En Privacy Music del ordenador, pulsa el botón de dispositivos junto al volumen y activa «Dispositivos cercanos»: allí aparecerán el código QR y la dirección. El iPhone pedirá acceso a la red local.",
+    "fr": "Dans Privacy Music sur l’ordinateur, cliquez sur le bouton des appareils près du volume et activez « Appareils à proximité » : le code QR et l’adresse y apparaissent. L’iPhone demandera l’accès au réseau local.",
+    "it": "Nel Privacy Music del computer, premi il pulsante dei dispositivi accanto al volume e attiva «Dispositivi vicini»: lì compaiono il codice QR e l’indirizzo. L’iPhone chiederà l’accesso alla rete locale.",
+    "ja": "コンピュータのPrivacy Musicで音量の横のデバイスボタンを押し、「近くのデバイス」をオンにすると、QRコードとアドレスが表示されます。iPhoneはローカルネットワークへのアクセス許可を求めます。",
+    "pl": "W Privacy Music na komputerze kliknij przycisk urządzeń obok głośności i włącz „Urządzenia w pobliżu” – pojawi się tam kod QR i adres. iPhone poprosi o dostęp do sieci lokalnej.",
+    "pt": "No Privacy Music do computador, clique no botão de dispositivos ao lado do volume e ative “Dispositivos próximos”: o código QR e o endereço aparecem ali. O iPhone pedirá acesso à rede local.",
+    "tr": "Bilgisayardaki Privacy Music'te ses düzeyinin yanındaki cihazlar düğmesine tıklayıp “Yakındaki cihazlar”ı açın; QR kodu ve adres orada görünür. iPhone yerel ağa erişim izni isteyecek.",
+    "zh": "在电脑的 Privacy Music 中点按音量旁的设备按钮并打开“附近设备”，那里会显示二维码和地址。iPhone 会请求访问本地网络。"
+  },
+  "На комп'ютері ще немає вашої копії": {
+    "de": "Auf dem Computer liegt noch keine Sicherung von dir",
+    "en": "There is no backup of yours on the computer yet",
+    "es": "Aún no hay ninguna copia tuya en el ordenador",
+    "fr": "L’ordinateur n’a pas encore de copie de vos données",
+    "it": "Sul computer non c’è ancora una tua copia",
+    "ja": "コンピュータにはまだバックアップがありません",
+    "pl": "Na komputerze nie ma jeszcze Twojej kopii",
+    "pt": "Ainda não há uma cópia sua no computador",
+    "tr": "Bilgisayarda henüz yedeğiniz yok",
+    "zh": "电脑上还没有你的备份"
+  },
+  "Сканувати QR": {
+    "de": "QR scannen",
+    "en": "Scan QR",
+    "es": "Escanear QR",
+    "fr": "Scanner le QR",
+    "it": "Scansiona QR",
+    "ja": "QRをスキャン",
+    "pl": "Skanuj QR",
+    "pt": "Ler QR",
+    "tr": "QR tara",
+    "zh": "扫描二维码"
+  },
+  "Це не ваш комп'ютер": {
+    "de": "Das ist nicht dein Computer",
+    "en": "This is not your computer",
+    "es": "Este no es tu ordenador",
+    "fr": "Ce n’est pas votre ordinateur",
+    "it": "Questo non è il tuo computer",
+    "ja": "これはあなたのコンピュータではありません",
+    "pl": "To nie jest Twój komputer",
+    "pt": "Este não é o seu computador",
+    "tr": "Bu sizin bilgisayarınız değil",
+    "zh": "这不是你的电脑"
+  },
+  "Це не код Privacy Music": {
+    "de": "Das ist kein Privacy-Music-Code",
+    "en": "This is not a Privacy Music code",
+    "es": "Este no es un código de Privacy Music",
+    "fr": "Ce n’est pas un code Privacy Music",
+    "it": "Questo non è un codice di Privacy Music",
+    "ja": "これはPrivacy Musicのコードではありません",
+    "pl": "To nie jest kod Privacy Music",
+    "pt": "Este não é um código do Privacy Music",
+    "tr": "Bu bir Privacy Music kodu değil",
+    "zh": "这不是 Privacy Music 的二维码"
   }
 }

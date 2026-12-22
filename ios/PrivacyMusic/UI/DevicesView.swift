@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Settings → Devices nearby: connect to the computer by its address, compare the code, choose what syncs and which way,
-/// move the music between the iPhone and the computer.
+/// Settings → Devices nearby: scan the computer's code (or connect by its address and compare digits), choose what
+/// syncs and which way, move the music between the iPhone and the computer, keep a backup there.
 struct DevicesView: View {
     @EnvironmentObject private var link: Link
     @EnvironmentObject private var player: PlayerController
@@ -10,16 +10,23 @@ struct DevicesView: View {
     @State private var found: [String] = []
     @State private var nothingFound = false
     @State private var search: Task<Void, Never>?
+    @State private var scanning = false
+    @State private var fetching = false
+    @State private var fetchedBackup: URL?
+    @State private var noBackup = false
+    @EnvironmentObject private var music: MusicLibrary
     /// The one "Sync" screen of Settings also holds the backup copies.
     var backups = false
 
     var body: some View {
         Form {
             Section {
-                Toggle(T("Пристрої поруч"), isOn: $link.enabled)
+                Toggle(T("Комп'ютер"), isOn: $link.enabled)
                     .disabled(PhonePolicy.offline)
             }.phoneRows()
-            if link.enabled {
+            if !link.enabled {
+                introSections
+            } else {
                 statusSection
                 if let peer = link.peers.first {
                     Section { LinkHero(peer: peer) }.phoneRows()
@@ -37,6 +44,7 @@ struct DevicesView: View {
                         }
                         Button(T("Забути"), role: .destructive) { link.forget() }
                     }.phoneRows()
+                    if link.status == .connected { backupSection }
                 }
                 findSection
                 Section {
@@ -66,10 +74,63 @@ struct DevicesView: View {
             }
         }
         .onDisappear { search?.cancel(); search = nil; searching = false }
+        .sheet(isPresented: $scanning) { QRScannerView { link.pair(qr: $0) }.phoneSheet() }
+        .navigationDestination(item: $fetchedBackup) { BackupImportView(initialFile: $0).phoneBack() }
+        .alert(T("На комп'ютері ще немає вашої копії"), isPresented: $noBackup) { Button(T("Готово")) {} }
+    }
+
+    /// While the link is off: what it gives, and the two ways to start.
+    @ViewBuilder private var introSections: some View {
+        Section {
+            Label(T("Грати на комп'ютері"), systemImage: "laptopcomputer")
+            Label(T("Слухати тут"), systemImage: "iphone")
+            Label(T("Синхронізація"), systemImage: "arrow.triangle.2.circlepath")
+        } footer: {
+            Text(T("Зв'язок із вашим комп'ютером у тій самій мережі Wi‑Fi, із наскрізним шифруванням. Жодних серверів."))
+        }.phoneRows()
+        Section {
+            Button { link.enabled = true } label: { Label(T("Увімкнути"), systemImage: "power") }
+            scanButton
+        }.phoneRows()
+        .disabled(PhonePolicy.offline)
+    }
+
+    private var scanButton: some View {
+        Button { scanning = true } label: { Label(T("Сканувати QR"), systemImage: "qrcode.viewfinder") }
+            .disabled(PhonePolicy.offline)
+    }
+
+    private var backupSection: some View {
+        Section {
+            NavigationLink { BackupExportView(encrypted: true, toComputer: true).phoneBack() } label: {
+                Label(T("Зберегти копію на ПК"), systemImage: "laptopcomputer.and.arrow.down")
+            }
+            .disabled(music.liked.isEmpty && music.playlists.isEmpty)
+            Button { restoreFromComputer() } label: {
+                HStack {
+                    Label(T("Відновити з ПК"), systemImage: "arrow.down.doc")
+                    Spacer()
+                    if fetching { ProgressView() }
+                }
+            }
+            .disabled(fetching)
+        }.phoneRows()
+    }
+
+    /// The file is read by the usual restore screen: key, preview, then "add".
+    private func restoreFromComputer() {
+        fetching = true
+        Task {
+            defer { fetching = false }
+            guard let data = await link.fetchFromComputer() else { noBackup = true; return }
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("from-computer.pmbackup")
+            do { try data.write(to: file, options: .atomic); fetchedBackup = file } catch { noBackup = true }
+        }
     }
 
     private var findSection: some View {
         Section {
+            scanButton
             Button {
                 searching = true
                 nothingFound = false
@@ -103,7 +164,7 @@ struct DevicesView: View {
                     .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         } footer: {
-            Text(T("На комп'ютері в Privacy Music натисніть кнопку пристроїв біля гучності й увімкніть «Пристрої поруч» — там буде показано його адресу. iPhone попросить дозволу на доступ до локальної мережі."))
+            Text(T("На комп'ютері в Privacy Music натисніть кнопку пристроїв біля гучності й увімкніть «Пристрої поруч» — там буде QR-код і адреса. iPhone попросить дозволу на доступ до локальної мережі."))
         }.phoneRows()
     }
 
