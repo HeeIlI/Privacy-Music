@@ -145,7 +145,33 @@ actor ImageCache {
     nonisolated static func cached(_ url: String?) -> URL? {
         guard let url else { return nil }
         let file = file(for: url)
-        return FileManager.default.fileExists(atPath: file.path) ? file : nil
+        if FileManager.default.fileExists(atPath: file.path) {
+            touch(file)
+            return file
+        }
+        let kept = pinned(file)
+        return FileManager.default.fileExists(atPath: kept.path) ? kept : nil
+    }
+
+    /// What is shown is what stays: the trim goes by the last time a picture was asked for, once a day at most (F38).
+    nonisolated static func touch(_ file: URL, now: Date = Date()) {
+        let date = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        guard let date, now.timeIntervalSince(date) > 86_400 else { return }
+        try? FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: file.path)
+    }
+
+    private nonisolated static func pinned(_ file: URL) -> URL {
+        Storage.pinnedCovers.appendingPathComponent(file.lastPathComponent)
+    }
+
+    /// Keeps a copy outside Caches, which neither the trim nor the system clears (artist photos, F38).
+    func pin(_ url: String) async {
+        guard let source = await load(url) else { return }
+        let copy = Self.pinned(Self.file(for: url))
+        guard !FileManager.default.fileExists(atPath: copy.path) else { return Self.touch(copy) }
+        try? FileManager.default.createDirectory(at: Storage.pinnedCovers, withIntermediateDirectories: true)
+        try? FileManager.default.copyItem(at: source, to: copy)
+        Self.cut(Storage.pinnedCovers, above: 60 * 1024 * 1024, to: 50 * 1024 * 1024, count: 2000)
     }
 
     func clear() {
@@ -214,8 +240,13 @@ actor ImageCache {
 
     // Reclaim only the image cache. Never touch imported audio, downloads or profile data.
     private nonisolated static func trim() async {
+        cut(Storage.imageCache, above: 128 * 1024 * 1024, to: 100 * 1024 * 1024, count: 2500)
+    }
+
+    /// Removes the pictures asked for longest ago once a folder has outgrown its limit.
+    private nonisolated static func cut(_ directory: URL, above: Int, to target: Int, count limit: Int) {
         let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey]
-        guard let urls = try? FileManager.default.contentsOfDirectory(at: Storage.imageCache,
+        guard let urls = try? FileManager.default.contentsOfDirectory(at: directory,
             includingPropertiesForKeys: Array(keys)) else { return }
         var files: [(URL, Date, Int)] = []
         var bytes = 0
@@ -224,10 +255,10 @@ actor ImageCache {
             files.append((file, values.contentModificationDate ?? .distantPast, size))
             bytes += size
         }
-        guard bytes > 128 * 1024 * 1024 || files.count > 2500 else { return }
+        guard bytes > above || files.count > limit else { return }
         var count = files.count
         for (file, _, size) in files.sorted(by: { $0.1 < $1.1 }) {
-            if bytes <= 100 * 1024 * 1024 && count <= 2000 { break }
+            if bytes <= target && count <= limit * 4 / 5 { break }
             do { try FileManager.default.removeItem(at: file); bytes -= size; count -= 1 }
             catch { continue }
         }

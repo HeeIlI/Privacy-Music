@@ -29,6 +29,8 @@ enum Storage {
     static let linkFile = root.appendingPathComponent("link.json")
     /// Song covers from YouTube Music; the system may clear them, they are fetched again when needed.
     static let imageCache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Covers", isDirectory: true)
+    /// Artist photos that must not disappear (F38); "Clear cache" removes them with the other covers.
+    static let pinnedCovers = root.appendingPathComponent("PinnedCovers", isDirectory: true)
     static let playerJSCache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Player", isDirectory: true)
 
     static func prepare() {

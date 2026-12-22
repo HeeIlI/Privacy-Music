@@ -23,6 +23,7 @@ struct StorageFolders {
     var trip = TripCache.directory
     var audio = AheadCache.directory
     var covers = Storage.imageCache
+    var pinned = Storage.pinnedCovers
     var temporary: [URL] = [
         Storage.playerJSCache,
         FileManager.default.temporaryDirectory,
@@ -35,7 +36,7 @@ struct StorageFolders {
         case .downloads: return [downloads]
         case .trip: return [trip]
         case .audio: return [audio]
-        case .covers: return [covers]
+        case .covers: return [covers, pinned]
         case .temporary: return temporary
         }
     }

@@ -198,7 +198,8 @@ actor PortraitLookup {
     private var recent: [String: TasteArtist] = [:]
     private var active = 0
     private var waiting: [(id: UUID, continuation: CheckedContinuation<Bool, Never>)] = []
-    private var capacity: Int { PhonePolicy.energySaving ? 1 : 2 }
+    // A warm phone still finds photos, one at a time (F38).
+    private var capacity: Int { PhonePolicy.energySaving || PhonePolicy.deferExtras ? 1 : 2 }
 
     private func release() {
         active -= 1
@@ -226,14 +227,14 @@ actor PortraitLookup {
     func lookup(_ seed: TasteArtist) async -> TasteArtist? {
         guard seed.thumbnail == nil, !Task.isCancelled else { return nil }
         if let hit = recent[seed.id], seed.matches(hit) { return hit }
-        guard !PhonePolicy.offline, !PhonePolicy.deferExtras, await acquire() else { return nil }
+        guard !PhonePolicy.offline, await acquire() else { return nil }
         defer { release() }
-        guard !Task.isCancelled, !PhonePolicy.offline, !PhonePolicy.deferExtras else { return nil }
+        guard !Task.isCancelled, !PhonePolicy.offline else { return nil }
         if let hit = recent[seed.id], seed.matches(hit) { return hit }
         var artist = seed.enriched(with: await seed.resolved())
         guard !Task.isCancelled, let channel = artist.browseID else { return nil }
         if artist.thumbnail == nil {
-            guard !PhonePolicy.offline, !PhonePolicy.deferExtras,
+            guard !PhonePolicy.offline,
                   let page = try? await YTMusic.shared.browse(channel),
                   let verified = artist.portrait(from: page.header) else { return nil }
             artist = verified

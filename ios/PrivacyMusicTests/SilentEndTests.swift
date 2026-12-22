@@ -31,6 +31,12 @@ final class SilentEndTests: XCTestCase {
         XCTAssertNil(QuietTail.silentFrom(url: try file([(30, true), (4, false)])))
     }
 
+    func testOnlyLengthsOfDownloadedSongsSurviveTheSecondCleaning() {
+        XCTAssertTrue(SavedLengths.trusted(224.6, downloaded: 225))
+        XCTAssertFalse(SavedLengths.trusted(490, downloaded: 225))
+        XCTAssertFalse(SavedLengths.trusted(225, downloaded: nil))
+    }
+
     func testOnlyInflatedSavedLengthsAreDropped() {
         XCTAssertTrue(SavedLengths.inflated(315, catalogue: 157))
         XCTAssertFalse(SavedLengths.inflated(170, catalogue: 157))
