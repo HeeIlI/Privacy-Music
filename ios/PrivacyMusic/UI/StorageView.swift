@@ -238,7 +238,7 @@ struct LargestDownloads: View {
     @EnvironmentObject private var music: MusicLibrary
     @EnvironmentObject private var downloads: Downloads
 
-    private struct Group: Identifiable {
+    private struct SizeGroup: Identifiable {
         let id: String
         let title: String
         let thumbnail: String?
@@ -246,14 +246,14 @@ struct LargestDownloads: View {
         let bytes: Int
     }
 
-    private var groups: [Group] {
+    private var groups: [SizeGroup] {
         var left = Dictionary(downloads.songs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var result: [Group] = []
+        var result: [SizeGroup] = []
         func add(_ id: String, _ title: String, _ ids: [String]) {
             let songs = ids.compactMap { left.removeValue(forKey: $0) }
             guard !songs.isEmpty else { return }
             let bytes = songs.reduce(0) { $0 + (Downloads.localFile($1.id).map { StorageUsage.bytes($0) } ?? 0) }
-            result.append(Group(id: id, title: title, thumbnail: songs.first?.thumbnail, songs: songs.map(\.id), bytes: bytes))
+            result.append(SizeGroup(id: id, title: title, thumbnail: songs.first?.thumbnail, songs: songs.map(\.id), bytes: bytes))
         }
         add("liked", T("Вподобані"), music.liked.map(\.id))
         for list in music.playlists { add("list:" + list.id, list.name, list.songs.map(\.id)) }

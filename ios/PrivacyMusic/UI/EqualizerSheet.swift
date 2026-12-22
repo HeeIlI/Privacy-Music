@@ -335,7 +335,7 @@ struct EqualizerCurve: Shape {
         return path
     }
 
-    static func points(_ gains: [Float], in rect: CGRect) -> [CGPoint] {
+    nonisolated static func points(_ gains: [Float], in rect: CGRect) -> [CGPoint] {
         let step = rect.width / CGFloat(max(1, gains.count))
         return gains.enumerated().map { i, gain in
             CGPoint(x: rect.minX + step * (CGFloat(i) + 0.5),
@@ -344,7 +344,7 @@ struct EqualizerCurve: Shape {
     }
 
     /// The gain under a finger, in half-decibel steps.
-    static func gain(at y: CGFloat, height: CGFloat) -> Float {
+    nonisolated static func gain(at y: CGFloat, height: CGFloat) -> Float {
         let value = Float((height / 2 - y) / max(1, height / 2)) * 12
         return min(12, max(-12, (value * 2).rounded() / 2))
     }

@@ -589,10 +589,10 @@ struct ProfileShareSheet: View {
         .presentationDetents([.large])
         .task {
             if let song = month?.songs.first?.0 {
-                songPicture = await picture(of: song.thumbnail)
+                songPicture = await loadImage(song.thumbnail)
                 let name = month?.artists.first?.0
                 let chosen = PhoneTaste.shared.artists.first { $0.name == name }?.thumbnail
-                if let chosen { artistPicture = await picture(of: chosen) }
+                if let chosen { artistPicture = await loadImage(chosen) }
                 else { artistPicture = songPicture }
             }
         }
@@ -603,7 +603,7 @@ struct ProfileShareSheet: View {
         }
     }
 
-    private func picture(of address: String?) async -> UIImage? {
+    private func loadImage(_ address: String?) async -> UIImage? {
         guard let url = YTParser.resize(address, 240), let file = await ImageCache.shared.load(url) else { return nil }
         return UIImage(contentsOfFile: file.path)
     }
