@@ -564,13 +564,14 @@ final class PlayerController: ObservableObject {
                     if StreamResolver.kind(of: error) == .cancelled { self.pause(); return }
                     let login = (error as? StreamResolver.Failure)?.needsLogin == true
                     Diag.log("error", ["tag": Diag.tag(videoId), "kind": "\(StreamResolver.kind(of: error))", "retry": "\(retry)"])
-                    // A sign-in request is never an alert: another version of the song plays, or it is skipped.
-                    if login {
-                        self.clearPreloading()
+                    // A song behind a sign-in is never an alert: another version of it plays, or it is skipped.
+                    // A bot check is about the phone, not the song: it is shown once, without more requests.
+                    if login { self.clearPreloading() }
+                    if login, StreamResolver.kind(of: error) != .verificationRequired {
                         self.replaceRestricted(track)
                         return
                     }
-                    self.report(track, error.localizedDescription)
+                    self.report(track, error.localizedDescription, login: login)
                 }
             }
             saveState()

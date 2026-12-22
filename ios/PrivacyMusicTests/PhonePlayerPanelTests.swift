@@ -24,8 +24,8 @@ final class PhonePlayerPanelTests: XCTestCase {
         XCTAssertEqual(text.active(at: 10, duration: 15), 1)
         XCTAssertNil(text.active(at: 5, duration: 15))
         XCTAssertEqual(text.active(at: 4, duration: 15), 0)
-        // "One" is sung for about 0.9 s: the rest of the cue does not stretch the fill.
-        XCTAssertEqual(text.fraction(0, at: 3.45, duration: 15), 0.5, accuracy: 0.001)
+        // "One" is sung for about 1.2 s: the rest of the cue does not stretch the fill.
+        XCTAssertEqual(text.fraction(0, at: 3.6, duration: 15), 0.5, accuracy: 0.001)
         XCTAssertNil(text.active(at: 0, duration: 15))
     }
 
