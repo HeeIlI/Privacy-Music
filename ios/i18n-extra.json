@@ -1570,5 +1570,17 @@
     "pt": "Compartilhar perfil",
     "tr": "Profili paylaş",
     "zh": "分享个人资料"
+  },
+  "Найбільше музики · {0}": {
+    "de": "Meiste Musik · {0}",
+    "en": "Most music · {0}",
+    "es": "Más música · {0}",
+    "fr": "Le plus de musique · {0}",
+    "it": "Più musica · {0}",
+    "ja": "よく聴く日 · {0}",
+    "pl": "Najwięcej muzyki · {0}",
+    "pt": "Mais música · {0}",
+    "tr": "En çok müzik · {0}",
+    "zh": "听歌最多 · {0}"
   }
 }
