@@ -749,7 +749,7 @@ final class PlayerController: ObservableObject {
             }
             guard await StreamResolver.shared.preparationAllowed() else { return }
             let resolved: StreamResolver.Resolved
-            do { resolved = try await StreamResolver.shared.stream(for: id) }
+            do { resolved = try await StreamResolver.shared.stream(for: id, lane: queued ? .next : .ahead) }
             catch {
                 // Find the other version while the current song still plays.
                 if (error as? StreamResolver.Failure)?.needsLogin == true, !Task.isCancelled, queued {
@@ -865,7 +865,7 @@ final class PlayerController: ObservableObject {
         warmed = true
         let id = isPlaying ? nil : current?.videoId
         Task(priority: .utility) {
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            try? await Task.sleep(nanoseconds: 400_000_000)
             await StreamResolver.shared.warmUp()
             if let id, OfflineAudio.file(id) == nil,
                await StreamResolver.shared.preparationAllowed() {
@@ -892,19 +892,22 @@ final class PlayerController: ObservableObject {
     /// Learns the addresses of the first four visible songs, one at a time (a few KB each, cached 5 h).
     private func learnAddresses(_ songs: [Song], after delay: Double = 0) {
         guard dependencies == nil, !PhonePolicy.energySaving else { return }
-        let ids = songs.filter { !$0.isVideo }.prefix(4).compactMap { $0.track.videoId }
+        let ids = songs.filter { !$0.isVideo }.prefix(isPlaying ? 2 : 4).compactMap { $0.track.videoId }
             .filter { OfflineAudio.file($0) == nil }
         guard !ids.isEmpty else { return }
-        Task(priority: .utility) {
+        visibleTask?.cancel()
+        visibleTask = Task(priority: .utility) {
             if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
             for id in ids {
-                guard !Task.isCancelled, await StreamResolver.shared.preparationAllowed() else { return }
+                guard !Task.isCancelled, WorkBudget.allowed(.ahead, .now),
+                      await StreamResolver.shared.preparationAllowed() else { return }
                 _ = try? await StreamResolver.shared.stream(for: id)
             }
         }
     }
 
     private var aheadTask: Task<Void, Never>?
+    private var visibleTask: Task<Void, Never>?
 
     /// Addresses for the next songs, one at a time, so a skip or the end of a song starts without the 5–7 s wait.
     /// Only addresses (a few KB each, cached for hours by StreamResolver); audio is buffered for one song only.
@@ -924,12 +927,13 @@ final class PlayerController: ObservableObject {
     private func resolveAhead() {
         aheadTask?.cancel()
         guard dependencies == nil, PhonePolicy.canResolveAhead, !queue.isEmpty else { return }
-        let ids = upcoming(3)
+        // The next song is always prepared; the one after it only when nothing argues for saving.
+        let ids = upcoming(WorkBudget.allowed(.ahead, .now) ? 2 : 1)
         guard !ids.isEmpty else { return }
         aheadTask = Task(priority: .utility) { [weak self] in
-            for id in ids {
+            for (position, id) in ids.enumerated() {
                 guard !Task.isCancelled, await StreamResolver.shared.preparationAllowed() else { return }
-                do { _ = try await StreamResolver.shared.stream(for: id) }
+                do { _ = try await StreamResolver.shared.stream(for: id, lane: position == 0 ? .next : .ahead) }
                 catch {
                     guard (error as? StreamResolver.Failure)?.needsLogin == true else { continue }
                     await self?.substituteNext(id: id)

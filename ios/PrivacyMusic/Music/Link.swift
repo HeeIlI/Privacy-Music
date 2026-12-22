@@ -93,7 +93,7 @@ final class Link: ObservableObject {
     }
 
     /// Finds the computer without typing its address: tries TCP 47719 on every address of this Wi‑Fi (/24),
-    /// 32 at a time with a 350 ms limit (about 3 s). Needs only the Local Network permission, no Apple entitlement.
+    /// 16 at a time with a 350 ms limit (about 6 s). Needs only the Local Network permission, no Apple entitlement.
     /// The saved addresses are tried first and alone when one of them answers.
     func discover() async -> [String] {
         guard !PhonePolicy.offline else { return [] }
@@ -519,7 +519,7 @@ final class Session: @unchecked Sendable {
 /// Which addresses of the local network accept a connection on the computer's port. Nothing is sent to them.
 enum LinkScan {
     static let port: UInt16 = 47719
-    static let parallel = 32
+    static let parallel = 16
     static let timeout = 0.35
 
     /// The other addresses of this /24 network.

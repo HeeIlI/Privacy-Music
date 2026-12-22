@@ -43,7 +43,8 @@ final class AheadCache {
     }
 
     nonisolated static var allowed: Bool {
-        PhonePolicy.canBufferAhead && PhoneResources.shared.unmetered && !ProcessInfo.processInfo.isLowPowerModeEnabled
+        PhonePolicy.canBufferAhead && PhoneResources.shared.unmetered
+            && WorkBudget.allowed(.bulk, .now, started: true)
     }
 
     func prefetch(_ ids: [String]) {
@@ -60,7 +61,7 @@ final class AheadCache {
                     try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
                     await Task.detached(priority: .utility) { AheadCache.trim(to: AheadCache.limit - 40_000_000) }.value
                     guard await StreamResolver.shared.preparationAllowed() else { return }
-                    let source = try await StreamResolver.shared.stream(for: id)
+                    let source = try await StreamResolver.shared.stream(for: id, lane: .bulk)
                     try await TripCache.fetch(source.url, to: file, directory: Self.directory, cap: Self.limit)
                     SavedLengths.set(id, source.duration)
                 } catch is CancellationError {

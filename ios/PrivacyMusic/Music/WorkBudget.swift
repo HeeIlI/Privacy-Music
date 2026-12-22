@@ -1,0 +1,76 @@
+import Foundation
+
+/// Who is asking. A tap is never held back; everything else shares one budget.
+enum Lane: Sendable { case tap, next, ahead, bulk, extras }
+
+/// The conditions background work depends on.
+struct WorkState: Equatable {
+    var cellular = false
+    var constrained = false
+    var lowPower = false
+    var thermal = ProcessInfo.ThermalState.nominal
+    var background = false
+
+    static var now: WorkState {
+        WorkState(cellular: !PhoneResources.shared.unmetered && !PhoneResources.shared.constrainedNetwork,
+                  constrained: PhoneResources.shared.constrainedNetwork,
+                  lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+                  thermal: ProcessInfo.processInfo.thermalState,
+                  background: PhoneResources.shared.inactive)
+    }
+}
+
+enum WorkBudget {
+    /// Whether a lane may start work now. `started`: a file already being fetched may be finished in the background.
+    static func allowed(_ lane: Lane, _ state: WorkState, started: Bool = false) -> Bool {
+        let hot = state.thermal == .serious || state.thermal == .critical
+        let saving = state.lowPower || state.thermal != .nominal
+        switch lane {
+        case .tap, .next: return true
+        case .ahead: return !state.constrained && !saving && !state.background
+        case .bulk:
+            return !state.cellular && !state.constrained && !saving && (started || !state.background)
+        case .extras: return !hot && !state.background
+        }
+    }
+}
+
+/// Paces background player requests, so that YouTube is not asked in bursts.
+struct Pacer {
+    static let gap: TimeInterval = 1.5
+    static let window: TimeInterval = 600
+    static let perWindow = 20
+    static let quietAfterTap: TimeInterval = 3
+    private var speculative: [Date] = []
+    private var last = Date.distantPast
+    private var quietUntil = Date.distantPast
+    private var blockedUntil = Date.distantPast
+    private var backoff: TimeInterval = 600
+
+    mutating func tapped(_ now: Date) { quietUntil = now.addingTimeInterval(Self.quietAfterTap) }
+
+    /// Seconds to wait before this request may go, or nil when it must not go now.
+    mutating func reserve(_ lane: Lane, _ now: Date) -> TimeInterval? {
+        if lane == .tap { return 0 }
+        var start = max(now, last.addingTimeInterval(Self.gap))
+        if lane != .next {
+            guard now >= blockedUntil else { return nil }
+            start = max(start, quietUntil)
+        }
+        if lane == .ahead {
+            speculative.removeAll { now.timeIntervalSince($0) >= Self.window }
+            guard speculative.count < Self.perWindow else { return nil }
+            speculative.append(now)
+        }
+        last = start
+        return start.timeIntervalSince(now)
+    }
+
+    /// YouTube said "too many requests" or asked to prove we are not a bot.
+    mutating func throttled(_ now: Date) {
+        blockedUntil = now.addingTimeInterval(backoff)
+        backoff = min(3600, backoff * 2)
+    }
+
+    mutating func succeeded() { backoff = 600 }
+}

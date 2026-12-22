@@ -1,6 +1,13 @@
 import Foundation
 import JavaScriptCore
 
+private final class Flag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
+    func set() { lock.lock(); value = true; lock.unlock() }
+}
+
 /// Finds a playable audio address (AAC in MP4, which AVPlayer plays) for a YouTube Music song.
 ///
 /// The same open method yt-dlp uses (the Android app uses NewPipe, the computer yt-dlp): YouTube's TV player answer,
@@ -78,6 +85,10 @@ actor StreamResolver {
 
     func preparationAllowed() -> Bool { Client.all.contains { !isBlocked($0) } && PhonePolicy.canResolveAhead }
 
+    private var pacer = Pacer()
+    /// Songs YouTube refused: not asked about again for half an hour.
+    private var refused: [String: (failure: Failure, until: Date)] = [:]
+
     private var initialization = SingleFlight<(url: String, sts: Int, visitor: String?)>()
     private var cache: [String: Resolved] = [:]
     private var flights = SingleFlight<Resolved>()
@@ -92,14 +103,25 @@ actor StreamResolver {
         try await stream(for: videoId).url
     }
 
-    /// `remember: false` (bulk downloads) leaves the 40 kept addresses to playback: a long download run would
+    /// `remember: false` (bulk downloads) leaves the 120 kept addresses to playback: a long download run would
     /// otherwise push out the addresses prepared for the next songs of the queue.
-    func stream(for videoId: String, urgent: Bool = false, remember: Bool = true) async throws -> Resolved {
+    func stream(for videoId: String, urgent: Bool = false, remember: Bool = true, lane: Lane = .ahead) async throws -> Resolved {
         guard !PhonePolicy.offline else { throw URLError(.notConnectedToInternet) }
         let quality = UserDefaults.standard.string(forKey: "phone.quality") ?? "auto"
         let key = YTMusic.language + ":" + YTMusic.region + ":" + quality + ":" + videoId
         try Task.checkCancellation()
         if let hit = cache[key], hit.expires > Date().addingTimeInterval(120) { return hit }
+        if let no = refused[videoId], no.until > Date() { throw no.failure }
+        if urgent {
+            pacer.tapped(Date())
+        } else {
+            guard let wait = pacer.reserve(lane, Date()) else {
+                throw Failure(message: T("YouTube не віддав цю пісню."), kind: .rateLimited)
+            }
+            if wait > 0 { try await Task.sleep(nanoseconds: UInt64(wait * 1e9)) }
+            try Task.checkCancellation()
+            if let hit = cache[key], hit.expires > Date().addingTimeInterval(120) { return hit }
+        }
         // A tap never waits for a background preparation of the same song (it may be sitting out an ad window).
         let joined = running[key].map { urgent == false || $0.urgent } ?? false
         let generation = joined ? running[key]!.id : UUID()
@@ -110,18 +132,25 @@ actor StreamResolver {
                 if running[key]?.count == 0 { running.removeValue(forKey: key) }
             }
         }
-        var resolved = try await flights.run(key + generation.uuidString) {
-            try await self.resolve(videoId, quality: quality, urgent: urgent)
+        var resolved: Resolved
+        do {
+            resolved = try await flights.run(key + generation.uuidString) {
+                try await self.resolve(videoId, quality: quality, urgent: urgent)
+            }
+        } catch {
+            note(error, for: videoId)
+            throw error
         }
+        pacer.succeeded()
         try Task.checkCancellation()
         guard running[key]?.id == generation, !PhonePolicy.offline else { throw CancellationError() }
         guard remember else {
             resolved.joined = joined
             return resolved
         }
-        if cache[key] == nil, cache.count >= 40 {
+        if cache[key] == nil, cache.count >= 120 {
             cache = cache.filter { $0.value.expires > Date().addingTimeInterval(120) }
-            if cache.count >= 40, let oldest = cache.min(by: { $0.value.expires < $1.value.expires })?.key {
+            if cache.count >= 120, let oldest = cache.min(by: { $0.value.expires < $1.value.expires })?.key {
                 cache.removeValue(forKey: oldest)
             }
         }
@@ -131,7 +160,19 @@ actor StreamResolver {
         return resolved
     }
 
+    private func note(_ error: Error, for videoId: String) {
+        let kind = Self.kind(of: error)
+        if kind == .rateLimited || kind == .verificationRequired { pacer.throttled(Date()) }
+        guard let failure = error as? Failure,
+              [.authenticationRequired, .ageRestricted, .unavailable].contains(failure.kind) else { return }
+        if refused.count >= 500 { refused = refused.filter { $0.value.until > Date() } }
+        refused[videoId] = (failure, Date().addingTimeInterval(30 * 60))
+    }
+
+    func isRefused(_ videoId: String) -> Bool { (refused[videoId]?.until ?? .distantPast) > Date() }
+
     func forget(_ videoId: String) {
+        refused[videoId] = nil
         cache = cache.filter { !$0.key.hasSuffix(":" + videoId) }
         running = running.filter { !$0.key.hasSuffix(":" + videoId) }
     }
@@ -205,6 +246,8 @@ actor StreamResolver {
 
     func clear() async {
         blocked.removeAll()
+        refused.removeAll()
+        pacer = Pacer()
         let active = flights, setup = initialization
         flights = SingleFlight()
         initialization = SingleFlight()
@@ -373,9 +416,18 @@ actor StreamResolver {
         let hedge: UInt64 = 600_000_000
         return try await withThrowingTaskGroup(of: Answer?.self) { group in
             var failures: [Error] = []
-            group.addTask { try await self.ask(clients[0], videoId, quality: quality) }
+            // The second client starts after the hedge, or at once when the first one has already failed.
+            let firstFailed = Flag()
             group.addTask {
-                try await Task.sleep(nanoseconds: hedge)
+                do { return try await self.ask(clients[0], videoId, quality: quality) }
+                catch { firstFailed.set(); throw error }
+            }
+            group.addTask {
+                var waited: UInt64 = 0
+                while waited < hedge && !firstFailed.isSet {
+                    try await Task.sleep(nanoseconds: 50_000_000)
+                    waited += 50_000_000
+                }
                 return try await self.ask(clients[1], videoId, quality: quality)
             }
             var held: Answer?

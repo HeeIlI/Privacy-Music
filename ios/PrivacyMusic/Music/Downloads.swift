@@ -110,7 +110,10 @@ final class Downloads: ObservableObject {
         draining = true
         Task {
             while !pending.isEmpty {
-                let song = pending.removeFirst()
+                // Songs the person asked for come first; kept-offline ones wait for good conditions.
+                let manual = pending.firstIndex { !automatic.contains($0.id) }
+                guard let next = manual ?? (WorkBudget.allowed(.bulk, .now) ? 0 : nil) else { dropAutomatic(); break }
+                let song = pending.remove(at: next)
                 let task = Task { await self.fetch(song) }
                 active = (song.id, task)
                 await task.value
@@ -120,10 +123,21 @@ final class Downloads: ObservableObject {
         }
     }
 
+    /// Left for the next launch, library change or network change.
+    private func dropAutomatic() {
+        for song in pending where automatic.contains(song.id) {
+            automatic.remove(song.id)
+            progress[song.id] = nil
+        }
+        pending.removeAll { progress[$0.id] == nil }
+    }
+
     private func fetch(_ song: Song) async {
         do {
             try Task.checkCancellation()
-            let source = try await StreamResolver.shared.stream(for: song.id, remember: false)
+            // A long run of kept-offline songs goes gently.
+            if automatic.contains(song.id) { try await Task.sleep(nanoseconds: 3_000_000_000) }
+            let source = try await StreamResolver.shared.stream(for: song.id, remember: false, lane: .bulk)
             let url = source.url
             let tmp = Self.file(for: song.id).appendingPathExtension("part")
             try Data().write(to: tmp, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
@@ -137,6 +151,7 @@ final class Downloads: ObservableObject {
             var validator: String?
             repeat {
                 try Task.checkCancellation()
+                if automatic.contains(song.id), !WorkBudget.allowed(.bulk, .now, started: true) { throw CancellationError() }
                 var r = URLRequest(url: url)
                 for (k, v) in StreamResolver.mediaHeaders(for: url) { r.setValue(v, forHTTPHeaderField: k) }
                 r.setValue("bytes=\(offset)-\(offset + chunk - 1)", forHTTPHeaderField: "Range")
@@ -185,7 +200,7 @@ final class Downloads: ObservableObject {
             if let thumb = song.thumbnail { _ = await ImageCache.shared.load(YTParser.resize(thumb, 544) ?? thumb) }
         } catch {
             try? FileManager.default.removeItem(at: Self.file(for: song.id).appendingPathExtension("part"))
-            if !Task.isCancelled, !PhonePolicy.offline {
+            if !Task.isCancelled, !PhonePolicy.offline, !(error is CancellationError) {
                 failedSongs.removeAll { $0.id == song.id }
                 failedSongs.append(song)
                 // Never a raw system word such as "cancelled".
