@@ -1,15 +1,16 @@
+import AVFoundation
 import SwiftUI
 
 /// The panels replace only the artwork. The scrubber and transport remain usable on every tab.
 struct PhonePlayer: View {
     private enum Panel: Hashable { case queue, lyrics, related, about }
+    @State private var externalOutput = Self.hasExternalOutput
     private enum Sheet: Identifiable {
-        case actions(Track), credit(PlayerCredit), devices
+        case actions(Track), credit(PlayerCredit)
         var id: String {
             switch self {
             case .actions(let track): return track.id
             case .credit(let target): return target.id
-            case .devices: return "devices"
             }
         }
     }
@@ -98,22 +99,6 @@ struct PhonePlayer: View {
                 })
                 .phoneSheet()
             case .credit(let target): PlayerCreditPage(credit: target).phoneSheet()
-            case .devices:
-                NavigationStack {
-                    DevicesView()
-                        .phoneSurface()
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .topBarLeading) {
-                                PhoneAudioRoutePicker().frame(width: 44, height: 44)
-                                    .accessibilityLabel(T("Пристрій виводу звуку"))
-                            }
-                            ToolbarItem(placement: .topBarTrailing) { SheetCloseButton { sheet = nil } }
-                        }
-                }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-                .phoneSheet()
             }
         }
         .sheet(item: Binding(get: { sheet == nil ? music.addToPlaylist : nil },
@@ -302,19 +287,34 @@ struct PhonePlayer: View {
         }
     }
 
-    /// Bottom row as in Apple Music: lyrics, devices and queue (suggestions live inside the queue).
+    private static var hasExternalOutput: Bool {
+        AVAudioSession.sharedInstance().currentRoute.outputs
+            .contains { $0.portType != .builtInSpeaker && $0.portType != .builtInReceiver }
+    }
+
+    /// Bottom row as in Apple Music: lyrics, sound output and queue (suggestions live inside the queue).
     @ViewBuilder private var tabs: some View {
         let row = HStack(spacing: 0) {
             bottomButton(.lyrics, T("Текст"), "quote.bubble")
             Spacer(minLength: 0)
-            Button { sheet = .devices } label: { bottomIcon("laptopcomputer.and.iphone", active: false) }
-                .accessibilityLabel(T("Пристрої поруч"))
+            // Our glyph under the system picker, which opens the output list. The computer link is in "•••".
+            bottomIcon("airplay.audio", active: externalOutput)
+                .accessibilityHidden(true)
+                .overlay {
+                    PhoneAudioRoutePicker(tint: .clear, activeTint: .clear)
+                        .frame(width: PD.hit, height: PD.hit)
+                        .accessibilityLabel("AirPlay")
+                }
             Spacer(minLength: 0)
             bottomButton(.queue, T("Черга"), "list.bullet")
         }
-        if #available(iOS 26.0, *), palette.glass, !solid {
-            GlassEffectContainer(spacing: 16) { row }
-        } else { row }
+        Group {
+            if #available(iOS 26.0, *), palette.glass, !solid {
+                GlassEffectContainer(spacing: 16) { row }
+            } else { row }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)
+            .receive(on: DispatchQueue.main)) { _ in externalOutput = Self.hasExternalOutput }
     }
 
     private func bottomButton(_ target: Panel, _ label: String, _ symbol: String) -> some View {

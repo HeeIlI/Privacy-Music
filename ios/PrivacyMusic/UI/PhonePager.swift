@@ -31,14 +31,23 @@ struct PhonePager<Page: View, Accessory: View>: View {
         }
     }
 
+    /// Pages are sized from the whole screen: `containerRelativeFrame` leaves the safe areas out of the size and the
+    /// pages ended above a black strip.
     private var pages: some View {
+        GeometryReader { screen in
+            strip(screen.size)
+        }
+        .ignoresSafeArea()
+    }
+
+    private func strip(_ size: CGSize) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
                 ForEach(items.indices, id: \.self) { index in
                     ZStack {
                         if mounted.contains(index) { stack(index) } else { PhoneBackdrop() }
                     }
-                    .containerRelativeFrame([.horizontal, .vertical])
+                    .frame(width: size.width, height: size.height)
                     .id(index)
                 }
             }
@@ -61,7 +70,6 @@ struct PhonePager<Page: View, Accessory: View>: View {
             mounted.insert(value)
             if position != value { withAnimation(PM.standard) { position = value } }
         }
-        .ignoresSafeArea()
     }
 
     private func stack(_ index: Int) -> some View {
