@@ -78,17 +78,19 @@ struct LibraryView: View {
                         .phoneGlass(radius: PD.cardRadius).padding(.horizontal)
                 }
                 if palette.dense && !music.playlists.isEmpty {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 138), spacing: 16)], spacing: 20) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 138), spacing: 16, alignment: .top)], spacing: 20) {
                         ForEach(music.playlists) { list in
                             NavigationLink {
                                 UserPlaylistView(id: list.id).phoneBack().phoneSurface()
                             } label: {
-                                VStack(alignment: .leading, spacing: 8) {
+                                // The count follows the name at once; a row's tiles are aligned by their tops.
+                                VStack(alignment: .leading, spacing: 2) {
                                     Color.clear.aspectRatio(1, contentMode: .fit)
                                         .overlay { PlaylistCover(playlist: list) }
                                         .clipShape(RoundedRectangle(cornerRadius: PD.heroRadius))
-                                    Text(list.name).font(.headline).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
-                                    Text(T("Пісень: {0}", list.songs.count)).font(.caption).foregroundStyle(.secondary)
+                                        .padding(.bottom, 6)
+                                    Text(list.name).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
+                                    Text(songCount(list.songs.count)).font(.caption).foregroundStyle(.secondary)
                                 }
                             }
                         }

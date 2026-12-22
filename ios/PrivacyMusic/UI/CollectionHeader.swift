@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The head of an album, playlist or downloads page on the phone (J7): cover, one name, one line of facts,
-/// two equal buttons that do not grow with large text. Nothing else stands between them and the songs.
+/// a short description, two equal buttons and, for a playlist, its sort and search row (F26).
 struct CollectionHeader<Cover: View>: View {
     var palette = PhonePalette()
     @Environment(\.dynamicTypeSize) private var type
@@ -17,6 +17,10 @@ struct CollectionHeader<Cover: View>: View {
     var starting = false
     let play: () -> Void
     let shuffle: () -> Void
+    /// Sort, offline filter and search, under the buttons.
+    var controls: AnyView? = nil
+    /// Tells the page whether the big title has left the screen, so the bar can show it: never both at once.
+    var titleHidden: (Bool) -> Void = { _ in }
     @ViewBuilder let cover: () -> Cover
     @State private var reading = false
 
@@ -32,53 +36,46 @@ struct CollectionHeader<Cover: View>: View {
                 .font(.title2.bold()).lineLimit(2).minimumScaleFactor(0.85)
                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .accessibilityAddTraits(.isHeader)
-                .padding(.top, PD.tight * 2)
+                .padding(.top, 16)
+                .padding(.horizontal, PD.margin)
+                .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < collectionBarBottom } action: { titleHidden($0) }
             if let primary, !primary.isEmpty {
                 Text(primary).font(.subheadline.weight(.semibold)).foregroundStyle(palette.tint).lineLimit(1)
                     .padding(.top, PD.tight / 2)
             }
             if let meta, !meta.isEmpty {
-                Text(meta).font(.footnote).foregroundStyle(.secondary)
+                Text(meta).font(.subheadline).foregroundStyle(.secondary)
                     .lineLimit(type.isAccessibilitySize ? nil : metaLines).minimumScaleFactor(0.85)
                     .padding(.top, PD.tight / 4)
+                    .padding(.horizontal, PD.margin)
             }
-            buttons.padding(.top, PD.margin).padding(.horizontal, PD.margin)
             if let note, !note.isEmpty {
-                Button { reading = true } label: {
-                    Text(note).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
-                        .frame(maxWidth: .infinity, minHeight: PD.hit).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .padding(.top, PD.gap).padding(.horizontal, PD.margin)
+                Text(note).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                    .onTapGesture { reading = true }
+                    .accessibilityAddTraits(.isButton)
+                    .padding(.top, 6).padding(.horizontal, PD.margin)
             }
+            buttons.padding(.top, 16).padding(.horizontal, PD.margin)
+            if let controls { controls.padding(.top, 16).padding(.horizontal, PD.margin) }
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
-        .padding(.bottom, PD.margin + PD.tight / 2)
+        .padding(.bottom, PD.gap)
         .sheet(isPresented: $reading) { DescriptionSheet(text: note ?? "") }
     }
 
     private var buttons: some View {
         // One under the other only at accessibility sizes.
         let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: PD.gap)) : AnyLayout(HStackLayout(spacing: PD.gap))
-        let width: CGFloat? = type.isAccessibilitySize ? .infinity : PD.actionMax
         return layout {
-            Button(action: play) {
-                label(T("Відтворити"), "play.fill", busy: starting)
-                    .foregroundStyle(palette.onTint)
-                    .frame(maxWidth: width, minHeight: PD.action)
-                    .background(palette.tint, in: Capsule())
-            }
-            Button(action: shuffle) {
-                label(T("Перемішати"), "shuffle")
-                    .foregroundStyle(palette.tint)
-                    .frame(maxWidth: width, minHeight: PD.action)
-                    .phoneGlass(radius: PD.cardRadius, interactive: true)
-            }
+            Button(action: play) { label(T("Відтворити"), "play.fill", busy: starting) }
+                .buttonStyle(.pmPrimary)
+            Button(action: shuffle) { label(T("Перемішати"), "shuffle") }
+                .buttonStyle(.pmSecondary)
         }
-        .buttonStyle(.plain)
         .disabled(!canPlay || starting)
-        .opacity(canPlay ? 1 : 0.5)
     }
 
     private func label(_ title: String, _ symbol: String, busy: Bool = false) -> some View {
@@ -90,7 +87,7 @@ struct CollectionHeader<Cover: View>: View {
         }
         .animation(PM.quick, value: busy)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .contentShape(Capsule())
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -133,5 +130,73 @@ struct DescriptionSheet: View {
         }
         .presentationDetents([.medium, .large])
         .phoneSheet()
+    }
+}
+
+/// Lowest point of the status bar plus navigation bar, in screen coordinates.
+let collectionBarBottom: CGFloat = 110
+
+/// "1155 songs": Ukrainian and Polish have a third form, the rest two.
+func songCount(_ n: Int) -> String {
+    let language = I18n.current
+    if language == "uk" || language == "pl" {
+        let one = language == "uk" ? n % 10 == 1 && n % 100 != 11 : n == 1
+        if one { return T("{0} пісня", n) }
+        if (2...4).contains(n % 10), !(12...14).contains(n % 100) { return T("{0} пісні", n) }
+        return T("{0} пісень", n)
+    }
+    return n == 1 ? T("{0} пісня", n) : T("{0} пісень", n)
+}
+
+/// "47 min" under an hour, "68 h" from there on.
+func collectionLength(_ seconds: Double) -> String {
+    seconds < 3600 ? T("{0} хв", max(1, Int((seconds / 60).rounded()))) : T("{0} год", Int((seconds / 3600).rounded()))
+}
+
+/// The search field of a collection page: in the flow under the header.
+struct CollectionSearchField: View {
+    @Binding var text: String
+
+    var body: some View {
+        HStack(spacing: PD.tight) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField(phoneText("Пісня, виконавець або альбом", "Song, artist or album"), text: $text)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(width: PD.hit, height: PD.hit)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(T("Очистити"))
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.leading, PD.gap)
+        .frame(minHeight: PD.action)
+        .phoneGlass(radius: PD.action / 2, backing: true)
+    }
+}
+
+extension View {
+    /// Once the field in the header has scrolled away, the same one stays under the navigation bar (F18.2).
+    func pinnedSearch(_ text: Binding<String>, shown: Bool) -> some View {
+        overlay(alignment: .top) {
+            if shown {
+                CollectionSearchField(text: text)
+                    .padding(.horizontal, PD.margin).padding(.vertical, PD.tight / 2)
+                    .transition(.phoneFade)
+            }
+        }
+        .animation(PM.quick, value: shown)
+    }
+
+    /// The iPad keeps the system search field.
+    @ViewBuilder func padSearch(_ text: Binding<String>) -> some View {
+        if UIDevice.current.userInterfaceIdiom == .phone { self }
+        else {
+            searchable(text: text, placement: .navigationBarDrawer(displayMode: .always),
+                       prompt: phoneText("Пісня, виконавець або альбом", "Song, artist or album"))
+        }
     }
 }

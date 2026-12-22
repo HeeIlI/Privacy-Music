@@ -34,6 +34,7 @@ struct AccountView: View {
             .padding(.bottom, PD.section)
         }
         .ignoresSafeArea(.container, edges: .top)
+        .phoneHeroEdges()
         .toolbarBackground(.hidden, for: .navigationBar)
         .phoneSurface()
         .navigationTitle("")

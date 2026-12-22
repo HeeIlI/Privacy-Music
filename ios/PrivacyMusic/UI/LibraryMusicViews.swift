@@ -135,6 +135,8 @@ struct UserPlaylistView: View {
     @State private var exportedFile: BackupDocument?
     @State private var exporting = false
     @State private var exportFailed = false
+    @State private var titleHidden = false
+    @State private var searchHidden = false
 
     var body: some View {
         let playlist = id == nil ? music.likedPlaylist : id.flatMap(music.playlist)
@@ -142,12 +144,10 @@ struct UserPlaylistView: View {
             if let playlist { content(playlist) }
             else { PhoneEmptyState(phoneText("Плейлист недоступний", "Playlist unavailable"), symbol: "music.note.list") }
         }
-        .navigationTitle(playlist?.name ?? "")
+        .navigationTitle(UIDevice.current.userInterfaceIdiom != .phone || titleHidden ? playlist?.name ?? "" : "")
         .scrollDismissesKeyboard(.interactively)
         .navigationBarTitleDisplayMode(.inline)
-        // The search field stays in sight, as before 0.7.2: with no scroll bar that is how you find your place.
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
-                    prompt: phoneText("Пісня, виконавець або альбом", "Song, artist or album"))
+        .padSearch($query)
     }
 
     private func content(_ list: UserPlaylist) -> some View {
@@ -176,15 +176,8 @@ struct UserPlaylistView: View {
                 }
                 ForEach(songs.indices, id: \.self) { i in
                     Button { player.playSongs(songs, startAt: i) } label: {
-                        HStack {
-                            SongRow(song: songs[i])
-                            if downloaded.contains(songs[i].id) {
-                                Image(systemName: "arrow.down.circle.fill").foregroundStyle(.green).font(.caption)
-                                    .accessibilityLabel(T("Завантажено"))
-                                    .transition(.phoneFade)
-                            }
-                        }
-                        .animation(PM.quick, value: downloaded.contains(songs[i].id))
+                        SongRow(song: songs[i], marksDownload: true)
+                            .animation(PM.quick, value: downloaded.contains(songs[i].id))
                     }.buttonStyle(.plain).moveDisabled(!movable)
                 }
                 .onDelete { offsets in
@@ -200,17 +193,12 @@ struct UserPlaylistView: View {
                     music.edit(id) { if $0.songs == list.songs { $0.songs.move(fromOffsets: from, toOffset: to) } }
                 }
             } header: {
-                HStack {
-                    Picker(T("Сортування"), selection: $order) {
-                        ForEach(PlaylistSongOrder.allCases, id: \.self) { Text(T($0.rawValue)).tag($0) }
-                    }.pickerStyle(.menu).fixedSize() // one line: "Власний порядок" broke in two
-                    Spacer()
-                    Button { offline.toggle() } label: {
-                        Label(phoneText("Офлайн", "Offline"), systemImage: offline ? "checkmark.circle.fill" : "arrow.down.circle")
-                    }.foregroundStyle(offline ? Color.accentColor : .secondary)
-                }.textCase(nil)
+                // The phone has these in the header above.
+                if UIDevice.current.userInterfaceIdiom != .phone { sortRow.textCase(nil) }
             }.phoneRows()
         }
+        .listSectionSpacing(UIDevice.current.userInterfaceIdiom == .phone ? .custom(0) : .default)
+        .pinnedSearch($query, shown: searchHidden && UIDevice.current.userInterfaceIdiom == .phone)
         .environment(\.editMode, $editMode)
         .onAppear { if UIDevice.current.userInterfaceIdiom == .phone { player.preheat(songs) } }
         .toolbar {
@@ -243,18 +231,52 @@ struct UserPlaylistView: View {
     }
 
     private func phoneHeader(_ list: UserPlaylist, songs: [Song]) -> some View {
-        var facts = [T("Пісень: {0}", list.songs.count)]
-        if list.seconds > 0 { facts.append(formatTime(list.seconds)) }
-        if list.created > 0 {
-            facts.append(phoneText("Створено {0}", "Created {0}", Date(timeIntervalSince1970: Double(list.created) / 1000)
-                .formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(Locale(identifier: I18n.current == "zh" ? "zh-Hans" : I18n.current)))))
-        }
-        return CollectionHeader(title: list.name, meta: facts.joined(separator: " · "), metaLines: 2, note: list.description,
+        var facts = [songCount(list.songs.count)]
+        if list.seconds > 0 { facts.append(collectionLength(list.seconds)) }
+        return CollectionHeader(title: list.name, meta: facts.joined(separator: " · "), note: list.description,
                                 canPlay: !songs.isEmpty,
                                 play: { player.playAll(songs) },
-                                shuffle: { player.playAll(songs, shuffled: true) }) {
+                                shuffle: { player.playAll(songs, shuffled: true) },
+                                controls: AnyView(VStack(spacing: PD.gap) {
+                                    sortRow
+                                    CollectionSearchField(text: $query)
+                                        .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < collectionBarBottom }
+                                            action: { searchHidden = $0 }
+                                }),
+                                titleHidden: { titleHidden = $0 }) {
             coverButton(list)
         }
+    }
+
+    private var sortRow: some View {
+        HStack {
+            Menu {
+                Picker(T("Сортування"), selection: $order) {
+                    ForEach(PlaylistSongOrder.allCases, id: \.self) { Text(T($0.rawValue)).tag($0) }
+                }
+            } label: {
+                HStack(spacing: PD.tight / 2) {
+                    Text(T(order.rawValue)).lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                }
+                .foregroundStyle(Color.primary).font(.subheadline.weight(.semibold))
+                .frame(minHeight: PD.hit).contentShape(Rectangle())
+            }
+            .accessibilityLabel(T("Сортування"))
+            Spacer(minLength: PD.tight)
+            Button { offline.toggle() } label: {
+                Label(phoneText("Офлайн", "Offline"), systemImage: offline ? "checkmark" : "arrow.down.circle")
+                    .font(.subheadline)
+            }
+            .buttonStyle(PMCapsule(prominent: offline, small: true))
+            .accessibilityAddTraits(offline ? .isSelected : [])
+        }
+    }
+
+    private func created(_ list: UserPlaylist) -> String {
+        phoneText("Створено {0}", "Created {0}", Date(timeIntervalSince1970: Double(list.created) / 1000)
+            .formatted(Date.FormatStyle(date: .long, time: .omitted)
+                .locale(Locale(identifier: I18n.current == "zh" ? "zh-Hans" : I18n.current))))
     }
 
     private func coverButton(_ list: UserPlaylist) -> some View {
@@ -325,6 +347,10 @@ struct UserPlaylistView: View {
             Label(phoneText("Експорт плейлиста (.json)", "Export playlist (.json)"), systemImage: "square.and.arrow.up")
         }.disabled(p.songs.isEmpty)
         ShareLink(item: PlaylistShare.asText(name: p.name, songs: p.songs)) { Label(T("Текстом"), systemImage: "text.alignleft") }
+        if p.created > 0 {
+            Divider()
+            Button(created(p)) {}.disabled(true)
+        }
     }
 }
 
@@ -561,17 +587,24 @@ struct DownloadsView: View {
     @EnvironmentObject private var player: PlayerController
 
     @State private var query = ""
+    @State private var titleHidden = false
+    @State private var searchHidden = false
 
     var body: some View {
         let songs = downloads.songs.filter { $0.matchesPlaylistQuery(query) }
         List {
-            if UIDevice.current.userInterfaceIdiom == .phone && !downloads.songs.isEmpty && query.isEmpty {
+            if UIDevice.current.userInterfaceIdiom == .phone && !downloads.songs.isEmpty {
                 Section {
                     CollectionHeader(title: T("Завантажено"),
-                                     meta: T("Пісень: {0}", downloads.songs.count) + " · " + sizeText(downloads.bytesUsed),
+                                     meta: songCount(downloads.songs.count) + " · "
+                                        + collectionLength(downloads.songs.reduce(0) { $0 + Double($1.duration ?? 0) }),
                                      canPlay: true,
                                      play: { player.playAll(downloads.songs) },
-                                     shuffle: { player.playAll(downloads.songs, shuffled: true) }) {
+                                     shuffle: { player.playAll(downloads.songs, shuffled: true) },
+                                     controls: AnyView(CollectionSearchField(text: $query)
+                                        .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < collectionBarBottom }
+                                            action: { searchHidden = $0 }),
+                                     titleHidden: { titleHidden = $0 }) {
                         RemoteImage(url: YTParser.resize(downloads.songs.first?.thumbnail, 544))
                     }
                     .listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
@@ -604,9 +637,13 @@ struct DownloadsView: View {
                 if !downloads.songs.isEmpty { Text(sizeText(downloads.bytesUsed)) }
             }.phoneRows()
         }
-        .navigationTitle(T("Завантажено")).phonePageTitle()
+        .navigationTitle(UIDevice.current.userInterfaceIdiom != .phone || titleHidden || downloads.songs.isEmpty
+                         ? T("Завантажено") : "")
+        .phonePageTitle()
         .scrollDismissesKeyboard(.interactively)
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: phoneText("Пісня, виконавець або альбом", "Song, artist or album"))
+        .listSectionSpacing(UIDevice.current.userInterfaceIdiom == .phone ? .custom(0) : .default)
+        .pinnedSearch($query, shown: searchHidden && UIDevice.current.userInterfaceIdiom == .phone)
+        .padSearch($query)
     }
 }
 

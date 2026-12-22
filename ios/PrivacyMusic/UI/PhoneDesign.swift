@@ -16,7 +16,7 @@ enum PD {
     /// The full-screen player's side margin (J11): covers, title, controls and lists share it.
     static let playerMargin: CGFloat = margin + 4
     /// Cover on an album or playlist page, and its two equal buttons (J7).
-    static let coverHero: CGFloat = 248
+    static let coverHero: CGFloat = 200
     static let action: CGFloat = 44
     static let actionMax: CGFloat = 168
     static let trackRow: CGFloat = 56
@@ -180,8 +180,15 @@ extension View {
 }
 
 extension View {
+    /// A page whose photo or banner runs under the bar keeps the soft top edge.
+    @ViewBuilder func phoneHeroEdges() -> some View {
+        if #available(iOS 26.0, *) { scrollEdgeEffectStyle(.soft, for: .top) } else { self }
+    }
+
     @ViewBuilder func phoneSoftEdges() -> some View {
-        if #available(iOS 26.0, *) { scrollEdgeEffectStyle(.soft, for: .all) } else { self }
+        // The top edge is hard: rows must not show through under the title and the bar's buttons (F21).
+        if #available(iOS 26.0, *) { scrollEdgeEffectStyle(.hard, for: .top).scrollEdgeEffectStyle(.soft, for: .bottom) }
+        else { self }
     }
 }
 

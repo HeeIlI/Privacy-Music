@@ -1296,6 +1296,7 @@ private struct ArtistChrome: ViewModifier {
         if #available(iOS 18.0, *), active {
             content
                 .ignoresSafeArea(edges: .top)
+                .phoneHeroEdges()
                 .onScrollGeometryChange(for: CGFloat.self) { geometry in
                     min(1, max(0, (geometry.contentOffset.y + geometry.contentInsets.top) / max(1, height - 100)))
                 } action: { _, value in collapse = value }
