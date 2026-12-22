@@ -92,6 +92,13 @@ extension PhonePalette {
 }
 
 extension View {
+    /// Pushed pages keep a small title on the phone; only the tab roots have a large one (DA12).
+    @ViewBuilder func phonePageTitle() -> some View {
+        if UIDevice.current.userInterfaceIdiom == .phone { navigationBarTitleDisplayMode(.inline) } else { self }
+    }
+}
+
+extension View {
     /// The touch area stays 44 pt, but layout sees only the glyph, so the glyph's edge sits on the grid (J11.2).
     func opticalWidth(_ glyph: CGFloat, hit: CGFloat = PD.hit) -> some View {
         frame(width: hit, height: hit).contentShape(Rectangle()).padding(.horizontal, -(hit - glyph) / 2)

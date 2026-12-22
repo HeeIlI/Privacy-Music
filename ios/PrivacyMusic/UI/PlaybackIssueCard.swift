@@ -21,7 +21,8 @@ struct PlaybackIssueCard: View {
                 CoverView(track: track, size: PD.hit)
                 VStack(alignment: .leading, spacing: PD.tight / 4) {
                     Text(track.displayTitle).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    Text(verbatim: reason).font(.footnote).foregroundStyle(palette.secondaryText).lineLimit(2)
+                    Text(verbatim: reason).font(.footnote).foregroundStyle(palette.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
                 Button(action: close) {
@@ -32,30 +33,21 @@ struct PlaybackIssueCard: View {
                 }
                 .accessibilityLabel(T("Закрити"))
             }
-            HStack(spacing: PD.tight) {
-                Button(action: skip) {
-                    Text(T("Пропустити")).foregroundStyle(palette.onTint)
-                        .padding(.horizontal, PD.gap).frame(minHeight: PD.chipHeight)
-                        .background(palette.tint, in: Capsule())
+            // One row when the names fit whole, otherwise one under the other: never "Try ag…".
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: PD.tight) {
+                    skipButton.fixedSize()
+                    if canRetry { retryButton.fixedSize() }
+                    Spacer(minLength: 0)
+                    moreMenu
                 }
-                if canRetry {
-                    Button(action: retry) {
-                        Text(T("Спробувати ще раз")).lineLimit(1).minimumScaleFactor(0.8)
-                            .padding(.horizontal, PD.gap).frame(minHeight: PD.chipHeight)
-                            .phoneGlass(radius: PD.cardRadius, interactive: true)
+                VStack(alignment: .leading, spacing: PD.tight) {
+                    HStack(spacing: PD.tight) {
+                        skipButton
+                        Spacer(minLength: 0)
+                        moreMenu
                     }
-                }
-                Spacer(minLength: 0)
-                if let youtube {
-                    Menu {
-                        Button(T("Плеєр YouTube тут"), action: watch)
-                        Button(T("Інша версія"), action: alternative)
-                        Button("YouTube") { openURL(youtube) }
-                    } label: {
-                        Image(systemName: "ellipsis").frame(width: PD.chipHeight, height: PD.chipHeight)
-                            .phoneGlass(radius: PD.cardRadius, interactive: true)
-                    }
-                    .accessibilityLabel(T("Більше"))
+                    if canRetry { retryButton }
                 }
             }
             .font(.subheadline.weight(.semibold))
@@ -67,6 +59,36 @@ struct PlaybackIssueCard: View {
         .shadow(color: .black.opacity(0.14), radius: 10, y: 3)
         .padding(.horizontal, PD.margin)
         .accessibilityElement(children: .contain)
+    }
+
+    private var skipButton: some View {
+        Button(action: skip) {
+            Text(T("Пропустити")).lineLimit(1).foregroundStyle(palette.onTint)
+                .padding(.horizontal, PD.gap).frame(minHeight: PD.chipHeight)
+                .background(palette.tint, in: Capsule())
+        }
+    }
+
+    private var retryButton: some View {
+        Button(action: retry) {
+            Text(T("Спробувати ще раз")).lineLimit(1)
+                .padding(.horizontal, PD.gap).frame(minHeight: PD.chipHeight)
+                .phoneGlass(radius: PD.cardRadius, interactive: true)
+        }
+    }
+
+    @ViewBuilder private var moreMenu: some View {
+        if let youtube {
+            Menu {
+                Button(T("Плеєр YouTube тут"), action: watch)
+                Button(T("Інша версія"), action: alternative)
+                Button("YouTube") { openURL(youtube) }
+            } label: {
+                Image(systemName: "ellipsis").frame(width: PD.chipHeight, height: PD.chipHeight)
+                    .phoneGlass(radius: PD.cardRadius, interactive: true)
+            }
+            .accessibilityLabel(T("Більше"))
+        }
     }
 }
 

@@ -45,7 +45,8 @@ struct PlaylistsView: View {
                 if !likes.matches(query) && lists.isEmpty { PhoneEmptyState(T("Нічого не знайдено"), symbol: "magnifyingglass", message: query) }
             }.phoneRows()
         }
-        .navigationTitle(T("Плейлисти"))
+        .navigationTitle(T("Плейлисти")).phonePageTitle()
+        .scrollDismissesKeyboard(.interactively)
         .searchable(text: $query, prompt: phoneText("Плейлист, пісня або виконавець", "Playlist, song or artist"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -142,6 +143,7 @@ struct UserPlaylistView: View {
             else { PhoneEmptyState(phoneText("Плейлист недоступний", "Playlist unavailable"), symbol: "music.note.list") }
         }
         .navigationTitle(playlist?.name ?? "")
+        .scrollDismissesKeyboard(.interactively)
         .navigationBarTitleDisplayMode(.inline)
         // A long list keeps its search field in sight: with no scroll bar that is how you find your place.
         .searchable(text: $query, placement: (playlist?.songs.count ?? 0) >= 200 ? .navigationBarDrawer(displayMode: .always) : .automatic,
@@ -602,7 +604,8 @@ struct DownloadsView: View {
                 if !downloads.songs.isEmpty { Text(sizeText(downloads.bytesUsed)) }
             }.phoneRows()
         }
-        .navigationTitle(T("Завантажено"))
+        .navigationTitle(T("Завантажено")).phonePageTitle()
+        .scrollDismissesKeyboard(.interactively)
         .searchable(text: $query, prompt: phoneText("Пісня, виконавець або альбом", "Song, artist or album"))
     }
 }
@@ -641,7 +644,7 @@ struct HistoryView: View {
                 }
             }
         }
-        .navigationTitle(T("Історія"))
+        .navigationTitle(T("Історія")).phonePageTitle()
         .toolbar { if !music.plays.isEmpty { Button(T("Очистити")) { confirm = true } } }
         .confirmationDialog(T("Очистити історію"), isPresented: $confirm, titleVisibility: .visible) {
             Button(T("Очистити"), role: .destructive) { music.clearHistory() }

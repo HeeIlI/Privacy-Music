@@ -83,7 +83,7 @@ struct BackupImportView: View {
             }
         }
         .phoneSurface()
-        .navigationTitle(T("Відновити з файлу"))
+        .navigationTitle(T("Відновити з файлу")).phonePageTitle()
         .task { if let initialFile, fileData == nil, preview == nil, !restored { load(initialFile) } }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.data]) { result in
             switch result {

@@ -40,6 +40,11 @@ struct PhonePlayer: View {
     private var remote: Bool { player.current?.isRemote == true }
     private var canSuggest: Bool { remote && !offline }
 
+    /// `startsWithQueue` is for the screenshot tests.
+    init(startsWithQueue: Bool = false) {
+        _panel = State(initialValue: startsWithQueue ? .queue : nil)
+    }
+
     var body: some View {
         PlayerColumnLayout(panel: panel != nil) {
             header.contentShape(Rectangle()).simultaneousGesture(closeSwipe).phoneReveal(panel == nil)

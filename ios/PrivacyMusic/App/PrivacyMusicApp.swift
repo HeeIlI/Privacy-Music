@@ -26,6 +26,13 @@ struct PrivacyMusicApp: App {
         // Created right away (not lazily by StateObject): a Live Activity button can launch the app in the
         // background, and its intent needs the controller before any window exists.
         let player = PlayerController(library: library)
+        #if DEBUG
+        // UI tests only: something in the player without the network.
+        if ProcessInfo.processInfo.arguments.contains("-uiTestPlayer") {
+            player.play([Track.testTone], startAt: 0)
+            player.pause()
+        }
+        #endif
         _library = StateObject(wrappedValue: library)
         _player = StateObject(wrappedValue: player)
     }

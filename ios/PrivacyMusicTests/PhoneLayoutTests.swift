@@ -81,11 +81,28 @@ final class PhoneLayoutTests: XCTestCase {
             ("IssueCard", AnyView(PlaybackIssueCard(track: song.track, reason: "YouTube просить увійти. Спробуйте вбудований плеєр або відкрийте оригінал.",
                                                     canRetry: true, youtube: URL(string: "https://www.youtube.com"), skip: {}, retry: {},
                                                     watch: {}, alternative: {}, close: {}).dynamicTypeSize(.xLarge)), 393, 300),
-            ("NameSheet", AnyView(NameSheet(title: "Новий плейлист", confirm: "Створити") { _, _ in }), 393, 400)
+            ("NameSheet", AnyView(NameSheet(title: "Новий плейлист", confirm: "Створити") { _, _ in }), 393, 400),
+            ("IssueCardSE", AnyView(PlaybackIssueCard(track: song.track, reason: "YouTube просить увійти. Спробуйте вбудований плеєр або відкрийте оригінал.",
+                                                      canRetry: true, youtube: URL(string: "https://www.youtube.com"), skip: {}, retry: {},
+                                                      watch: {}, alternative: {}, close: {})), 375, 300),
+            ("SEPlayer", AnyView(PhonePlayer()), 375, 647),
+            ("XLPlayer", AnyView(PhonePlayer().dynamicTypeSize(.xLarge)), 393, 790),
+            ("MaxPlayer", AnyView(PhonePlayer()), 430, 880),
+            ("MiddleCover", AnyView(PhonePlayer()), 393, 790),
+            ("PlayerQueue", AnyView(PhonePlayer(startsWithQueue: true)), 393, 790),
+            ("XLPlayerQueue", AnyView(PhonePlayer(startsWithQueue: true).dynamicTypeSize(.xLarge)), 375, 647)
         ]
         for (label, screen, width, height) in frames {
             let dark = !["Compact", "Settings", "HomeLight", "LibraryLight", "PlayerLight",
                          "light-settings", "light-playlist", "light-queue", "light-search", "light-player", "light-add"].contains(label)
+            // Three songs from here on: the carousel has neighbours and the queue has rows.
+            if label == "MiddleCover" {
+                let others = ["First neighbour", "Second neighbour"].enumerated().map { offset, title in
+                    Song(id: "neighbour-\(offset)", title: title, artists: [NameRef(name: "Artist", id: nil)], duration: 180)
+                }
+                player.play([others[0].track, song.track, others[1].track], startAt: 1)
+                player.pause()
+            }
             defaults.set(dark ? 2 : 1, forKey: "phone.theme")
             defaults.set(label == "Dense" || label == "Compact", forKey: "phone.dense")
             let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)

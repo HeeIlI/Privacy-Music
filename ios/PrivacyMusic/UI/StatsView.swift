@@ -93,7 +93,7 @@ struct StatsView: View {
             }
             .padding(PD.margin)
         }
-        .navigationTitle(T("Статистика"))
+        .navigationTitle(T("Статистика")).phonePageTitle()
         .phoneSurface()
         .task(id: TaskKey(days: days, count: music.plays.count)) {
             c = Self.calc(plays: music.plays, songs: music.songs, days: days)

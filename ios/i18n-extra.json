@@ -1942,5 +1942,17 @@
     "pt": "Saída",
     "tr": "Çıkış",
     "zh": "输出"
+  },
+  "Класична навігація": {
+    "de": "Klassische Navigation",
+    "en": "Classic navigation",
+    "es": "Navegación clásica",
+    "fr": "Navigation classique",
+    "it": "Navigazione classica",
+    "ja": "従来のナビゲーション",
+    "pl": "Klasyczna nawigacja",
+    "pt": "Navegação clássica",
+    "tr": "Klasik gezinme",
+    "zh": "经典导航"
   }
 }

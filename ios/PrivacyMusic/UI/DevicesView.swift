@@ -18,11 +18,6 @@ struct DevicesView: View {
             Section {
                 Toggle(T("Пристрої поруч"), isOn: $link.enabled)
                     .disabled(PhonePolicy.offline)
-            } header: {
-                HStack {
-                    Spacer()
-                    InfoTip(title: T("Пристрої поруч"), text: T("Зв'язок із вашим комп'ютером у тій самій мережі Wi‑Fi, із наскрізним шифруванням. Жодних серверів."))
-                }
             }.phoneRows()
             if link.enabled {
                 statusSection
@@ -64,7 +59,12 @@ struct DevicesView: View {
             }
             if backups { BackupSections() }
         }
-        .navigationTitle(backups ? T("Синхронізація") : T("Пристрої поруч"))
+        .navigationTitle(backups ? T("Синхронізація") : T("Пристрої поруч")).phonePageTitle()
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                InfoTip(title: T("Пристрої поруч"), text: T("Зв'язок із вашим комп'ютером у тій самій мережі Wi‑Fi, із наскрізним шифруванням. Жодних серверів."))
+            }
+        }
         .onDisappear { search?.cancel(); search = nil; searching = false }
     }
 

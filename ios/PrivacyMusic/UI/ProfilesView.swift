@@ -39,11 +39,6 @@ struct ProfilesView: View {
                 Button { naming = NameTarget(profile: nil, name: "") } label: {
                     Label(T("Новий профіль"), systemImage: "person.badge.plus")
                 }
-            } header: {
-                HStack {
-                    Spacer()
-                    InfoTip(title: T("Профілі"), text: T("Файли й завантаження спільні. Історія окрема."))
-                }
             }.phoneRows()
             if store.profiles.count > 1 {
                 Section {
@@ -87,7 +82,12 @@ struct ProfilesView: View {
             }
         }
         .phoneSurface()
-        .navigationTitle(T("Профілі"))
+        .navigationTitle(T("Профілі")).phonePageTitle()
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                InfoTip(title: T("Профілі"), text: T("Файли й завантаження спільні. Історія окрема."))
+            }
+        }
         .sheet(item: $naming) { target in
             NameSheet(title: "Нікнейм", confirm: T("Зберегти"), initial: target.name, placeholder: "Нікнейм", limit: 40) { name, _ in
                 store.saveName(name, id: target.profile)

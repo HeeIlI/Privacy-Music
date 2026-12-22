@@ -219,7 +219,7 @@ struct PhoneSettings: View {
             }.padding(PD.margin)
         }
         .phoneSurface()
-        .navigationTitle(T("Оформлення"))
+        .navigationTitle(T("Оформлення")).phonePageTitle()
         .animation(reduceMotion ? nil : PM.quick, value: palette.dense)
         .task(id: photo) {
             guard let photo else { return }

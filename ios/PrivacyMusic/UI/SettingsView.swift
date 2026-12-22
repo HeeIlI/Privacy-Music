@@ -134,7 +134,7 @@ struct SettingsView: View {
                 LabeledContent("Privacy Music", value: T("Версія {0}", appVersion))
             }.phoneRows()
         }
-        .navigationTitle(T("Налаштування"))
+        .navigationTitle(T("Налаштування")).phonePageTitle()
         .sheet(isPresented: $showEq) { EqualizerSheet().phoneSheet() }
     }
 
@@ -145,6 +145,7 @@ struct SettingsView: View {
 }
 
 struct PlaybackOptions: View {
+    @AppStorage("phone.classicTabs") private var classicTabs = false
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var music: MusicLibrary
     @AppStorage("phone.heartTarget") private var heartTarget = ""
@@ -221,6 +222,11 @@ struct PlaybackOptions: View {
             } footer: {
                 Text(T("Вимкнено: тексти лише з YouTube Music. Увімкнено: назва й виконавець надсилаються на lrclib.net"))
             }.phoneRows()
+            if #available(iOS 18.0, *), UIDevice.current.userInterfaceIdiom == .phone {
+                Section {
+                    Toggle(T("Класична навігація"), isOn: $classicTabs)
+                }.phoneRows()
+            }
             Section {
                 // The opt-in startup measurements (Player/PlaybackDiagnostics) had no way in.
                 NavigationLink { PlaybackDiagnosticsView().phoneBack() } label: {
@@ -278,7 +284,7 @@ struct PrivacyOptions: View {
                 Button(T("Очистити історію пошуку"), role: .destructive) { music.clearSearches() }
                 Button(T("Очистити історію прослуховування"), role: .destructive) { clear = true }
             }.phoneRows()
-        }.phoneSurface().navigationTitle(T("Приватність"))
+        }.phoneSurface().navigationTitle(T("Приватність")).phonePageTitle()
         .confirmationDialog(T("Очистити історію прослуховування?"), isPresented: $clear, titleVisibility: .visible) {
             Button(T("Очистити"), role: .destructive) { music.clearHistory() }
         }

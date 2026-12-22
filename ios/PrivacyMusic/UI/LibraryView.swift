@@ -118,7 +118,7 @@ struct LibraryView: View {
             List {
                 if library.tracks.isEmpty { emptyState { importingHere = true } }
                 importedTracks
-            }.navigationTitle(T("На цьому пристрої"))
+            }.navigationTitle(T("На цьому пристрої")).phonePageTitle()
                 .toolbar {
                     Button { importingHere = true } label: { Label(T("Додати музику"), systemImage: "plus") }
                         .disabled(library.isImporting)
@@ -305,7 +305,7 @@ private struct LibraryGroups: View {
                                     TrackRow(track: track, isCurrent: player.current?.id == track.id)
                                 }.buttonStyle(.plain)
                             }
-                        }.navigationTitle(title(first)).phoneSurface().phoneBack()
+                        }.navigationTitle(title(first)).phonePageTitle().phoneSurface().phoneBack()
                     } label: {
                         HStack(spacing: 14) {
                             CoverView(track: first, size: 54)
@@ -318,7 +318,7 @@ private struct LibraryGroups: View {
                     }
                 }
             }
-        }.navigationTitle(albums ? T("Альбоми") : T("Виконавці"))
+        }.navigationTitle(albums ? T("Альбоми") : T("Виконавці")).phonePageTitle()
     }
 
     private func title(_ track: Track?) -> String {

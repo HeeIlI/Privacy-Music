@@ -12,6 +12,7 @@ struct RootView: View {
     @State private var showNowPlaying = false
     @Namespace private var playerZoom
     @State private var selection = Tab.home
+    @AppStorage("phone.classicTabs") private var classicTabs = false
     var palette = PhonePalette()
     private var phone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
     private var type: DynamicTypeSize {
@@ -47,11 +48,36 @@ struct RootView: View {
                 showNowPlaying = true
             }
         }
-        .modifier(PlaybackFailureAlert(enabled: !showNowPlaying))
+        .modifier(PlaybackFailureAlert(enabled: !showNowPlaying,
+                                       lift: sliding && !showNowPlaying && player.current != nil ? PD.rowArt : 0))
+    }
+
+    private var sliding: Bool {
+        if #available(iOS 18.0, *) { return phone && !classicTabs }
+        return false
+    }
+
+    private var page: Binding<Int> {
+        Binding(get: { selection == .library ? 1 : selection == .search ? 2 : 0 },
+                set: { selection = $0 == 1 ? .library : $0 == 2 ? .search : .home })
     }
 
     @ViewBuilder private var navigation: some View {
-        if phone, #available(iOS 26.1, *) {
+        if phone, !classicTabs, #available(iOS 18.0, *) {
+            PhonePager(page: page, items: [(T("Головна"), "house.fill"), (T("Медіатека"), "music.note.list"),
+                                           (T("Пошук"), "magnifyingglass")]) { index in
+                switch index {
+                case 1: LibraryView()
+                case 2: SearchView()
+                default: home
+                }
+            } accessory: {
+                if player.current != nil {
+                    MiniPlayer { showNowPlaying = true }
+                        .modifier(ZoomSource(id: "player", namespace: playerZoom))
+                }
+            }
+        } else if phone, #available(iOS 26.1, *) {
             tabs
                 .tabBarMinimizeBehavior(reduceMotion || type.isAccessibilitySize ? .never : .onScrollDown)
                 .tabViewBottomAccessory(isEnabled: player.current != nil) {
@@ -74,24 +100,7 @@ struct RootView: View {
 
     private var tabs: some View {
         TabView(selection: $selection) {
-            tab {
-                HomeView(openSearch: { selection = .search }, openLibrary: { selection = .library })
-                    .toolbar {
-                        if phone {
-                            ToolbarItem(placement: .topBarLeading) {
-                                NavigationLink { AccountView().phoneBack() } label: {
-                                    ProfileAvatar(id: ProfileStore.shared.active, size: 30)
-                                        .accessibilityLabel(T("Акаунт"))
-                                }
-                            }
-                            ToolbarItem(placement: .topBarTrailing) {
-                                NavigationLink { SettingsView().phoneBack() } label: {
-                                    Image(systemName: "gearshape").accessibilityLabel(T("Налаштування"))
-                                }
-                            }
-                        }
-                    }
-            }
+            tab { home }
             .tabItem { Label(T("Головна"), systemImage: "house.fill") }.tag(Tab.home)
             tab { LibraryView() }
                 .tabItem { Label(T("Медіатека"), systemImage: "music.note.list") }.tag(Tab.library)
@@ -102,6 +111,25 @@ struct RootView: View {
                     .tabItem { Label(T("Налаштування"), systemImage: "gearshape") }.tag(Tab.settings)
             }
         }
+    }
+
+    private var home: some View {
+        HomeView(openSearch: { selection = .search }, openLibrary: { selection = .library })
+            .toolbar {
+                if phone {
+                    ToolbarItem(placement: .topBarLeading) {
+                        NavigationLink { AccountView().phoneBack() } label: {
+                            ProfileAvatar(id: ProfileStore.shared.active, size: 30)
+                                .accessibilityLabel(T("Акаунт"))
+                        }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        NavigationLink { SettingsView().phoneBack() } label: {
+                            Image(systemName: "gearshape").accessibilityLabel(T("Налаштування"))
+                        }
+                    }
+                }
+            }
     }
 
     private func tab<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -126,6 +154,7 @@ extension View { func phoneBack() -> some View { modifier(PhoneBack()) } }
 private struct PlaybackFailureAlert: ViewModifier {
     @EnvironmentObject private var player: PlayerController
     let enabled: Bool
+    var lift: CGFloat = 0
     @State private var embedded: Track?
     @State private var alternative: Track?
     @Environment(\.openURL) private var openURL
@@ -142,12 +171,12 @@ private struct PlaybackFailureAlert: ViewModifier {
             ZStack(alignment: .bottom) {
             if enabled, let failure = player.failure {
                 issueCard(failure)
-                    .padding(.bottom, PD.overlayBottom)
+                    .padding(.bottom, PD.overlayBottom + lift)
                     .transition(noticeTransition)
             }
             if enabled, let note = player.notice, player.failure == nil {
                 PhoneToast(text: note, symbol: "info.circle")
-                    .padding(.bottom, PD.overlayBottom)
+                    .padding(.bottom, PD.overlayBottom + lift)
                     .transition(noticeTransition)
             }
             }

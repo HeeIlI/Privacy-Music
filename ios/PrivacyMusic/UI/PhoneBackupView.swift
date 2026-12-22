@@ -20,7 +20,7 @@ struct PhoneBackupView: View {
             BackupSections()
         }
         .phoneSurface()
-        .navigationTitle(T("Резервні копії"))
+        .navigationTitle(T("Резервні копії")).phonePageTitle()
     }
 }
 

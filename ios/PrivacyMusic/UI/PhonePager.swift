@@ -1,0 +1,121 @@
+import SwiftUI
+
+/// The phone's tabs as pages that slide under the finger, with the app's own glass tab bar (F4).
+/// Settings → Sound and transitions → Classic navigation brings the system tabs back.
+@available(iOS 18.0, *)
+struct PhonePager<Page: View, Accessory: View>: View {
+    var palette = PhonePalette()
+    @Binding var page: Int
+    let items: [(title: String, symbol: String)]
+    @ViewBuilder let content: (Int) -> Page
+    @ViewBuilder let accessory: () -> Accessory
+
+    @State private var position: Int? = 0
+    @State private var progress: CGFloat = 0
+    /// Tabs with a page pushed over their root: swiping there belongs to "back".
+    @State private var pushed: Set<Int> = []
+    /// A tab is built the first time it comes into view, so launch does no extra work.
+    @State private var mounted: Set<Int> = [0]
+    @State private var resets: [Int: Int] = [:]
+    @State private var barHeight: CGFloat = 0
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            pages
+            VStack(spacing: PD.tight / 2) {
+                accessory()
+                bar.padding(.horizontal, PD.margin)
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+            .ignoresSafeArea(.keyboard, edges: .bottom)
+        }
+    }
+
+    private var pages: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 0) {
+                ForEach(items.indices, id: \.self) { index in
+                    ZStack {
+                        if mounted.contains(index) { stack(index) } else { PhoneBackdrop() }
+                    }
+                    .containerRelativeFrame([.horizontal, .vertical])
+                    .id(index)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $position)
+        .scrollDisabled(pushed.contains(page))
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            geometry.contentOffset.x / max(1, geometry.containerSize.width)
+        } action: { _, value in
+            progress = value
+            let low = max(0, Int(value.rounded(.down))), high = max(0, Int(value.rounded(.up)))
+            mounted.formUnion([min(low, items.count - 1), min(high, items.count - 1)])
+        }
+        .onChange(of: position) { _, value in
+            if let value, value != page { page = value }
+        }
+        .onChange(of: page) { _, value in
+            mounted.insert(value)
+            if position != value { withAnimation(PM.standard) { position = value } }
+        }
+        .ignoresSafeArea()
+    }
+
+    private func stack(_ index: Int) -> some View {
+        NavigationStack {
+            content(index)
+                .phoneSurface()
+                .musicDestinations()
+                .onAppear { pushed.remove(index) }
+                .onDisappear { pushed.insert(index) }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: barHeight) }
+        .id(resets[index, default: 0])
+    }
+
+    private var bar: some View {
+        HStack(spacing: 0) {
+            ForEach(items.indices, id: \.self) { index in
+                Button { tap(index) } label: {
+                    VStack(spacing: 2) { // optical: icon over its caption
+                        Image(systemName: items[index].symbol).font(.system(size: 19, weight: .semibold))
+                        Text(items[index].title).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .foregroundStyle(page == index ? palette.tint : Color.primary)
+                    .frame(maxWidth: .infinity, minHeight: PD.rowArt)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(items[index].title)
+                .accessibilityAddTraits(page == index ? .isSelected : [])
+            }
+        }
+        // The highlight follows the finger.
+        .background(alignment: .leading) {
+            GeometryReader { proxy in
+                let width = proxy.size.width / CGFloat(max(1, items.count))
+                Capsule().fill(palette.tint.opacity(0.22))
+                    .frame(width: width)
+                    .offset(x: min(CGFloat(items.count - 1), max(0, progress)) * width)
+            }
+        }
+        .padding(4) // optical: highlight inside the capsule
+        .phoneGlass(radius: (PD.rowArt + 8) / 2)
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isTabBar)
+    }
+
+    private func tap(_ index: Int) {
+        if page == index {
+            // A second tap on the open tab returns to its first page.
+            if pushed.contains(index) { resets[index, default: 0] += 1; pushed.remove(index) }
+        } else {
+            mounted.insert(index)
+            page = index
+        }
+    }
+}
