@@ -29,6 +29,14 @@ final class AnimationFilmTests: XCTestCase {
         tap(app.staticTexts["Test tone"].firstMatch)
         for name in ["Черга", "Черга", "Текст", "Текст"] { tap(app.buttons[name].firstMatch) }
         tap(app.buttons["Закрити"].firstMatch)
+        // Out of the mini player by a finger, and back down by the player's header (B5.B).
+        app.staticTexts["Test tone"].firstMatch.swipeUp()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(app.buttons["Закрити"].firstMatch.waitForExistence(timeout: 5))
+        let header = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.09))
+        header.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)))
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(app.buttons["tab.0"].firstMatch.isHittable)
     }
 
     /// F16-V: a Settings page pushed and popped, a switch, the choice menu opened and closed, search.
