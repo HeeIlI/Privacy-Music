@@ -119,6 +119,9 @@ struct ProfileAvatar: View {
     let size: CGFloat
     var revision: UUID? = nil
     @State private var image: UIImage?
+    /// A new or removed photo reaches every avatar on screen, the one in Home's bar too.
+    static let changed = Notification.Name("profile.avatar.changed")
+    @State private var edits = 0
     @Environment(\.displayScale) private var scale
 
     var body: some View {
@@ -132,7 +135,8 @@ struct ProfileAvatar: View {
                 }
             }
             .clipShape(Circle()).accessibilityHidden(true)
-            .task(id: "\(id)|\(revision?.uuidString ?? "")|\(Int(size))") {
+            .onReceive(NotificationCenter.default.publisher(for: Self.changed)) { _ in edits += 1 }
+            .task(id: "\(id)|\(revision?.uuidString ?? "")|\(edits)|\(Int(size))") {
                 let url = PhoneProfile.directory(for: id).appendingPathComponent("avatar.jpg")
                 guard let date = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date else {
                     image = nil; return

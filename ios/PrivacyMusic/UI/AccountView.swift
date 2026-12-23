@@ -17,7 +17,6 @@ struct AccountView: View {
     @State private var profiles = false
     /// Achievements already celebrated on this profile.
     @State private var fresh: Set<String> = []
-    @State private var shownBadges = false
     @State private var card = ProfileCard()
     @State private var banner: UIImage?
     @State private var revision = UUID()
@@ -494,13 +493,10 @@ struct AccountView: View {
                         .overlay(alignment: .bottom) {
                             if index < list.count - 1 { palette.hairline.frame(height: 0.5).padding(.leading, 68) }
                         }
-                        // Only the fade is animated: an animated layout made letters and rings drift apart.
-                        .animation(PM.standard.delay(Double(min(index, 8)) * 0.03)) { $0.opacity(shownBadges ? 1 : 0) }
                 }
             }
             .phoneGlass(radius: 20, minTint: 0.4)
         }
-        .onAppear { shownBadges = true }
         .task(id: list.filter(\.earned).map(\.id)) { celebrate(list.filter(\.earned).map(\.id)) }
         .sensoryFeedback(.success, trigger: fresh) { _, new in Haptics.on && !new.isEmpty }
     }
@@ -703,6 +699,7 @@ struct ProfileEditor: View {
             try FileManager.default.removeItem(at: file)
             banner = UIImage(contentsOfFile: ProfileCard.banner(in: directory).path)
             revision = UUID()
+            NotificationCenter.default.post(name: ProfileAvatar.changed, object: nil)
             done()
         } catch { self.error = error.userMessage }
     }
@@ -732,6 +729,7 @@ struct ProfileEditor: View {
             try Storage.write(data, to: url)
             banner = UIImage(contentsOfFile: ProfileCard.banner(in: directory).path)
             revision = UUID()
+            NotificationCenter.default.post(name: ProfileAvatar.changed, object: nil)
             done()
         } catch { self.error = error.userMessage }
     }
