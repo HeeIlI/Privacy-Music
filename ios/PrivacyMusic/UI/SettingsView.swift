@@ -259,7 +259,7 @@ enum SettingsPage: CaseIterable {
         case .lyrics: return [T("Синхронізовані тексти (LRCLIB)"), T("Поступове підсвічування"), T("Оцінювати час без міток")]
         case .appearance: return [T("Теми й кольори"), T("Фон плеєра"), T("Форма обкладинки"), T("Розмір тексту пісні"),
                                   T("Іконка застосунку"), T("Класична навігація")]
-        case .home: return [T("Секції головної"), T("Стартова вкладка")]
+        case .home: return [T("Змінити Головну"), T("Плитки"), T("Розділи"), T("Стартова вкладка")]
         case .language: return [T("Мова інтерфейсу")]
         case .offline: return [T("Офлайн-музика"), T("Кеш")]
         case .recommendations: return [T("Без російської музики"), T("Регіон каталогу"), T("Не цікавить"),
@@ -394,17 +394,34 @@ struct LyricsOptions: View {
 
 struct HomeOptions: View {
     @AppStorage(Customize.startTabKey) private var startTab = "home"
+    @EnvironmentObject private var music: MusicLibrary
+    @State private var editing = false
 
     var body: some View {
         PhonePage(title: T("Головна")) {
             PhoneCard {
-                PhoneLinkRow(title: T("Секції головної")) { HomeSectionsView() }
+                Button { editing = true } label: { PhoneRow(T("Змінити Головну"), chevron: true) }
+                    .buttonStyle(PhoneRowStyle())
                 PhoneDivider()
                 PhoneChoiceLine(title: T("Стартова вкладка"), selection: $startTab,
                                 options: [PhoneOption("home", T("Головна")), PhoneOption("library", T("Медіатека")),
                                           PhoneOption("search", T("Пошук"))])
             }
         }
+        .fullScreenCover(isPresented: $editing) {
+            HomeEditor(automatic: automatic).phoneSheet()
+        }
+    }
+
+    /// Stands in for Home's automatic tiles while nothing was arranged.
+    private var automatic: [HomeTile] {
+        var tiles: [HomeTile] = []
+        if !music.liked.isEmpty { tiles.append(HomeTile(kind: .liked)) }
+        if !Downloads.shared.songs.isEmpty { tiles.append(HomeTile(kind: .downloads)) }
+        tiles += music.playlists.sorted { $0.modified > $1.modified }.prefix(4).map {
+            HomeTile(kind: .playlist, ref: $0.id, title: $0.name)
+        }
+        return tiles
     }
 }
 

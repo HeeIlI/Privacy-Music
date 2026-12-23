@@ -83,39 +83,3 @@ struct CustomizeView: View {
         }
     }
 }
-
-/// Order and visibility of the blocks of Home.
-struct HomeSectionsView: View {
-    @AppStorage(Customize.sectionsKey) private var order = ""
-    @AppStorage(Customize.hiddenKey) private var hidden = ""
-
-    var body: some View {
-        List {
-            Section {
-                ForEach(HomeSection.order(order), id: \.self) { section in
-                    toggle(section.title, id: section.rawValue)
-                }
-                .onMove { from, to in
-                    var sections = HomeSection.order(order)
-                    sections.move(fromOffsets: from, toOffset: to)
-                    order = sections.map(\.rawValue).joined(separator: ",")
-                }
-            }.phoneRows()
-            Section {
-                toggle(T("Добірки YouTube Music"), id: HomeSection.youtube)
-            }.phoneRows()
-            Section {
-                Button(T("Повернути як було")) { order = ""; hidden = "" }
-                    .disabled(order.isEmpty && hidden.isEmpty)
-            }.phoneRows()
-        }
-        .environment(\.editMode, .constant(.active))
-        .phoneSurface()
-        .navigationTitle(T("Секції головної")).phonePageTitle()
-    }
-
-    private func toggle(_ title: String, id: String) -> some View {
-        Toggle(title, isOn: Binding(get: { !HomeSection.hidden(hidden).contains(id) },
-                                    set: { hidden = HomeSection.setting(id, shown: $0, in: hidden) }))
-    }
-}
