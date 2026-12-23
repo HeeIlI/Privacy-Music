@@ -37,6 +37,17 @@ struct PhoneCompactSheet<Content: View>: View {
         // Never more than most of the screen: past that the content scrolls.
         .presentationDetents([.height(min(height, UIScreen.main.bounds.height * 0.6))])
         .presentationDragIndicator(.visible)
-        .phoneSheet()
+        .modifier(CompactSheetBacking())
+    }
+}
+
+/// On iOS 26 a small sheet keeps the system's own glass (F40); older systems get the app's backing.
+private struct CompactSheetBacking: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.scrollIndicators(.hidden, axes: .vertical)
+        } else {
+            content.phoneSheet()
+        }
     }
 }
