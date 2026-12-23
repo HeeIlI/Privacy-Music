@@ -20,9 +20,20 @@ final class ContextMenuTests: XCTestCase {
         XCTAssertTrue(liked.waitForExistence(timeout: 8))
         liked.tap()
         XCTAssertTrue(app.staticTexts["Test Drive 3"].firstMatch.waitForExistence(timeout: 8))
-        // The other tabs stay alive off screen and list the same songs: press the one that can be touched.
-        let rows = app.staticTexts.matching(identifier: "Test Drive 3").allElementsBoundByIndex
-        guard let song = rows.first(where: { $0.isHittable }) else { return XCTFail("рядка пісні немає на екрані") }
+        // The other tabs stay alive off screen and list the same songs: take the row that can be touched, scrolling
+        // until it is on screen and clear of the dock (the list starts below a tall header).
+        let dock = app.otherElements["phone.dock"].firstMatch
+        var row: XCUIElement?
+        for _ in 0..<6 where row == nil {
+            let top = dock.exists ? dock.frame.minY : app.frame.maxY
+            row = app.staticTexts.matching(identifier: "Test Drive 3").allElementsBoundByIndex
+                .first(where: { $0.isHittable && $0.frame.maxY <= top - 20 })
+            if row == nil {
+                app.swipeUp(velocity: .slow)
+                Thread.sleep(forTimeInterval: 0.5)
+            }
+        }
+        guard let song = row else { return XCTFail("рядка пісні немає на екрані") }
         song.press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["Ще"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Наступною"].firstMatch.exists)
