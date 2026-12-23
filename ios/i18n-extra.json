@@ -4318,5 +4318,29 @@
     "pt": "O volume desce aos poucos antes de o temporizador parar.",
     "tr": "Zamanlayıcı duraklatmadan önce ses yavaşça azalır.",
     "zh": "定时暂停前音量会逐渐降低。"
+  },
+  "Переклад тексту": {
+    "de": "Liedtext übersetzen",
+    "en": "Translate lyrics",
+    "es": "Traducir la letra",
+    "fr": "Traduire les paroles",
+    "it": "Traduci il testo",
+    "ja": "歌詞を翻訳",
+    "pl": "Tłumaczenie tekstu",
+    "pt": "Traduzir a letra",
+    "tr": "Sözleri çevir",
+    "zh": "翻译歌词"
+  },
+  "Переклад робить iPhone. Перший раз iOS може завантажити мовний пакет від Apple.": {
+    "de": "Das iPhone übersetzt selbst. Beim ersten Mal lädt iOS eventuell ein Sprachpaket von Apple.",
+    "en": "Your iPhone does the translation. The first time, iOS may download a language pack from Apple.",
+    "es": "La traducción la hace el iPhone. La primera vez, iOS puede descargar un paquete de idioma de Apple.",
+    "fr": "La traduction est faite par l’iPhone. La première fois, iOS peut télécharger un pack de langue auprès d’Apple.",
+    "it": "La traduzione la fa l’iPhone. La prima volta iOS può scaricare un pacchetto lingua da Apple.",
+    "ja": "翻訳はiPhoneが行います。初回はAppleから言語パックをダウンロードする場合があります。",
+    "pl": "Tłumaczy iPhone. Za pierwszym razem iOS może pobrać pakiet językowy od Apple.",
+    "pt": "A tradução é feita pelo iPhone. Da primeira vez, o iOS pode descarregar um pacote de idioma da Apple.",
+    "tr": "Çeviriyi iPhone yapar. İlk seferde iOS Apple’dan bir dil paketi indirebilir.",
+    "zh": "翻译由 iPhone 完成。首次使用时，iOS 可能会从 Apple 下载语言包。"
   }
 }

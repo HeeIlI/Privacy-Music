@@ -258,7 +258,8 @@ enum SettingsPage: CaseIterable {
                                 T("Сердечко зберігає в"), T("Таймер сну"), T("Швидкий старт"), T("Енергозбереження"),
                                 T("Менше повторів у перемішуванні"), T("Продовжувати з того місця"), T("Плавно стишувати в кінці"),
                                 T("Плеєр YouTube для онлайн-пісень")]
-        case .lyrics: return [T("Синхронізовані тексти (LRCLIB)"), T("Відкривати текст автоматично"), T("Поступове підсвічування"), T("Оцінювати час без міток")]
+        case .lyrics: return [T("Синхронізовані тексти (LRCLIB)"), T("Відкривати текст автоматично"), T("Поступове підсвічування"), T("Оцінювати час без міток"),
+                              T("Переклад тексту")]
         case .appearance: return [T("Теми й кольори"), T("Фон плеєра"), T("Форма обкладинки"), T("Розмір тексту пісні"),
                                   T("Іконка застосунку"), T("Класична навігація"), T("Тактильний відгук"), T("Сніг")]
         case .home: return [T("Змінити Головну"), T("Плитки"), T("Розділи"), T("Стартова вкладка")]
@@ -424,6 +425,8 @@ struct LyricsOptions: View {
     @AppStorage("phone.lyrics.progressive") private var progressive = false
     @AppStorage("phone.lrclib") private var lrclib = false
     @AppStorage("phone.lyrics.auto") private var automatic = false
+    @AppStorage(LyricsTranslation.key) private var translate = false
+    var palette = PhonePalette()
 
     var body: some View {
         PhonePage(title: T("Тексти пісень")) {
@@ -440,6 +443,15 @@ struct LyricsOptions: View {
                 PhoneToggleRow(title: T("Поступове підсвічування"), isOn: $progressive)
                 PhoneDivider()
                 PhoneToggleRow(title: T("Оцінювати час без міток"), isOn: $estimated)
+            }
+            if #available(iOS 18.0, *) {
+                PhoneCard {
+                    PhoneRow(T("Переклад тексту")) {
+                        InfoTip(title: T("Переклад тексту"),
+                                text: T("Переклад робить iPhone. Перший раз iOS може завантажити мовний пакет від Apple."))
+                        Toggle(T("Переклад тексту"), isOn: $translate).labelsHidden().tint(palette.tint)
+                    }
+                }
             }
         }
         .onChange(of: lrclib) { _, _ in Task { await LRCLib.shared.clear() } }
