@@ -333,8 +333,8 @@ struct HomeEditContent<Face: View>: View {
                 Color.primary.opacity(0.08)
             }
         }
-        .frame(maxWidth: 64)
-        .aspectRatio(1, contentMode: .fit)
+        // One fixed square each: sharing the row's width, the four came out in different heights.
+        .frame(width: 64, height: 64)
         .clipShape(shape)
     }
 
