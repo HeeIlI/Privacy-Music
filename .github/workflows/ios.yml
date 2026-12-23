@@ -19,6 +19,10 @@ on:
         type: boolean
         description: Only build the IPA, without simulator tests (compile check and a quick build for the phone)
         default: false
+      audit:
+        type: boolean
+        description: Only run the layout audit UI test (screen margins), without unit tests and IPA
+        default: false
       ruList:
         type: boolean
         description: Only rebuild the list of artists for the content filter (Wikidata)
@@ -28,7 +32,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-${{ github.ref }}-${{ inputs.ipaOnly }}
+  group: ios-${{ github.ref }}-${{ inputs.ipaOnly }}-${{ inputs.audit }}
   cancel-in-progress: true
 
 env:
@@ -141,6 +145,7 @@ jobs:
           print(max(phones)[1] if phones else "")')
           if [ -z "$UDID" ]; then echo "::error::No iPhone simulator available"; xcrun simctl list devices available; exit 1; fi
           xcrun simctl list devices available | grep "$UDID" | tee build/logs/simulator.txt
+          if [ "${{ inputs.audit }}" = true ]; then exit 0; fi
           xcodebuild test \
             -project PrivacyMusic.xcodeproj -scheme PrivacyMusic \
             -destination "id=$UDID" \
@@ -163,14 +168,14 @@ jobs:
             -project PrivacyMusic.xcodeproj -scheme PrivacyMusic \
             -destination "id=$UDID" \
             -derivedDataPath build/DerivedData-test \
-            -only-testing:PrivacyMusicUITests \
+            -only-testing:PrivacyMusicUITests${{ inputs.audit && '/LayoutAuditTests' || '' }} \
             -skip-testing:PrivacyMusicUITests/AnimationFilmTests \
             -resultBundlePath build/logs/ui-tests.xcresult \
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee build/logs/ui-test.log
 
       - name: Animation film (simulator video)
-        if: ${{ !inputs.ipaOnly }}
+        if: ${{ !inputs.ipaOnly && !inputs.audit }}
         continue-on-error: true
         run: |
           set -euo pipefail
@@ -214,6 +219,7 @@ jobs:
           retention-days: 14
 
       - name: Build unsigned Release IPA
+        if: ${{ !inputs.audit }}
         run: |
           set -euo pipefail
           xcodebuild build \
@@ -275,6 +281,7 @@ jobs:
           echo '```' >> "$GITHUB_STEP_SUMMARY"; cat build/ipa/build-info.txt >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload IPA
+        if: ${{ !inputs.audit }}
         uses: actions/upload-artifact@v4
         with:
           name: PrivacyMusic-iOS-${{ env.APP_VERSION }}
@@ -286,6 +293,7 @@ jobs:
           retention-days: 30
 
       - name: Build simulator app
+        if: ${{ !inputs.audit }}
         # A Debug build for the iOS Simulator (Apple silicon and Intel), zipped for browser-based simulators.
         # It cannot be installed on an iPhone; use the IPA for that.
         run: |
@@ -301,6 +309,7 @@ jobs:
           lipo -info build/DerivedData-sim/Build/Products/Debug-iphonesimulator/PrivacyMusic.app/PrivacyMusic | tee -a build/logs/simulator-build.log
 
       - name: Upload simulator app
+        if: ${{ !inputs.audit }}
         uses: actions/upload-artifact@v4
         with:
           name: PrivacyMusic-ios-simulator-${{ github.run_number }}
