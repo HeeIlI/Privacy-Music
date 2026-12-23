@@ -35,11 +35,23 @@ struct PhonePager<Page: View, Accessory: View>: View {
             pages
             VStack(spacing: PD.tight) {
                 accessory()
+                    // Page text was readable through the mini player's glass: a shade under it alone (F35.1),
+                    // the tab bar below stays as clear as it was.
+                    .background {
+                        LinearGradient(stops: [.init(color: palette.base.opacity(0), location: 0),
+                                               .init(color: palette.base.opacity(0.75), location: 0.35),
+                                               .init(color: palette.base.opacity(0.75), location: 0.85),
+                                               .init(color: palette.base.opacity(0), location: 1)],
+                                       startPoint: .top, endPoint: .bottom)
+                            .padding(.vertical, -16)
+                            .padding(.horizontal, -PD.margin)
+                            .allowsHitTesting(false)
+                    }
                 // On iOS 26 the bar is the system's own: the glass, the lens and its drag are what the owner
                 // liked in Classic navigation, while the pages still swipe under it (F37-S). The system bar
                 // brings its own side margins.
                 if #available(iOS 26.0, *) {
-                    SystemTabBar(selected: page, items: items, tint: palette.tint, select: tap)
+                    LensTabBar(progress: progress, page: page, items: items, tint: palette.tint, select: tap)
                         .padding(.horizontal, -PD.margin)
                 } else {
                     bar
@@ -104,8 +116,12 @@ struct PhonePager<Page: View, Accessory: View>: View {
         }
         // The tab changes once the pages stand still: changing it mid-swipe rebuilt the screen under the finger.
         .onScrollPhaseChange { _, phase in
-            if phase == .interacting { cancelDrag() }
+            if phase == .interacting {
+                cancelDrag()
+                progress.swiping = true
+            }
             if phase == .idle {
+                progress.swiping = false
                 if let position, position != page { page = position }
                 if horizontal == nil { progress.drag = nil }
             }
@@ -230,6 +246,8 @@ struct PhonePager<Page: View, Accessory: View>: View {
     /// Where a finger on the bar holds the highlight, in tabs.
     var drag: CGFloat?
     var lifted = false
+    /// True while the pages move under a finger (and until they settle).
+    var swiping = false
 }
 
 enum PagerDrag {
@@ -295,6 +313,22 @@ private struct PagerHighlight: View {
 
 /// The system's tab bar on its own, without a `TabView`, so that the pager stays under it.
 @available(iOS 26.0, *)
+/// The system bar's lens goes over to the next tab halfway through a swipe, not when the pages stop (F37). A tap
+/// moves the pages too, and there the chosen tab stays put.
+@available(iOS 26.0, *)
+private struct LensTabBar: View {
+    let progress: PagerProgress
+    let page: Int
+    let items: [(title: String, symbol: String)]
+    let tint: Color
+    let select: (Int) -> Void
+
+    var body: some View {
+        let under = min(max(0, Int(progress.value.rounded())), items.count - 1)
+        SystemTabBar(selected: progress.swiping ? under : page, items: items, tint: tint, select: select)
+    }
+}
+
 private struct SystemTabBar: UIViewRepresentable {
     let selected: Int
     let items: [(title: String, symbol: String)]
