@@ -24,7 +24,8 @@ struct ArtistAboutSection: View {
         return about
     }
 
-    private var shown: UIImage? { ready ?? photo }
+    /// A picture already decoded is there in the first frame, without a dark card before it.
+    private var shown: UIImage? { ready ?? photo ?? url.flatMap { CoverMemory.hit($0) } }
 
     private var url: String? { YTParser.resize(header.thumbnail, 1000) }
 
