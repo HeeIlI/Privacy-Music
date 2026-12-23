@@ -14,7 +14,7 @@ final class BasicsUITests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments += ["-phone.tasteComplete", "YES", "-phone.offline", "YES", "-ui_lang", "uk",
                                 // The falling snow keeps the simulator (no GPU) too busy to answer UI queries.
-                                "-phone.snow", "NO", "-phone.classicTabs", classic ? "YES" : "NO", "-uiTestTones"]
+                                "-phone.snow", "YES", "-phone.classicTabs", classic ? "YES" : "NO", "-uiTestTones"]
         app.launch()
     }
 
