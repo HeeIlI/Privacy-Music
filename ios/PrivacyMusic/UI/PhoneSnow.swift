@@ -235,7 +235,7 @@ final class SnowView: UIView {
         let animation = CABasicAnimation(keyPath: "opacity")
         animation.fromValue = from ?? layer.presentation()?.opacity ?? layer.opacity
         animation.toValue = to
-        animation.duration = duration
+        animation.duration = duration // length-ok: an animation, not a song
         layer.opacity = to
         layer.add(animation, forKey: "fade")
     }
@@ -244,7 +244,7 @@ final class SnowView: UIView {
         let animation = CABasicAnimation(keyPath: "birthRate")
         animation.fromValue = emitter.birthRate
         animation.toValue = rate
-        animation.duration = 1
+        animation.duration = 1 // length-ok: an animation, not a song
         emitter.birthRate = rate
         emitter.add(animation, forKey: "rate")
     }
@@ -272,7 +272,7 @@ final class SnowView: UIView {
         let wind = CAKeyframeAnimation(keyPath: "transform.translation.x")
         wind.values = [0, 14, -4, -16, 0]
         wind.keyTimes = [0, 0.28, 0.5, 0.76, 1]
-        wind.duration = 38
+        wind.duration = 38 // length-ok: an animation, not a song
         wind.repeatCount = .infinity
         wind.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 4)
         wind.isRemovedOnCompletion = false
