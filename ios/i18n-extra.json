@@ -4342,5 +4342,77 @@
     "pt": "A tradução é feita pelo iPhone. Da primeira vez, o iOS pode descarregar um pacote de idioma da Apple.",
     "tr": "Çeviriyi iPhone yapar. İlk seferde iOS Apple’dan bir dil paketi indirebilir.",
     "zh": "翻译由 iPhone 完成。首次使用时，iOS 可能会从 Apple 下载语言包。"
+  },
+  "Звільнити місце": {
+    "de": "Speicher freigeben",
+    "en": "Free up space",
+    "es": "Liberar espacio",
+    "fr": "Libérer de l’espace",
+    "it": "Libera spazio",
+    "ja": "空き容量を増やす",
+    "pl": "Zwolnij miejsce",
+    "pt": "Libertar espaço",
+    "tr": "Yer aç",
+    "zh": "释放空间"
+  },
+  "Мало місця — звільнити": {
+    "de": "Wenig Speicher — freigeben",
+    "en": "Low on space — free some up",
+    "es": "Poco espacio: liberar",
+    "fr": "Peu d’espace — en libérer",
+    "it": "Poco spazio: liberane",
+    "ja": "容量が少ないため空ける",
+    "pl": "Mało miejsca — zwolnij",
+    "pt": "Pouco espaço — libertar",
+    "tr": "Yer az — yer aç",
+    "zh": "空间不足，去释放"
+  },
+  "Видалити вибране ({0})": {
+    "de": "Auswahl löschen ({0})",
+    "en": "Delete selected ({0})",
+    "es": "Eliminar selección ({0})",
+    "fr": "Supprimer la sélection ({0})",
+    "it": "Elimina selezionati ({0})",
+    "ja": "選択した項目を削除（{0}）",
+    "pl": "Usuń zaznaczone ({0})",
+    "pt": "Eliminar selecionados ({0})",
+    "tr": "Seçilenleri sil ({0})",
+    "zh": "删除所选（{0}）"
+  },
+  "Видалено пісень: {0}": {
+    "de": "Gelöschte Titel: {0}",
+    "en": "Songs deleted: {0}",
+    "es": "Canciones eliminadas: {0}",
+    "fr": "Titres supprimés : {0}",
+    "it": "Brani eliminati: {0}",
+    "ja": "削除した曲：{0}",
+    "pl": "Usunięte utwory: {0}",
+    "pt": "Músicas eliminadas: {0}",
+    "tr": "Silinen şarkı: {0}",
+    "zh": "已删除歌曲：{0}"
+  },
+  "Ще не слухали": {
+    "de": "Noch nie gehört",
+    "en": "Never listened",
+    "es": "Nunca escuchada",
+    "fr": "Jamais écouté",
+    "it": "Mai ascoltato",
+    "ja": "未再生",
+    "pl": "Jeszcze niesłuchane",
+    "pt": "Ainda não ouvida",
+    "tr": "Hiç dinlenmedi",
+    "zh": "从未听过"
+  },
+  "Не слухали {0} міс.": {
+    "de": "Seit {0} Mon. nicht gehört",
+    "en": "Not played for {0} mo.",
+    "es": "Sin escuchar hace {0} meses",
+    "fr": "Pas écouté depuis {0} mois",
+    "it": "Non ascoltato da {0} mesi",
+    "ja": "{0}か月再生なし",
+    "pl": "Niesłuchane od {0} mies.",
+    "pt": "Não ouvida há {0} meses",
+    "tr": "{0} aydır dinlenmedi",
+    "zh": "{0} 个月未播放"
   }
 }
