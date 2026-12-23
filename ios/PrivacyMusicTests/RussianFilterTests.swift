@@ -46,10 +46,10 @@ final class RussianFilterTests: XCTestCase {
         XCTAssertNil(filter.reason(song("en", "Shape of You", by: "Океан Ельзи")))
     }
 
-    /// Belarusian has ы too: a short title without ў or і is a known false hit, cured by «Allow».
+    /// A false hit (a short Belarusian title with ы and no other sign) is cured by «Allow».
     func testManualAllowAndHide() {
         let filter = filter()
-        let belarusian = song("by", "Магутны Божа")
+        let belarusian = song("by", "Сны")
         XCTAssertEqual(filter.reason(belarusian), .language)
         filter.setRule("s:by", title: belarusian.title, hide: false)
         XCTAssertNil(filter.reason(belarusian))
