@@ -240,11 +240,16 @@ struct PhoneToggleRow: View {
     let title: String
     var subtitle: String? = nil
     @Binding var isOn: Bool
+    /// An «і» before the switch, for what needs more than a line (C3).
+    var tip: InfoTip? = nil
     var palette = PhonePalette()
 
     var body: some View {
         PhoneRow(title, subtitle: subtitle) {
-            Toggle(title, isOn: $isOn).labelsHidden().tint(palette.tint)
+            HStack(spacing: PD.tight) {
+                if let tip { tip }
+                Toggle(title, isOn: $isOn).labelsHidden().tint(palette.tint)
+            }
         }
     }
 }

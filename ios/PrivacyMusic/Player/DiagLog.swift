@@ -114,12 +114,21 @@ final class DiagLog: @unchecked Sendable {
             || value.range(of: #"\b\d{1,3}(\.\d{1,3}){3}\b"#, options: .regularExpression) != nil
             // IPv6: four groups or more, or the short form with "::" (D3).
             || value.range(of: #"([0-9a-fA-F]{1,4}:){4,}|[0-9a-fA-F]{0,4}::[0-9a-fA-F]{1,4}"#,
-                           options: .regularExpression) != nil { return "removed" }
+                           options: .regularExpression) != nil
+            // A channel id (C2.5).
+            || value.range(of: #"UC[A-Za-z0-9_-]{22}"#, options: .regularExpression) != nil { return "removed" }
         return value.replacingOccurrences(of: "\n", with: " ")
     }
 
+    /// A value that is nothing but a video id goes too (C2.5): eleven characters of an id's alphabet with both cases
+    /// and a digit, «-» or «_», which words of the log never are. A title is there by the person's own switch.
+    private static func clean(_ key: String, _ value: String) -> String {
+        let id = #"^(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9_-])[A-Za-z0-9_-]{11}$"#
+        return key != "title" && value.range(of: id, options: .regularExpression) != nil ? "removed" : sanitize(value)
+    }
+
     func line(_ event: Event) -> String {
-        let fields = event.fields.sorted { $0.key < $1.key }.map { "\($0.key)=\(Self.sanitize($0.value))" }
+        let fields = event.fields.sorted { $0.key < $1.key }.map { "\($0.key)=\(Self.clean($0.key, $0.value))" }
         return (["+\(Int((event.time - started) * 1000))ms", event.kind] + fields).joined(separator: " ")
     }
 

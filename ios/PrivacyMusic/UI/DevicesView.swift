@@ -84,7 +84,7 @@ struct DevicesView: View {
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                InfoTip(title: T("Пристрої поруч"), text: T("Зв'язок із вашим комп'ютером у тій самій мережі Wi‑Fi, із наскрізним шифруванням. Жодних серверів."))
+                InfoTip(title: T("Пристрої поруч"), text: T("Зв'язок із вашим комп'ютером у тій самій мережі Wi‑Fi, із наскрізним шифруванням. Жодних серверів."), privacy: T("Нічого не йде в інтернет."))
             }
         }
         .onDisappear { search?.cancel(); search = nil; searching = false }

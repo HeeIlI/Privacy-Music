@@ -95,6 +95,13 @@ final class NavigationSmokeTests: XCTestCase {
         visit("Відтворення", title: "Відтворення")
         visit("Офлайн і дані", title: "Офлайн-музика")
         visit("Приватність", title: "Приватність")
+        // One level deeper: who sees what (C1).
+        let privacy = button("Приватність")
+        if privacy.waitForExistence(timeout: 4) {
+            privacy.tap()
+            visit("Що бачать інші сервіси", title: "Що бачать інші сервіси")
+            back()
+        }
         visit("Комп'ютер і копії", title: "Синхронізація")
         let sound = button("Звук і якість")
         if !sound.waitForExistence(timeout: 4) { app.swipeDown() }

@@ -9,7 +9,7 @@ struct PhoneBackupView: View {
         PhonePage(title: T("Резервні копії")) {
             PhoneCard {
                 PhoneRow(T("Що входить у копію")) {
-                    InfoTip(title: T("Що входить у копію"), text: phoneText("У копію входять лише вподобані пісні та плейлисти YouTube Music. Аудіофайли, власні обкладинки, історія й статистика залишаються на пристрої.", "Only liked songs and YouTube Music playlists are backed up. Audio files, custom artwork, history and statistics stay on your device."))
+                    InfoTip(title: T("Що входить у копію"), text: T("У копію входять лише вподобані пісні та плейлисти YouTube Music. Аудіофайли, власні обкладинки, історія, статистика, дані рекомендацій, оформлення й профіль залишаються на пристрої."))
                 }
                 PhoneDivider()
                 PhoneRow(T("Вподобані"), value: "\(music.liked.count)")
@@ -29,16 +29,16 @@ struct BackupSections: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             PhoneCard(title: T("Створити копію")) {
-                link(phoneText("Експорт із ключем (.pmbackup)", "Export with key (.pmbackup)"), "lock.doc") {
+                link(T("Експорт із ключем (.pmbackup)"), "lock.doc") {
                     BackupExportView(encrypted: true)
                 }
                 PhoneDivider(icon: true)
-                link(phoneText("Експорт без шифрування (.json)", "Export unencrypted (.json)"), "lock.open") {
+                link(T("Експорт без шифрування (.json)"), "lock.open") {
                     BackupExportView(encrypted: false)
                 }
             }
             .disabled(music.liked.isEmpty && music.playlists.isEmpty)
-            PhoneCard(title: phoneText("Імпорт медіатеки", "Import library")) {
+            PhoneCard(title: T("Імпорт медіатеки")) {
                 link(T("Відновити з файлу"), "arrow.down.doc") { BackupImportView() }
             }
             if !snapshots.isEmpty {
@@ -110,7 +110,7 @@ struct BackupExportView: View {
                     } label: {
                         Label(copied ? T("Ключ скопійовано") : T("Копіювати"), systemImage: "doc.on.doc")
                     }
-                    Toggle(phoneText("Ключ збережено в надійному місці", "I saved my key in a safe place"), isOn: $confirmed)
+                    Toggle(T("Ключ збережено в надійному місці"), isOn: $confirmed)
                 } header: {
                     Text(T("Ключ відновлення"))
                 } footer: {

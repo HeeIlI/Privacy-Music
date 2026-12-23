@@ -14,9 +14,16 @@ struct PrivacyMusicApp: App {
     @AppStorage(I18n.defaultsKey) private var language = I18n.defaultLanguage
     @Environment(\.scenePhase) private var scenePhase
 
+    /// Our own sessions keep no cookies (Net.swift); AVPlayer asks the shared store, so it takes none either (C2.2).
+    static func refuseSharedCookies(_ store: HTTPCookieStorage = .shared) {
+        store.cookieAcceptPolicy = .never
+        store.cookies?.forEach(store.deleteCookie)
+    }
+
     init() {
         UserDefaults.standard.register(defaults: ["phone.transition": 3.0])
         Storage.prepare()
+        Self.refuseSharedCookies()
         PhoneThemeMigration.run()
         AheadCache.dropUnmeasured()
         #if PM_DIAGNOSTICS
