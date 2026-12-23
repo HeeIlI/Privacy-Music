@@ -4,6 +4,19 @@ import Foundation
 import QuartzCore
 import SwiftUI // IndexSet-based move/remove used by the queue list
 
+/// The only two facts a song row shows about the player. Rows and menus watch this instead of the whole
+/// controller, whose every publish (buffering, length, notices) redrew each row of all three tabs (P3).
+@MainActor @Observable final class NowPlayingMark {
+    static let shared = NowPlayingMark()
+    var videoID: String?
+    var isPlaying = false
+
+    func set(videoID: String?, isPlaying: Bool) {
+        if self.videoID != videoID { self.videoID = videoID }
+        if self.isPlaying != isPlaying { self.isPlaying = isPlaying }
+    }
+}
+
 @MainActor
 final class PlaybackClock: ObservableObject {
     @Published var position = 0.0
@@ -24,10 +37,10 @@ final class PlayerController: ObservableObject {
         var needsLogin = false
     }
 
-    @Published private(set) var queue: [Track] = [] { didSet { queueDirty = true } }
-    @Published private(set) var index = 0
+    @Published private(set) var queue: [Track] = [] { didSet { queueDirty = true; syncMark() } }
+    @Published private(set) var index = 0 { didSet { syncMark() } }
     /// True while the user wants playback (playing or waiting for data).
-    @Published private(set) var isPlaying = false
+    @Published private(set) var isPlaying = false { didSet { syncMark() } }
     @Published private(set) var isBuffering = false
     let clock = PlaybackClock()
     private(set) var position: Double {
@@ -281,8 +294,13 @@ final class PlayerController: ObservableObject {
         })
         restoreState()
         Self.shared = self
+        syncMark()
         NowPlaying.registerCommands(for: self)
         publishState()
+    }
+
+    private func syncMark() {
+        NowPlayingMark.shared.set(videoID: current?.videoId, isPlaying: isPlaying)
     }
 
     // MARK: Audio session

@@ -84,7 +84,7 @@ struct SongRow: View {
     /// The album's own artist: a row by the same artist does not repeat the name.
     var hideArtist: String? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @EnvironmentObject private var player: PlayerController
+    private var playing: NowPlayingMark { .shared }
     @EnvironmentObject private var music: MusicLibrary
     @ObservedObject private var filter = RussianFilter.shared
     /// Quick picks mark what is already on the phone. Not observed: every progress tick would redraw each row.
@@ -101,12 +101,12 @@ struct SongRow: View {
         let hidden = filter.blocks(song)
         TrackColumns(title: song.title, subtitle: song.artistText == hideArtist ? "" : song.artistText,
                      duration: showsDuration ? LengthBook.shared.seconds(for: song) : nil,
-                     isCurrent: player.current?.videoId == song.id) {
+                     isCurrent: playing.videoID == song.id) {
             if let index {
                 ZStack {
-                    if player.current?.videoId == song.id {
+                    if playing.videoID == song.id {
                         Image(systemName: "waveform").font(.footnote).foregroundStyle(Color.accentColor)
-                            .symbolEffect(.variableColor.iterative, isActive: player.isPlaying && !reduceMotion)
+                            .symbolEffect(.variableColor.iterative, isActive: playing.isPlaying && !reduceMotion)
                     } else {
                         Text("\(index + 1)").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                     }
@@ -118,9 +118,9 @@ struct SongRow: View {
                     .clipShape(RoundedRectangle(cornerRadius: artRadius, style: .continuous))
                     // The playing song: a small wave over its cover.
                     .overlay {
-                        if player.current?.videoId == song.id {
+                        if playing.videoID == song.id {
                             Image(systemName: "waveform").font(.footnote.weight(.bold)).foregroundStyle(.white)
-                                .symbolEffect(.variableColor.iterative, isActive: player.isPlaying && !reduceMotion)
+                                .symbolEffect(.variableColor.iterative, isActive: playing.isPlaying && !reduceMotion)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: artRadius, style: .continuous))
                         }
@@ -148,7 +148,8 @@ struct SongMenu: View {
     @ObservedObject private var taste = PhoneTaste.shared
     @ObservedObject private var downloads = Downloads.shared
     let song: Song
-    @EnvironmentObject private var player: PlayerController
+    /// Actions only: not observed, so a menu is not rebuilt on every playback event.
+    private var player: PlayerController? { PlayerController.shared }
     @EnvironmentObject private var music: MusicLibrary
     /// One plain list, for VoiceOver actions and the «…» button; the long press has a row of three on top.
     var flat = false
@@ -180,12 +181,12 @@ struct SongMenu: View {
     }
 
     @ViewBuilder private var queueButtons: some View {
-        Button { player.playNext(song.track) } label: { Label(T("Наступною"), systemImage: "text.insert") }
-        Button { player.enqueue(song.track) } label: { Label(T("У чергу"), systemImage: "text.append") }
+        Button { player?.playNext(song.track) } label: { Label(T("Наступною"), systemImage: "text.insert") }
+        Button { player?.enqueue(song.track) } label: { Label(T("У чергу"), systemImage: "text.append") }
     }
 
     private var radioButton: some View {
-        Button { player.playRadio(song) } label: { Label(T("Радіо"), systemImage: "dot.radiowaves.left.and.right") }
+        Button { player?.playRadio(song) } label: { Label(T("Радіо"), systemImage: "dot.radiowaves.left.and.right") }
     }
 
     @ViewBuilder private var libraryActions: some View {
@@ -248,13 +249,13 @@ struct ItemLink<Content: View>: View {
     let item: Item
     var queue: [Song] = []
     @ViewBuilder var content: () -> Content
-    @EnvironmentObject private var player: PlayerController
+    private var player: PlayerController? { PlayerController.shared }
 
     var body: some View {
         switch item {
         case .song(let s):
             Button {
-                if let i = queue.firstIndex(where: { $0.id == s.id }), queue.count > 1 { player.playSongs(queue, startAt: i) } else { player.playRadio(s) }
+                if let i = queue.firstIndex(where: { $0.id == s.id }), queue.count > 1 { player?.playSongs(queue, startAt: i) } else { player?.playRadio(s) }
             } label: { content() }
             .buttonStyle(.plain)
             .phoneSongMenu(s)

@@ -4,7 +4,8 @@ import SwiftUI
 struct PhoneTasteHome: View {
     @EnvironmentObject private var music: MusicLibrary
     @EnvironmentObject private var library: LibraryStore
-    @EnvironmentObject private var player: PlayerController
+    /// Actions only (P4): Home was rebuilt, every shelf recomputed, on each playback event.
+    private var player: PlayerController? { PlayerController.shared }
     @ObservedObject private var taste = PhoneTaste.shared
     @ObservedObject private var downloads = Downloads.shared
     @Environment(\.dynamicTypeSize) private var type
@@ -104,7 +105,7 @@ struct PhoneTasteHome: View {
             feed.applyPending()
             // The first quick picks and the latest songs are what a tap here plays: have their addresses (and the first
             // one's sound) ready.
-            player.preheat(Array(feed.picks.prefix(4)) + Array(history.prefix(2)))
+            player?.preheat(Array(feed.picks.prefix(4)) + Array(history.prefix(2)))
         }
         .onChange(of: music.playsVersion, initial: true) { _, _ in
             // Rank only when the play log changes; comparing the log itself costs more than ranking.
@@ -145,7 +146,7 @@ struct PhoneTasteHome: View {
     private var tasteSeeds: [String] { feed.mixes.prefix(3).compactMap { filter.allowed($0.songs).first?.id } }
 
     private func playHere(_ tracks: [Song], startAt index: Int, shuffled: Bool = false) {
-        player.playSongs(tracks, startAt: index, shuffled: shuffled, tasteSeeds: tasteSeeds)
+        player?.playSongs(tracks, startAt: index, shuffled: shuffled, tasteSeeds: tasteSeeds)
     }
 
     /// Shown at the end of the "Mixes for you" title once a fresh set is ready; the set on screen never changes by itself.
@@ -263,7 +264,7 @@ struct PhoneTasteHome: View {
                 Button { playHere(tracks, startAt: 0) } label: { Label(T("Слухати"), systemImage: "play") }
                 Button { playHere(tracks, startAt: 0, shuffled: true) } label: { Label(T("Перемішати"), systemImage: "shuffle") }
                 if let first = tracks.first {
-                    Button { player.playRadio(first) } label: { Label(T("Радіо"), systemImage: "dot.radiowaves.left.and.right") }
+                    Button { player?.playRadio(first) } label: { Label(T("Радіо"), systemImage: "dot.radiowaves.left.and.right") }
                 }
             }
         } preview: {
