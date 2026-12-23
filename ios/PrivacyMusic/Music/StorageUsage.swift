@@ -30,13 +30,17 @@ struct StorageFolders {
         Storage.imageCache.deletingLastPathComponent().appendingPathComponent("home-snapshot.json"),
         Storage.imageCache.deletingLastPathComponent().appendingPathComponent("home-shelves.json"),
     ]
+    /// Automatic cleaning leaves the pinned covers, which only the person may remove (N1).
+    var keepsPinned = false
+    /// Automatic cleaning leaves temporary files changed after this: one may still be being written (N2).
+    var sparesNewerThan: Date?
 
     func urls(_ category: StorageCategory) -> [URL] {
         switch category {
         case .downloads: return [downloads]
         case .trip: return [trip]
         case .audio: return [audio]
-        case .covers: return [covers, pinned]
+        case .covers: return keepsPinned ? [covers] : [covers, pinned]
         case .temporary: return temporary
         }
     }
@@ -74,6 +78,9 @@ enum StorageUsage {
             guard folder.boolValue else { try fm.removeItem(at: url); continue }
             for file in try fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil) {
                 if keeping.contains(file.deletingPathExtension().lastPathComponent) { continue }
+                if category == .temporary, let cut = folders.sparesNewerThan,
+                   let changed = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
+                   changed > cut { continue }
                 try? fm.removeItem(at: file)
             }
         }

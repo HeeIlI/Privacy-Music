@@ -211,8 +211,18 @@ enum StorageCleaner {
         Set(player.queue.dropFirst(max(0, player.index)).prefix(4).compactMap(\.videoId))
     }
 
-    static func clean(_ categories: Set<StorageCategory>, player: PlayerController, downloads: Downloads) async throws {
-        let keeping = protected(player)
+    static func clean(_ categories: Set<StorageCategory>, player: PlayerController, downloads: Downloads,
+                      automatic: Bool = false) async throws {
+        var keeping = protected(player)
+        var folders = StorageFolders()
+        if automatic {
+            // Covers of songs kept for offline stay with them (N1).
+            let kept = downloads.songs.map(\.thumbnail)
+                + player.queue.filter { $0.videoId.flatMap(TripCache.local) != nil }.map(\.thumbnail)
+            keeping.formUnion(coverNames(kept.compactMap { $0 }))
+            folders.keepsPinned = true
+            folders.sparesNewerThan = Date().addingTimeInterval(-600)
+        }
         if categories.contains(.downloads) {
             for song in downloads.songs where !keeping.contains(song.id) { downloads.remove(song.id) }
         }
@@ -225,17 +235,23 @@ enum StorageCleaner {
             await StreamResolver.shared.clear()
             URLCache.shared.removeAllCachedResponses()
         }
-        let folders = categories.subtracting([.downloads])
-        try await Task.detached(priority: .utility) {
-            for category in folders { try StorageUsage.clean(category, keeping: keeping) }
+        let chosen = categories.subtracting([.downloads])
+        try await Task.detached(priority: .utility) { [keeping, folders] in
+            for category in chosen { try StorageUsage.clean(category, keeping: keeping, folders: folders) }
         }.value
+    }
+
+    /// The cache file names a picture can have, in the sizes the app asks for.
+    private static func coverNames(_ urls: [String]) -> Set<String> {
+        let all = urls.flatMap { url in [url] + [120, 240, 400, 544].compactMap { YTParser.resize(url, $0) } }
+        return Set((all + all.map(ImageCache.reduced)).map { ImageCache.file(for: $0).deletingPathExtension().lastPathComponent })
     }
 
     /// On launch and on return: caches only, and never while music plays.
     static func autoCleanIfDue(player: PlayerController) {
         guard CacheSettings.autoCleanDue(), !player.isPlaying else { return }
         UserDefaults.standard.set(Date(), forKey: CacheSettings.stampKey)
-        Task { try? await clean(StorageCategory.preselected, player: player, downloads: .shared) }
+        Task { try? await clean(StorageCategory.preselected, player: player, downloads: .shared, automatic: true) }
     }
 }
 

@@ -35,6 +35,38 @@ final class StorageTests: XCTestCase {
         XCTAssertEqual(after[.trip], 20)
     }
 
+    func testAutomaticCleaningKeepsPinnedKeptAndFreshFiles() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var all = folders(root)
+        all.keepsPinned = true
+        all.sparesNewerThan = Date().addingTimeInterval(-600)
+        try write(10, all.pinned.appendingPathComponent("face.img"))
+        try write(20, all.covers.appendingPathComponent("downloaded.img"))
+        try write(30, all.covers.appendingPathComponent("other.img"))
+        try write(40, root.appendingPathComponent("x/copy.pmbackup"))
+        try write(50, root.appendingPathComponent("x/stale"))
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-3600)],
+                                              ofItemAtPath: root.appendingPathComponent("x/stale").path)
+        for category in StorageCategory.preselected {
+            try StorageUsage.clean(category, keeping: ["downloaded"], folders: all)
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: all.pinned.appendingPathComponent("face.img").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: all.covers.appendingPathComponent("downloaded.img").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: all.covers.appendingPathComponent("other.img").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("x/copy.pmbackup").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("x/stale").path))
+    }
+
+    func testDataSavingAsksForASmallerCoverOnly() {
+        let url = "https://lh3.googleusercontent.com/a=w544-h544-l90-rj"
+        XCTAssertEqual(ImageCache.reduced(url), "https://lh3.googleusercontent.com/a=w300-h300-l90-rj")
+        XCTAssertEqual(ImageCache.reduced("https://lh3.googleusercontent.com/a=w1200-h600-p-l90-rj"),
+                       "https://lh3.googleusercontent.com/a=w300-h150-p-l90-rj")
+        XCTAssertEqual(ImageCache.reduced("https://i.ytimg.com/vi/a/hq720.jpg"), "https://i.ytimg.com/vi/a/hq720.jpg")
+        XCTAssertEqual(YTParser.resize(url, 544), url)
+    }
+
     func testLimitAndSchedule() {
         let name = "storage-test-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: name)!
