@@ -35,6 +35,14 @@ struct PrivacyMusicApp: App {
             player.play([Track.testTone], startAt: 0)
             player.pause()
         }
+        // Two local songs, so the neighbours of a song can be reached without the network.
+        if ProcessInfo.processInfo.arguments.contains("-uiTestQueue") {
+            var second = Track.testTone
+            second.id = "bundled:test-tone-2"
+            second.title = "Second tone"
+            player.play([Track.testTone, second], startAt: 0)
+            player.pause()
+        }
         if ProcessInfo.processInfo.arguments.contains("-uiTestIssue") { player.showTestIssue() }
         // A song by two performers, so the choice between them can be photographed.
         if ProcessInfo.processInfo.arguments.contains("-uiTestDuet") {
