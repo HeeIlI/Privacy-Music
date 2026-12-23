@@ -94,7 +94,6 @@ struct PhoneTasteHome: View {
             HomeEditor(automatic: automaticTiles).phoneSheet()
         }
         .animation(PM.standard, value: loading)
-        .animation(PM.standard, value: picks.isEmpty)
         .task(id: request) { await fetch(request) }
         .onChange(of: phase) { _, new in if new == .active && loaded == nil { retry += 1 } }
         .onAppear {
