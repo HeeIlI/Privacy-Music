@@ -13,7 +13,7 @@ struct PrivacyServicesView: View {
                 .padding(.horizontal, 16)
             ForEach(PrivacyService.all) { service in
                 PhoneCard(title: service.title) {
-                    fact(T("Куди"), service.hosts.isEmpty ? T("Лише ваша локальна мережа") : service.hosts.joined(separator: "\n"))
+                    fact(T("Куди"), service.hosts.isEmpty ? service.place ?? T("Лише ваша локальна мережа") : service.hosts.joined(separator: "\n"))
                     PhoneDivider()
                     fact(T("Що йде"), service.sends)
                     PhoneDivider()

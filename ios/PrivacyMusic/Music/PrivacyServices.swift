@@ -9,6 +9,8 @@ struct PrivacyService: Identifiable {
     let sends: String
     let when: String
     let control: String
+    /// Where it goes when no address of our own is behind it.
+    var place: String? = nil
 
     static var all: [PrivacyService] {
         [
@@ -53,6 +55,14 @@ struct PrivacyService: Identifiable {
                            sends: T("Адреса пісні, альбому чи плейлиста."),
                            when: T("Лише коли ви натискаєте."),
                            control: T("Не натискайте.")),
+            PrivacyService(id: "about", title: T("Посилання «Про виконавця»"), hosts: [],
+                           sends: T("Сайт бачить вашу IP-адресу, як у браузері."),
+                           when: T("Лише коли ви натискаєте."),
+                           control: T("Не натискайте."), place: T("Сайт за посиланням")),
+            PrivacyService(id: "translation", title: T("Переклад тексту"), hosts: [],
+                           sends: T("Текст перекладає сам iPhone. iOS може завантажити мову з Apple."),
+                           when: T("Коли увімкнено переклад тексту."),
+                           control: T("Вимикається в «Текстах пісень»."), place: T("Apple (завантаження мови)")),
         ]
     }
 
@@ -60,6 +70,7 @@ struct PrivacyService: Identifiable {
     static var local: [String] {
         [
             T("Статистика зберігається на iPhone, зашифрована."),
+            T("Журнал діагностики. Нікуди не надсилається, доки ви самі не поділитеся звітом."),
             T("Історія для рекомендацій — щонайбільше 90 днів на цьому iPhone."),
             T("Профіль, оформлення й налаштування фільтра."),
             T("Резервна копія самого iPhone (iCloud або комп'ютер) може містити медіатеку застосунку, але не статистику."),
