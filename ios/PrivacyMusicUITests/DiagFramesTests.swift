@@ -42,6 +42,10 @@ final class DiagFramesTests: XCTestCase {
         close.tap()
         XCTAssertFalse(app.buttons["diag.offer.share"].waitForExistence(timeout: 2), "Пропозиція не закрилася")
 
+        // The song's failure card floats over the lower rows and would hide the share button from the scrolling.
+        let card = app.buttons["Закрити"].firstMatch
+        if card.waitForExistence(timeout: 3) { card.tap() }
+
         let gear = app.navigationBars.buttons["Налаштування"].firstMatch
         XCTAssertTrue(gear.waitForExistence(timeout: 10))
         gear.tap()
