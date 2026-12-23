@@ -65,6 +65,9 @@ struct PlayerCoverCarousel: View {
     @State private var shown: String?
     @State private var interacting = false
     @AppStorage(Customize.coverShapeKey) private var shape = "rounded"
+    /// The finger moved the pages (iOS 18 reports it). Only then may a settled page change the song: a page the
+    /// scroll view lands on by itself after the window changed (new queue, repeat) must not (stale cover, IMG_1003).
+    @State private var swiped = false
 
     private struct Page: Identifiable {
         let id: String
@@ -103,15 +106,30 @@ struct PlayerCoverCarousel: View {
         .scrollPosition(id: $shown)
         .scrollClipDisabled()
         .modifier(CarouselTouch(interacting: $interacting))
+        .onChange(of: interacting) { _, now in if now { swiped = true } }
+        .onChange(of: pages.map(\.id)) { _, _ in
+            // Pages added or removed in front shift the content: put the current song back in view at once.
+            guard !interacting, shown != currentID else { return }
+            var quiet = Transaction()
+            quiet.disablesAnimations = true
+            withTransaction(quiet) { shown = currentID }
+        }
         .onAppear { shown = currentID }
         .onChange(of: active) { _, value in if value { shown = currentID } }
         .onChange(of: currentID) { _, id in
+            swiped = false
             if shown != id { withAnimation(PM.standard) { shown = id } }
         }
         .task(id: "\(shown ?? "")|\(interacting)") {
             guard active, !interacting, let shown, shown != currentID else { return }
+            if #available(iOS 18.0, *), !swiped {
+                // Not the finger: the view drifted. Show the playing song again instead of switching songs.
+                self.shown = currentID
+                return
+            }
             // Several quick swipes load only the song they stop on.
             do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
+            swiped = false
             if let index = ids.firstIndex(of: shown) { player.show(index) }
         }
     }

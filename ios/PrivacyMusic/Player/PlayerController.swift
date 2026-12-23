@@ -193,6 +193,10 @@ final class PlayerController: ObservableObject {
     /// Any source (stream, saved file, prepared buffer): a song that is "playing" but has not started.
     private var startWatch: Task<Void, Never>?
     private var startRetried = false
+    /// A slow start that is still receiving audio is given more time instead of being started over.
+    private var startExtensions = 0
+    /// A call holds the audio session: the tapped song waits for it instead of showing an error.
+    private var waitingForSession = false
     private var seekToken = UUID()
     // One muted, paused buffer shared by the queue and the visible suggestion.
     private struct Standby {
@@ -328,9 +332,14 @@ final class PlayerController: ObservableObject {
             Task { @MainActor in self?.pause(reason: "route") }
         })
         sessionObservers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
-            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-                  AVAudioSession.InterruptionType(rawValue: raw) == .began else { return }
-            // The system already paused us. On .ended we deliberately do nothing: no auto-resume after calls/Siri.
+            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
+            if AVAudioSession.InterruptionType(rawValue: raw) == .ended {
+                // Only a song tapped during the call starts; music paused by the call stays paused.
+                Task { @MainActor in self?.sessionFreed() }
+                return
+            }
+            guard AVAudioSession.InterruptionType(rawValue: raw) == .began else { return }
+            // The system already paused us. On .ended only a song tapped during the call starts: no auto-resume.
             guard PlayerController.shouldPause(forInterruption: note.userInfo) else { return }
             Task { @MainActor in self?.pause(reason: "interruption") }
         })
@@ -365,6 +374,21 @@ final class PlayerController: ObservableObject {
         if integrated {
             startup?.event("Session activation")
             do { try AVAudioSession.sharedInstance().setActive(true) }
+            catch let error where Self.heldByCall(error) {
+                // A call: wait for its end (the timeline shows loading), no error card.
+                Diag.log("sessionBusy", ["code": "\((error as NSError).code)"])
+                waitingForSession = true
+                refreshClock()
+                // A call that was already on when the song was tapped sends no "interruption ended": ask again.
+                let generation = loadGeneration
+                Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(2))
+                    guard let self, self.waitingForSession, self.loadGeneration == generation else { return }
+                    self.waitingForSession = false
+                    self.startIfReady()
+                }
+                return
+            }
             catch { report(track, T("Не вдалося відтворити")); return }
         }
         if integrated { refreshLatency() }
@@ -445,14 +469,22 @@ final class PlayerController: ObservableObject {
         startWatch?.cancel()
         let generation = loadGeneration
         let from = position
+        let loaded = loadedAhead()
         // Streams have their own monitor (retry after 15 s): this one only catches what it misses.
         let wait = dependencies?.startTimeout ?? (streaming ? 30 : 10)
         startWatch = Task { [weak self] in
             do { try await Task.sleep(nanoseconds: UInt64(wait * 1e9)) } catch { return }
             guard let self, !Task.isCancelled, self.loadGeneration == generation, self.isPlaying,
-                  self.failure == nil, self.recoveryTask == nil, !self.resolving,
+                  self.failure == nil, self.recoveryTask == nil, !self.resolving, !self.waitingForSession,
                   !Self.startConfirmed(playing: self.player.timeControlStatus == .playing,
                                        time: self.player.currentTime().seconds, from: from) else { return }
+            // Audio still arrives (a slow network): starting over would only make the wait longer.
+            if Self.stillLoading(before: loaded, now: self.loadedAhead()), self.startExtensions < 3 {
+                self.startExtensions += 1
+                Diag.log("slowStart", ["tag": Diag.tag(track.videoId), "loaded": "\(self.loadedAhead())"])
+                self.watchStart(track)
+                return
+            }
             Diag.log("stuckStart", ["tag": Diag.tag(track.videoId), "streaming": "\(self.streaming)",
                                     "eq": "\(self.waitingForEQ)", "seek": "\(self.pendingSeek != nil)",
                                     "item": "\(self.player.currentItem?.status.rawValue ?? -1)",
@@ -465,6 +497,28 @@ final class PlayerController: ObservableObject {
                 self.loadCurrent(autoplay: true, startAt: self.position, retry: true)
             }
         }
+    }
+
+    /// Seconds of audio the current item holds.
+    private func loadedAhead() -> Double {
+        let end = player.currentItem?.loadedTimeRanges.last?.timeRangeValue.end.seconds ?? 0
+        return end.isFinite ? end : 0
+    }
+
+    nonisolated static func stillLoading(before: Double, now: Double) -> Bool { now - before >= 0.5 }
+
+    /// The session refuses to start while a call holds it (insufficient priority): not a broken song.
+    nonisolated static func heldByCall(_ error: Error) -> Bool {
+        let code = (error as NSError).code
+        return code == AVAudioSession.ErrorCode.insufficientPriority.rawValue
+            || code == AVAudioSession.ErrorCode.cannotInterruptOthers.rawValue
+    }
+
+    /// The call is over (the interruption ended): a song the person tapped during it starts now.
+    private func sessionFreed() {
+        guard waitingForSession else { return }
+        waitingForSession = false
+        startIfReady()
     }
 
     private func streamFailure(_ track: Track, allowRetry: Bool = false) {
@@ -629,7 +683,8 @@ final class PlayerController: ObservableObject {
         recoveryTask = nil
         startWatch?.cancel()
         startWatch = nil
-        if !retry { recovery = StreamRecovery(); startRetried = false }
+        if !retry { recovery = StreamRecovery(); startRetried = false; startExtensions = 0 }
+        waitingForSession = false
         streaming = false
         playingID = nil
         length = PlayerLength(isYouTube: false)
@@ -1145,7 +1200,10 @@ final class PlayerController: ObservableObject {
     /// Learns the addresses of the first four visible songs, one at a time (a few KB each, cached 5 h).
     private func learnAddresses(_ songs: [Song], after delay: Double = 0) {
         guard dependencies == nil, !PhonePolicy.energySaving else { return }
-        let ids = songs.filter { !$0.isVideo }.prefix(isPlaying ? 2 : 4).compactMap { $0.track.videoId }
+        // A known address saves ~0.7 s on the tap (diagnostics 23.12: 1693 vs 2415 ms). While music plays, only on
+        // Wi-Fi: a few KB each, cached for hours.
+        let ids = songs.filter { !$0.isVideo }.prefix(isPlaying && !PhoneResources.shared.unmetered ? 2 : 4)
+            .compactMap { $0.track.videoId }
             .filter { OfflineAudio.file($0) == nil }
         guard !ids.isEmpty else { return }
         visibleTask?.cancel()
@@ -1678,6 +1736,7 @@ final class PlayerController: ObservableObject {
         }
         letSleep()
         started = false
+        waitingForSession = false
         radioTask?.cancel()
         radioRequest = UUID()
         stopFade()

@@ -44,6 +44,8 @@ final class RussianFilter: ObservableObject, @unchecked Sendable {
     private let defaults: UserDefaults
     private let channels: Set<String>
     private let names: Set<String>
+    /// Names that are safe to find inside a longer title («Presenting Егор Крид»): two words or a long Cyrillic one.
+    private let phrases: [String]
     private let lock = NSLock()
     private var cache: [String: Reason?] = [:]
     private var counted: [Reason: Int] = [:]
@@ -69,6 +71,8 @@ final class RussianFilter: ObservableObject, @unchecked Sendable {
         channels = Set(listed.compactMap { $0.c }.filter { !$0.isEmpty })
         // A short Latin name belongs to too many people; the channel still matches.
         names = Set(listed.flatMap { $0.n ?? [] }.map(ArtistName.key).filter { $0.count >= 4 || Self.isCyrillic($0) })
+        phrases = names.filter { ($0.contains(" ") && $0.count >= 7) || (Self.isCyrillic($0) && $0.count >= 6) }
+            .map { " " + Self.spaced($0) + " " }
         storedRules = defaults.data(forKey: Self.rulesKey).flatMap { try? JSONDecoder().decode([Rule].self, from: $0) } ?? []
     }
 
@@ -206,6 +210,16 @@ final class RussianFilter: ObservableObject, @unchecked Sendable {
         return ArtistName.key(rule.title) == ArtistName.key(ref.name)
     }
 
+    /// Letters and digits only, one space between words: names are found as whole words.
+    private static func spaced(_ text: String) -> String {
+        ArtistName.key(text).split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+    }
+
+    private func namesListed(in title: String) -> Bool {
+        let text = " " + Self.spaced(title) + " "
+        return text.count > 8 && phrases.contains { text.contains($0) }
+    }
+
     private func listed(_ ref: NameRef) -> Bool {
         if let id = ref.id, channels.contains(id) { return true }
         return names.contains(ArtistName.key(ref.name))
@@ -242,7 +256,7 @@ final class RussianFilter: ObservableObject, @unchecked Sendable {
         let about = rules.filter { rule in artists.contains { matches(rule, $0) } }
         if about.contains(where: \.hide) { return .manual }
         if !about.isEmpty { return nil }
-        if byArtist, artists.contains(where: listed) { return .list }
+        if byArtist, artists.contains(where: listed) || namesListed(in: title) { return .list }
         return language && ([title] + parts).contains(where: Self.isRussian) ? .language : nil
     }
 
@@ -253,7 +267,22 @@ final class RussianFilter: ObservableObject, @unchecked Sendable {
     private static let russianLetters = Set("ыэё")
     private static let russianWords: Set<String> = [
         "тебя", "меня", "тобой", "мной", "что", "когда", "сегодня", "если", "любовь", "только", "ничего", "теперь",
-        "сейчас", "вместе", "девочка", "сердце", "ночь", "мечта", "счастье", "жизнь", "песня", "навсегда"
+        "сейчас", "вместе", "девочка", "сердце", "ночь", "мечта", "счастье", "жизнь", "песня", "навсегда",
+        // Frequent words that are not Ukrainian, Belarusian, Bulgarian, Serbian or Macedonian (IMG_1028).
+        "надо", "очень", "всегда", "никогда", "хорошо", "тоже", "опять", "сколько", "пусть", "была", "было",
+        "были", "будет", "будем", "может", "можно", "нельзя", "говорю", "сказал", "сказала", "который", "которая",
+        "почему", "потому", "зачем", "здесь", "еще", "лишь", "девушка", "парень", "звезды"
+    ]
+    /// Neighbours' words written without і ї є ў ј: a title with one of them is not guessed Russian by the recognizer.
+    private static let neighbourWords: Set<String> = [
+        // Ukrainian
+        "де", "нема", "буде", "будеш", "коли", "майже", "дуже", "також", "щось", "чому", "тому", "якщо", "зараз",
+        "разом", "завжди", "вона", "воно", "вони", "цей", "який", "яка", "яке", "добре", "несе", "хата", "садок",
+        "вишневий", "коло", "мене", "тебе", "собою", "кохаю", "кохання", "сумую", "чекаю",
+        // Bulgarian
+        "сме", "ние", "вие", "ще", "обичам", "обичаш", "хубава", "горо", "излел", "хайдутин", "къде", "само",
+        // Serbian
+        "воли", "волим", "моје", "твоје", "ноћ", "срце"
     ]
     private static let translitWords: Set<String> = [
         "tebya", "tebja", "menya", "menja", "lyubov", "ljubov", "lyublyu", "moya", "tvoya", "chto", "eto", "segodnya",
@@ -277,14 +306,25 @@ final class RussianFilter: ObservableObject, @unchecked Sendable {
         return lower.range(of: "\\p{Cyrillic}['’ʼ]\\p{Cyrillic}", options: .regularExpression) == nil
     }
 
+    /// Belarusian spelling that Russian never uses: чы шы жы, «э» after a consonant (Russian: loanwords only), -ць.
+    static func isBelarusianSpelling(_ lower: String) -> Bool {
+        lower.range(of: "[чшжщ]ы|[бвгджзклмнпрстфхцчшщ]э|ць", options: .regularExpression) != nil
+    }
+
     static func isRussian(_ text: String) -> Bool {
         let lower = text.precomposedStringWithCanonicalMapping.lowercased()
-        guard isNeutralCyrillic(lower) else { return false }
+        guard isNeutralCyrillic(lower), !isBelarusianSpelling(lower),
+              // Bulgarian writes ъ before consonants (сърце, къде); Russian only before е ё ю я.
+              lower.range(of: "ъ[^еёюя]", options: .regularExpression) == nil else { return false }
         if lower.contains(where: { russianLetters.contains($0) }) { return true }
         let parts = words(lower)
         if parts.contains(where: russianWords.contains) { return true }
-        // One or two neutral words are too little to guess from.
-        guard parts.count >= 3 else { return false }
+        // «ночь», «хочешь»: a soft sign after ш ч щ ж is Russian spelling only (Belarusian writes these hard).
+        if lower.range(of: "[шчщж]ь", options: .regularExpression) != nil { return true }
+        // «оценочное»: the long adjective ending -ное/-кое (Ukrainian -не, Belarusian -нае, Bulgarian and Serbian -но).
+        if parts.contains(where: { $0.count >= 6 && ($0.hasSuffix("ное") || $0.hasSuffix("кое")) }) { return true }
+        // One or two neutral words are too little to guess from, and a neighbour's word rules the guess out.
+        guard parts.count >= 3, !parts.contains(where: neighbourWords.contains) else { return false }
         let recognizer = NLLanguageRecognizer()
         recognizer.languageConstraints = [.russian, .ukrainian, NLLanguage(rawValue: "be"), .bulgarian,
                                           NLLanguage(rawValue: "sr"), NLLanguage(rawValue: "mk"), .kazakh]
