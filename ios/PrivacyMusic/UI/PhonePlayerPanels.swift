@@ -2,6 +2,11 @@ import SwiftUI
 
 struct PhonePlayerQueue: View {
     @EnvironmentObject private var player: PlayerController
+    @EnvironmentObject private var music: MusicLibrary
+    @Environment(\.displayScale) private var scale
+    /// The rows each of the two lists has built, to open the other one at the same place.
+    @State private var listRows = QueueSeenRows()
+    @State private var editRows = QueueSeenRows()
     /// The order is being changed: rows get handles and stop playing on a tap (F25).
     @Binding var editing: Bool
     /// The playing song has been scrolled off: a button over the list brings it back.
@@ -48,22 +53,35 @@ struct PhonePlayerQueue: View {
                     .transition(.phoneFade)
             }
             Button { player.jump(to: index) } label: {
-                TrackRow(track: track, isCurrent: index == player.index, showsDuration: !editing)
+                TrackRow(track: track, isCurrent: index == player.index, playingMark: true)
+                    .queuePlayingPlate(index == player.index)
                     .contentShape(Rectangle())
             }
-            .allowsHitTesting(!editing)
-            .opacity(index < player.index || (editing && index == player.index) ? 0.5 : 1)
+            .opacity(index < player.index ? 0.5 : 1)
             .contextMenu {
-                if index != player.index && !editing {
+                // Liking and saving need no playing first, and work on the playing song too.
+                if let song = MusicLibrary.song(from: track) {
+                    Button { SongMenu.toggleLike(song, in: music) } label: {
+                        Label(music.isLiked(song.id) ? T("Прибрати лайк") : T("Подобається"),
+                              systemImage: music.isLiked(song.id) ? "heart.fill" : "heart")
+                    }
+                    Button { music.addToPlaylist = MusicLibrary.Pick(songs: [song]) } label: {
+                        Label(T("У плейлист"), systemImage: "text.badge.plus")
+                    }
+                }
+                if index != player.index {
                     Button { player.move(from: IndexSet(integer: index), to: player.index + 1) } label: {
-                        Label(T("Відтворити наступною в черзі"), systemImage: "text.insert")
+                        Label(T("Наступною"), systemImage: "text.insert")
                     }
                     Button(role: .destructive) { remove(index) } label: {
-                        Label(T("Видалити з черги"), systemImage: "minus.circle")
+                        Label(T("Прибрати"), systemImage: "minus.circle")
                     }
                 }
             } preview: {
-                MenuPreview(artwork: track.thumbnail, title: track.title, subtitle: track.artist ?? "")
+                // The row's own picture: a preview does not wait for one to load.
+                MenuPreview(artwork: track.thumbnail, title: track.title, subtitle: track.artist ?? "",
+                            ready: CoverMemory.hit((track.thumbnail ?? track.id) + "#square"
+                                                   + String(CoverMemory.pixels(48, scale: scale))))
             }
         }
     }
@@ -79,43 +97,63 @@ struct PhonePlayerQueue: View {
     }
 
     private var list: some View {
-        ScrollViewReader { proxy in
-            let rows = self.rows
-            let current = rows.indices.contains(player.index) ? rows[player.index].id : ""
-            queueList(rows: rows, current: current, proxy: proxy)
+        let rows = self.rows
+        let current = rows.indices.contains(player.index) ? rows[player.index].id : ""
+        return ZStack {
+            if editing {
+                PhoneQueueReorderList(ids: rows.map(\.id), autoplayTitle: autoplayTitle,
+                                      top: listRows.rows.min(), seen: editRows)
+                    .transition(.phoneFade)
+            } else {
+                ScrollViewReader { proxy in
+                    queueList(rows: rows, current: current, proxy: proxy)
+                }
+                .transition(.phoneFade)
+            }
         }
+        .animation(PM.standard, value: editing)
     }
 
     private func queueList(rows: [Row], current: String, proxy: ScrollViewProxy) -> some View {
         List {
             ForEach(rows) { row in
                 queueRow(index: row.index, track: row.track)
-                    .onAppear { if row.index == player.index { currentVisible = true } }
-                    .onDisappear { if row.index == player.index { currentVisible = false } }
+                    .onAppear {
+                        listRows.rows.insert(row.index)
+                        if row.index == player.index { currentVisible = true }
+                    }
+                    .onDisappear {
+                        listRows.rows.remove(row.index)
+                        if row.index == player.index { currentVisible = false }
+                    }
                     // As in Telegram: swipe the row away. The playing song stays.
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                        if row.index != player.index && !editing {
+                        if row.index != player.index {
                             Button(role: .destructive) { remove(row.index) } label: {
                                 Label(T("Прибрати"), systemImage: "minus.circle.fill")
                             }
                         }
                     }
-                    .moveDisabled(row.index <= player.index)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 6, leading: PD.playerMargin, bottom: 6, trailing: PD.playerMargin)) // optical: row rhythm
             }
-            .onMove { player.move(from: $0, to: $1) }
         }
         .listStyle(.plain).scrollContentBackground(.hidden)
-        .environment(\.editMode, .constant(editing ? .active : .inactive))
-        .animation(PM.standard, value: editing)
         .animation(PM.standard, value: player.queue.count)
         .animation(PM.standard, value: player.autoplayFrom)
         .contentMargins(.vertical, PD.gap, for: .scrollContent)
         // Rows dissolve under the switch above and before the timeline below instead of being cut.
         .mask { PhoneFadedEdges() }
-        .onAppear { proxy.scrollTo(current, anchor: .center) }
+        .onAppear {
+            // Back from changing the order: stay where the finger left the list.
+            if let top = editRows.rows.min(), rows.indices.contains(top) {
+                editRows.rows.removeAll()
+                proxy.scrollTo(rows[top].id, anchor: .top)
+            } else {
+                proxy.scrollTo(current, anchor: .center)
+            }
+        }
         .onChange(of: jump) { _, _ in
             proxy.scrollTo(current, anchor: .center)
             currentVisible = true
@@ -123,7 +161,7 @@ struct PhonePlayerQueue: View {
         .onChange(of: player.index) { _, index in
             currentVisible = true
             let ids = PhoneQueueIDs.stable(player.queue.map(\.id))
-            if !editing, ids.indices.contains(index) { proxy.scrollTo(ids[index], anchor: .center) }
+            if ids.indices.contains(index) { proxy.scrollTo(ids[index], anchor: .center) }
         }
     }
 
@@ -393,12 +431,12 @@ struct PhonePlayerInfo: View {
                     if let album = track.album ?? credits?.album?.name {
                         field(T("Альбом"), album, link: PlayerCredit(.album, track: track, credits: credits))
                     }
-                    if let albumYear = albumYear ?? track.year.map({ String($0) }) { field(phoneText("Рік виходу альбому", "Album release year"), albumYear) }
+                    if let albumYear = albumYear ?? track.year.map({ String($0) }) { field(T("Рік виходу альбому"), albumYear) }
                     if let id = track.videoId {
                         if music.statsOn && !music.statsUnavailable {
                             let duration = (LengthBook.shared.seconds(for: track) ?? player.duration) * 1000
                             let count = music.playCount(id, durationMs: duration)
-                            field(phoneText("Кількість прослуховувань", "Play count"), count.formatted())
+                            field(T("Кількість прослуховувань"), count.formatted())
                         }
                         if downloads.isDownloaded(id) {
                             Label(T("Завантажено"), systemImage: "checkmark.circle")

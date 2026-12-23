@@ -11,7 +11,7 @@ struct PlayerAccessory: View {
         MiniPlayer(open: open, accessory: true, inline: placement == .inline)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         // No backing of our own: the system's accessory is already the bar's glass, and a material plus the theme
-        // colour over it made a matte dark slab (IMG_1018). The list is faded under it by the scroll edge effect.
+        // colour over it made a matte dark slab (IMG_0988, IMG_1018). The list is faded under it by the scroll edge effect.
         // Only the glass slider thickens it, and at 100 % there is nothing here.
             .background { Capsule().fill(palette.base.opacity(0.8 * palette.opacity)) }
     }
@@ -169,10 +169,13 @@ private struct DockGlass: ViewModifier {
     }
 }
 
-/// Play/pause. It shows the person's intent at once; waiting for data is told quietly by the timeline (BR).
+/// Play/pause. It shows the person's intent at once. A start or a stall that takes longer than a moment draws a
+/// turning ring around the button (owner 23.12: «пауза на 0:00» looked like a frozen player).
 struct PlayPauseButton: View {
     @EnvironmentObject private var player: PlayerController
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let size: CGFloat
+    @State private var loading = false
 
     var body: some View {
         Button { player.togglePlayPause() } label: {
@@ -181,11 +184,43 @@ struct PlayPauseButton: View {
                 .contentTransition(.symbolEffect(.replace))
                 .animation(PM.quick, value: player.isPlaying)
                 .frame(width: size * 2, height: size * 2)
+                .overlay {
+                    if loading { LoadingRing(diameter: size * 2, reduceMotion: reduceMotion).transition(.opacity) }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .task(id: player.isPlaying && player.isBuffering) {
+            guard player.isPlaying && player.isBuffering else {
+                if loading { withAnimation(PM.quick) { loading = false } }
+                return
+            }
+            // A quick start shows nothing; only a wait the person would notice.
+            try? await Task.sleep(for: .milliseconds(600))
+            if !Task.isCancelled { withAnimation(PM.quick) { loading = true } }
+        }
         .accessibilityLabel(player.isPlaying ? T("Пауза") : T("Відтворити"))
         .accessibilityValue(player.isBuffering ? T("Буферизація…") : "")
+    }
+}
+
+/// A thin arc that turns while audio is loading; with Reduce Motion a still, faint ring.
+struct LoadingRing: View {
+    let diameter: CGFloat
+    let reduceMotion: Bool
+    @State private var turned = false
+
+    var body: some View {
+        Circle()
+            .trim(from: 0, to: reduceMotion ? 1 : 0.28)
+            .stroke(.primary.opacity(reduceMotion ? 0.25 : 0.7), style: StrokeStyle(lineWidth: max(2, diameter / 28), lineCap: .round))
+            .frame(width: diameter, height: diameter)
+            .rotationEffect(.degrees(turned ? 360 : 0))
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { turned = true }
+            }
+            .accessibilityHidden(true)
     }
 }
 

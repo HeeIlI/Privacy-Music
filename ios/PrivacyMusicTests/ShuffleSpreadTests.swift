@@ -49,6 +49,18 @@ final class ShuffleSpreadTests: XCTestCase {
         XCTAssertFalse((10..<20).contains(ShuffleSpread.start(list, recent: recent)))
     }
 
+    /// Shuffle runs on the main thread: a long queue of few artists must not freeze the screen.
+    func testALongQueueOfFewArtistsIsQuick() {
+        for artists in [1, 2, 500] {
+            let list = tracks(2000, artists: artists)
+            let began = Date()
+            let order = ShuffleSpread.order(list, first: 3, recent: [])
+            XCTAssertLessThan(Date().timeIntervalSince(began), 2, "\(artists) artists")
+            XCTAssertEqual(order.sorted(), Array(0..<2000))
+            XCTAssertEqual(order.first, 3)
+        }
+    }
+
     func testShortQueues() {
         XCTAssertEqual(ShuffleSpread.order([], first: 0, recent: []), [])
         XCTAssertEqual(ShuffleSpread.order(tracks(1, artists: 1), first: 0, recent: []), [0])

@@ -46,6 +46,15 @@ final class HomeAndCoverTests: XCTestCase {
         XCTAssertNil(EdgeTrim.trimmed(oneSide))
     }
 
+    func testAClipFrameLosesTheStripOnOneSide() throws {
+        let frame = try picture(CGSize(width: 640, height: 360), background: .black,
+                                content: CGRect(x: 0, y: 0, width: 640, height: 300))
+        XCTAssertEqual(Double(EdgeTrim.withoutBlackStrips(frame).height), 300, accuracy: 12)
+        let whole = try picture(CGSize(width: 640, height: 360), background: .black,
+                                content: CGRect(x: 0, y: 0, width: 640, height: 360))
+        XCTAssertEqual(EdgeTrim.withoutBlackStrips(whole).height, 360)
+    }
+
     @MainActor
     func testHiddenCardsSurviveReloadAndOldChoicesDecode() throws {
         let suite = "cards-" + UUID().uuidString

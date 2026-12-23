@@ -19,10 +19,10 @@ struct YouTubePlayback: View {
                         }
                         Text(track.title).font(.title2.bold())
                         Text(track.displayArtist).foregroundStyle(.secondary)
-                        Text("Відео відтворюється у відкритому вікні YouTube. Якщо потрібен вхід або підтвердження віку, відкрийте оригінал.")
+                        Text(T("Відео відтворюється у відкритому вікні YouTube. Якщо потрібен вхід або підтвердження віку, відкрийте оригінал."))
                             .font(.subheadline)
                         if let url = URL(string: "https://www.youtube.com/watch?v=" + id) {
-                            SwiftUI.Link(destination: url) { Label("Відкрити в YouTube", systemImage: "arrow.up.right.square") }
+                            SwiftUI.Link(destination: url) { Label(T("Відкрити в YouTube"), systemImage: "arrow.up.right.square") }
                         }
                     }.padding(PD.margin)
                 }

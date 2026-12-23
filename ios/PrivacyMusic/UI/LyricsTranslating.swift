@@ -33,6 +33,13 @@ private struct LyricsTranslationSession: ViewModifier {
     /// Translations made since launch, in memory only.
     @MainActor private static var memory: [String: [Int: String]] = [:]
 
+    init(trackID: String, lines: [String], enabled: Bool, translated: Binding<[Int: String]>) {
+        self.trackID = trackID
+        self.lines = lines
+        self.enabled = enabled
+        _translated = translated
+    }
+
     private var key: String { "\(trackID)|\(LyricsTranslation.target())|\(lines.hashValue)|\(enabled)" }
 
     func body(content: Content) -> some View {

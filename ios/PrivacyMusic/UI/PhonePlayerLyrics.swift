@@ -299,8 +299,8 @@ struct PhonePlayerLyrics: View {
                 LoadError(message: T("Не вдалося завантажити текст")) { attempt += 1 }.transition(.phoneFade)
             } else {
                 PhoneEmptyState(title: T("Тексту немає"), symbol: "text.quote",
-                                message: phoneText("Додайте файл із часовими мітками для цієї версії пісні.", "Add a timestamped file for this version of the song.")) {
-                    Button(phoneText("Імпортувати LRC", "Import LRC")) { importing = true }.phoneAction()
+                                message: T("Додайте файл із часовими мітками для цієї версії пісні.")) {
+                    Button(T("Імпортувати LRC")) { importing = true }.phoneAction()
                 }
                 .transition(.phoneFade)
             }
@@ -315,12 +315,12 @@ struct PhonePlayerLyrics: View {
         ]) { result in
             do { selectedFile = try result.get(); attempt += 1 } catch { fileError = true }
         }
-        .alert(phoneText("Не вдалося прочитати або зберегти текст", "Could not read or save lyrics"), isPresented: $fileError) {
+        .alert(T("Не вдалося прочитати або зберегти текст"), isPresented: $fileError) {
             Button(T("Готово"), role: .cancel) {}
         } message: {
-            Text(phoneText("Виберіть LRC до 256 КБ із часовими мітками у форматі [00:15.20].", "Select an LRC file up to 256 KB with time tags like [00:15.20]."))
+            Text(T("Виберіть LRC до 256 КБ із часовими мітками у форматі [00:15.20]."))
         }
-        .confirmationDialog(phoneText("Видалити імпортований текст цієї пісні?", "Remove the imported lyrics for this song?"), isPresented: $confirmRemove,
+        .confirmationDialog(T("Видалити імпортований текст цієї пісні?"), isPresented: $confirmRemove,
                             titleVisibility: .visible) {
             Button(T("Видалити"), role: .destructive) {
                 do {
@@ -456,7 +456,7 @@ struct PhonePlayerLyrics: View {
         Menu {
             if lyrics?.estimated == true {
                 Toggle(isOn: $estimate) {
-                    Label(phoneText("Приблизне підсвічування", "Estimated highlighting"), systemImage: "wand.and.stars")
+                    Label(T("Приблизне підсвічування"), systemImage: "wand.and.stars")
                 }
             }
             Picker(T("Точність підсвічування тексту"), selection: Binding(get: { fills }, set: { progressive = $0 })) {
@@ -469,11 +469,11 @@ struct PhonePlayerLyrics: View {
                 }
             }
             Button { importing = true } label: {
-                Label(phoneText("Імпортувати LRC", "Import LRC"), systemImage: "square.and.arrow.down")
+                Label(T("Імпортувати LRC"), systemImage: "square.and.arrow.down")
             }
             if imported {
                 Button(role: .destructive) { confirmRemove = true } label: {
-                    Label(phoneText("Видалити LRC", "Remove LRC"), systemImage: "trash")
+                    Label(T("Видалити LRC"), systemImage: "trash")
                 }
             }
         } label: {
@@ -522,7 +522,7 @@ struct PhonePlayerLyrics: View {
             }.buttonRepeatBehavior(.enabled).accessibilityLabel(T("Текст раніше"))
             Button { setShift(0) } label: {
                 VStack(spacing: 0) { // optical: rows keep their own 44-pt height
-                    Text(String(format: "%+.1f с", Double(shift) / 10)).font(.body.monospacedDigit())
+                    Text(T("{0} с", String(format: "%+.1f", Double(shift) / 10))).font(.body.monospacedDigit())
                         .lineLimit(1).minimumScaleFactor(0.8)
                     if LyricRouteOffset.external {
                         Text(LyricRouteOffset.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -530,7 +530,7 @@ struct PhonePlayerLyrics: View {
                 }.stripTarget()
             }
             .accessibilityLabel(T("Зсув тексту"))
-            .accessibilityValue(String(format: "%+.1f с", Double(shift) / 10))
+            .accessibilityValue(T("{0} с", String(format: "%+.1f", Double(shift) / 10)))
             .accessibilityHint(T("Скинути"))
             Button { setShift(shift + 1) } label: {
                 Image(systemName: "plus").stripTarget()

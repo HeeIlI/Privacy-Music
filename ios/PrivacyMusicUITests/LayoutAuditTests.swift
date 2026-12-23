@@ -109,6 +109,12 @@ final class LayoutAuditTests: XCTestCase {
                                 ("Офлайн і дані", "offline"), ("Приватність", "privacy"), ("Комп'ютер і копії", "sync")] {
                 open(row, as: name)
             }
+            let privacy = button("Приватність")
+            if privacy.waitForExistence(timeout: 4) {
+                privacy.tap()
+                open("Що бачать інші сервіси", as: "services")
+                back()
+            }
             back()
         }
         let mini = app.staticTexts["Test tone"].firstMatch
@@ -145,6 +151,42 @@ final class LayoutAuditTests: XCTestCase {
         suffix = "-xl"
         launch(textSize: "UICTContentSizeCategoryXL")
         walk()
+        report()
+    }
+
+    /// AB6: the card opens the text, its margins hold, and a link hands its address to the system.
+    private func aboutArtist(textSize: String?) {
+        app = XCUIApplication()
+        app.launchArguments += ["-ui_lang", "uk", "-uiTestAbout"]
+        if let textSize { app.launchArguments += ["-UIPreferredContentSizeCategoryName", textSize] }
+        app.launch()
+        let card = app.buttons["artist.about"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 15))
+        audit("about")
+        card.tap()
+        let link = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Концерти")).firstMatch
+        XCTAssertTrue(app.buttons["Закрити"].firstMatch.waitForExistence(timeout: 5))
+        audit("about-window")
+        for _ in 0..<4 where !(link.exists && link.isHittable) { app.swipeUp() }
+        audit("about-window-end")
+        XCTAssertTrue(link.isHittable)
+        link.tap()
+        XCTAssertEqual(app.state, .runningForeground)
+        for _ in 0..<4 where !app.buttons["Закрити"].firstMatch.isHittable { app.swipeDown() }
+        app.buttons["Закрити"].firstMatch.tap()
+        let opened = app.staticTexts["uitest.opened"].firstMatch
+        XCTAssertTrue(opened.waitForExistence(timeout: 5))
+        XCTAssertEqual(opened.label, "https://www.youtube.com/@shugar-concert")
+    }
+
+    func testAboutArtist() {
+        aboutArtist(textSize: nil)
+        report()
+    }
+
+    func testAboutArtistWithLargerText() {
+        suffix = "-xl"
+        aboutArtist(textSize: "UICTContentSizeCategoryXL")
         report()
     }
 }

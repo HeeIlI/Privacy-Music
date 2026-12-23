@@ -10,6 +10,9 @@ struct PlaybackDiagnosticsView: View {
 
     var body: some View {
         Form {
+            #if PM_DIAGNOSTICS
+            DiagSummarySection()
+            #endif
             Section {
                 Toggle("Вимірювати час запуску", isOn: $metrics.enabled).disabled(offline)
                 LabeledContent(T("Збірка"), value: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?")

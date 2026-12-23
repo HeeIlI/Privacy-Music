@@ -198,14 +198,17 @@ struct SongMenu: View {
         } else {
             Button { downloads.download([song]) } label: { Label(T("Завантажити"), systemImage: "arrow.down.circle") }
         }
-        Button {
-            if UIDevice.current.userInterfaceIdiom == .phone, !music.isLiked(song.id), taste.isHidden(song.id) {
-                taste.toggleHidden(song)
-            }
-            music.toggleLike(song)
-        } label: {
+        Button { Self.toggleLike(song, in: music) } label: {
             Label(music.isLiked(song.id) ? T("Прибрати лайк") : T("Подобається"), systemImage: music.isLiked(song.id) ? "heart.fill" : "heart")
         }
+    }
+
+    /// Liking a song marked «Не цікавить» takes that mark off.
+    static func toggleLike(_ song: Song, in music: MusicLibrary) {
+        if UIDevice.current.userInterfaceIdiom == .phone, !music.isLiked(song.id), PhoneTaste.shared.isHidden(song.id) {
+            PhoneTaste.shared.toggleHidden(song)
+        }
+        music.toggleLike(song)
     }
 
     @ViewBuilder private var moreActions: some View {
@@ -415,6 +418,7 @@ struct HomeView: View {
     @State private var shelves: [Shelf] = []
     @State private var error: String?
     @State private var loading = false
+    @ObservedObject var editing = HomeEditRequest.shared
     /// The YouTube Music shelves stay folded until asked for, so Home starts with what is yours.
     @State private var showMore = false
     @AppStorage(Customize.hiddenKey) private var hiddenSections = ""
@@ -455,7 +459,8 @@ struct HomeView: View {
             LazyVStack(alignment: .leading, spacing: palette.dense ? 20 : 28) {
                 PhoneTasteHome(refresh: refresh, openSearch: openSearch, openLibrary: openLibrary)
 
-                if !HomeSection.hidden(hiddenSections).contains(HomeSection.youtube), !shelves.isEmpty || loading || error != nil {
+                if !editing.active, !HomeSection.hidden(hiddenSections).contains(HomeSection.youtube),
+                   !shelves.isEmpty || loading || error != nil {
                     VStack(alignment: .leading, spacing: 16) {
                         PhoneSectionHeader(title: T("Добірки YouTube Music")) {
                             Button(showMore ? T("Сховати") : T("Показати")) {
@@ -476,6 +481,13 @@ struct HomeView: View {
             }
             .padding(.top, 4).padding(.bottom)
         }
+        // Edit mode (HM): its own bar stands where the greeting was, and the choice capsules get their menu.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if editing.active { HomeEditBar().transition(.opacity) }
+        }
+        .overlay(alignment: .bottom) { if editing.active { HomeEditUndoNote() } }
+        .phoneChoiceHost()
+        .toolbar(editing.active ? .hidden : .automatic, for: .navigationBar)
         // The greeting stands between the profile picture and the gear (IMG_0981).
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -959,7 +971,7 @@ struct BrowsePageView: View {
                         }
                         ForEach(artistShelves(page.shelves)) { ShelfView(shelf: $0, showFiltered: showFiltered) }
                         if filteredCount > 0 { FilteredFooter(count: filteredCount, shown: $showFiltered) }
-                        artistAbout(header)
+                        ArtistAboutSection(header: header, localRank: localRank)
                     }
                     .padding(.bottom, PD.section)
                 } else if UIDevice.current.userInterfaceIdiom == .phone, let header = page.header {
@@ -1109,9 +1121,7 @@ struct BrowsePageView: View {
                     Text(header.title).font(.largeTitle.weight(.bold))
                         .lineLimit(dynamicType >= .xLarge ? 3 : 2).minimumScaleFactor(0.8)
                         .accessibilityAddTraits(.isHeader)
-                    if !header.secondSubtitle.isEmpty {
-                        Text(header.secondSubtitle).font(.subheadline).foregroundStyle(palette.secondaryText).lineLimit(1)
-                    }
+                    ArtistBondLine(artist: artist(header), subtitle: header.secondSubtitle, faded: collapse > 0.6)
                 }
                 .padding(.horizontal, PD.margin).padding(.bottom, PD.tight * 2)
                 .opacity(min(1, max(0, (0.9 - collapse) / 0.3)))
@@ -1158,30 +1168,6 @@ struct BrowsePageView: View {
             .background(Color.primary.opacity(0.10), in: Circle())
             .contentShape(Circle())
             .animation(PM.quick, value: symbol)
-    }
-
-    /// «About» is the last thing on the page, without a card (AH3).
-    @ViewBuilder private func artistAbout(_ header: PageHeader) -> some View {
-        let text = header.description ?? ""
-        if !text.isEmpty || !header.subtitle.isEmpty || localRank != nil {
-            VStack(alignment: .leading, spacing: PD.tight) {
-                Text(T("Про виконавця")).font(.title3.bold()).accessibilityAddTraits(.isHeader)
-                if !text.isEmpty {
-                    Text(text).font(.subheadline).foregroundStyle(palette.secondaryText).lineLimit(expanded ? nil : 3)
-                    Button(expanded ? T("Згорнути") : T("Більше")) {
-                        withAnimation(reduceMotion ? nil : PM.standard) { expanded.toggle() }
-                    }
-                    .font(.subheadline.bold()).foregroundStyle(palette.tint).frame(minHeight: PD.hit)
-                    .contentTransition(.opacity)
-                }
-                if !header.subtitle.isEmpty { Text(header.subtitle).font(.footnote).foregroundStyle(palette.secondaryText) }
-                if let localRank {
-                    Text(T("Ваш топ") + " №\(localRank) · " + T("4 тижні")).font(.footnote).foregroundStyle(palette.secondaryText)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, PD.margin)
-        }
     }
 
     private enum ArtistShelfKind: CaseIterable {

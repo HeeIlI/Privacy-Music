@@ -32,6 +32,9 @@ struct PhonePager<Page: View, Accessory: View>: View {
     /// never calls `onEnded`, and the capsule stayed between two tabs (F33, A4).
     @GestureState private var touching = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.snowSeen) private var seen
+    /// While Home is arranged the tabs hold still and the dock steps back (HM2).
+    @ObservedObject var homeEdit = HomeEditRequest.shared
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -46,7 +49,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
                                select: tap)
                         // Under 100 % on the glass slider the theme gathers under the system's capsule, which the
                         // system itself cannot make denser. It stands where that capsule is drawn (62 pt high,
-                        // the mini player's width from the sides); the lens stays above it.
+                        // level with the mini player's edges); the lens stays above it.
                         .background(alignment: .top) {
                             Capsule().fill(palette.base.opacity(0.8 * palette.opacity))
                                 .frame(height: 62)
@@ -59,6 +62,8 @@ struct PhonePager<Page: View, Accessory: View>: View {
                 }
             }
             .padding(.horizontal, PD.margin)
+            .opacity(homeEdit.active ? 0.45 : 1)
+            .allowsHitTesting(!homeEdit.active)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("phone.dock")
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
@@ -84,6 +89,11 @@ struct PhonePager<Page: View, Accessory: View>: View {
             // Down into the home indicator's area, where the system bar keeps its own room.
             .padding(.bottom, -sink)
         }
+        // Settings asked for Home's edit mode: the pages pushed over the tabs go.
+        .onReceive(homeEdit.$count.dropFirst()) { _ in
+            for index in pushed { resets[index, default: 0] += 1 }
+            pushed = []
+        }
     }
 
     /// Pages are sized from the whole screen: `containerRelativeFrame` leaves the safe areas out of the size and the
@@ -96,6 +106,23 @@ struct PhonePager<Page: View, Accessory: View>: View {
     }
 
     private func strip(_ size: CGSize) -> some View {
+        ScrollViewReader { proxy in
+            scroll(size, proxy)
+        }
+    }
+
+    /// The pages stopped between two tabs: they finish the way to the nearer one.
+    private func settle(_ proxy: ScrollViewProxy) {
+        guard let nearest = PagerDrag.unfinished(progress.value, count: items.count), !homeEdit.active else { return }
+        // A tap already names where the pages are going; after a swipe `position` is the nearer page anyway.
+        let target = position ?? nearest
+        progress.swiping = false
+        withAnimation(PM.standard) { proxy.scrollTo(target, anchor: .leading) }
+        position = target
+        if page != target { page = target }
+    }
+
+    private func scroll(_ size: CGSize, _ proxy: ScrollViewProxy) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
                 ForEach(items.indices, id: \.self) { index in
@@ -103,6 +130,8 @@ struct PhonePager<Page: View, Accessory: View>: View {
                         if mounted.contains(index) { stack(index) } else { PhoneBackdrop() }
                     }
                     .frame(width: size.width, height: size.height)
+                    // Only the tab in front has snow.
+                    .environment(\.snowSeen, seen && index == page)
                     .id(index)
                 }
             }
@@ -110,7 +139,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
         }
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $position)
-        .scrollDisabled(pushed.contains(page))
+        .scrollDisabled(pushed.contains(page) || homeEdit.active)
         .onScrollGeometryChange(for: CGFloat.self) { geometry in
             geometry.contentOffset.x / max(1, geometry.containerSize.width)
         } action: { _, value in
@@ -119,9 +148,15 @@ struct PhonePager<Page: View, Accessory: View>: View {
             if progress.under != nearest { progress.under = nearest }
             // A let-go capsule waits where it is until the pages reach it; no timer (F33.5).
             if horizontal == nil, let held = progress.drag, abs(value - held) < 0.01 { progress.drag = nil }
-            let low = max(0, Int(value.rounded(.down))), high = max(0, Int(value.rounded(.up)))
-            let near: Set<Int> = [min(low, items.count - 1), min(high, items.count - 1)]
-            if !mounted.isSuperset(of: near) { mounted.formUnion(near) }
+            // Watch for pages that stand still between two tabs: a swipe cut short by another gesture, a tap on
+            // the bar or a rebuilt screen. A finger resting there is given longer.
+            progress.rest?.cancel()
+            guard PagerDrag.unfinished(value, count: items.count) != nil else { return }
+            progress.rest = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(600))
+                if progress.finger { try? await Task.sleep(for: .seconds(3)) }
+                if !Task.isCancelled { settle(proxy) }
+            }
         }
         .onAppear {
             // The tab chosen before the pager came (Classic navigation switched off on another tab).
@@ -130,6 +165,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
         }
         // The tab changes once the pages stand still: changing it mid-swipe rebuilt the screen under the finger.
         .onScrollPhaseChange { _, phase in
+            progress.finger = phase == .interacting || phase == .tracking
             if phase == .interacting {
                 cancelDrag()
                 progress.swiping = true
@@ -138,11 +174,17 @@ struct PhonePager<Page: View, Accessory: View>: View {
                 progress.swiping = false
                 if let position, position != page { page = position }
                 if horizontal == nil { progress.drag = nil }
+                settle(proxy)
+                mounted.formUnion([max(0, page - 1), page, min(items.count - 1, page + 1)])
             }
         }
         // Every page is built right after launch, not under the first swipe.
         .task {
             try? await Task.sleep(for: .milliseconds(600))
+            // Never while the pages move: a page built mid-glide can leave them standing between two tabs.
+            while !Task.isCancelled && (progress.finger || progress.swiping) {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
             if !Task.isCancelled { mounted = Set(items.indices) }
         }
         .onChange(of: page) { _, value in
@@ -278,9 +320,20 @@ private struct StablePage<Content: View>: View, Equatable {
     var lifted = false
     /// True while the pages move under a finger (and until they settle).
     var swiping = false
+    /// A finger is on the pages.
+    @ObservationIgnored var finger = false
+    /// Waits to see whether pages left between two tabs stay there.
+    @ObservationIgnored var rest: Task<Void, Never>?
 }
 
 enum PagerDrag {
+    /// The tab the pages should finish at when they stand at `value` tabs; nil on a whole tab. Past the ends
+    /// (the bounce) is the system's own business.
+    static func unfinished(_ value: CGFloat, count: Int) -> Int? {
+        guard count > 0, value > 0, value < CGFloat(count - 1), abs(value - value.rounded()) > 0.01 else { return nil }
+        return Int(value.rounded())
+    }
+
     /// The place of a finger on the bar in tabs: 0 is the middle of the first one.
     static func position(x: CGFloat, width: CGFloat, count: Int) -> CGFloat {
         guard width > 0, count > 0 else { return 0 }
@@ -368,7 +421,8 @@ private struct LensTabBar: View {
     let select: (Int) -> Void
 
     var body: some View {
-        SystemTabBar(selected: progress.swiping ? progress.under : page, items: items, tint: tint, inset: inset, select: select)
+        SystemTabBar(selected: progress.swiping ? progress.under : page, items: items, tint: tint, inset: inset,
+                     select: select)
     }
 }
 

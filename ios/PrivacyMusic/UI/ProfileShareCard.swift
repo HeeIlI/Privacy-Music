@@ -25,42 +25,44 @@ struct ProfileShareCard: View {
     let songPicture: UIImage?
     var parts = Parts()
 
+    /// One grid for the whole card: 20 pt at the sides, the tiles and the rows' card share both edges.
     var body: some View {
         VStack(spacing: 0) {
+            // The picture dissolves into the card's own background, so no edge shows under it.
             cover
-                .frame(width: 360, height: 140)
+                .frame(width: 360, height: 120)
                 .clipped()
-                .overlay { LinearGradient(colors: [.clear, base], startPoint: .center, endPoint: .bottom) }
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0.3),
+                                             .init(color: .black.opacity(0.8), location: 0.55),
+                                             .init(color: .black.opacity(0.4), location: 0.75),
+                                             .init(color: .black.opacity(0.1), location: 0.9),
+                                             .init(color: .clear, location: 1)],
+                                     startPoint: .top, endPoint: .bottom))
             portrait.padding(.top, -44)
-            Text(verbatim: name).font(.title.bold()).foregroundStyle(nickColor)
+            Text(verbatim: name).font(.title2.bold()).foregroundStyle(nickColor)
                 .lineLimit(1).minimumScaleFactor(0.6).padding(.top, PD.tight)
+                .padding(.horizontal, PD.margin)
             if parts.bio, let bio {
-                Text(verbatim: bio).font(.subheadline).opacity(0.75).lineLimit(2).padding(.top, 4)
+                Text(verbatim: bio).font(.subheadline).opacity(0.75).lineLimit(1).minimumScaleFactor(0.8)
+                    .padding(.top, 2).padding(.horizontal, PD.margin)
             }
             if let month, month.streams > 0 {
                 if parts.figures {
                     HStack(spacing: PD.tight) {
-                        figure("\(month.minutes)", T("хвилин музики"))
+                        figure("\(month.minutes)", T("Хвилин музики"))
                         figure("\(month.streams)", T("Прослуховувань"))
                         figure("\(month.streak)", streakLabel(month.streak))
                     }
                     .padding(.top, PD.gap)
+                    .padding(.horizontal, PD.margin)
                 }
-                VStack(spacing: PD.tight) {
-                    if parts.artist, let artist = month.artists.first {
-                        line(T("Топ виконавців"), artist.0, artistPicture, round: true)
-                    }
-                    if parts.song, let song = month.songs.first {
-                        line(T("Топ пісень"), song.0.title, songPicture, round: false)
-                    }
-                }
-                .padding(.top, PD.gap)
+                tops(month)
             }
-            Spacer(minLength: 0)
-            Text(verbatim: "Privacy Music").font(.footnote.bold()).opacity(0.7).padding(.bottom, PD.gap)
+            Spacer(minLength: PD.gap)
+            Text(verbatim: "Privacy Music").font(.footnote.bold()).opacity(0.7).frame(height: 16)
+                .padding(.bottom, PD.margin)
         }
         .multilineTextAlignment(.center)
-        .padding(.horizontal, 0)
         .frame(width: 360, height: 450)
         .foregroundStyle(dark ? Color.white : Color.black)
         .background {
@@ -69,19 +71,43 @@ struct ProfileShareCard: View {
         .dynamicTypeSize(.large)
     }
 
+    /// The first artist and the first song, as rows of one card like the lists of the profile.
+    @ViewBuilder private func tops(_ month: StatsView.Calc) -> some View {
+        let artist = parts.artist ? month.artists.first : nil
+        let song = parts.song ? month.songs.first : nil
+        if artist != nil || song != nil {
+            VStack(spacing: 0) {
+                if let artist {
+                    line(T("Топ виконавець"), artist.0, artistPicture, round: true)
+                }
+                if artist != nil && song != nil {
+                    Rectangle().fill((dark ? Color.white : Color.black).opacity(0.1)).frame(height: 0.5)
+                        .padding(.leading, PD.gap * 2 + 36)
+                }
+                if let song {
+                    line(T("Топ пісня"), song.0.title, songPicture, round: false)
+                }
+            }
+            .background(card, in: RoundedRectangle(cornerRadius: PD.heroRadius, style: .continuous))
+            .padding(.top, PD.gap)
+            .padding(.horizontal, PD.margin)
+        }
+    }
+
     @ViewBuilder private var cover: some View {
         if let banner {
             Image(uiImage: banner).resizable().scaledToFill()
         } else {
-            LinearGradient(colors: [tint.opacity(0.55), base], startPoint: .topLeading, endPoint: .bottomTrailing)
+            LinearGradient(colors: [tint.opacity(0.55), tint.opacity(0.2)], startPoint: .topLeading, endPoint: .bottomTrailing)
         }
     }
 
     private var portrait: some View {
-        Circle().fill(tint.opacity(0.35)).frame(width: 88, height: 88)
+        // Opaque under the tint, so a banner never shows through an empty portrait.
+        Circle().fill(base).overlay(Circle().fill(tint.opacity(0.35))).frame(width: 80, height: 80)
             .overlay {
                 if let avatar { Image(uiImage: avatar).resizable().scaledToFill() }
-                else { Image(systemName: "person.fill").font(.system(size: 40)) }
+                else { Image(systemName: "person.fill").font(.system(size: 36)) }
             }
             .clipShape(Circle())
             .overlay { Circle().strokeBorder(base, lineWidth: 3) }
@@ -92,7 +118,9 @@ struct ProfileShareCard: View {
             Text(value).font(.title3.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
             Text(title).font(.caption2).opacity(0.7).lineLimit(1).minimumScaleFactor(0.7)
         }
-        .frame(width: 104, height: 64)
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity)
+        .frame(height: 60)
         .background(card, in: RoundedRectangle(cornerRadius: PD.heroRadius, style: .continuous))
     }
 
@@ -102,14 +130,15 @@ struct ProfileShareCard: View {
                 if let picture { Image(uiImage: picture).resizable().scaledToFill() }
                 else { card }
             }
-            .frame(width: 44, height: 44)
-            .clipShape(RoundedRectangle(cornerRadius: round ? 22 : PD.rowArtRadius, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.caption).opacity(0.7)
+            .frame(width: 36, height: 36)
+            .clipShape(RoundedRectangle(cornerRadius: round ? 18 : PD.rowArtRadius, style: .continuous))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.caption).opacity(0.7).lineLimit(1)
                 Text(verbatim: value).font(.subheadline.weight(.semibold)).lineLimit(1)
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, PD.margin + PD.gap)
+        .padding(.horizontal, PD.gap)
+        .frame(height: 52)
     }
 }

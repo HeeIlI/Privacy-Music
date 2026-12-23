@@ -16,6 +16,14 @@ extension Song {
     }
 }
 
+/// The screens show `T(rawValue)`; scripts/sync_i18n.py copies only what it sees as a literal, so the names are
+/// listed once more here (a test checks that none is missing).
+var playlistOrderNames: [String] {
+    [T("Нещодавно змінені"), T("Спочатку нові"), T("Спочатку старі"), T("Назва А–Я"), T("Перший виконавець"),
+     T("Кількість пісень"), T("Тривалість"), T("Власний порядок"), T("Виконавець"), T("Альбом"),
+     T("Спочатку короткі"), T("Спочатку довгі")]
+}
+
 enum PlaylistOrder: String, CaseIterable {
     case updated = "Нещодавно змінені", created = "Спочатку нові", oldest = "Спочатку старі"
     case name = "Назва А–Я", artist = "Перший виконавець", count = "Кількість пісень", duration = "Тривалість"

@@ -42,7 +42,7 @@ struct ContentFilterView: View {
                 PhoneRow(T("Без російської музики")) {
                     InfoTip(title: T("Без російської музики"),
                             text: T("Мову визначає сам iPhone за назвою, альбомом і виконавцем. Помилки можливі: у меню пісні є «Дозволити» і «Приховати як російське»."),
-                            privacy: T("Налаштування й винятки лишаються тільки на цьому iPhone."))
+                            privacy: T("Налаштування й винятки лишаються тільки на цьому iPhone.")).inRow
                     Toggle(T("Без російської музики"), isOn: Binding(get: { filter.enabled }, set: { filter.enabled = $0 }))
                         .labelsHidden().tint(palette.tint)
                 }

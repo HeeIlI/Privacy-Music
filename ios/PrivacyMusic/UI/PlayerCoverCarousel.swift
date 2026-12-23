@@ -44,7 +44,10 @@ struct PlayerCoverPage: View {
     static func load(_ track: Track) async -> UIImage? {
         var path = track.coverURL
         if path == nil, !PhonePolicy.offline, let thumbnail = track.thumbnail {
-            path = await ImageCache.shared.load(thumbnail)
+            // A clip's sharpest frame first: its plain address is small and soft on a large cover.
+            for address in YTParser.videoThumbnails(thumbnail) where path == nil && !Task.isCancelled {
+                path = await ImageCache.shared.load(address)
+            }
         }
         guard !Task.isCancelled, let path else { return nil }
         return await CoverMemory.picture("art:" + path.path, local: path, side: 1080)
@@ -62,6 +65,9 @@ struct PlayerCoverCarousel: View {
     @State private var shown: String?
     @State private var interacting = false
     @AppStorage(Customize.coverShapeKey) private var shape = "rounded"
+    /// The finger moved the pages (iOS 18 reports it). Only then may a settled page change the song: a page the
+    /// scroll view lands on by itself after the window changed (new queue, repeat) must not (stale cover, IMG_1003).
+    @State private var swiped = false
 
     private struct Page: Identifiable {
         let id: String
@@ -88,7 +94,7 @@ struct PlayerCoverCarousel: View {
                 ForEach(pages) { page in
                     Button(action: tap) { cover(page) }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(phoneText("Збільшити обкладинку", "Zoom artwork"))
+                        .accessibilityLabel(T("Збільшити обкладинку"))
                         .accessibilityHidden(page.index != player.index)
                         .containerRelativeFrame(.horizontal)
                         .id(page.id)
@@ -100,15 +106,33 @@ struct PlayerCoverCarousel: View {
         .scrollPosition(id: $shown)
         .scrollClipDisabled()
         .modifier(CarouselTouch(interacting: $interacting))
+        .onChange(of: interacting) { _, now in if now { swiped = true } }
+        .onChange(of: pages.map(\.id)) { _, _ in
+            // Pages added or removed in front shift the content: put the current song back in view at once.
+            guard !interacting, shown != currentID else { return }
+            var quiet = Transaction()
+            quiet.disablesAnimations = true
+            withTransaction(quiet) { shown = currentID }
+        }
         .onAppear { shown = currentID }
         .onChange(of: active) { _, value in if value { shown = currentID } }
         .onChange(of: currentID) { _, id in
+            swiped = false
             if shown != id { withAnimation(PM.standard) { shown = id } }
         }
         .task(id: "\(shown ?? "")|\(interacting)") {
             guard active, !interacting, let shown, shown != currentID else { return }
-            // Several quick swipes load only the song they stop on.
+            // Several quick swipes load only the song they stop on. The pause also keeps a scroll view that
+            // writes its own page back from answering us in a tight loop.
             do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
+            if #available(iOS 18.0, *), !swiped {
+                // Not the finger: the view drifted. Show the playing song again instead of switching songs.
+                var quiet = Transaction()
+                quiet.disablesAnimations = true
+                withTransaction(quiet) { self.shown = currentID }
+                return
+            }
+            swiped = false
             if let index = ids.firstIndex(of: shown) { player.show(index) }
         }
     }

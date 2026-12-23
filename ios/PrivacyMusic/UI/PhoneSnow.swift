@@ -58,12 +58,15 @@ enum SnowPolicy {
         var reduceMotion = false
         var reduceTransparency = false
         var video = false
+        /// Whether this screen's background is the one being looked at.
+        var seen = true
     }
 
     static func plan(_ input: Input) -> SnowPlan {
         func paused(_ reason: String) -> SnowPlan { SnowPlan(running: false, reason: reason) }
         if !input.enabled { return paused("off") }
         if input.playerOnly && !input.inPlayer { return paused("playerOnly") }
+        if !input.seen { return paused("unseen") }
         if input.reduceMotion { return paused("reduceMotion") }
         if !input.active { return paused("inactive") }
         if input.lowPower { return paused("lowPower") }
@@ -101,15 +104,29 @@ final class SnowVideo: ObservableObject {
     @Published var playing = false
 }
 
+private struct SnowSeenKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    /// False on screens kept built but not looked at (a neighbouring tab, anything under the player): only the
+    /// screen in front has snow, so one layer is drawn instead of one per tab.
+    var snowSeen: Bool {
+        get { self[SnowSeenKey.self] }
+        set { self[SnowSeenKey.self] = newValue }
+    }
+}
+
 struct SnowLayer: View {
     var inPlayer = false
     var palette = PhonePalette()
-    @AppStorage(SnowSettings.enabledKey) private var enabled = true
+    @AppStorage(SnowSettings.enabledKey) private var enabled = false
     @AppStorage(SnowSettings.levelKey) private var level = SnowLevel.few.rawValue
     @AppStorage(SnowSettings.placeKey) private var place = "all"
     @AppStorage("phone.eco") private var eco = false
     @ObservedObject private var video = SnowVideo.shared
     @Environment(\.scenePhase) private var phase
+    @Environment(\.snowSeen) private var seen
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var solid
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -124,7 +141,8 @@ struct SnowLayer: View {
     private var plan: SnowPlan {
         SnowPolicy.plan(.init(enabled: enabled, playerOnly: place == "player", inPlayer: inPlayer,
                               active: phase == .active, lowPower: lowPower, eco: eco, thermal: thermal,
-                              reduceMotion: reduceMotion, reduceTransparency: solid, video: video.playing))
+                              reduceMotion: reduceMotion, reduceTransparency: solid, video: video.playing,
+                              seen: seen))
     }
 
     private var layer: some View {
@@ -146,7 +164,7 @@ private enum SnowReport {
     static var last = ""
     static func note(_ state: String) {
         // Screens where snow is not wanted at all would hide the real state of the others.
-        guard state != "paused:playerOnly", state != last else { return }
+        guard state != "paused:playerOnly", state != "paused:unseen", state != last else { return }
         last = state
         Diag.log("snow", ["state": state])
     }
@@ -180,6 +198,12 @@ final class SnowView: UIView {
 
     required init?(coder: NSCoder) { nil }
 
+    /// Off the screen (another system tab, a covered page) there is nothing to keep alive.
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { drop() } else { update() }
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         update()
@@ -200,6 +224,8 @@ final class SnowView: UIView {
 
     private func update() {
         guard bounds.width > 0, bounds.height > 0 else { return }
+        // Nobody sees it, so it goes at once instead of melting.
+        if plan.reason == "unseen" { return drop() }
         guard plan.running else { return stop() }
         removal?.cancel()
         removal = nil
@@ -221,14 +247,17 @@ final class SnowView: UIView {
         guard let emitter, removal == nil else { return }
         emitter.birthRate = 0
         fade(emitter, to: 0, duration: 6)
-        let work = DispatchWorkItem { [weak self] in
-            self?.emitter?.removeFromSuperlayer()
-            self?.emitter = nil
-            self?.built = nil
-            self?.removal = nil
-        }
+        let work = DispatchWorkItem { [weak self] in self?.drop() }
         removal = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: work)
+    }
+
+    private func drop() {
+        removal?.cancel()
+        removal = nil
+        emitter?.removeFromSuperlayer()
+        emitter = nil
+        built = nil
     }
 
     private func fade(_ layer: CALayer, from: Float? = nil, to: Float, duration: CFTimeInterval) {
@@ -276,14 +305,27 @@ final class SnowView: UIView {
         wind.repeatCount = .infinity
         wind.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 4)
         wind.isRemovedOnCompletion = false
+        // A slow drift needs no 120 Hz.
+        wind.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
         emitter.add(wind, forKey: "wind")
         return emitter
+    }
+
+    /// The flakes are drawn once and shared by every layer.
+    private static var pictures: [String: CGImage] = [:]
+
+    private static func picture(_ flake: SnowFlake, dark: Bool, scale: CGFloat) -> CGImage? {
+        let key = "\(flake)-\(dark)-\(scale)"
+        if let made = pictures[key] { return made }
+        let made = flake.image(dark: dark, scale: scale).cgImage
+        pictures[key] = made
+        return made
     }
 
     private func cell(_ flake: SnowFlake, count: Double, share: Double) -> CAEmitterCell {
         let cell = CAEmitterCell()
         let scale = window?.screen.scale ?? UIScreen.main.scale
-        cell.contents = flake.image(dark: dark, scale: scale).cgImage
+        cell.contents = Self.picture(flake, dark: dark, scale: scale)
         cell.contentsScale = scale
         let speed = flake.speed
         let height = Double(bounds.height) + 24

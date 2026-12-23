@@ -188,10 +188,14 @@ enum CoverMemory {
 
     /// Without bars baked into the picture; a video frame inside a 4:3 preview becomes its 16:9 again.
     static func clean(_ image: CGImage) -> CGImage {
-        if let cut = EdgeTrim.trimmed(image) { return cut }
-        guard letterboxed(image) else { return image }
-        let height = image.width * 9 / 16
-        return image.cropping(to: CGRect(x: 0, y: (image.height - height) / 2, width: image.width, height: height)) ?? image
+        var cut = EdgeTrim.trimmed(image)
+        if cut == nil, letterboxed(image) {
+            let height = image.width * 9 / 16
+            cut = image.cropping(to: CGRect(x: 0, y: (image.height - height) / 2, width: image.width, height: height))
+        }
+        // A 4:3 or wider picture is a video's frame, which may carry one more strip of its own.
+        guard image.width * 3 >= image.height * 4 else { return cut ?? image }
+        return EdgeTrim.withoutBlackStrips(cut ?? image)
     }
 
     static func square(_ picture: CGImage) -> CGImage? {
