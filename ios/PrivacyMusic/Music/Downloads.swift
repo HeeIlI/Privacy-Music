@@ -94,6 +94,12 @@ final class Downloads: ObservableObject {
         songs = updated
     }
 
+    /// FIX-lengths: the catalogue of saved songs follows the book.
+    func applyLengths() {
+        let healed = LengthMigration.healed(songs)
+        if writable, healed != songs { try? persist(healed) }
+    }
+
     func cancelPending() {
         for song in pending { progress[song.id] = nil }
         pending.removeAll()

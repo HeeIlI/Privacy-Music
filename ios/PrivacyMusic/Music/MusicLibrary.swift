@@ -108,37 +108,57 @@ final class MusicLibrary: ObservableObject {
             statsFailure = "\(privateStep) · Keychain \(StatsVault.lastKeyStatus)"
         }
         likedIDs = Set(liked.map(\.id))
-        if !statsUnavailable { repairLengths() }
-        forgetInflatedLengths()
+        if LengthMigration.runOnce(downloads: Downloads.shared.songs) { TasteLog.shared.cleanLengths() }
         initialized = true
+        cleanStatsLengths()
+        applyLengths()
+        // Only the app's own library asks YouTube; a peer profile or a test directory does not.
+        if directory == PhoneProfile.currentDirectory {
+            LengthHealer.shared.heal(Array(songs.keys) + liked.map(\.id) + playlists.flatMap(\.songs).map(\.id))
+        }
         NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification,
                                                object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.retryStats() }
         }
     }
 
-    /// Once (0.7.2): statistics kept the doubled container length of songs heard before the true length was
-    /// measured. Written out with the next save.
-    private func repairLengths(_ defaults: UserDefaults = .standard) {
-        guard !defaults.bool(forKey: StatsMigration.flag) else { return }
-        var catalogue: [String: Double] = [:]
-        for song in liked + playlists.flatMap(\.songs) {
-            if let seconds = song.duration { catalogue[song.id] = Double(seconds) }
+    /// FIX-lengths: statistics kept the player's number of the moment. Cleaned once per library, when they can be read.
+    private func cleanStatsLengths(_ defaults: UserDefaults = .standard) {
+        let key = "lengths.migration.stats." + musicFile.deletingLastPathComponent().lastPathComponent
+        guard !statsUnavailable, defaults.integer(forKey: key) < LengthMigration.version else { return }
+        let cleaned = LengthMigration.cleaned(songs)
+        if cleaned != songs {
+            songs = cleaned
+            guard persistPrivateData() else { return }
         }
-        songs = StatsMigration.fixed(songs) { SavedLengths.get($0) ?? catalogue[$0] }
-        defaults.set(true, forKey: StatsMigration.flag)
+        defaults.set(LengthMigration.version, forKey: key)
     }
 
-    /// Once (F29): lengths saved as twice the song's are dropped and measured again.
-    private func forgetInflatedLengths(_ defaults: UserDefaults = .standard) {
-        let flag = "migration.lengths.072.inflated"
-        guard !defaults.bool(forKey: flag) else { return }
-        var catalogue: [String: Double] = [:]
-        for song in liked + playlists.flatMap(\.songs) {
-            if let seconds = song.duration { catalogue[song.id] = Double(seconds) }
+    /// FIX-lengths: every copy of a song's length follows the book. Cheap; saves only when something changed.
+    func applyLengths() {
+        let newLiked = LengthMigration.healed(liked)
+        let newLists = playlists.map { list -> UserPlaylist in
+            var list = list
+            list.songs = LengthMigration.healed(list.songs)
+            return list
         }
-        SavedLengths.store.drop { id, saved in SavedLengths.inflated(saved, catalogue: catalogue[id]) }
-        defaults.set(true, forKey: flag)
+        if newLiked != liked || newLists != playlists {
+            liked = newLiked
+            playlists = newLists
+            save()
+        }
+        guard !statsUnavailable else { return }
+        let newSongs = songs.mapValues { song -> Song in
+            guard let known = LengthBook.shared.trusted(song.id) else { return song }
+            var song = song
+            song.duration = Int(known.shown.rounded()) // length-ok: the book's number
+            return song
+        }
+        if newSongs != songs {
+            songs = newSongs
+            version += 1
+            scheduleStatsSave()
+        }
     }
 
     private func loadPrivateData(in directory: URL, legacy: Stored?) throws {
@@ -435,6 +455,8 @@ final class MusicLibrary: ObservableObject {
         activePlay = nil
         statsUnavailable = false
         statsFailure = nil
+        cleanStatsLengths()
+        applyLengths()
         return true
     }
 
@@ -637,5 +659,9 @@ extension MusicLibrary {
         try Self.writes.sync { try Storage.write(data, to: musicFile) }
         liked = state.liked; likedAt = state.likedAt; playlists = state.playlists; tombs = state.tombs
         version += 1
+        applyLengths()
+        if self === MusicLibrary.shared {
+            LengthHealer.shared.heal(backup.liked.map(\.id) + backup.playlists.flatMap(\.songs).map(\.id))
+        }
     }
 }

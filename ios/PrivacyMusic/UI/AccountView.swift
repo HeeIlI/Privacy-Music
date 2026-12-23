@@ -41,6 +41,7 @@ struct AccountView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: "\(store.active)|\(revision.uuidString)") { reload() }
         .task(id: "\(store.active)|\(music.plays.count)") { count() }
+        .onAppear { LengthHealer.shared.heal(Array(music.songs.keys)) }
         .sheet(isPresented: $editing) {
             ProfileEditor(card: card) { revision = UUID() }.phoneSheet()
         }
