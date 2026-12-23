@@ -375,8 +375,8 @@ struct AccountView: View {
         ]
     }
 
+    /// The icon sits above the name: beside it, long words broke in the middle.
     private func badgeTile(_ badge: Achievement) -> some View {
-        // Icon over the text: beside it a half-width tile broke long words in two.
         VStack(alignment: .leading, spacing: PD.tight) {
             Image(systemName: badge.earned ? badge.symbol : "lock.fill")
                 .font(.system(size: badge.earned ? 24 : 18, weight: .semibold))
@@ -394,7 +394,7 @@ struct AccountView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(PD.gap)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(PhoneCardFill(radius: PD.heroRadius))
         .accessibilityElement(children: .combine)
     }
