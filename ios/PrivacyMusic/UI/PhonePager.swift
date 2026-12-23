@@ -45,8 +45,10 @@ struct PhonePager<Page: View, Accessory: View>: View {
                 // liked in Classic navigation, while the pages still swipe under it (F37-S). The system bar
                 // brings its own side margins.
                 if #available(iOS 26.0, *) {
-                    LensTabBar(progress: progress, page: page, items: items, tint: palette.tint, inset: sink,
-                               select: tap)
+                    BarProbe(items: items, inset: sink) {
+                        LensTabBar(progress: progress, page: page, items: items, tint: palette.tint, inset: sink,
+                                   select: tap)
+                    }
                         // Under 100 % on the glass slider the theme gathers under the system's capsule, which the
                         // system itself cannot make denser. It stands where that capsule is drawn (62 pt high,
                         // level with the mini player's edges); the lens stays above it.
@@ -387,6 +389,53 @@ private struct LensTabBar: View {
 
 /// The bar of a system tab bar controller whose pages are empty: a lone UITabBar hugs its captions, the
 /// controller's bar takes the width the system gives the bar of «Класична навігація» (IMG_1017).
+/// Probe only: `-probe.bar acc` — a tab bar controller with a bottom accessory; `tabs` — a SwiftUI TabView with
+/// empty tabs and an accessory; `plain` — the same without one.
+@available(iOS 26.0, *)
+private struct BarProbe<Current: View>: View {
+    let items: [(title: String, symbol: String)]
+    let inset: CGFloat
+    @ViewBuilder let current: () -> Current
+
+    var body: some View {
+        switch UserDefaults.standard.string(forKey: "probe.bar") {
+        case "acc": AccessoryBar(items: items).frame(height: 49 + inset + 70)
+        case "tabs": tabs.tabViewBottomAccessory { Text(verbatim: "acc") }.frame(height: 49 + inset + 70)
+        case "plain": tabs.frame(height: 49 + inset + 70)
+        default: current()
+        }
+    }
+
+    private var tabs: some View {
+        TabView {
+            ForEach(items.indices, id: \.self) { index in
+                Color.clear.tabItem { Label(items[index].title, systemImage: items[index].symbol) }
+            }
+        }
+    }
+}
+
+@available(iOS 26.0, *)
+private struct AccessoryBar: UIViewControllerRepresentable {
+    let items: [(title: String, symbol: String)]
+
+    func makeUIViewController(context: Context) -> UITabBarController {
+        let controller = UITabBarController()
+        controller.viewControllers = items.indices.map { index in
+            let page = UIViewController()
+            page.tabBarItem = UITabBarItem(title: items[index].title,
+                                           image: UIImage(systemName: items[index].symbol), tag: index)
+            return page
+        }
+        let label = UILabel()
+        label.text = "acc"
+        controller.bottomAccessory = UITabAccessory(contentView: label)
+        return controller
+    }
+
+    func updateUIViewController(_ controller: UITabBarController, context: Context) {}
+}
+
 private struct SystemTabBar: UIViewControllerRepresentable {
     let selected: Int
     let items: [(title: String, symbol: String)]
