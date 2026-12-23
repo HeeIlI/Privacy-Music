@@ -25,7 +25,9 @@ struct RemoteImage: View {
     @State private var failure: (key: String, at: Date)?
 
     var body: some View {
-        let image = picture?.0 == imageKey ? picture?.1 : CoverMemory.hit(imageKey)
+        let side: Int? = thumbnail ? 150 : nil
+        let image = picture?.0 == imageKey ? picture?.1
+            : url.flatMap { url in imageKey.flatMap { CoverMemory.now(url, key: $0, side: side) } }
         // A tall portrait in a circle keeps its top, where the face is (F9).
         let tall = round && image.map { $0.size.height > $0.size.width * 1.15 } == true
         return Rectangle().fill(.quaternary)
@@ -311,7 +313,12 @@ struct ShelfView: View {
     }
 
     var body: some View {
-        if !items.isEmpty { content }
+        if !items.isEmpty {
+            content.task(id: items.map(\.id)) {
+                let pixels = shelf.style == .carousel ? 400 : 120
+                await CoverWarmup.ahead(items.map { YTParser.resize($0.thumbnail, pixels) }, limit: 24)
+            }
+        }
     }
 
     private var content: some View {
@@ -1248,6 +1255,7 @@ struct BrowsePageView: View {
                 }.buttonStyle(.plain)
             }
         }
+        .coversAhead(songs)
     }
 
     private func trackList(_ songs: [Song], numbered: Bool) -> some View {
@@ -1260,6 +1268,7 @@ struct BrowsePageView: View {
             }
         }
         .padding(.horizontal)
+        .coversAhead(songs)
     }
 
     /// The page shows only the first songs of a long playlist: the rest join the queue once they are loaded.

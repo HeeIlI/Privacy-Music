@@ -200,6 +200,7 @@ struct UserPlaylistView: View {
         .undoBar(count: removed.count, undo: restore, expired: { removed.clear() })
         .environment(\.editMode, $editMode)
         .onAppear { if UIDevice.current.userInterfaceIdiom == .phone { player.preheat(songs) } }
+        .coversAhead(songs)
         .toolbar {
             if editMode == .active { ToolbarItem(placement: .confirmationAction) { Button(T("Готово")) { editMode = .inactive } } }
             ToolbarItem(placement: .primaryAction) {
@@ -661,6 +662,7 @@ struct DownloadsView: View {
         .padSearch($query)
         .undoBar(count: removing.count, undo: { removing = [] }, expired: commit)
         .onDisappear(perform: commit)
+        .coversAhead(songs)
     }
 
     private func commit() {

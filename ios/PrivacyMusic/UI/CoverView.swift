@@ -75,6 +75,36 @@ enum CoverWarmup {
     }
 }
 
+extension CoverWarmup {
+    /// Puts the covers of rows further down on disk, where `CoverMemory.now` finds them as the row appears (F38.7).
+    static func ahead(_ urls: [String?], limit: Int = 200) async {
+        guard !PhonePolicy.energySaving, !PhonePolicy.offline else { return }
+        let list = Array(urls.compactMap { $0.flatMap { YTParser.videoThumbnails($0).first } }
+            .filter { ImageCache.cached($0) == nil }.prefix(limit))
+        await withTaskGroup(of: Void.self) { group in
+            var next = 0
+            while next < min(4, list.count) {
+                let url = list[next]
+                group.addTask { _ = await ImageCache.shared.load(url) }
+                next += 1
+            }
+            while await group.next() != nil {
+                guard next < list.count, !Task.isCancelled else { continue }
+                let url = list[next]
+                group.addTask { _ = await ImageCache.shared.load(url) }
+                next += 1
+            }
+        }
+    }
+}
+
+extension View {
+    /// The rows of this list get their covers before they are scrolled into view.
+    func coversAhead(_ songs: [Song], pixels: Int = 120) -> some View {
+        task(id: songs.map(\.id)) { await CoverWarmup.ahead(songs.map { YTParser.resize($0.thumbnail, pixels) }) }
+    }
+}
+
 /// NSCache evicts decoded thumbnails on memory pressure. Never decode full-size JPEGs in a row body.
 enum CoverMemory {
     private static let cache: NSCache<NSString, UIImage> = {
@@ -98,19 +128,35 @@ enum CoverMemory {
 
     static func picture(_ key: String, local file: URL, side: Int? = nil) async -> UIImage? {
         if let saved = hit(key) { return saved }
-        return await decoder.read(key, file: file, side: side)
+        // One cover always goes to the same decoder, so two callers still share one decode.
+        return await decoders[Int(UInt(bitPattern: key.hashValue) % UInt(decoders.count))].read(key, file: file, side: side)
     }
 
-    // Serialize short ImageIO jobs off the UI actor. A second caller waiting for
-    // the same artwork reuses the first decode, including Control Center.
-    private static let decoder = DecoderQueue()
+    /// A small picture already on disk is read in the frame that asks for it, so a row is never drawn
+    /// empty first and filled in after (F38.8). Larger files and missing ones go the asynchronous way.
+    static func now(_ url: String, key: String, side: Int? = nil) -> UIImage? {
+        if let saved = hit(key) { return saved }
+        guard let first = YTParser.videoThumbnails(url).first, let file = ImageCache.cached(first),
+              let bytes = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, bytes <= 60_000,
+              let image = decode(file, side: side) else { return nil }
+        store(image, key)
+        return image
+    }
+
+    private static func store(_ image: UIImage, _ key: String) {
+        let cost = image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
+        cache.setObject(image, forKey: key as NSString, cost: cost)
+    }
+
+    // Short ImageIO jobs off the UI actor, three at a time: one queue fell behind a fast scroll (F38.6).
+    // A second caller waiting for the same artwork reuses the first decode, including Control Center.
+    private static let decoders = [DecoderQueue(), DecoderQueue(), DecoderQueue()]
     private actor DecoderQueue {
         func read(_ key: String, file: URL, side: Int?) -> UIImage? {
             guard !Task.isCancelled else { return nil }
             if let saved = CoverMemory.hit(key) { return saved }
             guard let image = CoverMemory.decode(file, side: side) else { return nil }
-            let cost = image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
-            CoverMemory.cache.setObject(image, forKey: key as NSString, cost: cost)
+            CoverMemory.store(image, key)
             return image
         }
     }

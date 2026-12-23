@@ -428,6 +428,7 @@ struct PhoneTasteHome: View {
                 }.scrollTargetLayout()
             }.scrollTargetBehavior(.paging)
         }
+        .coversAhead(Array(tracks.prefix(16)))
     }
 
     private func artistRow(_ title: String, _ artists: [TasteArtist]) -> some View {

@@ -33,6 +33,23 @@ final class ArtworkEnergyTests: XCTestCase {
         XCTAssertGreaterThan(thumbnail.size.width, 100)
     }
 
+    func testSmallCoverOnDiskIsReadInTheSameFrame() throws {
+        let url = "https://lh3.googleusercontent.com/\(UUID().uuidString)=w120-h120-l90-rj"
+        XCTAssertNil(CoverMemory.now(url, key: url))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 120), format: format).image {
+            UIColor.red.setFill()
+            $0.fill(CGRect(x: 0, y: 0, width: 120, height: 120))
+        }
+        let file = ImageCache.file(for: url)
+        defer { try? FileManager.default.removeItem(at: file) }
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try XCTUnwrap(image.jpegData(compressionQuality: 0.8)).write(to: file)
+        XCTAssertNotNil(CoverMemory.now(url, key: url))
+        XCTAssertNotNil(CoverMemory.hit(url))
+    }
+
     func testLetterboxRequiresVisibleContentAndTwoBlackBars() throws {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
