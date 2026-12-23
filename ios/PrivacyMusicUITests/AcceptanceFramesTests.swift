@@ -45,16 +45,21 @@ final class AcceptanceFramesTests: XCTestCase {
     }
 
     private func open(_ row: String) -> Bool {
-        if !button(row).waitForExistence(timeout: 4) { app.swipeUp() }
         // The pager keeps the other tabs alive: a Home tile with the same name matches first but is off screen.
+        // The row is scrolled to until it can be touched above the dock.
         let matches = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row))
-        guard button(row).waitForExistence(timeout: 3),
-              let target = matches.allElementsBoundByIndex.first(where: { $0.isHittable }) else {
-            XCTFail("Немає кнопки «\(row)»")
-            return false
+        let dock = app.otherElements["phone.dock"].firstMatch
+        for _ in 0..<6 {
+            _ = matches.firstMatch.waitForExistence(timeout: 2)
+            let top = dock.exists ? dock.frame.minY : app.frame.maxY
+            if let target = matches.allElementsBoundByIndex.first(where: { $0.isHittable && $0.frame.maxY <= top }) {
+                target.tap()
+                return true
+            }
+            app.swipeUp(velocity: .slow)
         }
-        target.tap()
-        return true
+        XCTFail("Немає кнопки «\(row)»")
+        return false
     }
 
     /// F28: dragging along the tab bar turns the page once the finger is let go.
