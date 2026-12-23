@@ -118,6 +118,7 @@ struct SettingsView: View {
         return PhoneLinkRow(title: page.title, glyph: page.glyph, subtitle: subtitle, value: value) {
             destination(page)
         }
+        .accessibilityIdentifier("settings.\(String(describing: page))")
     }
 
     @ViewBuilder private func destination(_ page: SettingsPage) -> some View {

@@ -117,16 +117,30 @@ final class NavigationSmokeTests: XCTestCase {
         visit("Уся статистика", title: "Статистика")
     }
 
+    /// Every tab stays alive off screen, so the first match may be a hidden copy: take the one that can be touched,
+    /// scrolling until it is there and clear of the dock.
+    private func reach(_ query: XCUIElementQuery) -> XCUIElement? {
+        let dock = app.otherElements["phone.dock"].firstMatch
+        for _ in 0..<6 {
+            _ = query.firstMatch.waitForExistence(timeout: 2)
+            let top = dock.exists ? dock.frame.minY : app.frame.maxY
+            if let found = query.allElementsBoundByIndex.first(where: { $0.isHittable && $0.frame.maxY <= top }) {
+                return found
+            }
+            app.swipeUp()
+        }
+        return nil
+    }
+
     func testDiagnosticsIsReachable() {
         openSettings()
-        let about = button("Про застосунок")
-        for _ in 0..<4 where !(about.exists && about.isHittable) { app.swipeUp() }
-        XCTAssertTrue(about.waitForExistence(timeout: 6), "Немає «Про застосунок»")
+        guard let about = reach(app.buttons.matching(identifier: "settings.about")) else {
+            return XCTFail("Немає «Про застосунок»")
+        }
         about.tap()
-        let row = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label BEGINSWITH %@",
-                                                   "settings.diagnostics", "Діагностика")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 5), "Немає кнопки «Діагностика»")
-        guard row.exists else { return }
+        guard let row = reach(app.buttons.matching(identifier: "settings.diagnostics")) else {
+            return XCTFail("Немає кнопки «Діагностика»")
+        }
         row.tap()
         XCTAssertTrue(shows("Діагностика"), "Не відкрився екран «Діагностика»")
         snapshot("Діагностика")
