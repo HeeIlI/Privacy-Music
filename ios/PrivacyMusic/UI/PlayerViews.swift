@@ -26,6 +26,10 @@ struct MiniPlayer: View {
     var docked = false
     var palette = PhonePalette()
     @AppStorage(PrivateSession.key) private var privateUntil = 0.0
+    @Environment(PlayerTransition.self) private var transition: PlayerTransition?
+    /// A finger is pulling the player up out of this bar.
+    @State private var lifting = false
+    @GestureState private var touching = false
     private var phone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
     private var compact: Bool { phone && (inline || palette.compact) }
 
@@ -61,12 +65,41 @@ struct MiniPlayer: View {
         content
             .padding(.leading, accessory ? 12 : 10).padding(.trailing, accessory ? 8 : 6).padding(.vertical, accessory ? 0 : (compact ? 2 : 4))
             .buttonStyle(.plain)
-            .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
+            .simultaneousGesture(swipe)
+            .onChange(of: touching) { _, now in
+                // The system cancelled the drag, which never calls `onEnded`.
+                if !now { DispatchQueue.main.async { if lifting { lifting = false; transition?.close() } } }
+            }
+    }
+
+    /// Sideways changes the song; upwards the large player follows the finger.
+    private var swipe: some Gesture {
+        DragGesture(minimumDistance: 16)
+            .updating($touching) { _, state, _ in state = true }
+            .onChanged { drag in
                 let delta = drag.translation
-                if abs(delta.width) > abs(delta.height), abs(delta.width) > 45 {
+                guard phone, let transition else { return }
+                if !lifting {
+                    guard delta.height < -16, -delta.height > abs(delta.width) else { return }
+                    transition.still = UIAccessibility.isReduceMotionEnabled
+                    lifting = true
+                }
+                transition.drag(to: -delta.height / max(1, transition.miniFrame.minY))
+            }
+            .onEnded { drag in
+                let delta = drag.translation
+                if lifting {
+                    lifting = false
+                    let far = -delta.height > (transition?.miniFrame.minY ?? 0) * 0.3
+                    if drag.velocity.height < -500 || (far && drag.velocity.height < 200) {
+                        open()
+                    } else {
+                        transition?.close()
+                    }
+                } else if abs(delta.width) > abs(delta.height), abs(delta.width) > 45 {
                     if delta.width < 0 { player.next() } else { player.previous() }
                 } else if delta.height < -40 { open() }
-            })
+            }
     }
 
     private var progress: some View {
@@ -85,6 +118,7 @@ struct MiniPlayer: View {
             Button(action: open) {
                 HStack(spacing: inline ? 6 : 10) {
                     CoverView(track: player.current, size: accessory || compact ? 32 : 40)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { transition?.miniCover = $0 }
                     // By the height there really is: the accessory placement can lag behind the tab bar.
                     ViewThatFits(in: .vertical) {
                         VStack(alignment: .leading, spacing: 2) { titleText; artistText } // optical: two-line label

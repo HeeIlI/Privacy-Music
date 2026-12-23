@@ -10,7 +10,7 @@ struct RootView: View {
     @AppStorage("phone.tasteComplete") private var complete = false
     @AppStorage(I18n.defaultsKey) private var language = I18n.defaultLanguage
     @State private var showNowPlaying = false
-    @Namespace private var playerZoom
+    @State private var transition = PlayerTransition()
     @State private var selection = RootView.startTab
     @AppStorage("phone.classicTabs") private var classicTabs = false
     var palette = PhonePalette()
@@ -31,6 +31,7 @@ struct RootView: View {
 
     var body: some View {
         navigation
+        .environment(transition)
         .onReceive(RussianFilter.shared.$revision.dropFirst()) { _ in
             player.applyContentFilter()
             HomeFeed.shared.refilter()
@@ -47,11 +48,9 @@ struct RootView: View {
             PhoneTastePicker().modifier(PhonePower()).environment(\.dynamicTypeSize, type).interactiveDismissDisabled()
                 .scrollIndicators(.hidden, axes: .vertical)
         }
-        .fullScreenCover(isPresented: $showNowPlaying) {
-            NowPlayingView().environment(\.dynamicTypeSize, type).tint(phone ? palette.tint : nil).modifier(PhonePower())
-                .scrollIndicators(.hidden, axes: .vertical)
-                .modifier(ZoomDestination(id: "player", namespace: playerZoom))
-                .modifier(PlaybackFailureAlert(enabled: true))
+        // The iPad keeps the system cover; on the phone the player is a layer (below).
+        .fullScreenCover(isPresented: Binding(get: { !phone && showNowPlaying }, set: { showNowPlaying = $0 })) {
+            largePlayer
         }
         .sheet(item: Binding(get: { showNowPlaying ? nil : music.addToPlaylist }, set: { music.addToPlaylist = $0 })) { pick in AddToPlaylistSheet(songs: pick.songs) }
         .phoneToast(Binding(get: { downloads.lastError }, set: { downloads.lastError = $0 }), lift: miniLift)
@@ -62,6 +61,33 @@ struct RootView: View {
             }
         }
         .modifier(PlaybackFailureAlert(enabled: !showNowPlaying, lift: miniLift))
+        .accessibilityHidden(phone && showNowPlaying)
+        .overlay {
+            if phone {
+                PlayerHost(model: transition) {
+                    largePlayer
+                        .environment(\.playerClose) { showNowPlaying = false }
+                        .accessibilityAction(.escape) { showNowPlaying = false }
+                }
+            }
+        }
+        .environment(transition)
+        .onChange(of: showNowPlaying) { _, open in
+            guard phone else { return }
+            transition.still = reduceMotion
+            if open { transition.open() } else { transition.close() }
+        }
+    }
+
+    private var largePlayer: some View {
+        NowPlayingView().environment(\.dynamicTypeSize, type).tint(phone ? palette.tint : nil).modifier(PhonePower())
+            .scrollIndicators(.hidden, axes: .vertical)
+            .modifier(PlaybackFailureAlert(enabled: true))
+    }
+
+    /// The mini player tells the large one where to grow from.
+    private func anchored<Content: View>(_ content: Content) -> some View {
+        content.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { transition.miniFrame = $0 }
     }
 
     /// How far notices rise so that they stand above the mini player, not on it.
@@ -88,26 +114,23 @@ struct RootView: View {
                 }
             } accessory: {
                 if player.current != nil {
-                    MiniPlayer(open: { showNowPlaying = true }, docked: true)
-                        .modifier(ZoomSource(id: "player", namespace: playerZoom))
+                    anchored(MiniPlayer(open: { showNowPlaying = true }, docked: true))
                 }
             }
         } else if phone, #available(iOS 26.1, *) {
             tabs
                 .tabBarMinimizeBehavior(reduceMotion || type.isAccessibilitySize ? .never : .onScrollDown)
                 .tabViewBottomAccessory(isEnabled: player.current != nil) {
-                    PlayerAccessory { showNowPlaying = true }
-                        .modifier(ZoomSource(id: "player", namespace: playerZoom))
+                    anchored(PlayerAccessory { showNowPlaying = true })
                 }
         } else if phone, #available(iOS 26.0, *) {
             tabs.tabViewBottomAccessory {
-                if player.current != nil { PlayerAccessory { showNowPlaying = true }
-                        .modifier(ZoomSource(id: "player", namespace: playerZoom)) }
+                if player.current != nil { anchored(PlayerAccessory { showNowPlaying = true }) }
             }
         } else {
             VStack(spacing: 0) {
                 tabs.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
-                if player.current != nil { MiniPlayer { showNowPlaying = true } }
+                if player.current != nil { anchored(MiniPlayer { showNowPlaying = true }) }
             }
             .background { if phone { PhoneBackdrop() } }
         }
