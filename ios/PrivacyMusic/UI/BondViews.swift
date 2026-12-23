@@ -62,10 +62,9 @@ struct BondCapsule: View {
         .padding(.leading, 4).padding(.trailing, 12)
         .frame(minHeight: 32)
         Group {
+            // The app's one glass, so the slider in Appearance governs this capsule too.
             if palette.dark {
-                label.foregroundStyle(.white)
-                    .background(Color.white.opacity(0.16), in: Capsule())
-                    .background(.ultraThinMaterial, in: Capsule())
+                label.foregroundStyle(.white).phoneGlass(radius: 16)
             } else {
                 label.phoneGlass(radius: 16)
             }
