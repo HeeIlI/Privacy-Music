@@ -7,12 +7,29 @@ struct MenuPreview: View {
     var round = false
     let title: String
     var subtitle = ""
+    /// The picture the row already shows, when the caller has it.
+    var ready: UIImage? = nil
     var palette = PhonePalette()
+
+    /// A preview is drawn once, so a picture that would load later leaves an empty square: take what a row
+    /// has already put on the phone.
+    private var picture: UIImage? {
+        if let ready { return ready }
+        guard let url = YTParser.resize(artwork, 120) else { return nil }
+        return CoverMemory.now(url, key: url + "#square150", side: 150)
+    }
 
     var body: some View {
         HStack(spacing: 12) {
-            RemoteImage(url: YTParser.resize(artwork, 200), round: round)
-                .frame(width: 64, height: 64)
+            Group {
+                if let picture {
+                    Image(uiImage: picture).resizable().scaledToFill()
+                } else {
+                    RemoteImage(url: YTParser.resize(artwork, 200), round: round)
+                }
+            }
+            .frame(width: 64, height: 64)
+            .clipShape(round ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: PD.rowArtRadius, style: .continuous)))
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.headline).lineLimit(2)
                 if !subtitle.isEmpty { Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
