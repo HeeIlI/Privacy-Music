@@ -40,6 +40,17 @@ final class LengthMigrationTests: XCTestCase {
         XCTAssertEqual(book.get("b")?.origin, .legacy)
     }
 
+    /// The healing pass runs again whenever the book learns more, after the one-time migration too.
+    @MainActor
+    func testLibraryCopiesFollowTheBookLater() {
+        let library = MusicLibrary(directory: directory)
+        let id = UUID().uuidString
+        library.setLiked(song(id, 490), true)
+        LengthBook.shared.note(id, 245, .catalogue)
+        library.applyLengths()
+        XCTAssertEqual(library.liked.first?.duration, 245)
+    }
+
     func testRunsOncePerVersionAndLearnsDownloads() throws {
         let suite = "lengths-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

@@ -29,9 +29,10 @@ final class LengthHealer {
                 guard let self else { return }
                 let chunk = Array(wanted[start..<min(start + 50, wanted.count)])
                 start += 50
+                // A request that failed (no network) does not count: those ids are asked again next time.
+                guard let songs = try? await self.fetch(chunk) else { continue }
                 for id in chunk { record[id] = self.now().timeIntervalSince1970 }
                 self.defaults.set(record, forKey: self.key)
-                guard let songs = try? await self.fetch(chunk) else { continue }
                 LengthBook.shared.learn(songs)
             }
             MusicLibrary.shared.applyLengths()

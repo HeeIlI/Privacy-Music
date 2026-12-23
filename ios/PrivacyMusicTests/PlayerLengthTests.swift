@@ -67,6 +67,17 @@ final class PlayerLengthTests: XCTestCase {
         XCTAssertEqual(LengthBook.shared.seconds(for: player.queue[0]), player.duration)
     }
 
+    /// The next song starts where YouTube says this one ends, not after the doubled container.
+    func testQueueMovesOnAtYouTubesLength() async throws {
+        let player = makePlayer(url: try tone("queue"), container: 4, stated: 2)
+        player.play([track(UUID().uuidString, duration: nil), track(UUID().uuidString, duration: nil)], startAt: 0)
+        for _ in 0..<1000 {
+            if player.index == 1 { return }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTFail("the queue did not move on")
+    }
+
     func testSavedFileWithoutAnyNumberIsNotRemembered() async throws {
         let id = UUID().uuidString
         let player = makePlayer(url: try tone("unknown"), downloaded: true, container: 4)
