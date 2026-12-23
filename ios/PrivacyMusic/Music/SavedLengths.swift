@@ -63,10 +63,6 @@ enum SavedLengths {
         return saved >= catalogue * 1.5
     }
 
-    static func trusted(_ saved: Double, downloaded: Double?) -> Bool {
-        downloaded.map { abs($0 - saved) < 2 } ?? false
-    }
-
     /// The number a list row shows: the measured length when it is close to the catalogue's (the same recording),
     /// otherwise the catalogue's.
     static func shown(_ id: String?, catalogue: Double?, measured: Double? = nil) -> Double? {

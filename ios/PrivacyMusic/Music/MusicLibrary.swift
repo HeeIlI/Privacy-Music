@@ -108,7 +108,6 @@ final class MusicLibrary: ObservableObject {
             statsFailure = "\(privateStep) · Keychain \(StatsVault.lastKeyStatus)"
         }
         likedIDs = Set(liked.map(\.id))
-        forgetUnmarkedLengths()
         if !statsUnavailable { repairLengths() }
         forgetInflatedLengths()
         initialized = true
@@ -139,20 +138,6 @@ final class MusicLibrary: ObservableObject {
             if let seconds = song.duration { catalogue[song.id] = Double(seconds) }
         }
         SavedLengths.store.drop { id, saved in SavedLengths.inflated(saved, catalogue: catalogue[id]) }
-        defaults.set(true, forKey: flag)
-    }
-
-    /// Once (F29.10): a saved length carries no mark of where it came from, and some came from a container that
-    /// claims twice the song. Only those that agree with a downloaded song's own length stay; the rest are
-    /// measured again on the next play.
-    private func forgetUnmarkedLengths(_ defaults: UserDefaults = .standard) {
-        let flag = "phone.savedLengths.v2"
-        guard !defaults.bool(forKey: flag) else { return }
-        var downloaded: [String: Double] = [:]
-        for song in Downloads.shared.songs {
-            if let seconds = song.duration { downloaded[song.id] = Double(seconds) }
-        }
-        SavedLengths.store.drop { id, saved in !SavedLengths.trusted(saved, downloaded: downloaded[id]) }
         defaults.set(true, forKey: flag)
     }
 
