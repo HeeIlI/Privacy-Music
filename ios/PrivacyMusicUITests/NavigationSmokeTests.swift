@@ -144,7 +144,13 @@ final class NavigationSmokeTests: XCTestCase {
         row.tap()
         XCTAssertTrue(shows("Діагностика"), "Не відкрився екран «Діагностика»")
         snapshot("Діагностика")
-        back()
+        // The report button must open the system's share window.
+        guard let share = reach(app.buttons.matching(identifier: "diag.share")) else {
+            return XCTFail("Немає кнопки «Поділитися звітом»")
+        }
+        share.tap()
+        XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 15), "Вікно «Поділитися» не з’явилося")
+        snapshot("F45-diagnostics-share")
     }
 
     func testSettingsSearchAndChoiceMenu() {

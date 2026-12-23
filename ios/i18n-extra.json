@@ -4714,5 +4714,41 @@
     "pt": "Vidro colorido",
     "tr": "Renkli cam",
     "zh": "彩色玻璃"
+  },
+  "Ігри": {
+    "de": "Gaming",
+    "en": "Gaming",
+    "es": "Videojuegos",
+    "fr": "Jeux vidéo",
+    "it": "Videogiochi",
+    "ja": "ゲーム",
+    "pl": "Gry",
+    "pt": "Jogos",
+    "tr": "Oyun",
+    "zh": "游戏"
+  },
+  "Ховає пісні з російською назвою, хто б їх не співав": {
+    "de": "Blendet Titel mit russischem Namen aus, egal wer sie singt",
+    "en": "Hides songs with Russian titles, whoever sings them",
+    "es": "Oculta canciones con título en ruso, las cante quien las cante",
+    "fr": "Masque les titres en russe, quel que soit l’interprète",
+    "it": "Nasconde i brani con titolo russo, chiunque li canti",
+    "ja": "歌手を問わず、ロシア語の題名の曲を隠します",
+    "pl": "Ukrywa utwory z rosyjskim tytułem, niezależnie od wykonawcy",
+    "pt": "Oculta músicas com título em russo, seja quem for que cante",
+    "tr": "Kim söylerse söylesin, adı Rusça olan şarkıları gizler",
+    "zh": "隐藏俄语歌名的歌曲，无论由谁演唱"
+  },
+  "Ховає російських виконавців, навіть з англійськими назвами": {
+    "de": "Blendet russische Künstler aus, auch bei englischen Titeln",
+    "en": "Hides Russian artists, even with English titles",
+    "es": "Oculta artistas rusos, incluso con títulos en inglés",
+    "fr": "Masque les artistes russes, même avec des titres en anglais",
+    "it": "Nasconde gli artisti russi, anche con titoli in inglese",
+    "ja": "英語の題名でも、ロシアのアーティストを隠します",
+    "pl": "Ukrywa rosyjskich wykonawców, także z angielskimi tytułami",
+    "pt": "Oculta artistas russos, mesmo com títulos em inglês",
+    "tr": "İngilizce adlı olsa bile Rus sanatçıları gizler",
+    "zh": "隐藏俄罗斯歌手，即使歌名是英文"
   }
 }
