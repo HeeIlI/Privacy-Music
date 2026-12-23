@@ -30,6 +30,8 @@ struct YouTubePlayback: View {
             .navigationTitle("YouTube").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { SheetCloseButton { dismiss() } } }
         }
+        .onAppear { SnowVideo.shared.playing = true }
+        .onDisappear { SnowVideo.shared.playing = false }
         .onChange(of: player.isPlaying) { _, active in if active { dismiss() } }
         .onChange(of: offline) { _, enabled in if enabled { dismiss() } }
     }

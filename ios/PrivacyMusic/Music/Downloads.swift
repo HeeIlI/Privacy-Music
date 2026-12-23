@@ -300,6 +300,26 @@ final class Downloads: ObservableObject {
         } catch { lastError = error.localizedDescription }
     }
 
+    /// Removes the chosen songs with one write of the catalogue; returns how many went.
+    @discardableResult
+    func remove(_ ids: Set<String>) -> Int {
+        let gone = songs.filter { ids.contains($0.id) && Self.validID($0.id) }
+        guard writable, !gone.isEmpty else { return 0 }
+        for song in gone {
+            cancel(song.id)
+            setExcluded(song.id, true)
+        }
+        do {
+            let left = Set(gone.map(\.id))
+            try persist(songs.filter { !left.contains($0.id) })
+        } catch {
+            lastError = error.localizedDescription
+            return 0
+        }
+        for song in gone { try? FileManager.default.removeItem(at: Self.file(for: song.id)) }
+        return gone.count
+    }
+
     // MARK: playlists kept offline
 
     /// The id of "Liked songs" among the playlists kept offline.
