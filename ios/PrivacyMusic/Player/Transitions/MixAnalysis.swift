@@ -199,10 +199,10 @@ private final class VoiceFinder: NSObject, SNResultsObserving {
         guard let result = result as? SNClassificationResult else { return }
         windows += 1
         let range = result.timeRange
-        guard range.start.isNumeric, range.duration.isNumeric,
+        guard range.start.isNumeric, range.duration.isNumeric, // length-ok: a classifier window, not a song
               Self.voices.contains(where: { (result.classification(forIdentifier: $0)?.confidence ?? 0) > 0.35 })
         else { return }
-        found.append(range.start.seconds...(range.start.seconds + max(0, range.duration.seconds)))
+        found.append(range.start.seconds...(range.start.seconds + max(0, range.duration.seconds))) // length-ok: a classifier window
     }
 
     func request(_ request: SNRequest, didFailWithError error: Error) { failed = true }
