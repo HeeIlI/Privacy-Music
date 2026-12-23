@@ -176,6 +176,9 @@ final class PlayerController: ObservableObject {
     private var failedClient: String?
     /// A quiet attempt is waiting for its moment or for the network (F36).
     private var recoveryTask: Task<Void, Never>?
+    /// Any source (stream, saved file, prepared buffer): a song that is "playing" but has not started.
+    private var startWatch: Task<Void, Never>?
+    private var startRetried = false
     private var seekToken = UUID()
     // One muted, paused buffer shared by the queue and the visible suggestion.
     private struct Standby {
@@ -230,6 +233,9 @@ final class PlayerController: ObservableObject {
         /// Tests: the container length AVFoundation would claim, and the length the resolver states.
         var container: (@Sendable (AVPlayerItem) -> Double?)? = nil
         var resolvedLength: Double? = nil
+        /// Tests: the item a URL becomes (one that never gets ready), and how long a start may take.
+        var makeItem: ((URL) -> AVPlayerItem)? = nil
+        var startTimeout: Double? = nil
     }
     private let dependencies: Dependencies?
     private var integrated: Bool { dependencies?.systemIntegration ?? true }
@@ -407,6 +413,41 @@ final class PlayerController: ObservableObject {
         }
     }
 
+    /// `started` only says that play was asked for. The song has really started when the player plays or its
+    /// time has moved on: a ready item can stand at 0:00 for ever.
+    nonisolated static func startConfirmed(playing: Bool, time: Double, from: Double) -> Bool {
+        playing || time > from + 0.5
+    }
+
+    /// The progress monitor only watches streams. A saved file, a prepared buffer or an equalizer that never
+    /// gets ready would otherwise leave the pause button at 0:00 with no sound until the app restarts:
+    /// load the song once more quietly, then show the error card.
+    private func watchStart(_ track: Track) {
+        startWatch?.cancel()
+        let generation = loadGeneration
+        let from = position
+        // Streams have their own monitor (retry after 15 s): this one only catches what it misses.
+        let wait = dependencies?.startTimeout ?? (streaming ? 30 : 10)
+        startWatch = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: UInt64(wait * 1e9)) } catch { return }
+            guard let self, !Task.isCancelled, self.loadGeneration == generation, self.isPlaying,
+                  self.failure == nil, self.recoveryTask == nil, !self.resolving,
+                  !Self.startConfirmed(playing: self.player.timeControlStatus == .playing,
+                                       time: self.player.currentTime().seconds, from: from) else { return }
+            Diag.log("stuckStart", ["tag": Diag.tag(track.videoId), "streaming": "\(self.streaming)",
+                                    "eq": "\(self.waitingForEQ)", "seek": "\(self.pendingSeek != nil)",
+                                    "item": "\(self.player.currentItem?.status.rawValue ?? -1)",
+                                    "retried": "\(self.startRetried)"])
+            if self.startRetried {
+                self.report(track, T("Не вдалося відтворити"))
+            } else {
+                self.startRetried = true
+                self.clearPreloading()
+                self.loadCurrent(autoplay: true, startAt: self.position, retry: true)
+            }
+        }
+    }
+
     private func streamFailure(_ track: Track, allowRetry: Bool = false) {
         guard isPlaying, failure == nil, recoveryTask == nil else { return }
         let status = player.currentItem?.errorLog()?.events.last?.errorStatusCode
@@ -567,7 +608,9 @@ final class PlayerController: ObservableObject {
         tailTask?.cancel()
         recoveryTask?.cancel()
         recoveryTask = nil
-        if !retry { recovery = StreamRecovery() }
+        startWatch?.cancel()
+        startWatch = nil
+        if !retry { recovery = StreamRecovery(); startRetried = false }
         streaming = false
         playingID = nil
         length = PlayerLength(isYouTube: false)
@@ -741,6 +784,7 @@ final class PlayerController: ObservableObject {
 
     /// Media requests carry the user agent of the player client that issued the address (visionOS addresses need it).
     private func makeItem(_ url: URL) -> AVPlayerItem {
+        if let make = dependencies?.makeItem { return make(url) }
         let headers = StreamResolver.mediaHeaders(for: url)
         guard !headers.isEmpty else { return AVPlayerItem(url: url) }
         return AVPlayerItem(asset: AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers]))
@@ -819,6 +863,7 @@ final class PlayerController: ObservableObject {
         })
         if !promoted { player.replaceCurrentItem(with: item) }
         monitorProgress()
+        watchStart(track)
         saveState()
         publishState()
     }
@@ -1599,6 +1644,8 @@ final class PlayerController: ObservableObject {
         holdAwake()
         monitorProgress()
         startIfReady()
+        // A pause took the watch down: a start that fails again must not hang either.
+        if let track = current { startRetried = false; watchStart(track) }
         refreshClock()
         publishState()
     }
@@ -1624,6 +1671,8 @@ final class PlayerController: ObservableObject {
         startup?.cancel()
         startup = nil
         monitor?.cancel()
+        startWatch?.cancel()
+        startWatch = nil
         if resolving { loadToken = nil; resolving = false }
         player.pause()
         if let seconds = player.currentItem?.currentTime().seconds, seconds.isFinite, pendingSeek == nil {

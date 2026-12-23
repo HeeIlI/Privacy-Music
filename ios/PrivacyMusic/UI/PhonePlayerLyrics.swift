@@ -223,6 +223,14 @@ enum LyricOffsets {
     }
 }
 
+private extension View {
+    /// A control of the offset strip is touched anywhere in its 44 pt and the strip's full height, not only on
+    /// the thin glyph.
+    func stripTarget() -> some View {
+        frame(minWidth: PD.hit, minHeight: PD.hit, maxHeight: .infinity).contentShape(Rectangle())
+    }
+}
+
 struct PhonePlayerLyrics: View {
     @EnvironmentObject private var player: PlayerController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -400,6 +408,14 @@ struct PhonePlayerLyrics: View {
         loading = true
         failed = false
         defer { if !Task.isCancelled { loading = false } }
+        #if DEBUG
+        // UI tests only: a timed text without the network.
+        if ProcessInfo.processInfo.arguments.contains("-uiTestLyrics") {
+            lyrics = PhoneLyrics(lines: (0..<20).map { PhoneLyrics.Line(text: "Рядок \($0)", start: Double($0) * 5) },
+                                 source: "LRC")
+            return
+        }
+        #endif
         let local = PhonePlayerLRC(trackID: track.id)
         if let selected = selectedFile {
             selectedFile = nil
@@ -475,10 +491,15 @@ struct PhonePlayerLyrics: View {
         HStack(spacing: 0) {
             offsetControls
             Button { withAnimation(PM.standard) { showOffset = false } } label: {
-                Image(systemName: "xmark").font(.footnote.bold()).frame(width: 44, height: 44)
+                Image(systemName: "xmark").font(.footnote.bold()).stripTarget()
             }.accessibilityLabel(T("Закрити"))
         }
-        .padding(.horizontal, 6).phoneGlass(radius: PD.cardRadius).padding(.bottom, 8)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 6)
+        // The whole strip takes the touches: a miss fell through to the line under it and moved the song (IMG_1026).
+        .contentShape(Rectangle())
+        .onTapGesture {}
+        .phoneGlass(radius: PD.cardRadius, backing: true).padding(.bottom, 8)
         .transition(reduceMotion ? .phoneFade : .move(edge: .bottom).combined(with: .opacity))
     }
 
@@ -497,7 +518,7 @@ struct PhonePlayerLyrics: View {
     private var offsetControls: some View {
         HStack(spacing: 0) {
             Button { setShift(shift - 1) } label: {
-                Image(systemName: "minus").frame(width: 44, height: 44)
+                Image(systemName: "minus").stripTarget()
             }.buttonRepeatBehavior(.enabled).accessibilityLabel(T("Текст раніше"))
             Button { setShift(0) } label: {
                 VStack(spacing: 0) { // optical: rows keep their own 44-pt height
@@ -506,13 +527,13 @@ struct PhonePlayerLyrics: View {
                     if LyricRouteOffset.external {
                         Text(LyricRouteOffset.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
-                }.frame(minHeight: PD.hit)
+                }.stripTarget()
             }
             .accessibilityLabel(T("Зсув тексту"))
             .accessibilityValue(String(format: "%+.1f с", Double(shift) / 10))
             .accessibilityHint(T("Скинути"))
             Button { setShift(shift + 1) } label: {
-                Image(systemName: "plus").frame(width: 44, height: 44)
+                Image(systemName: "plus").stripTarget()
             }.buttonRepeatBehavior(.enabled).accessibilityLabel(T("Текст пізніше"))
         }
     }
@@ -573,6 +594,8 @@ struct PhonePlayerLyrics: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .contentMargins(.top, 52, for: .scrollContent)
+            // The last lines can be scrolled out from under the offset strip.
+            .contentMargins(.bottom, showOffset ? 88 : 0, for: .scrollContent)
             .background(LyricClock(clock: clock, player: player, song: song, offset: offset, duration: player.duration,
                                    enabled: timed, playing: player.isPlaying && !player.isBuffering, active: $active))
             .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.08),
