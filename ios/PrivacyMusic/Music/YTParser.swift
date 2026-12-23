@@ -43,7 +43,6 @@ enum YTParser {
     /// A bigger copy from Google's image servers (same host, only a size suffix changes).
     static func resize(_ url: String?, _ size: Int) -> String? {
         guard let url else { return nil }
-        let size = StreamQuality.coverSide(size, saving: StreamQuality.saving)
         guard url.contains("googleusercontent.com") || url.contains("ggpht.com") else { return url }
         if let range = url.range(of: #"=w\d+-h\d+.*$"#, options: .regularExpression) {
             return url.replacingCharacters(in: range, with: "=w\(size)-h\(size)-l90-rj")

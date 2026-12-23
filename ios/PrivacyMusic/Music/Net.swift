@@ -192,22 +192,39 @@ actor ImageCache {
         guard !Task.isCancelled else { return nil }
         if let hit = Self.cached(url) { return hit }
         if let larger = Self.largerVariant(url), let saved = Self.cached(larger) { return saved }
+        // While saving data a smaller copy is fetched and kept under its own name: the address the app holds
+        // stays the same, and on Wi‑Fi the full picture is asked for again (N3).
+        let small = Self.reduced(url)
+        if StreamQuality.saving || PhonePolicy.offline, small != url, let saved = Self.cached(small) { return saved }
         guard !PhonePolicy.offline else { return nil }
+        let wanted = StreamQuality.saving ? small : url
         let token = UUID()
         let task: Task<URL?, Never>
-        if var request = inflight[url] {
+        if var request = inflight[wanted] {
             request.consumers.insert(token)
-            inflight[url] = request
+            inflight[wanted] = request
             task = request.task
         } else {
-            task = Task(priority: .utility) { await self.fetch(url) }
-            inflight[url] = Request(task: task, consumers: [token])
+            task = Task(priority: .utility) { await self.fetch(wanted) }
+            inflight[wanted] = Request(task: task, consumers: [token])
         }
-        defer { release(url, token) }
+        defer { release(wanted, token) }
         return await withTaskCancellationHandler(operation: {
             let result = await task.value
             return Task.isCancelled ? nil : result
-        }, onCancel: { Task { await self.release(url, token) } })
+        }, onCancel: { Task { await self.release(wanted, token) } })
+    }
+
+    /// The same picture at most 300 px on its longer side, for data saving; other addresses as they are.
+    nonisolated static func reduced(_ url: String) -> String {
+        guard url.contains("googleusercontent.com") || url.contains("ggpht.com"),
+              let range = url.range(of: #"=w\d+-h\d+"#, options: .regularExpression) else { return url }
+        let sides = url[range].dropFirst(2).split(separator: "-")
+        guard sides.count == 2, let width = Int(sides[0]), let height = Int(sides[1].dropFirst()),
+              max(width, height) > 0 else { return url }
+        let long = max(width, height), limit = StreamQuality.coverSide(long, saving: true)
+        guard limit < long else { return url }
+        return url.replacingCharacters(in: range, with: "=w\(width * limit / long)-h\(height * limit / long)")
     }
 
     nonisolated static func largerVariant(_ url: String) -> String? {
