@@ -307,9 +307,16 @@ final class RussianFilter: ObservableObject, @unchecked Sendable {
     }
 
     /// Belarusian spelling that Russian never uses: чы шы жы, «э» after a consonant (Russian: loanwords only), -ць.
+    /// Also: «й» before a consonant at the start of a word («Йвана»), and common Belarusian words that carry ы or ё.
     static func isBelarusianSpelling(_ lower: String) -> Bool {
-        lower.range(of: "[чшжщ]ы|[бвгджзклмнпрстфхцчшщ]э|ць", options: .regularExpression) != nil
+        if lower.range(of: "[чшжщ]ы|[бвгджзклмнпрстфхцчшщ]э|ць|(^|[^\\p{L}])й[бвгджзклмнпрстфхцчшщ]",
+                       options: .regularExpression) != nil { return true }
+        return words(lower).contains(where: belarusianWords.contains)
     }
+    private static let belarusianWords: Set<String> = [
+        "магутны", "божа", "лявоны", "лявон", "перапёлачка", "перапёлка", "пагоня", "купалле", "зямля", "зямелька",
+        "вясёлы", "вясёлая", "родны", "сонейка", "матуля", "бацька"
+    ]
 
     static func isRussian(_ text: String) -> Bool {
         let lower = text.precomposedStringWithCanonicalMapping.lowercased()
