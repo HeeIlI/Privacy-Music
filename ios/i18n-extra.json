@@ -4150,5 +4150,17 @@
     "pt": "Últimos 30 dias",
     "tr": "Son 30 gün",
     "zh": "近30天"
+  },
+  "Ігри": {
+    "de": "Gaming",
+    "en": "Gaming",
+    "es": "Videojuegos",
+    "fr": "Jeux vidéo",
+    "it": "Videogiochi",
+    "ja": "ゲーム",
+    "pl": "Gry",
+    "pt": "Jogos",
+    "tr": "Oyun",
+    "zh": "游戏"
   }
 }

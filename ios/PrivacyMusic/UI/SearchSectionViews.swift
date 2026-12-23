@@ -46,13 +46,18 @@ struct MoodsSection: View {
             if !sections.moods.isEmpty {
                 Text(T("Під настрій і заняття")).font(.title3.bold()).accessibilityAddTraits(.isHeader)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHGrid(rows: [GridItem(.fixed(PD.hit), spacing: PD.tight), GridItem(.fixed(PD.hit))],
-                              spacing: PD.tight) {
-                        ForEach(sections.moods) { mood in
-                            NavigationLink {
-                                MoodPageView(link: mood).phoneSurface().phoneBack()
-                            } label: { Text(mood.title).font(.subheadline) }
-                            .buttonStyle(.pmSecondary)
+                    // Not a grid: its two rows shared column widths, and the chips stood scattered (IMG_1021).
+                    VStack(alignment: .leading, spacing: PD.tight) {
+                        ForEach(MoodLink.rows(sections.moods), id: \.first?.id) { row in
+                            HStack(spacing: PD.tight) {
+                                ForEach(row) { mood in
+                                    NavigationLink {
+                                        MoodPageView(link: mood).phoneSurface().phoneBack()
+                                    } label: { Text(mood.shownTitle).font(.subheadline).lineLimit(1) }
+                                    .buttonStyle(.pmSecondary)
+                                    .fixedSize()
+                                }
+                            }
                         }
                     }
                 }
@@ -133,7 +138,7 @@ struct MoodPageView: View {
                 else { PhoneLoading(rows: 6) }
             }
         }
-        .navigationTitle(link.title).phonePageTitle()
+        .navigationTitle(link.shownTitle).phonePageTitle()
         .task { if shelves.isEmpty { await load() } }
     }
 
