@@ -140,7 +140,8 @@ struct PhonePager<Page: View, Accessory: View>: View {
 
     private func stack(_ index: Int) -> some View {
         NavigationStack {
-            content(index)
+            StablePage(index: index, content: content)
+                .equatable()
                 // The dock's height goes to UIKit: a SwiftUI `safeAreaInset` on a NavigationStack does not reach
                 // the pages inside it, so their last rows stayed under the mini player (F2).
                 .background(BarMargins(dock: barHeight > 0 ? barHeight + PD.gap : 0, active: page == index))
@@ -239,6 +240,17 @@ struct PhonePager<Page: View, Accessory: View>: View {
             page = index
         }
     }
+}
+
+/// A tab's root is built once and then follows only its own state. Without this every end of a swipe changed
+/// the tab in `RootView`, and all three pages were computed again while the pages were still landing.
+private struct StablePage<Content: View>: View, Equatable {
+    let index: Int
+    let content: (Int) -> Content
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.index == rhs.index }
+
+    var body: some View { content(index) }
 }
 
 @available(iOS 18.0, *)
