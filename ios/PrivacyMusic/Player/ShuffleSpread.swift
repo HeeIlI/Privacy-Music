@@ -65,46 +65,66 @@ enum ShuffleSpread {
         return count
     }
 
+    /// Works by artist, not by song: each step looks at every artist's next song only, so a long queue of one or
+    /// two artists costs no more than a short one.
     private static func pass<G: RandomNumberGenerator>(artists: [Int], count: Int, old: [Bool], first: Int,
                                                        using generator: inout G) -> [Int] {
-        var pool = artists.indices.filter { $0 != first }.shuffled(using: &generator)
-        var left = [Int](repeating: 0, count: count)
-        for i in pool { left[artists[i]] += 1 }
+        let pool = artists.indices.filter { $0 != first }.shuffled(using: &generator)
+        // Each artist's places in the shuffled pool, the earliest one last so it pops cheaply.
+        var new = [[Int]](repeating: [], count: count)
+        var heard = [[Int]](repeating: [], count: count)
+        var fresh = 0
+        for place in pool.indices.reversed() {
+            let song = pool[place]
+            if old[song] {
+                heard[artists[song]].append(place)
+            } else {
+                new[artists[song]].append(place)
+                fresh += 1
+            }
+        }
+        var alive = (0..<count).filter { !new[$0].isEmpty || !heard[$0].isEmpty }
         /// Where each artist was last placed in the result.
         var lastAt = [Int?](repeating: nil, count: count)
         lastAt[artists[first]] = 0
         var result = [first]
-        var fresh = pool.filter { !old[$0] }.count
-        while !pool.isEmpty {
-            let slots = pool.count
+        while result.count < artists.count {
+            let slots = artists.count - result.count
             let late = result.count >= artists.count / 2 || fresh == 0
-            // An artist with so many songs left that waiting would force a repeat goes first.
-            let mayBeUrgent = ((left.max() ?? 0) - 1) * window + 1 >= slots
+            var chosen: (artist: Int, place: Int)?
             var urgent = 0
-            var chosen: Int?
-            for (position, i) in pool.enumerated() where late || !old[i] {
-                if let at = lastAt[artists[i]], result.count - at < window { continue }
-                let remaining = left[artists[i]]
-                if (remaining - 1) * window + 1 >= slots, remaining > urgent {
+            // Nothing keeps the rule: the allowed artist heard longest ago.
+            var fallback: (artist: Int, place: Int, distance: Int)?
+            for artist in alive {
+                var place = new[artist].last ?? Int.max
+                if late, let other = heard[artist].last, other < place { place = other }
+                if place == Int.max { continue }
+                let distance = lastAt[artist].map { result.count - $0 } ?? result.count + 1
+                if distance < window {
+                    if let best = fallback, distance < best.distance || (distance == best.distance && place > best.place) { continue }
+                    fallback = (artist, place, distance)
+                    continue
+                }
+                let remaining = new[artist].count + heard[artist].count
+                // An artist with so many songs left that waiting would force a repeat goes first.
+                if (remaining - 1) * window + 1 >= slots,
+                   remaining > urgent || (remaining == urgent && place < (chosen?.place ?? Int.max)) {
                     urgent = remaining
-                    chosen = position
-                }
-                if chosen == nil { chosen = position }
-                if !mayBeUrgent { break }
-            }
-            // Nothing keeps the rule: take an allowed song whose artist was heard longest ago.
-            if chosen == nil {
-                var farthest = -1
-                for (position, i) in pool.enumerated() where late || !old[i] {
-                    let distance = lastAt[artists[i]].map { result.count - $0 } ?? result.count + 1
-                    if distance > farthest { farthest = distance; chosen = position }
+                    chosen = (artist, place)
+                } else if urgent == 0, place < (chosen?.place ?? Int.max) {
+                    chosen = (artist, place)
                 }
             }
-            let picked = pool.remove(at: chosen ?? 0)
-            left[artists[picked]] -= 1
-            lastAt[artists[picked]] = result.count
-            if !old[picked] { fresh -= 1 }
-            result.append(picked)
+            guard let next = chosen ?? fallback.map({ (artist: $0.artist, place: $0.place) }) else { break }
+            if new[next.artist].last == next.place {
+                new[next.artist].removeLast()
+                fresh -= 1
+            } else {
+                heard[next.artist].removeLast()
+            }
+            if new[next.artist].isEmpty && heard[next.artist].isEmpty { alive.removeAll { $0 == next.artist } }
+            lastAt[next.artist] = result.count
+            result.append(pool[next.place])
         }
         return result
     }
