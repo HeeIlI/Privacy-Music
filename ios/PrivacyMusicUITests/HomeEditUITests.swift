@@ -9,11 +9,12 @@ final class HomeEditUITests: XCTestCase {
         continueAfterFailure = true
     }
 
-    private func launch(_ size: String = "UICTContentSizeCategoryL", extra: [String] = []) {
+    private func launch(_ size: String = "UICTContentSizeCategoryL", wobble: Bool = false, extra: [String] = []) {
         app = XCUIApplication()
         app.launchArguments += ["-phone.tasteComplete", "YES", "-phone.offline", "YES", "-ui_lang", "uk",
-                                "-uiTestPlayer", "-uiTestSeed", "-PMNoWobble",
+                                "-uiTestPlayer", "-uiTestSeed",
                                 "-UIPreferredContentSizeCategoryName", size] + extra
+        if !wobble { app.launchArguments.append("-PMNoWobble") }
         app.launch()
         XCTAssertTrue(app.buttons["tab.0"].firstMatch.waitForExistence(timeout: 20))
     }
@@ -108,6 +109,20 @@ final class HomeEditUITests: XCTestCase {
                 app.terminate()
             }
         }
+    }
+
+    /// PerfHomeEdit: the arranged page scrolls with its tiles trembling. The numbers land in the test log and go
+    /// into the hand-off report; a simulator has no real GPU budget, so no threshold is asserted.
+    func testEditModeScrollHitches() {
+        launch(wobble: true)
+        enter()
+        let options = XCTMeasureOptions()
+        options.iterationCount = 3
+        measure(metrics: [XCTOSSignpostMetric.scrollingAndDecelerationMetric], options: options) {
+            app.swipeUp(velocity: .fast)
+            app.swipeDown(velocity: .fast)
+        }
+        element("home.edit.done").tap()
     }
 
     /// The long press on a tile offers the mode first; the tabs hold still inside it.

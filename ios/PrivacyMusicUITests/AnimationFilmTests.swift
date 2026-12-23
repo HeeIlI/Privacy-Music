@@ -39,6 +39,34 @@ final class AnimationFilmTests: XCTestCase {
         XCTAssertTrue(app.buttons["tab.0"].firstMatch.isHittable)
     }
 
+    /// HM6: a tile and a section carried by a finger, for the reviewer's frame sheet.
+    func testHomeEditFilm() {
+        let tile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Вподобані")).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 10))
+        tile.press(forDuration: 1.2)
+        tap(app.buttons["Змінити Головну"].firstMatch)
+        let tiles = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "home.tile."))
+        XCTAssertTrue(tiles.element(boundBy: 2).waitForExistence(timeout: 5))
+        carry(tiles.element(boundBy: 0), to: tiles.element(boundBy: 2))
+        let first = app.staticTexts["home.section.mixes"].firstMatch
+        let second = app.staticTexts["home.section.picks"].firstMatch
+        for _ in 0..<2 where !second.isHittable { app.swipeUp() }
+        carry(second, to: first)
+        // "As it was", so that the other film runs start from the usual Home.
+        tap(app.descendants(matching: .any).matching(identifier: "home.edit.reset").firstMatch)
+        tap(app.descendants(matching: .any).matching(identifier: "home.edit.done").firstMatch)
+    }
+
+    /// Slow enough for the neighbours to be seen stepping aside.
+    private func carry(_ from: XCUIElement, to: XCUIElement) {
+        let middle = CGVector(dx: 0.5, dy: 0.5)
+        from.coordinate(withNormalizedOffset: middle)
+            .press(forDuration: 0.1, thenDragTo: to.coordinate(withNormalizedOffset: middle),
+                   withVelocity: .slow, thenHoldForDuration: 0.5)
+        Thread.sleep(forTimeInterval: 1)
+    }
+
     /// F16-V: a Settings page pushed and popped, a switch, the choice menu opened and closed, search.
     func testSettingsFilm() {
         tap(app.buttons["tab.0"].firstMatch)
