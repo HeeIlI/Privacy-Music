@@ -249,15 +249,30 @@ final class AcceptanceFramesTests: XCTestCase {
         }
     }
 
-    /// IMG_0981: the titles of the three tabs in the bar, unscrolled and scrolled, at the default text size
-    /// (the larger one is in testHomeLibraryAndSearch).
+    /// IMG_0981: the titles of the three tabs in the bar, unscrolled and scrolled, at the default and a larger
+    /// text size. "Медіатека" and "Пошук" stand at the same height.
     func testRootTitles() {
-        launch("UICTContentSizeCategoryL")
-        for (tab, name) in [(0, "home"), (1, "library"), (2, "search")] {
-            app.buttons["tab.\(tab)"].firstMatch.tap()
-            snapshot("F43-title-" + name)
-            app.swipeUp()
-            snapshot("F43-title-" + name + "-scrolled")
+        for (size, suffix) in [("UICTContentSizeCategoryL", ""), ("UICTContentSizeCategoryXL", "-xLarge")] {
+            launch(size)
+            var heights: [CGFloat] = []
+            for (tab, name, title) in [(0, "home", ""), (1, "library", "Медіатека"), (2, "search", "Пошук")] {
+                app.buttons["tab.\(tab)"].firstMatch.tap()
+                snapshot("F43-title-" + name + suffix)
+                if !title.isEmpty {
+                    let texts = app.navigationBars.staticTexts.matching(identifier: title).allElementsBoundByIndex
+                    if let text = texts.first(where: { $0.isHittable }) {
+                        heights.append(text.frame.midY)
+                    } else {
+                        XCTFail("Немає заголовка «\(title)»")
+                    }
+                }
+                app.swipeUp()
+                snapshot("F43-title-" + name + "-scrolled" + suffix)
+            }
+            if heights.count == 2 {
+                XCTAssertEqual(heights[0], heights[1], accuracy: 6, "Заголовки на різній висоті")
+            }
+            app.terminate()
         }
     }
 
