@@ -182,6 +182,7 @@ jobs:
             -destination "id=$UDID" \
             -derivedDataPath build/DerivedData-test \
             -only-testing:PrivacyMusicUITests/AnimationFilmTests \
+            -parallel-testing-enabled NO \
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee build/logs/film.log || true
           kill -INT "$RECORDER"
