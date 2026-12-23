@@ -236,6 +236,8 @@ struct PhonePlayerLyrics: View {
     @State private var selectedFile: URL?
     /// Texts fetched since launch, in memory only.
     @MainActor private static var memory: [String: PhoneLyrics] = [:]
+    /// Songs that answered «no text», so they are not asked again. Turning LRCLIB on asks once more.
+    @MainActor private static var absent: Set<String> = []
     @State private var imported = false
     @State private var fileError = false
     @State private var confirmRemove = false
@@ -367,6 +369,8 @@ struct PhonePlayerLyrics: View {
         // Opening and closing the panel must not ask for the same text again (F3).
         let key = memoryKey(listed)
         if let hit = memory[key] { return hit }
+        let none = key + (LRCLib.enabled ? "+lrclib" : "")
+        if absent.contains(none) { return nil }
         var youtube: PhoneLyrics?
         var youtubeError: Error?
         do { youtube = try await PhoneLyrics.load(id) } catch { youtubeError = error }
@@ -381,6 +385,8 @@ struct PhonePlayerLyrics: View {
         if !Task.isCancelled {
             if memory.count >= 60 { memory.removeAll() }
             memory[key] = result
+            if absent.count >= 500 { absent.removeAll() }
+            if result == nil { absent.insert(none) }
             Diag.log("lyrics", ["source": result?.source.isEmpty == false ? (result?.source == "LRCLIB" ? "lrclib" : "youtube") : "none",
                                 "timing": result.map { $0.hasWords ? "words" : $0.estimated ? "none" : "lines" } ?? "none",
                                 "mismatch": "\(result?.mismatch(duration: player.duration) == true)"])
