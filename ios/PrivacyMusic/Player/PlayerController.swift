@@ -249,6 +249,7 @@ final class PlayerController: ObservableObject {
     }
     var loadedItemURL: URL? { (player.currentItem?.asset as? AVURLAsset)?.url }
     var transportTime: Double { player.currentTime().seconds }
+    var itemEndTime: Double? { player.currentItem.map { $0.forwardPlaybackEndTime.seconds } }
     var transportIsRunning: Bool { player.rate > 0 }
     var pendingSeekTarget: Double? { pendingSeek }
     func shutdown() {
