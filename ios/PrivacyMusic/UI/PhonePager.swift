@@ -33,6 +33,8 @@ struct PhonePager<Page: View, Accessory: View>: View {
     @GestureState private var touching = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.snowSeen) private var seen
+    /// The tab that has snow: it follows `page` only once the pages stand still.
+    @State private var snowPage = 0
     /// While Home is arranged the tabs hold still and the dock steps back (HM2).
     @ObservedObject var homeEdit = HomeEditRequest.shared
 
@@ -114,8 +116,10 @@ struct PhonePager<Page: View, Accessory: View>: View {
     /// The pages stopped between two tabs: they finish the way to the nearer one.
     private func settle(_ proxy: ScrollViewProxy) {
         guard let nearest = PagerDrag.unfinished(progress.value, count: items.count), !homeEdit.active else { return }
-        // A tap already names where the pages are going; after a swipe `position` is the nearer page anyway.
-        let target = position ?? nearest
+        // A tap on a far tab names where the pages are going; otherwise the nearer one. `position` lags behind a
+        // moving strip, so it is believed only when it is more than a tab away.
+        var target = nearest
+        if let position, abs(CGFloat(position) - progress.value) > 1 { target = position }
         progress.swiping = false
         withAnimation(PM.standard) { proxy.scrollTo(target, anchor: .leading) }
         position = target
@@ -131,7 +135,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
                     }
                     .frame(width: size.width, height: size.height)
                     // Only the tab in front has snow.
-                    .environment(\.snowSeen, seen && index == page)
+                    .environment(\.snowSeen, seen && index == snowPage)
                     .id(index)
                 }
             }
@@ -153,14 +157,16 @@ struct PhonePager<Page: View, Accessory: View>: View {
             progress.rest?.cancel()
             guard PagerDrag.unfinished(value, count: items.count) != nil else { return }
             progress.rest = Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(600))
-                if progress.finger { try? await Task.sleep(for: .seconds(3)) }
+                // Two seconds: a busy phone may stall a glide for a moment, and that glide must not be taken back.
+                try? await Task.sleep(for: .seconds(2))
+                if progress.finger { try? await Task.sleep(for: .seconds(2)) }
                 if !Task.isCancelled { settle(proxy) }
             }
         }
         .onAppear {
             // The tab chosen before the pager came (Classic navigation switched off on another tab).
             mounted.insert(page)
+            snowPage = page
             if position != page { position = page }
         }
         // The tab changes once the pages stand still: changing it mid-swipe rebuilt the screen under the finger.
@@ -173,6 +179,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
             if phase == .idle {
                 progress.swiping = false
                 if let position, position != page { page = position }
+                snowPage = page
                 if horizontal == nil { progress.drag = nil }
                 settle(proxy)
                 mounted.formUnion([max(0, page - 1), page, min(items.count - 1, page + 1)])

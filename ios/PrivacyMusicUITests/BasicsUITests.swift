@@ -34,11 +34,20 @@ final class BasicsUITests: XCTestCase {
         }
     }
 
+    /// On screen by its frame. `hittable` raises its own failure while an element has no place yet, which a slow
+    /// simulator shows for seconds after a launch.
     private func assertShows(_ index: Int, _ how: String, line: UInt = #line) {
-        let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"),
-                                              object: mark(index))
-        XCTAssertEqual(XCTWaiter().wait(for: [shown], timeout: 6), .completed,
-                       "Після «\(how)» не видно вкладки «\(names[index])»", line: line)
+        let element = mark(index)
+        let screen = app.windows.firstMatch.frame
+        let deadline = Date().addingTimeInterval(12)
+        repeat {
+            if element.exists {
+                let frame = element.frame
+                if !frame.isEmpty, frame.minX >= 0, frame.maxX <= screen.maxX + 1 { return }
+            }
+            Thread.sleep(forTimeInterval: 0.3)
+        } while Date() < deadline
+        XCTFail("Після «\(how)» не видно вкладки «\(names[index])»", line: line)
     }
 
     private func tapTabs() {
