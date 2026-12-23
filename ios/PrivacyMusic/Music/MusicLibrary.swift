@@ -114,7 +114,8 @@ final class MusicLibrary: ObservableObject {
         applyLengths()
         // Only the app's own library asks YouTube; a peer profile or a test directory does not.
         if directory == PhoneProfile.currentDirectory {
-            LengthHealer.shared.heal(Array(songs.keys) + liked.map(\.id) + playlists.flatMap(\.songs).map(\.id))
+            LengthHealer.shared.heal(Array(songs.keys) + liked.map(\.id) + playlists.flatMap(\.songs).map(\.id)
+                                     + Downloads.shared.songs.map(\.id))
         }
         NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification,
                                                object: nil, queue: .main) { [weak self] _ in

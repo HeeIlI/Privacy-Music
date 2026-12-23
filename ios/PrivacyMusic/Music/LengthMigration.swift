@@ -32,11 +32,12 @@ enum LengthMigration {
         }
     }
 
-    /// Runs once per version. `downloads` are learned first: their numbers came from approxDurationMs.
+    /// Runs once per version. A saved download's number may be a snapshot of the player's, so it is only `.legacy`:
+    /// the healer still asks YouTube about it (new downloads note YouTube's own number as they are saved).
     static func runOnce(defaults: UserDefaults = .standard, downloads: [Song], book: LengthBook = .shared) -> Bool {
         guard defaults.integer(forKey: versionKey) < version else { return false }
         importV1(into: book)
-        book.learn(downloads)
+        for song in downloads { book.note(song.id, song.duration.map(Double.init), .legacy) } // length-ok: kept as unverified
         defaults.set(version, forKey: versionKey)
         return true
     }

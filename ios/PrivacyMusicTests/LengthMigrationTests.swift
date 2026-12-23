@@ -51,13 +51,14 @@ final class LengthMigrationTests: XCTestCase {
         XCTAssertEqual(library.liked.first?.duration, 245)
     }
 
-    func testRunsOncePerVersionAndLearnsDownloads() throws {
+    func testRunsOncePerVersionAndLeavesDownloadsUnverified() throws {
         let suite = "lengths-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let book = book()
         XCTAssertTrue(LengthMigration.runOnce(defaults: defaults, downloads: [song("a", 213)], book: book))
-        XCTAssertEqual(book.trusted("a")?.seconds, 213)
+        XCTAssertEqual(book.get("a")?.seconds, 213)
+        XCTAssertNil(book.trusted("a"), "a saved number is not YouTube's: the healer must still ask")
         XCTAssertFalse(LengthMigration.runOnce(defaults: defaults, downloads: [], book: book))
     }
 }
