@@ -23,8 +23,6 @@ struct PhonePlayer: View {
     @State private var panel: Panel?
     @State private var queueEditing = false
     /// The playing song has scrolled out of the queue: the heading offers the way back (F35.10).
-    @State private var awayFromCurrent = false
-    @State private var jumpToCurrent = 0
     @State private var relatedRefresh = 0
     @State private var sheet: Sheet?
     @Environment(\.phoneLimited) private var limited
@@ -228,7 +226,7 @@ struct PhonePlayer: View {
                     ZStack {
                         if panel == .queue || panel == .related {
                             // Both lists stay built while either is open: the switch has no empty frame (F33.5).
-                            PhonePlayerQueue(editing: $queueEditing, away: $awayFromCurrent, jump: jumpToCurrent)
+                            PhonePlayerQueue(editing: $queueEditing)
                                 .modifier(PanelSide(shown: panel == .queue, offset: -24, still: reduceMotion))
                             if canSuggest || panel == .related {
                                 PhonePlayerRelated(track: track, refresh: relatedRefresh).id(track.id)
@@ -270,11 +268,6 @@ struct PhonePlayer: View {
         HStack(spacing: PD.gap) {
             PhonePlayerHeading(track: track, showCover: { show(nil) }, coverHidden: flying,
                                coverFrame: { smallSlot = $0 }, open: { openCredit($0) })
-            if panel == .queue {
-                Button { jumpToCurrent += 1 } label: { Image(systemName: "scope") }
-                    .buttonStyle(.pmIcon).accessibilityLabel(T("До поточної"))
-                    .phoneReveal(awayFromCurrent && !queueEditing)
-            }
             if let song = MusicLibrary.song(from: track) {
                 PhonePlayerRating(song: song, negative: false).opticalWidth(glyph("heart", 22))
             }

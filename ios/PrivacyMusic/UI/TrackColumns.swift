@@ -31,7 +31,8 @@ struct TrackColumns<Cover: View, Marks: View>: View {
                         .lineLimit(type.isAccessibilitySize ? nil : 1)
                 }
             }
-            Spacer(minLength: 8)
+            // The text takes everything up to the marks: a spacer between cost 20 points of every title (IMG_0983).
+            .frame(maxWidth: .infinity, alignment: .leading)
             // A slot that is there with a mark or without, so that lengths stand in one column (F39).
             HStack(spacing: 4) { marks() }.frame(minWidth: 20, alignment: .trailing)
             if let duration {

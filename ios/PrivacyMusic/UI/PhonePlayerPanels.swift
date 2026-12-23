@@ -4,8 +4,9 @@ struct PhonePlayerQueue: View {
     @EnvironmentObject private var player: PlayerController
     /// The order is being changed: rows get handles and stop playing on a tap (F25).
     @Binding var editing: Bool
-    @Binding var away: Bool
-    let jump: Int
+    /// The playing song has been scrolled off: a button over the list brings it back.
+    @State private var away = false
+    @State private var jump = 0
     @State private var currentVisible = true
     private struct Removed: Equatable {
         let track: Track
@@ -130,6 +131,15 @@ struct PhonePlayerQueue: View {
         list
         .overlay(alignment: .bottom) {
             VStack(spacing: PD.tight) {
+                // Over the list, not in the heading: there it took width from the title even while hidden (IMG_0983).
+                if away && !editing {
+                    Button { jump += 1 } label: { Image(systemName: "scope") }
+                        .buttonStyle(.pmIcon).accessibilityLabel(T("До поточної"))
+                        .background { PhoneBacking().clipShape(Circle()) }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.trailing, PD.playerMargin)
+                        .transition(.phoneFade)
+                }
                 if let removed {
                     HStack(spacing: PD.gap) {
                         Text(T("Прибрано")).font(.subheadline)
@@ -149,6 +159,7 @@ struct PhonePlayerQueue: View {
             .padding(.bottom, PD.tight)
         }
         .animation(PM.standard, value: removed)
+        .animation(PM.quick, value: away)
         .task(id: removed?.id) {
             guard removed != nil else { return }
             try? await Task.sleep(for: .seconds(4))
@@ -250,20 +261,21 @@ struct PhonePlayerRelated: View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: 10) {
+                    LazyVStack(spacing: 12) { // the queue's row pitch
                         Color.clear.frame(height: 1).id("top")
                         ForEach(choices) { song in
                             // The duration ends on the same edge as in the queue; "+" stands before it (F35.11).
-                            HStack(spacing: PD.tight) {
+                            HStack(spacing: 0) {
                                 Button {
                                     player.playNext(song.track)
                                     player.jump(to: player.index + 1)
-                                } label: { SongRow(song: song, showsDuration: false) }
+                                } label: { SongRow(song: song, showsDuration: false, art: 48, artRadius: PD.rowArtRadius) }
                                 Button { player.enqueue(song.track) } label: {
                                     Image(systemName: "plus.circle").font(.title3).frame(width: 44, height: 44)
                                 }.accessibilityLabel(T("Додати в чергу") + " · " + song.title)
                                 if let seconds = LengthBook.shared.seconds(for: song) {
-                                    Text(formatTime(seconds)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                                    Text(formatTime(seconds)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                                        .fixedSize().padding(.leading, PD.tight)
                                 }
                             }
                         }

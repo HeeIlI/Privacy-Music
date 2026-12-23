@@ -93,6 +93,9 @@ struct SongRow: View {
     var showsDuration = true
     /// The album's picture, for its rows that come without one of their own (F39).
     var fallbackCover: String? = nil
+    /// The player's lists use the queue's larger cover.
+    var art: CGFloat = PD.hit
+    var artRadius: CGFloat = 6 // the owner's row (F39, A)
 
     var body: some View {
         let hidden = filter.blocks(song)
@@ -111,15 +114,15 @@ struct SongRow: View {
                 .frame(width: PD.section)
             } else {
                 RemoteImage(url: YTParser.resize(song.thumbnail ?? fallbackCover, 120), thumbnail: true, sharp: true)
-                    .frame(width: PD.hit, height: PD.hit)
-                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous)) // the owner's row (F39, A)
+                    .frame(width: art, height: art)
+                    .clipShape(RoundedRectangle(cornerRadius: artRadius, style: .continuous))
                     // The playing song: a small wave over its cover.
                     .overlay {
                         if player.current?.videoId == song.id {
                             Image(systemName: "waveform").font(.footnote.weight(.bold)).foregroundStyle(.white)
                                 .symbolEffect(.variableColor.iterative, isActive: player.isPlaying && !reduceMotion)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: artRadius, style: .continuous))
                         }
                     }
             }

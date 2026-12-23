@@ -255,6 +255,36 @@ final class AcceptanceFramesTests: XCTestCase {
         }
     }
 
+    /// IMG_0983: the heading over the queue and over the similar songs gives the song the same width.
+    func testQueueHeadingWidth() {
+        launch(offline: false, extra: ["-uiTestDuet"])
+        let mini = app.staticTexts["Test tone"].firstMatch
+        XCTAssertTrue(mini.waitForExistence(timeout: 15))
+        mini.tap()
+        let queue = app.buttons["Черга"].firstMatch
+        XCTAssertTrue(queue.waitForExistence(timeout: 10))
+        queue.tap()
+        func width() -> CGFloat {
+            Thread.sleep(forTimeInterval: 1)
+            let artists = app.buttons.matching(identifier: "player.artist").allElementsBoundByIndex
+            guard let artist = artists.first(where: { $0.isHittable }) else {
+                XCTFail("Немає виконавця в шапці")
+                return 0
+            }
+            return artist.frame.width
+        }
+        let opened = width()
+        snapshot("F44-queue-heading")
+        let similar = app.segmentedControls.buttons["Схожі"].firstMatch
+        XCTAssertTrue(similar.waitForExistence(timeout: 5))
+        similar.tap()
+        XCTAssertEqual(width(), opened, accuracy: 0.5, "На «Схожих» інша ширина")
+        Thread.sleep(forTimeInterval: 4)
+        snapshot("F44-related-heading")
+        app.segmentedControls.buttons["Черга"].firstMatch.tap()
+        XCTAssertEqual(width(), opened, accuracy: 0.5, "Після повернення інша ширина")
+    }
+
     func testPlayerPanels() {
         launch()
         let mini = app.staticTexts["Test tone"].firstMatch
