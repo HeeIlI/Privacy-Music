@@ -194,17 +194,20 @@ struct AccountView: View {
         .padding(.horizontal, PD.margin)
     }
 
-    /// One card, four equal columns; two by two only at the largest text.
+    /// One card, four equal columns under the period they all count; two by two with larger text. Every name is
+    /// one word on one line, in the form its number asks for (IMG_0980).
     private var tiles: some View {
         let empty = (month?.streams ?? 0) == 0
+        let minutes = month?.minutes ?? 0, streak = month?.streak ?? 0, artists = month?.artists.count ?? 0
         let items: [(String, String)] = [
-            (empty ? "—" : "\(month?.minutes ?? 0)", T("хвилин за місяць")),
+            (empty ? "—" : "\(minutes)", minutesLabel(minutes)),
             (empty ? "—" : "\(month?.streams ?? 0)", T("прослухано")),
-            (empty ? "—" : "\(month?.streak ?? 0)", streakLabel(month?.streak ?? 0).lowercased()),
-            (empty ? "—" : "\(month?.artists.count ?? 0)", T("Виконавці").lowercased())
+            (empty ? "—" : "\(streak)", streakLabel(streak).lowercased()),
+            (empty ? "—" : "\(artists)", artistsLabel(artists))
         ]
-        let perRow = type.isAccessibilitySize ? 2 : 4
+        let perRow = type > .large ? 2 : 4
         return VStack(spacing: PD.gap) {
+            Text(T("За 30 днів")).font(.footnote.weight(.semibold)).foregroundStyle(palette.secondaryText)
             ForEach(Array(stride(from: 0, to: items.count, by: perRow)), id: \.self) { start in
                 HStack(alignment: .top, spacing: 0) {
                     ForEach(start..<min(start + perRow, items.count), id: \.self) { i in
@@ -222,10 +225,9 @@ struct AccountView: View {
     private func figure(_ value: String, _ title: String) -> some View {
         VStack(spacing: 4) { // optical: number and its name
             Text(value).font(.title3.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.6)
-            Text(title).font(.caption).foregroundStyle(palette.secondaryText)
-                .lineLimit(2, reservesSpace: true).minimumScaleFactor(0.8).multilineTextAlignment(.center)
+            Text(title).font(.caption).foregroundStyle(palette.secondaryText).lineLimit(1).minimumScaleFactor(0.8)
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, PD.tight)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
     }

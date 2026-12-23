@@ -4066,5 +4066,89 @@
     "pt": "Em dados móveis: qualidade baixa, capas pequenas, sem pré-carregamento nem transferências automáticas",
     "tr": "Mobil veride: düşük kalite, küçük kapaklar, önceden yükleme ve otomatik indirme yok",
     "zh": "移动网络下：低音质、小封面、不预加载、不自动下载"
+  },
+  "хвилина": {
+    "de": "Minute",
+    "en": "minute",
+    "es": "minuto",
+    "fr": "minute",
+    "it": "minuto",
+    "ja": "分",
+    "pl": "minuta",
+    "pt": "minuto",
+    "tr": "dakika",
+    "zh": "分钟"
+  },
+  "хвилини": {
+    "de": "Minuten",
+    "en": "minutes",
+    "es": "minutos",
+    "fr": "minutes",
+    "it": "minuti",
+    "ja": "分",
+    "pl": "minuty",
+    "pt": "minutos",
+    "tr": "dakika",
+    "zh": "分钟"
+  },
+  "хвилин": {
+    "de": "Minuten",
+    "en": "minutes",
+    "es": "minutos",
+    "fr": "minutes",
+    "it": "minuti",
+    "ja": "分",
+    "pl": "minut",
+    "pt": "minutos",
+    "tr": "dakika",
+    "zh": "分钟"
+  },
+  "виконавець": {
+    "de": "Künstler",
+    "en": "artist",
+    "es": "artista",
+    "fr": "artiste",
+    "it": "artista",
+    "ja": "アーティスト",
+    "pl": "wykonawca",
+    "pt": "artista",
+    "tr": "sanatçı",
+    "zh": "位艺人"
+  },
+  "виконавці": {
+    "de": "Künstler",
+    "en": "artists",
+    "es": "artistas",
+    "fr": "artistes",
+    "it": "artisti",
+    "ja": "アーティスト",
+    "pl": "wykonawców",
+    "pt": "artistas",
+    "tr": "sanatçı",
+    "zh": "位艺人"
+  },
+  "виконавців": {
+    "de": "Künstler",
+    "en": "artists",
+    "es": "artistas",
+    "fr": "artistes",
+    "it": "artisti",
+    "ja": "アーティスト",
+    "pl": "wykonawców",
+    "pt": "artistas",
+    "tr": "sanatçı",
+    "zh": "位艺人"
+  },
+  "За 30 днів": {
+    "de": "In 30 Tagen",
+    "en": "Last 30 days",
+    "es": "Últimos 30 días",
+    "fr": "30 derniers jours",
+    "it": "Ultimi 30 giorni",
+    "ja": "過去30日間",
+    "pl": "Ostatnie 30 dni",
+    "pt": "Últimos 30 dias",
+    "tr": "Son 30 gün",
+    "zh": "近30天"
   }
 }

@@ -158,6 +158,15 @@ func streakLabel(_ n: Int) -> String {
     plural(n, one: T("День поспіль"), few: T("Дні поспіль"), many: T("Днів поспіль"))
 }
 
+/// The labels under the profile's numbers.
+func minutesLabel(_ n: Int) -> String {
+    plural(n, one: T("хвилина"), few: T("хвилини"), many: T("хвилин"))
+}
+
+func artistsLabel(_ n: Int) -> String {
+    plural(n, one: T("виконавець"), few: T("виконавці"), many: T("виконавців"))
+}
+
 /// "2 days in a row with music".
 func streakSentence(_ n: Int) -> String {
     plural(n, one: T("{0} день поспіль з музикою", n), few: T("{0} дні поспіль з музикою", n),

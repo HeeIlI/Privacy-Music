@@ -229,6 +229,20 @@ final class AcceptanceFramesTests: XCTestCase {
         pages("F39-album-xLarge")
     }
 
+    /// IMG_0980: the four numbers of the profile, at the default text size and at a larger one.
+    func testProfileFigures() {
+        for (size, name) in [("UICTContentSizeCategoryL", "F42-profile-figures"),
+                             ("UICTContentSizeCategoryXL", "F42-profile-figures-xLarge")] {
+            launch(size)
+            let account = app.navigationBars.descendants(matching: .any)["Акаунт"].firstMatch
+            XCTAssertTrue(account.waitForExistence(timeout: 10))
+            account.tap()
+            XCTAssertTrue(app.staticTexts["За 30 днів"].firstMatch.waitForExistence(timeout: 8))
+            snapshot(name)
+            app.terminate()
+        }
+    }
+
     func testPlayerPanels() {
         launch()
         let mini = app.staticTexts["Test tone"].firstMatch
