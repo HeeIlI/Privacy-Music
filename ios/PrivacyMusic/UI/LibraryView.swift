@@ -278,7 +278,7 @@ struct TrackRow: View {
     var body: some View {
         let hidden = filter.blocks(track)
         TrackColumns(title: track.displayTitle, subtitle: track.displayArtist,
-                     duration: showsDuration ? SavedLengths.shown(track.videoId, catalogue: track.duration) : nil,
+                     duration: showsDuration ? LengthBook.shared.seconds(for: track) : nil,
                      isCurrent: isCurrent, emphasized: isCurrent) {
             CoverView(track: track, size: 48)
                 .clipShape(RoundedRectangle(cornerRadius: PD.rowArtRadius, style: .continuous))

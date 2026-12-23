@@ -5,7 +5,7 @@ enum HomeRecommendations {
         var ranked: [String: (count: Int, latest: Int64)] = [:]
         for play in plays {
             guard let song = songs[play.song] else { continue }
-            let duration = song.duration ?? 0
+            let duration = Int(LengthBook.shared.seconds(for: song) ?? 0)
             let threshold: Int64 = (1..<30).contains(duration) ? Int64(duration) * 900 : 30_000
             guard play.ms >= threshold else { continue }
             let previous = ranked[play.song] ?? (count: 0, latest: play.at)

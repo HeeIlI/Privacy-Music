@@ -29,8 +29,8 @@ actor LRCLib {
             search.queryItems = [URLQueryItem(name: "q", value: artist + " " + name)]
             if let url = search.url, let hits: [Hit] = await fetch(url) {
                 let length = duration ?? 0
-                let near = hits.filter { length <= 0 || abs(($0.duration ?? 0) - length) <= Self.tolerance }
-                    .sorted { abs(($0.duration ?? 0) - length) < abs(($1.duration ?? 0) - length) }
+                let near = hits.filter { length <= 0 || abs(($0.duration ?? 0) - length) <= Self.tolerance } // length-ok: LRCLib hit length
+                    .sorted { abs(($0.duration ?? 0) - length) < abs(($1.duration ?? 0) - length) } // length-ok: LRCLib hit length
                 found = near.lazy.compactMap(Self.synced).first
                 if plain == nil { plain = near.lazy.compactMap(Self.plain).first }
             }

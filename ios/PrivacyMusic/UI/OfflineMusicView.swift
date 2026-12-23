@@ -184,7 +184,7 @@ struct OfflineMusicView: View {
         let all = candidates
         let shown = all.filter { $0.matchesPlaylistQuery(query) }
         let selected = all.filter { marked.contains($0.id) }
-        let megabytes = Self.megabytes(selected.map { $0.duration.map(Double.init) })
+        let megabytes = Self.megabytes(selected.map { LengthBook.shared.seconds(for: $0) })
         return card(glass: false) {
             searchField
             Button {
@@ -253,7 +253,7 @@ struct OfflineMusicView: View {
             } label: {
                 LabeledContent(T("Вибрати"), value: T("Вибрано: {0}", selection.count)).frame(minHeight: PD.hit)
             }.disabled(upcoming.isEmpty)
-            Text(T("Пісень: {0}", selection.count) + " • " + T("{0} МБ", Self.megabytes(selection.map(\.duration))))
+            Text(T("Пісень: {0}", selection.count) + " • " + T("{0} МБ", Self.megabytes(selection.map { LengthBook.shared.seconds(for: $0) })))
                 .font(.footnote).foregroundStyle(.secondary)
                 .contentTransition(.numericText())
                 .animation(PM.quick, value: selection.count)

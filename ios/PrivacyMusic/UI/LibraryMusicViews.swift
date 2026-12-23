@@ -610,7 +610,7 @@ struct DownloadsView: View {
                 Section {
                     CollectionHeader(title: T("Завантажено"),
                                      meta: songCount(downloads.songs.count) + " · "
-                                        + collectionLength(downloads.songs.reduce(0) { $0 + Double($1.duration ?? 0) }),
+                                        + collectionLength(downloads.songs.reduce(0) { $0 + (LengthBook.shared.seconds(for: $1) ?? 0) }),
                                      canPlay: true,
                                      play: { player.playAll(downloads.songs) },
                                      shuffle: { player.playAll(downloads.songs, shuffled: true) },

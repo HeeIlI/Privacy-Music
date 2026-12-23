@@ -71,8 +71,9 @@ enum TasteEngine {
         for play in s.plays.sorted(by: { $0.at < $1.at }) {
             guard let song = s.songs[play.song], play.ms > 0 else { continue }      // 0 = still playing
             let value: Double
-            if let seconds = song.duration, seconds > 0, play.ms >= Int64(seconds) * 800 { value = 1 }
-            else if play.ms >= 30_000 { value = (song.duration ?? 0) > 0 ? 0.5 : 1 }
+            let length = LengthBook.shared.seconds(for: song).map { Int($0) }
+            if let seconds = length, seconds > 0, play.ms >= Int64(seconds) * 800 { value = 1 }
+            else if play.ms >= 30_000 { value = (length ?? 0) > 0 ? 0.5 : 1 }
             else if play.ms < 20_000 { value = -0.6 }
             else { continue }
             if value > 0 {

@@ -316,7 +316,7 @@ final class MusicLibrary: ObservableObject {
     static func song(from track: Track) -> Song? {
         guard let id = track.videoId else { return nil }
         return Song(id: id, title: track.title, artists: track.artist.map { [NameRef(name: $0, id: track.artistID)] } ?? [],
-                    album: track.album.map { NameRef(name: $0, id: track.albumID) }, duration: track.duration.map { Int($0) }, thumbnail: track.thumbnail, year: track.year)
+                    album: track.album.map { NameRef(name: $0, id: track.albumID) }, duration: LengthBook.shared.seconds(for: track).map { Int($0.rounded()) }, thumbnail: track.thumbnail, year: track.year)
     }
 
     // MARK: playlists

@@ -390,7 +390,7 @@ struct PhonePlayerLyrics: View {
                 do { youtube = try await PhoneLyrics.load(id) } catch { youtubeError = error }
                 var result = youtube
                 if youtube?.estimated != false, LRCLib.enabled, !Task.isCancelled {
-                    let length = player.duration > 0 ? player.duration : track.duration
+                    let length = player.duration > 0 ? player.duration : LengthBook.shared.seconds(for: track)
                     let found = await LRCLib.shared.lyrics(id: id, title: track.title, artist: track.displayArtist,
                                                            album: track.album, duration: length)
                     if let found, !found.estimated || youtube == nil { result = found }
