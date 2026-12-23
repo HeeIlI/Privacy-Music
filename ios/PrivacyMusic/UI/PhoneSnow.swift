@@ -286,6 +286,13 @@ final class SnowView: UIView {
         // Wider than the screen: the wind leaves no bare edge.
         emitter.emitterSize = CGSize(width: bounds.width + 48, height: 1)
         emitter.seed = 7
+        // Probe only: snow kept above every glass panel.
+        if UserDefaults.standard.bool(forKey: "probe.snowTop") {
+            let mask = CALayer()
+            mask.backgroundColor = UIColor.black.cgColor
+            mask.frame = CGRect(x: -48, y: 0, width: bounds.width + 96, height: bounds.height * 0.4)
+            emitter.mask = mask
+        }
         emitter.birthRate = rate
         let count = SnowPolicy.count(.few, size: bounds.size)
         var cells = [cell(.far, count: count, share: 0.5)]
