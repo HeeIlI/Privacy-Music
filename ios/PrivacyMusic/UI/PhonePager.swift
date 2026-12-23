@@ -148,9 +148,6 @@ struct PhonePager<Page: View, Accessory: View>: View {
             if progress.under != nearest { progress.under = nearest }
             // A let-go capsule waits where it is until the pages reach it; no timer (F33.5).
             if horizontal == nil, let held = progress.drag, abs(value - held) < 0.01 { progress.drag = nil }
-            let low = max(0, Int(value.rounded(.down))), high = max(0, Int(value.rounded(.up)))
-            let near: Set<Int> = [min(low, items.count - 1), min(high, items.count - 1)]
-            if !mounted.isSuperset(of: near) { mounted.formUnion(near) }
             // Watch for pages that stand still between two tabs: a swipe cut short by another gesture, a tap on
             // the bar or a rebuilt screen. A finger resting there is given longer.
             progress.rest?.cancel()
@@ -178,11 +175,16 @@ struct PhonePager<Page: View, Accessory: View>: View {
                 if let position, position != page { page = position }
                 if horizontal == nil { progress.drag = nil }
                 settle(proxy)
+                mounted.formUnion([max(0, page - 1), page, min(items.count - 1, page + 1)])
             }
         }
         // Every page is built right after launch, not under the first swipe.
         .task {
             try? await Task.sleep(for: .milliseconds(600))
+            // Never while the pages move: a page built mid-glide can leave them standing between two tabs.
+            while !Task.isCancelled && (progress.finger || progress.swiping) {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
             if !Task.isCancelled { mounted = Set(items.indices) }
         }
         .onChange(of: page) { _, value in
