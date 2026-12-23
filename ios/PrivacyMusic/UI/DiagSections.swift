@@ -27,6 +27,13 @@ struct DiagSections: View {
             // own did nothing on the phone.
             Button { share() } label: { Text(verbatim: "Поділитися звітом") }
                 .accessibilityIdentifier("diag.share")
+                // On the button, not the section: a section hands its modifiers to every row. The names switch
+                // goes off after one share.
+                .sheet(item: $report, onDismiss: {
+                    guard titles else { return }
+                    UserDefaults.standard.set(0, forKey: DiagLog.titlesSinceKey)
+                    titles = false
+                }) { DiagShare(file: $0.file).ignoresSafeArea() }
             if let failure { Text(verbatim: failure).font(.footnote).foregroundStyle(.red) }
             Button(role: .destructive) {
                 DiagLog.shared.clear()
@@ -51,12 +58,6 @@ struct DiagSections: View {
             reload()
         }
         .onChange(of: filter) { _, _ in reload() }
-        // The names switch goes off after one share.
-        .sheet(item: $report, onDismiss: {
-            guard titles else { return }
-            UserDefaults.standard.set(0, forKey: DiagLog.titlesSinceKey)
-            titles = false
-        }) { DiagShare(file: $0.file).ignoresSafeArea() }
     }
 
     private func reload() {
