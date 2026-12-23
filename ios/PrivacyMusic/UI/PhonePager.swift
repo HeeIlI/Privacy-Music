@@ -113,7 +113,9 @@ struct PhonePager<Page: View, Accessory: View>: View {
 
     /// The pages stopped between two tabs: they finish the way to the nearer one.
     private func settle(_ proxy: ScrollViewProxy) {
-        guard let target = PagerDrag.unfinished(progress.value, count: items.count), !homeEdit.active else { return }
+        guard let nearest = PagerDrag.unfinished(progress.value, count: items.count), !homeEdit.active else { return }
+        // A tap already names where the pages are going; after a swipe `position` is the nearer page anyway.
+        let target = position ?? nearest
         progress.swiping = false
         withAnimation(PM.standard) { proxy.scrollTo(target, anchor: .leading) }
         position = target
