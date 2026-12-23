@@ -23,6 +23,8 @@ struct PrivacyMusicApp: App {
         DiagSystem.shared.start()
         Diag.log("launch")
         #endif
+        // The list of names is read once, off the main thread, not by the first row that asks (P12).
+        Task.detached(priority: .userInitiated) { _ = RussianFilter.shared }
         let library = LibraryStore()
         // Created right away (not lazily by StateObject): a Live Activity button can launch the app in the
         // background, and its intent needs the controller before any window exists.
