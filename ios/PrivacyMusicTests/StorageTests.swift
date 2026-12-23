@@ -10,6 +10,7 @@ final class StorageTests: XCTestCase {
     private func folders(_ root: URL) -> StorageFolders {
         StorageFolders(downloads: root.appendingPathComponent("d"), trip: root.appendingPathComponent("t"),
                        audio: root.appendingPathComponent("a"), covers: root.appendingPathComponent("c"),
+                       pinned: root.appendingPathComponent("p"),
                        temporary: [root.appendingPathComponent("x")])
     }
 
