@@ -4,7 +4,6 @@ import SwiftUI
 struct EqualizerSheet: View {
     @EnvironmentObject private var player: PlayerController
     @ObservedObject private var eq = Equalizer.shared
-    var palette = PhonePalette()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var perSong = false
