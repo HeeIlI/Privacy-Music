@@ -7,7 +7,13 @@ struct DiagSections: View {
     @AppStorage(DiagLog.titlesKey) private var titles = false
     @State private var filter = "усі"
     @State private var lines: [String] = []
-    @State private var report: URL?
+    @State private var report: Report?
+    @State private var failure: String?
+
+    private struct Report: Identifiable {
+        let file: URL
+        var id: URL { file }
+    }
 
     var body: some View {
         Section {
@@ -15,18 +21,15 @@ struct DiagSections: View {
             Toggle(isOn: $titles) { Text(verbatim: "Додавати назви пісень у звіт") }
                 .onChange(of: titles) { _, on in
                     if on { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: DiagLog.titlesSinceKey) }
-                    report = nil
                 }
-            Button { prepare() } label: { Text(verbatim: "Підготувати звіт") }
-            if let report {
-                if titles { Text(verbatim: "Звіт містить назви пісень").font(.footnote).foregroundStyle(.red) }
-                // The switch goes off after the first share; the prepared file keeps what it was made with.
-                ShareLink(item: report) { Text(verbatim: "Поділитися звітом") }
-                    .simultaneousGesture(TapGesture().onEnded { UserDefaults.standard.set(0, forKey: DiagLog.titlesSinceKey) })
-            }
+            if titles { Text(verbatim: "Звіт міститиме назви пісень").font(.footnote).foregroundStyle(.red) }
+            // One button: the file is made and the system's window opens. A ShareLink with a tap gesture of its
+            // own did nothing on the phone.
+            Button { share() } label: { Text(verbatim: "Поділитися звітом") }
+                .accessibilityIdentifier("diag.share")
+            if let failure { Text(verbatim: failure).font(.footnote).foregroundStyle(.red) }
             Button(role: .destructive) {
                 DiagLog.shared.clear()
-                report = nil
                 reload()
             } label: { Text(verbatim: "Очистити журнал") }
         } footer: {
@@ -48,6 +51,12 @@ struct DiagSections: View {
             reload()
         }
         .onChange(of: filter) { _, _ in reload() }
+        // The names switch goes off after one share.
+        .sheet(item: $report, onDismiss: {
+            guard titles else { return }
+            UserDefaults.standard.set(0, forKey: DiagLog.titlesSinceKey)
+            titles = false
+        }) { DiagShare(file: $0.file).ignoresSafeArea() }
     }
 
     private func reload() {
@@ -55,12 +64,28 @@ struct DiagSections: View {
         lines = events.suffix(50).reversed().map(DiagLog.shared.line)
     }
 
-    private func prepare() {
+    private func share() {
         let stamp = Int(Date().timeIntervalSince1970)
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("PrivacyMusic-diag-\(stamp).txt")
         let text = DiagLog.shared.report(header: DiagSystem.header())
-        report = (try? Data(text.utf8).write(to: file, options: .atomic)) == nil ? nil : file
+        do {
+            try Data(text.utf8).write(to: file, options: .atomic)
+            failure = nil
+            report = Report(file: file)
+        } catch {
+            failure = "Не вдалося створити звіт: " + error.localizedDescription
+        }
         reload()
     }
+}
+
+private struct DiagShare: UIViewControllerRepresentable {
+    let file: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [file], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 #endif
