@@ -15,6 +15,10 @@ on:
         type: boolean
         description: Run external YouTube tests separately
         default: false
+      ipaOnly:
+        type: boolean
+        description: Only build the IPA, without simulator tests (compile check and a quick build for the phone)
+        default: false
       ruList:
         type: boolean
         description: Only rebuild the list of artists for the content filter (Wikidata)
@@ -24,7 +28,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-${{ github.ref }}
+  group: ios-${{ github.ref }}-${{ inputs.ipaOnly }}
   cancel-in-progress: true
 
 env:
@@ -87,11 +91,33 @@ jobs:
           xcrun simctl list runtimes | tee -a build/logs/xcode-version.txt
           sw_vers | tee -a build/logs/xcode-version.txt
 
+      # The Intel runner has no bottle and compiles XcodeGen for about ten minutes: keep what it built.
+      - name: Restore XcodeGen
+        id: xcodegen
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/xcodegen-cellar
+          key: xcodegen-${{ runner.os }}-${{ runner.arch }}-v1
+
       - name: Install XcodeGen
         run: |
           set -euo pipefail
-          brew install xcodegen
+          if [ -d "$HOME/xcodegen-cellar/xcodegen" ]; then
+            cp -R "$HOME/xcodegen-cellar/xcodegen" "$(brew --cellar)/"
+            brew link xcodegen
+          else
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+            mkdir -p "$HOME/xcodegen-cellar"
+            cp -R "$(brew --cellar)/xcodegen" "$HOME/xcodegen-cellar/"
+          fi
           xcodegen --version | tee -a build/logs/xcode-version.txt
+
+      - name: Save XcodeGen
+        if: steps.xcodegen.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/xcodegen-cellar
+          key: xcodegen-${{ runner.os }}-${{ runner.arch }}-v1
 
       - name: Generate project
         run: |
@@ -100,6 +126,7 @@ jobs:
           xcodegen generate --spec project.yml 2>&1 | tee build/logs/xcodegen.log
 
       - name: Unit tests (simulator)
+        if: ${{ !inputs.ipaOnly }}
         run: |
           set -euo pipefail
           UDID=$(xcrun simctl list devices available -j | python3 -c '
@@ -123,6 +150,7 @@ jobs:
             2>&1 | tee build/logs/test.log
 
       - name: UI smoke tests (simulator)
+        if: ${{ !inputs.ipaOnly }}
         # Taps through tabs, Library and Settings in Privacy mode (no network). Not blocking yet: the first runs show
         # whether the selectors are stable on the runner. Failures are in ui-test.log and ui-tests.xcresult.
         continue-on-error: true
