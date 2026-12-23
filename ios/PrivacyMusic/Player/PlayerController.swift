@@ -222,6 +222,7 @@ final class PlayerController: ObservableObject {
     /// Mixer: the taps of the pair whose curves are armed but not handed over yet, and of the song mixing in.
     private var armedMix: (leaving: EqualizerAudioTap, coming: EqualizerAudioTap)?
     private var mixedIn: EqualizerAudioTap?
+    private var recentMixes: [MixStyle] = []
     private var prepareTask: Task<Void, Never>?
     private var preparingID: String?
     private var radioRequest = UUID()
@@ -1029,9 +1030,11 @@ final class PlayerController: ObservableObject {
                                              seconds: MixSettings.seconds, length: length, position: position,
                                              externalRoute: externalRoute, repeatOne: repeatMode == .one,
                                              canMix: PhonePolicy.canMix) {
-            let point = NSValue(time: CMTime(seconds: length - overlap - MixSettings.lead, preferredTimescale: 600))
-            transitionPoint = player.addBoundaryTimeObserver(forTimes: [point], queue: .main) { [weak self] in
-                Task { @MainActor in self?.startMix(item, next: next, nextID: nextID, length: length, overlap: overlap) }
+            scheduleMix(.soft(length: length, seconds: overlap), item: item, next: next, nextID: nextID)
+            // Saved songs can be listened to first; a better fitting style then takes the plain overlap's place.
+            if MixSettings.styles, let mine = (item.asset as? AVURLAsset)?.url, mine.isFileURL, standby.url.isFileURL {
+                listen(to: mine, and: standby.url, item: item, next: next, nextID: nextID, length: length,
+                       seconds: overlap)
             }
             return
         }
@@ -1082,15 +1085,42 @@ final class PlayerController: ObservableObject {
         }
     }
 
+    private func scheduleMix(_ plan: MixPlan, item: AVPlayerItem, next: Track, nextID: String) {
+        if let transitionPoint { player.removeTimeObserver(transitionPoint) }
+        let point = NSValue(time: CMTime(seconds: max(0, plan.begin - MixSettings.lead), preferredTimescale: 600))
+        transitionPoint = player.addBoundaryTimeObserver(forTimes: [point], queue: .main) { [weak self] in
+            Task { @MainActor in self?.startMix(item, next: next, nextID: nextID, plan: plan) }
+        }
+    }
+
+    private func listen(to mine: URL, and theirs: URL, item: AVPlayerItem, next: Track, nextID: String,
+                        length: Double, seconds: Double) {
+        mixTask?.cancel()
+        let recent = recentMixes
+        mixTask = Task { [weak self] in
+            let work = Task.detached(priority: .utility) { () -> MixPlan? in
+                guard let a = MixAnalysis.zone(of: mine, tail: true, seconds: MixSettings.tailSeconds),
+                      let b = MixAnalysis.zone(of: theirs, tail: false, seconds: MixSettings.headSeconds)
+                else { return nil }
+                return MixChooser.choose(a: a, b: b, length: length, seconds: seconds, recent: recent)
+            }
+            let plan = await withTaskCancellationHandler(operation: { await work.value }, onCancel: { work.cancel() })
+            guard let self, let plan, !Task.isCancelled, !self.stitching, self.transitionPoint != nil,
+                  self.player.currentItem === item, self.index + 1 < self.queue.count,
+                  self.queue[self.index + 1] == next,
+                  self.position < plan.begin - MixSettings.lead - 0.2 else { return }
+            self.scheduleMix(plan, item: item, next: next, nextID: nextID)
+        }
+    }
+
     /// Both songs get their curves in the samples themselves; the coming one starts on the host clock at the
     /// moment the leaving one begins to fade. Anything missing: the songs are joined as without the mixer.
-    private func startMix(_ item: AVPlayerItem, next: Track, nextID: String, length: Double, overlap: Double) {
+    private func startMix(_ item: AVPlayerItem, next: Track, nextID: String, plan: MixPlan) {
         guard isPlaying, !externalRoute, !sleepAfterSong, player.currentItem === item, pendingSeek == nil,
               repeatMode != .one, index + 1 < queue.count, queue[index + 1] == next,
               let standby, standby.id == nextID, let coming = standby.player.currentItem,
               coming.status == .readyToPlay, standby.player.status == .readyToPlay else { return }
         cancelTransition()
-        let exit = length - overlap
         // A tap that has not passed any sound lately would not fade the song: then there is no overlap at all.
         guard let a = Equalizer.shared.tap(for: item), let b = Equalizer.shared.tap(for: coming),
               a.mix.lastRenderedTime >= 0, abs(a.mix.lastRenderedTime - item.currentTime().seconds) < 5 else {
@@ -1098,9 +1128,8 @@ final class PlayerController: ObservableObject {
             planStitch(mixing: false)
             return
         }
-        let curves = MixCurves.soft(aExit: exit, length: overlap)
-        a.mix.arm(curves.a)
-        b.mix.arm(curves.b)
+        a.mix.arm(plan.a)
+        b.mix.arm(plan.b)
         armedMix = (a, b)
         stitching = true
         let generation = loadGeneration
@@ -1108,13 +1137,15 @@ final class PlayerController: ObservableObject {
         waiting.automaticallyWaitsToMinimizeStalling = false
         stitchTask = Task { [weak self] in
             // Rewound and prerolled again, so that no sound prepared before the curve was armed is heard.
-            _ = await waiting.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
+            _ = await waiting.seek(to: CMTime(seconds: plan.bEntry, preferredTimescale: 48000),
+                                   toleranceBefore: .zero, toleranceAfter: .zero)
             guard !Task.isCancelled else { return }
             let ready = await waiting.preroll(atRate: 1)
             guard !Task.isCancelled, let self, self.stitching, self.loadGeneration == generation else { return }
             guard ready else { self.cancelStitch(); return }
             let now = CMClockGetTime(CMClockGetHostTimeClock())
-            let host = TransitionPlan.stitchHostTime(nowHost: now, position: item.currentTime().seconds, length: exit)
+            let host = TransitionPlan.stitchHostTime(nowHost: now, position: item.currentTime().seconds,
+                                                     length: plan.start)
             waiting.isMuted = false
             self.applyVolume(waiting, 1, track: next)
             waiting.setRate(1, time: .invalid, atHostTime: host)
@@ -1123,13 +1154,15 @@ final class PlayerController: ObservableObject {
             guard self.stitching else { return }
             guard self.loadGeneration == generation, self.index + 1 < self.queue.count,
                   self.queue[self.index + 1] == next else { self.cancelStitch(); return }
-            Diag.log("transition", ["tag": Diag.tag(nextID), "kind": "mix", "seconds": "\(overlap)"])
-            self.handOver(overlap: overlap, coming: b)
+            Diag.log("transition", ["tag": Diag.tag(nextID), "kind": plan.style.rawValue,
+                                    "seconds": "\(plan.tail)"])
+            self.recentMixes = Array((self.recentMixes + [plan.style]).suffix(2))
+            self.handOver(tail: plan.tail, coming: b)
         }
     }
 
     /// The queue moves to the song that has started; the old one plays out its fade beside it.
-    private func handOver(overlap: Double, coming: EqualizerAudioTap) {
+    private func handOver(tail: Double, coming: EqualizerAudioTap) {
         stitching = false
         stitchTask = nil
         armedMix = nil
@@ -1146,7 +1179,7 @@ final class PlayerController: ObservableObject {
         outgoing = old
         mixedIn = coming
         fade = Task { [weak self] in
-            do { try await Task.sleep(nanoseconds: UInt64((overlap + 0.3) * 1e9)) } catch { return }
+            do { try await Task.sleep(nanoseconds: UInt64((tail + 0.3) * 1e9)) } catch { return }
             guard let self, self.outgoing === old else { return }
             old.pause()
             self.outgoing = nil

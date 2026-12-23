@@ -3,9 +3,14 @@ import Foundation
 /// «Мікс переходів». One switch: off, the player behaves exactly as without the mixer.
 enum MixSettings {
     static let onKey = "phone.mix.on"
+    /// "auto" = the app picks a style for each pair; "soft" = always the plain overlap.
+    static let styleKey = "phone.mix.style"
+    static var styles: Bool { UserDefaults.standard.string(forKey: styleKey) != "soft" }
     /// The boundary is planned this long before the overlap: the coming song is rewound and prerolled with its
     /// curve already in place, then started on the host clock.
     static let lead = 2.0
+    /// How much of each song's end and beginning is listened to before a style is picked.
+    static let tailSeconds = 45.0, headSeconds = 30.0
 
     static var on: Bool { UserDefaults.standard.object(forKey: onKey) as? Bool ?? true }
     /// The length of the overlap is the «Плавний перехід» slider; at zero there is nothing to mix.

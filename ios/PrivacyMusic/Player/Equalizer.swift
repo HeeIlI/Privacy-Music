@@ -327,6 +327,7 @@ final class EqualizerAudioTap: @unchecked Sendable {
             format.mSampleRate.isFinite && format.mSampleRate > 0
         channels = isFloat32PCM && (1...EqualizerFilter.maxChannels).contains(count) ? count : 0
         renderRate = channels == 0 ? 0 : format.mSampleRate
+        mix.prepare(rate: renderRate)
 
         mailbox.lock()
         defer { mailbox.unlock() }
