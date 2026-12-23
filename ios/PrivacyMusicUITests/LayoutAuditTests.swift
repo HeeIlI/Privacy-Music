@@ -176,7 +176,7 @@ final class LayoutAuditTests: XCTestCase {
         app.buttons["Закрити"].firstMatch.tap()
         let opened = app.staticTexts["uitest.opened"].firstMatch
         XCTAssertTrue(opened.waitForExistence(timeout: 5))
-        XCTAssertEqual(opened.label, "https://shugar-concert.mssg.me/")
+        XCTAssertEqual(opened.label, "https://www.youtube.com/@shugar-concert")
     }
 
     func testAboutArtist() {
