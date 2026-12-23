@@ -8,9 +8,9 @@ import SwiftUI
 final class GenreArt: ObservableObject {
     static let shared = GenreArt()
     @Published private(set) var covers: [String: String]
-    private let key = "search.genreAlbumArt"
-    private let stampKey = "search.genreAlbumArt.dates"
-    private let renewalKey = "search.genreAlbumArt.renewed"
+    private let key = "search.genreAlbumArt.v2"
+    private let stampKey = "search.genreAlbumArt.v2.dates"
+    private let renewalKey = "search.genreAlbumArt.v2.renewed"
     private var running = false
     private let defaults: UserDefaults
     /// The cover's address for a genre, and the download of that picture into the image cache.
@@ -91,13 +91,13 @@ final class GenreArt: ObservableObject {
         defaults.set(stamps, forKey: stampKey)
     }
 
-    /// Only the search: the playlist result carries its own cover.
+    /// An album's or a song's cover from the genre's results. Playlist covers have the genre's name painted on them,
+    /// and the tile wrote it a second time over the top (F35.5).
     nonisolated static func search(_ genre: String) async -> String? {
-        guard let shelves = try? await YTMusic.shared.search(PhoneGenre.playlistQuery(genre)) else { return nil }
-        for item in shelves.flatMap(\.items) {
-            guard case .playlist(let playlist) = item else { continue }
-            return playlist.thumbnail.map { YTParser.resize($0, 360) ?? $0 }
-        }
-        return nil
+        guard let shelves = try? await YTMusic.shared.search(genre) else { return nil }
+        let items = shelves.flatMap(\.items)
+        let pick = items.first { if case .album = $0 { return true }; return false }
+            ?? items.first { $0.song != nil }
+        return pick?.thumbnail.map { YTParser.resize($0, 360) ?? $0 }
     }
 }
