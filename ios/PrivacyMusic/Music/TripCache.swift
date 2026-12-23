@@ -45,7 +45,7 @@ final class TripCache: ObservableObject {
                     if Downloads.localFile(id) == nil, Self.local(id) == nil, let file = Self.file(id) {
                         let source = try await StreamResolver.shared.stream(for: id, remember: false, lane: .bulk)
                         try await Self.fetch(source.url, to: file, cap: Self.limit)
-                        SavedLengths.set(id, source.duration)
+                        LengthBook.shared.note(id, source.duration, .stated)
                     }
                     ready += 1
                 }

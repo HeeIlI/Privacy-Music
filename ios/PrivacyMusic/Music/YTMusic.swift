@@ -55,13 +55,16 @@ actor YTMusic {
         if page.header == nil, browseId.hasPrefix("VLOLAK5uy_"), let albumId = page.songs.compactMap({ $0.album?.id }).first {
             return try await browse(albumId)
         }
+        LengthBook.shared.learn(page.shelves.flatMap(\.items).compactMap(\.song))
         return ArtistNames.shared.apply(page, channel: browseId)
     }
 
     func search(_ query: String, params: String? = nil, language: String? = nil) async throws -> [Shelf] {
         var body: JSONObj = ["query": query]
         if let params { body["params"] = params }
-        return ArtistNames.shared.apply(YTParser.search(try await post("search", body, language: language)))
+        let shelves = YTParser.search(try await post("search", body, language: language))
+        LengthBook.shared.learn(shelves.flatMap(\.items).compactMap(\.song))
+        return ArtistNames.shared.apply(shelves)
     }
 
     func suggestions(_ input: String) async throws -> [String] {
@@ -76,11 +79,14 @@ actor YTMusic {
         if let params { body["params"] = params }
         let answer = YTParser.watch(try await post("next", body))
         ArtistNames.shared.observe(answer.songs)
+        LengthBook.shared.learn(answer.songs)
         return answer
     }
 
     func queueContinuation(_ token: String) async throws -> (songs: [Song], continuation: String?) {
-        YTParser.watchContinuation(try await post("next", ["continuation": token, "enablePersistentPlaylistPanel": true, "isAudioOnly": true]))
+        let answer = YTParser.watchContinuation(try await post("next", ["continuation": token, "enablePersistentPlaylistPanel": true, "isAudioOnly": true]))
+        LengthBook.shared.learn(answer.songs)
+        return answer
     }
 
     /// All songs of a playlist or album (follows "load more" a few times).
@@ -114,6 +120,7 @@ actor YTMusic {
             }
             i += 50
         }
+        LengthBook.shared.learn(Array(found.values))
         return ids.compactMap { found[$0] }
     }
 

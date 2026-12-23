@@ -458,9 +458,9 @@ actor StreamResolver {
                       received: received, wait: Self.adWait(json))
     }
 
-    /// AAC in MP4 (AVPlayer has no Opus/WebM), AAC-LC whenever there is one: AVPlayer measures HE-AAC (itag 139)
-    /// at twice its length, silence after the song (F29, confirmed by the live probe). "auto" is itag 140,
-    /// "low" the smallest LC from 64 kbit/s, "high" the largest.
+    /// AAC in MP4 (AVPlayer has no Opus/WebM). "auto" is itag 140, "low" the smallest AAC-LC from 64 kbit/s, "high" the
+    /// largest. AVPlayer measures every one of them at twice the song, so the length comes only from approxDurationMs
+    /// (FIX-lengths).
     nonisolated static func audioFormat(_ answer: JSONObj, quality: String) -> JSONObj? {
         let formats = answer.o("streamingData")?.a("adaptiveFormats") ?? []
         let aac = formats.filter { ($0.s("mimeType") ?? "").hasPrefix("audio/mp4") }
