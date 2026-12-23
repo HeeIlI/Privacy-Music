@@ -106,6 +106,21 @@ struct PhonePager<Page: View, Accessory: View>: View {
     }
 
     private func strip(_ size: CGSize) -> some View {
+        ScrollViewReader { proxy in
+            scroll(size, proxy)
+        }
+    }
+
+    /// The pages stopped between two tabs: they finish the way to the nearer one.
+    private func settle(_ proxy: ScrollViewProxy) {
+        guard let target = PagerDrag.unfinished(progress.value, count: items.count), !homeEdit.active else { return }
+        progress.swiping = false
+        withAnimation(PM.standard) { proxy.scrollTo(target, anchor: .leading) }
+        position = target
+        if page != target { page = target }
+    }
+
+    private func scroll(_ size: CGSize, _ proxy: ScrollViewProxy) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
                 ForEach(items.indices, id: \.self) { index in
@@ -134,6 +149,15 @@ struct PhonePager<Page: View, Accessory: View>: View {
             let low = max(0, Int(value.rounded(.down))), high = max(0, Int(value.rounded(.up)))
             let near: Set<Int> = [min(low, items.count - 1), min(high, items.count - 1)]
             if !mounted.isSuperset(of: near) { mounted.formUnion(near) }
+            // Watch for pages that stand still between two tabs: a swipe cut short by another gesture, a tap on
+            // the bar or a rebuilt screen. A finger resting there is given longer.
+            progress.rest?.cancel()
+            guard PagerDrag.unfinished(value, count: items.count) != nil else { return }
+            progress.rest = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(600))
+                if progress.finger { try? await Task.sleep(for: .seconds(3)) }
+                if !Task.isCancelled { settle(proxy) }
+            }
         }
         .onAppear {
             // The tab chosen before the pager came (Classic navigation switched off on another tab).
@@ -142,6 +166,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
         }
         // The tab changes once the pages stand still: changing it mid-swipe rebuilt the screen under the finger.
         .onScrollPhaseChange { _, phase in
+            progress.finger = phase == .interacting || phase == .tracking
             if phase == .interacting {
                 cancelDrag()
                 progress.swiping = true
@@ -150,6 +175,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
                 progress.swiping = false
                 if let position, position != page { page = position }
                 if horizontal == nil { progress.drag = nil }
+                settle(proxy)
             }
         }
         // Every page is built right after launch, not under the first swipe.
@@ -290,9 +316,20 @@ private struct StablePage<Content: View>: View, Equatable {
     var lifted = false
     /// True while the pages move under a finger (and until they settle).
     var swiping = false
+    /// A finger is on the pages.
+    @ObservationIgnored var finger = false
+    /// Waits to see whether pages left between two tabs stay there.
+    @ObservationIgnored var rest: Task<Void, Never>?
 }
 
 enum PagerDrag {
+    /// The tab the pages should finish at when they stand at `value` tabs; nil on a whole tab. Past the ends
+    /// (the bounce) is the system's own business.
+    static func unfinished(_ value: CGFloat, count: Int) -> Int? {
+        guard count > 0, value > 0, value < CGFloat(count - 1), abs(value - value.rounded()) > 0.01 else { return nil }
+        return Int(value.rounded())
+    }
+
     /// The place of a finger on the bar in tabs: 0 is the middle of the first one.
     static func position(x: CGFloat, width: CGFloat, count: Int) -> CGFloat {
         guard width > 0, count > 0 else { return 0 }

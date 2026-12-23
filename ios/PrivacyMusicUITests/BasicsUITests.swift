@@ -55,6 +55,25 @@ final class BasicsUITests: XCTestCase {
         swipeTabs()
     }
 
+    /// Swipes cut short or interrupted still end on one whole tab.
+    func testPagesNeverStayBetweenTabs() {
+        launch()
+        assertShows(0, "запуск")
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.45))
+        // Let go a little under half way, slowly: back where it was.
+        middle.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.45)),
+                     withVelocity: .slow, thenHoldForDuration: 0.3)
+        assertShows(0, "короткий свайп")
+        // A swipe with a tap on the bar right after it.
+        app.swipeLeft(velocity: .fast)
+        tabButton(2).tap()
+        assertShows(2, "дотик під час свайпу")
+        // Two swipes back to back.
+        app.swipeRight(velocity: .fast)
+        app.swipeRight(velocity: .fast)
+        assertShows(0, "два свайпи поспіль")
+    }
+
     private func swipeTabs() {
         for (left, index) in [(true, 1), (true, 2), (false, 1), (false, 0)] {
             if left { app.swipeLeft() } else { app.swipeRight() }
