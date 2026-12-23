@@ -1232,8 +1232,8 @@ final class PlayerController: ObservableObject {
     private func setSleepScale(_ scale: Float) {
         guard scale != sleepScale else { return }
         sleepScale = scale
-        // A running crossfade picks the new share up at its next step.
-        if fade == nil { applyVolume(player, 1, track: current) }
+        // A rising crossfade picks the new share up at its next step. (`fade` itself stays set after it ends.)
+        if fadeIn == nil { applyVolume(player, 1, track: current) }
     }
 
     private func stopFade() {
