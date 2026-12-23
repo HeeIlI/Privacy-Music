@@ -68,6 +68,40 @@ final class AcceptanceFramesTests: XCTestCase {
         // so only the drag along the bar is checked.
     }
 
+    /// IMG_0979: the tab bar stands where the system's does, just over the home indicator, in every state.
+    func testTheDockStaysAtTheBottom() {
+        launch()
+        func check(_ state: String) {
+            Thread.sleep(forTimeInterval: 0.8)
+            let tab = app.buttons["tab.0"].firstMatch
+            XCTAssertTrue(tab.waitForExistence(timeout: 8), state)
+            let gap = app.frame.maxY - tab.frame.maxY
+            XCTAssertLessThanOrEqual(gap, 34, "\(state): під панеллю \(gap) pt")
+            XCTAssertGreaterThanOrEqual(gap, 8, "\(state): панель за краєм")
+        }
+        check("запуск")
+        snapshot("F41-dock-bottom")
+        app.buttons["tab.1"].firstMatch.tap()
+        check("інша вкладка")
+        app.buttons["tab.0"].firstMatch.tap()
+        app.staticTexts["Test tone"].firstMatch.tap()
+        let close = app.buttons["Черга"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        app.swipeDown(velocity: .fast)
+        check("закрили плеєр")
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        check("повернення з фону")
+        app.buttons["tab.2"].firstMatch.tap()
+        let search = app.searchFields.firstMatch.exists ? app.searchFields.firstMatch : app.textFields.firstMatch
+        if search.waitForExistence(timeout: 5) {
+            search.tap()
+            search.typeText("a\n")
+            check("після клавіатури")
+        }
+        snapshot("F41-dock-bottom-after")
+    }
+
     /// F37: the glass of the dock, as it is and on a warm phone (the blur must stay).
     func testDockGlass() {
         for (state, name) in [("nominal", "F37-dock-glass"), ("serious", "F37-dock-hot")] {

@@ -35,18 +35,6 @@ struct PhonePager<Page: View, Accessory: View>: View {
             pages
             VStack(spacing: PD.tight) {
                 accessory()
-                    // Page text was readable through the mini player's glass: a shade under it alone (F35.1),
-                    // the tab bar below stays as clear as it was.
-                    .background {
-                        LinearGradient(stops: [.init(color: palette.base.opacity(0), location: 0),
-                                               .init(color: palette.base.opacity(0.75), location: 0.35),
-                                               .init(color: palette.base.opacity(0.75), location: 0.85),
-                                               .init(color: palette.base.opacity(0), location: 1)],
-                                       startPoint: .top, endPoint: .bottom)
-                            .padding(.vertical, -16)
-                            .padding(.horizontal, -PD.margin)
-                            .allowsHitTesting(false)
-                    }
                 // On iOS 26 the bar is the system's own: the glass, the lens and its drag are what the owner
                 // liked in Classic navigation, while the pages still swipe under it (F37-S). The system bar
                 // brings its own side margins.
@@ -60,18 +48,29 @@ struct PhonePager<Page: View, Accessory: View>: View {
             .padding(.horizontal, PD.margin)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("phone.dock")
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
-            // What scrolls under the dock fades into the theme, so nothing is read through the captions.
-            // A light fade only, so captions do not tear over bright covers: the glass does the work (F37).
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = max(0, $0 - Self.sink) }
+            // What scrolls under the dock fades into the theme: page text was read through both glasses and ran
+            // into the captions (F35.1, IMG_0979).
             .background(alignment: .top) {
-                LinearGradient(colors: [palette.base.opacity(0), palette.base.opacity(0.6)], startPoint: .top,
-                               endPoint: .bottom)
+                LinearGradient(stops: [.init(color: palette.base.opacity(0), location: 0),
+                                       .init(color: palette.base.opacity(0.85), location: 0.35),
+                                       .init(color: palette.base.opacity(0.94), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
                     .padding(.top, -40)
                     .ignoresSafeArea(edges: .bottom)
                     .allowsHitTesting(false)
             }
             .ignoresSafeArea(.keyboard, edges: .bottom)
+            // Down into the home indicator's area, where the system bar keeps its own room.
+            .padding(.bottom, -Self.sink)
         }
+    }
+
+    /// The system tab bar's height already holds the home indicator's area (49 + 34 pt), so the dock reaches the
+    /// screen's edge; standing above the safe area counted that room twice and the bar hung 55 pt up (IMG_0979).
+    @MainActor private static var sink: CGFloat {
+        if #available(iOS 26.0, *) { return PhoneWindow.bottomInset }
+        return 0
     }
 
     /// Pages are sized from the whole screen: `containerRelativeFrame` leaves the safe areas out of the size and the
@@ -378,7 +377,18 @@ private struct SystemTabBar: UIViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITabBar, context: Context) -> CGSize? {
         let width = proposal.width ?? 320
-        return CGSize(width: width, height: uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
+        // One height in every state: the system's answer depends on whether the bar is in a window yet, and a
+        // changing one made the dock jump.
+        let inset = PhoneWindow.bottomInset
+        let system = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        return CGSize(width: width, height: inset > 0 ? 49 + inset : system)
+    }
+}
+
+enum PhoneWindow {
+    /// The home indicator's area of the key window, whatever the view asking for it has been laid over.
+    @MainActor static var bottomInset: CGFloat {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets.bottom ?? 0
     }
 }
 
