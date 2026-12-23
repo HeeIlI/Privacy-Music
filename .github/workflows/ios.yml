@@ -194,19 +194,26 @@ jobs:
           set -euo pipefail
           UDID=$(grep -Eo '[A-F0-9-]{36}' build/logs/simulator.txt | head -1)
           mkdir -p build/screens
-          xcrun simctl boot "$UDID" || true
-          xcrun simctl io "$UDID" recordVideo --codec h264 --force build/screens/film.mp4 &
-          RECORDER=$!
-          xcodebuild test-without-building \
-            -project PrivacyMusic.xcodeproj -scheme PrivacyMusic \
-            -destination "id=$UDID" \
-            -derivedDataPath build/DerivedData-test \
-            -only-testing:PrivacyMusicUITests/AnimationFilmTests \
-            -parallel-testing-enabled NO \
-            CODE_SIGNING_ALLOWED=NO \
-            2>&1 | tee build/logs/film.log || true
-          kill -INT "$RECORDER"
-          wait "$RECORDER" || true
+          # After the long UI suite the runner sometimes fails to start ("waiting for AX loaded"): a fresh boot
+          # first, and one more try.
+          for attempt in 1 2; do
+            xcrun simctl shutdown "$UDID" || true
+            xcrun simctl boot "$UDID" || true
+            xcrun simctl bootstatus "$UDID" -b || true
+            xcrun simctl io "$UDID" recordVideo --codec h264 --force build/screens/film.mp4 &
+            RECORDER=$!
+            xcodebuild test-without-building \
+              -project PrivacyMusic.xcodeproj -scheme PrivacyMusic \
+              -destination "id=$UDID" \
+              -derivedDataPath build/DerivedData-test \
+              -only-testing:PrivacyMusicUITests/AnimationFilmTests \
+              -parallel-testing-enabled NO \
+              CODE_SIGNING_ALLOWED=NO \
+              2>&1 | tee build/logs/film.log || true
+            kill -INT "$RECORDER"
+            wait "$RECORDER" || true
+            if grep -q "TEST EXECUTE SUCCEEDED" build/logs/film.log; then break; fi
+          done
 
       - name: Export screenshots
         # PhoneLayoutTests and the UI smoke test attach screenshots; this turns them into plain PNG files.
