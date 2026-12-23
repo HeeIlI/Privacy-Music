@@ -4,6 +4,8 @@ import AVFoundation
 final class MixProcessor: @unchecked Sendable {
     private let mailbox = NSLock()
     private var pending: MixAutomation?
+    /// The curves the audio thread let go of: freed by the next `arm`, never on the audio thread.
+    private var retired: MixAutomation?
     private var hasUpdate = false
     private var renderedTime = -1.0
 
@@ -23,6 +25,7 @@ final class MixProcessor: @unchecked Sendable {
         mailbox.lock()
         defer { mailbox.unlock() }
         pending = automation
+        retired = nil
         hasUpdate = true
     }
 
@@ -47,8 +50,12 @@ final class MixProcessor: @unchecked Sendable {
         guard frames > 0, rate > 0 else { return }
         if mailbox.try() {
             if hasUpdate {
+                retired = automation
                 automation = pending
+                pending = nil
                 hasUpdate = false
+                // New curves begin where they say, not with a ramp from the untouched sound.
+                if let automation, let itemTime, current == .neutral { current = automation.params(at: itemTime) }
             }
             if let itemTime { renderedTime = itemTime }
             mailbox.unlock()

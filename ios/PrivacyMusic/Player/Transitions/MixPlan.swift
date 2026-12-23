@@ -51,7 +51,9 @@ enum MixChooser {
             let stop = a.onBeat(end - 0.05)
             let from = stop - size
             if from > 0, stop <= end, !a.sings(from...stop) {
-                var points = MixAutomation.sampled(from: from, length: size - 0.02) {
+                // Untouched up to the sweep: its first cutoff must not be held over the whole song before it.
+                var points = [MixAutomation.Point(time: from - 0.001, params: .neutral)]
+                points += MixAutomation.sampled(from: from, length: size - 0.02) {
                     MixParams(gain: 1 + 0.12 * $0, highPass: 20 * pow(60, $0))
                 }
                 points.append(.init(time: stop, params: MixParams(gain: 0, highPass: 1200)))
@@ -86,9 +88,12 @@ enum MixChooser {
             let from = a.onBeat(end - size)
             if from > 0, from < end - 3, !a.sings(from...end) {
                 let actual = end - from
-                let out = MixAutomation(points: MixAutomation.sampled(from: from, length: actual) { x in
-                    MixParams(gain: x < 0.75 ? 1 : (1 - x) * 4, lowPass: x == 0 ? 0 : 20000 * pow(0.015, x))
-                })
+                // A cutoff of 0 means "off": the sweep must start from the top, never slide up from zero.
+                var sweep = [MixAutomation.Point(time: from - 0.001, params: .neutral)]
+                sweep += MixAutomation.sampled(from: from, length: actual) { x in
+                    MixParams(gain: x < 0.75 ? 1 : (1 - x) * 4, lowPass: 20000 * pow(0.015, x))
+                }
+                let out = MixAutomation(points: sweep)
                 let into = MixAutomation(points: MixCurves.fade(from: entry, length: actual / 2, rising: true))
                 return MixPlan(style: .filterDown, begin: from, start: from + actual / 2, bEntry: entry,
                                tail: actual / 2, a: out, b: into)

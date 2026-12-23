@@ -1164,9 +1164,14 @@ final class PlayerController: ObservableObject {
     /// moment the leaving one begins to fade. Anything missing: the songs are joined as without the mixer.
     private func startMix(_ item: AVPlayerItem, next: Track, nextID: String, plan: MixPlan) {
         guard isPlaying, !externalRoute, !sleepAfterSong, player.currentItem === item, pendingSeek == nil,
-              repeatMode != .one, index + 1 < queue.count, queue[index + 1] == next,
-              let standby, standby.id == nextID, let coming = standby.player.currentItem,
-              coming.status == .readyToPlay, standby.player.status == .readyToPlay else { return }
+              repeatMode != .one, index + 1 < queue.count, queue[index + 1] == next else { return }
+        guard let standby, standby.id == nextID, let coming = standby.player.currentItem,
+              coming.status == .readyToPlay, standby.player.status == .readyToPlay else {
+            // Not buffered in time: the ordinary crossfade, planned for later, still gets its chance.
+            cancelTransition()
+            if current?.isRemote == true { planStreamTransition(item) } else { planTransition(item) }
+            return
+        }
         cancelTransition()
         // A tap that has not passed any sound lately would not fade the song: then there is no overlap at all.
         guard let a = Equalizer.shared.tap(for: item), let b = Equalizer.shared.tap(for: coming),
