@@ -51,8 +51,18 @@ final class RussianFilter: ObservableObject, @unchecked Sendable {
     // Read from UserDefaults on every use, never kept from launch: a launch before the first unlock (prewarming)
     // reads every setting as unset, and a kept copy would leave the filter off until the app is closed.
     private var on: Bool { defaults.bool(forKey: Self.enabledKey) }
-    private var byLanguage: Bool { defaults.object(forKey: Self.languageKey) as? Bool ?? true }
-    private var byArtist: Bool { defaults.object(forKey: Self.artistsKey) as? Bool ?? true }
+    // The filter never hides nothing: with both stored off (an earlier build allowed that) both count as on.
+    private var byLanguage: Bool { stored(Self.languageKey) || !stored(Self.artistsKey) }
+    private var byArtist: Bool { stored(Self.artistsKey) || !stored(Self.languageKey) }
+    private func stored(_ key: String) -> Bool { defaults.object(forKey: key) as? Bool ?? true }
+
+    /// Switching off the last of the two switches the whole filter off.
+    private func setPart(_ key: String, _ value: Bool) {
+        let other = key == Self.languageKey ? byArtist : byLanguage
+        defaults.set(value, forKey: key)
+        if !value && !other { defaults.set(false, forKey: Self.enabledKey) }
+        changed()
+    }
 
     init(defaults: UserDefaults, listed: [Listed]) {
         self.defaults = defaults
@@ -72,15 +82,23 @@ final class RussianFilter: ObservableObject, @unchecked Sendable {
 
     var enabled: Bool {
         get { on }
-        set { defaults.set(newValue, forKey: Self.enabledKey); changed() }
+        set {
+            // Switching the filter on starts with both kinds of hiding.
+            if newValue && !on {
+                defaults.set(true, forKey: Self.languageKey)
+                defaults.set(true, forKey: Self.artistsKey)
+            }
+            defaults.set(newValue, forKey: Self.enabledKey)
+            changed()
+        }
     }
     var languageOn: Bool {
         get { byLanguage }
-        set { defaults.set(newValue, forKey: Self.languageKey); changed() }
+        set { setPart(Self.languageKey, newValue) }
     }
     var artistsOn: Bool {
         get { byArtist }
-        set { defaults.set(newValue, forKey: Self.artistsKey); changed() }
+        set { setPart(Self.artistsKey, newValue) }
     }
     var rules: [Rule] { lock.withLock { storedRules } }
     var counts: [Reason: Int] { lock.withLock { counted } }

@@ -114,6 +114,31 @@ final class RussianFilterTests: XCTestCase {
         }
     }
 
+    func testSwitchingOnTurnsBothKindsOnAndTheLastOneOffTurnsItOff() {
+        let filter = RussianFilter(defaults: defaults, listed: [])
+        filter.enabled = true
+        filter.languageOn = false
+        XCTAssertTrue(filter.enabled)
+        XCTAssertFalse(filter.languageOn)
+        XCTAssertTrue(filter.artistsOn)
+        filter.artistsOn = false
+        XCTAssertFalse(filter.enabled)
+        filter.enabled = true
+        XCTAssertTrue(filter.languageOn)
+        XCTAssertTrue(filter.artistsOn)
+    }
+
+    /// Owner 23.12 (IMG_1027): the filter was on with both kinds off, so it hid nothing.
+    func testOnWithBothKindsOffCountsAsBothOn() {
+        defaults.set(true, forKey: RussianFilter.enabledKey)
+        defaults.set(false, forKey: RussianFilter.languageKey)
+        defaults.set(false, forKey: RussianFilter.artistsKey)
+        let filter = RussianFilter(defaults: defaults, listed: [])
+        XCTAssertTrue(filter.languageOn)
+        XCTAssertTrue(filter.artistsOn)
+        XCTAssertEqual(filter.reason(song("r3", "Я тебя люблю")), .language)
+    }
+
     /// A launch before the first unlock reads the switch as off. The verdict follows the stored switch later on.
     func testSwitchIsReadEachTimeNotKeptFromLaunch() {
         let filter = RussianFilter(defaults: defaults, listed: [])
