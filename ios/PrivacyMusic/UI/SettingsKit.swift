@@ -26,6 +26,59 @@ enum PhoneGlyph: String, CaseIterable {
     }
 }
 
+/// The three icon sets of Settings (IC). Stored on this phone only.
+enum SettingsIconStyle: String, CaseIterable {
+    /// The theme's one colour (the default).
+    case theme
+    /// Solid tiles, a colour per section.
+    case vivid
+    /// Tinted glass, a colour per section.
+    case glass
+
+    static let key = "phone.settingsIcons"
+
+    var title: String {
+        switch self {
+        case .theme: return T("Тон теми")
+        case .vivid: return T("Яскраві")
+        case .glass: return T("Кольорове скло")
+        }
+    }
+}
+
+extension PhoneGlyph {
+    /// The section's colour, top and bottom: one lightness for all, so no tile shouts.
+    var hueRGB: (top: UInt32, bottom: UInt32) {
+        switch self {
+        case .sound: return (0xFF6A63, 0xE2334A)
+        case .play: return (0xFFA24A, 0xF06A1C)
+        case .lyrics: return (0xF7BE3A, 0xD98E12)
+        case .palette: return (0xB98AFF, 0x8248F0)
+        case .home: return (0x7B95FF, 0x4A5BF0)
+        case .globe: return (0x42D3CB, 0x129C9C)
+        case .offline: return (0x4CD685, 0x1E9E57)
+        case .spark: return (0xFF77AE, 0xE23C88)
+        case .devices: return (0x5BB8FF, 0x1E7EF0)
+        case .shield: return (0x8F9AAE, 0x5A667C)
+        case .about: return (0xA5ACB9, 0x6E7686)
+        case .person: return (0xFF8A70, 0xE0533A)
+        }
+    }
+
+    var hue: (top: Color, bottom: Color) { (Color(rgb: hueRGB.top), Color(rgb: hueRGB.bottom)) }
+
+    /// The glyph on coloured glass: the top colour 15 % lighter on dark themes, the bottom one 12 % darker on light.
+    func glassGlyph(dark: Bool) -> UInt32 {
+        let source = dark ? hueRGB.top : hueRGB.bottom
+        let target = dark ? 255.0 : 0.0, share = dark ? 0.15 : 0.12
+        func mix(_ shift: UInt32) -> UInt32 {
+            let value = Double((source >> shift) & 255)
+            return UInt32((value + (target - value) * share).rounded()) << shift
+        }
+        return mix(16) | mix(8) | mix(0)
+    }
+}
+
 /// The part of SVG path data the glyphs use: M L H V C S A Z, absolute and relative.
 enum SVGPath {
     static func path(_ data: String) -> Path {
@@ -148,33 +201,125 @@ struct PhoneGlyphShape: Shape {
     }
 }
 
-/// One tile for every icon: a soft wash of the theme's colour, never a different colour per row.
+/// One tile for every icon, in the chosen set.
 struct PhoneGlyphTile: View {
     var glyph: PhoneGlyph? = nil
     /// An SF Symbol, for the actions that have no glyph of their own.
     var symbol: String? = nil
     var palette = PhonePalette()
+    /// A set other than the stored one, and a fixed size: the thumbnails of the choice.
+    var shownAs: SettingsIconStyle? = nil
+    var fixed: CGFloat? = nil
+    @AppStorage(SettingsIconStyle.key) private var stored = SettingsIconStyle.theme.rawValue
     @ScaledMetric(relativeTo: .body) private var side: CGFloat = 32
 
+    private var style: SettingsIconStyle { shownAs ?? SettingsIconStyle(rawValue: stored) ?? .theme }
+
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
-        let size = min(side, 40)
+        let size = fixed ?? min(side, 40)
+        let shape = RoundedRectangle(cornerRadius: fixed.map { $0 * 9 / 32 } ?? 9, style: .continuous)
+        Group {
+            switch style {
+            case .theme: themed(size, shape)
+            case .vivid: vivid(size, shape)
+            case .glass: glass(size, shape)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private func drawing(_ size: CGFloat, colour: Color, line: CGFloat) -> some View {
         ZStack {
             if let glyph {
                 PhoneGlyphShape(glyph: glyph)
-                    .stroke(palette.tint, style: StrokeStyle(lineWidth: size / 32 * 18 / 24 * 1.75, lineCap: .round, lineJoin: .round))
+                    .stroke(colour, style: StrokeStyle(lineWidth: size / 32 * 18 / 24 * line, lineCap: .round, lineJoin: .round))
                     .frame(width: size * 18 / 32, height: size * 18 / 32)
             } else if let symbol {
-                Image(systemName: symbol).font(.system(size: size * 15 / 32, weight: .medium)).foregroundStyle(palette.tint)
+                Image(systemName: symbol).font(.system(size: size * 15 / 32, weight: .medium)).foregroundStyle(colour)
             }
         }
-            .frame(width: size, height: size)
+        .frame(width: size, height: size)
+    }
+
+    private func themed(_ size: CGFloat, _ shape: RoundedRectangle) -> some View {
+        drawing(size, colour: palette.tint, line: 1.75)
             .background(LinearGradient(colors: [palette.tint.opacity(palette.dark ? 0.36 : 0.22),
                                                 palette.tint.opacity(palette.dark ? 0.14 : 0.08)],
                                        startPoint: .topLeading, endPoint: .bottomTrailing), in: shape)
             .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.26), .white.opacity(0.10)],
                                                        startPoint: .top, endPoint: .center), lineWidth: 0.5))
-            .accessibilityHidden(true)
+    }
+
+    private func vivid(_ size: CGFloat, _ shape: RoundedRectangle) -> some View {
+        let hue = (glyph ?? .about).hue
+        return drawing(size, colour: .white, line: 2)
+            .background(LinearGradient(colors: [hue.top, hue.bottom], startPoint: .top, endPoint: .bottom), in: shape)
+            .overlay(shape.strokeBorder(.black.opacity(0.12), lineWidth: 0.5))
+            .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.35), .white.opacity(0)],
+                                                       startPoint: .top, endPoint: .center), lineWidth: 1))
+    }
+
+    private func glass(_ size: CGFloat, _ shape: RoundedRectangle) -> some View {
+        let section = glyph ?? .about
+        let hue = section.hue
+        let dark = palette.dark
+        let fill = dark
+            ? AnyShapeStyle(RadialGradient(colors: [hue.top.opacity(0.33), hue.bottom.opacity(0.13)],
+                                           center: UnitPoint(x: 0.3, y: 0), startRadius: 0, endRadius: size * 0.8))
+            : AnyShapeStyle(LinearGradient(colors: [hue.top.opacity(0.22), hue.bottom.opacity(0.14)],
+                                           startPoint: .top, endPoint: .bottom))
+        return drawing(size, colour: Color(rgb: section.glassGlyph(dark: dark)), line: 1.9)
+            .background {
+                // The glow is drawn under the fill, so it does not wash the glyph.
+                shape.fill(fill).shadow(color: dark ? hue.bottom.opacity(0.25) : .clear, radius: 7)
+            }
+            .overlay(shape.strokeBorder(dark ? hue.top.opacity(0.6) : hue.bottom.opacity(0.44), lineWidth: 0.75))
+    }
+}
+
+/// Settings → Appearance: the three sets side by side, each shown by four of its tiles.
+struct SettingsIconPicker: View {
+    var palette = PhonePalette()
+    @AppStorage(SettingsIconStyle.key) private var stored = SettingsIconStyle.theme.rawValue
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(alignment: .top, spacing: PD.tight) {
+            ForEach(SettingsIconStyle.allCases, id: \.self) { style in card(style) }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func card(_ style: SettingsIconStyle) -> some View {
+        let selected = stored == style.rawValue
+        return Button {
+            withAnimation(reduceMotion ? .easeOut(duration: 0.2) : PM.standard) { stored = style.rawValue }
+        } label: {
+            VStack(spacing: 10) {
+                VStack(spacing: 6) { // optical: two by two
+                    HStack(spacing: 6) { tile(.sound, style); tile(.palette, style) }
+                    HStack(spacing: 6) { tile(.offline, style); tile(.shield, style) }
+                }
+                Text(style.title).font(.footnote.weight(.semibold)).multilineTextAlignment(.center)
+                    .lineLimit(2).minimumScaleFactor(0.8)
+            }
+            .padding(.horizontal, 4).padding(.vertical, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .phoneGlass(radius: 16, minTint: 0.4)
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(selected ? palette.tint : .clear, lineWidth: 2)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(style.title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("icons." + style.rawValue)
+    }
+
+    private func tile(_ glyph: PhoneGlyph, _ style: SettingsIconStyle) -> some View {
+        PhoneGlyphTile(glyph: glyph, shownAs: style, fixed: 26)
     }
 }
 
