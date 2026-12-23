@@ -187,6 +187,15 @@ jobs:
                           -skip-testing:$U/LayoutAuditTests -skip-testing:$U/ContextMenuTests) ;;
             only) SELECT=(); for test in $ONLY; do SELECT+=("-only-testing:$U/$test"); done ;;
           esac
+          # Where the app's threads are, taken every half minute: a test that finds it not answering is explained
+          # by the main thread's stack (ios-logs, sample-*.txt).
+          ( while true; do
+              sleep 30
+              PID=$(pgrep -x PrivacyMusic | head -1) || true
+              if [ -n "$PID" ]; then sample "$PID" 2 -file "build/logs/sample-$(date +%H%M%S).txt" >/dev/null 2>&1 || true; fi
+            done ) &
+          SAMPLER=$!
+          trap 'kill $SAMPLER 2>/dev/null || true' EXIT
           xcodebuild test \
             -project PrivacyMusic.xcodeproj -scheme PrivacyMusic \
             -destination "id=$UDID" \
