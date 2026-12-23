@@ -6,11 +6,12 @@ import ImageIO
 struct AccountView: View {
     var palette = PhonePalette()
     @ObservedObject private var store = ProfileStore.shared
-    @ObservedObject private var taste = PhoneTaste.shared
+    @ObservedObject private var bondStore = ArtistBondStore.shared
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var moment: ArtistBond?
     @EnvironmentObject private var music: MusicLibrary
     @EnvironmentObject private var player: PlayerController
     @Environment(\.dynamicTypeSize) private var type
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The banner has scrolled under the bar: the bar gets its backing and the nick.
     @State private var collapsed = false
     @State private var profiles = false
@@ -48,7 +49,15 @@ struct AccountView: View {
         .navigationTitle(collapsed ? nick : "")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: "\(store.active)|\(revision.uuidString)") { reload() }
-        .task(id: "\(store.active)|\(music.plays.count)") { count() }
+        .task(id: "\(store.active)|\(music.plays.count)") {
+            count()
+            await bondStore.refresh(music)
+        }
+        // A new ring is looked for only when the profile is opened, never over the player or a sheet.
+        .task(id: store.active) { await celebrateRing() }
+        .fullScreenCover(item: $moment) { bond in
+            BondMomentView(artist: Bonds.artist(named: bond.name, music: music), bond: bond)
+        }
         .onAppear { LengthHealer.shared.heal(Array(music.songs.keys)) }
         .sheet(isPresented: $editing) {
             ProfileEditor(card: card) { revision = UUID() }.phoneSheet()
@@ -80,6 +89,12 @@ struct AccountView: View {
         }
         heat = table
         since = (music.plays.map(\.at) + Array(music.likedAt.values)).filter { $0 > 0 }.min()
+    }
+
+    private func celebrateRing() async {
+        await bondStore.refresh(music)
+        guard !Task.isCancelled, scenePhase == .active, !editing, !profiles, !sharing else { return }
+        moment = bondStore.moment(profile: store.active)
     }
 
     // MARK: header
@@ -248,13 +263,14 @@ struct AccountView: View {
             }
             if let artists = month?.artists, !artists.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: PD.gap) {
+                    HStack(alignment: .top, spacing: 10) {
                         ForEach(artists.prefix(10), id: \.0) { artist in artistCircle(artist.0) }
                     }
                 }
                 .contentMargins(.leading, PD.margin, for: .scrollContent)
                 .scrollClipDisabled()
                 .padding(.horizontal, -PD.margin)
+                monthlyRow
             } else {
                 Text(T("Поки немає даних")).font(.footnote).foregroundStyle(.secondary)
             }
@@ -262,25 +278,78 @@ struct AccountView: View {
         .buttonStyle(.plain)
     }
 
-    private func artist(named name: String) -> TasteArtist {
-        if let chosen = taste.artists.first(where: { $0.id == ArtistName.key(name) }) { return chosen }
-        let credit = music.songs.values.flatMap { $0.artists }.first { $0.name == name && $0.id != nil }
-        return TasteArtist(name: name, browseID: credit?.id).withSeedChannel
+    /// Rings exist only while statistics are collected.
+    private var ringsShown: Bool { music.statsOn && !music.statsUnavailable }
+
+    /// The key of this calendar month's first artist, if they have the five hours.
+    private var monthFirst: String? {
+        let now = Calendar(identifier: .gregorian).dateComponents([.year, .month], from: Date())
+        guard let top = bondStore.months.first, top.year == now.year, top.month == now.month else { return nil }
+        return top.key
     }
 
     private func artistCircle(_ name: String) -> some View {
-        let found = artist(named: name)
+        let found = Bonds.artist(named: name, music: music)
+        let bond = ringsShown ? bondStore.bond(name, channel: found.browseID) : nil
+        let first = bond != nil && bond?.key == monthFirst
+        let below = bond.flatMap { $0.ring.title ?? ($0.hoursHeard >= 1 ? T("{0} год", $0.hoursHeard) : nil) }
+        let large = type >= .xLarge
         return NavigationLink {
             BrowsePageView(browseId: found.browseID ?? "", expectedArtist: found).phoneSurface().phoneBack()
         } label: {
-            VStack(spacing: PD.tight - 2) {
-                TastePortrait(artist: artist(named: Self.lead(name))).frame(width: 84, height: 84)
-                Text(verbatim: found.shownName).font(.subheadline.weight(.medium)).lineLimit(2, reservesSpace: true)
+            VStack(spacing: 2) { // optical: name and ring
+                BondPortrait(artist: found, bond: bond)
+                    .overlay(alignment: .bottom) {
+                        if first {
+                            Text(T("№1")).font(.caption2.weight(.bold)).padding(.horizontal, PD.tight)
+                                .frame(height: 20).phoneGlass(radius: 10).offset(y: 6)
+                                .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                        }
+                    }
+                    .padding(.bottom, 8) // optical: the name clears the «№1»
+                Text(verbatim: found.shownName).font(.subheadline.weight(.semibold))
+                    .lineLimit(large ? 2 : 1, reservesSpace: true)
                     .multilineTextAlignment(.center).allowsTightening(true).minimumScaleFactor(0.9)
+                Text(below ?? " ").font(.caption).foregroundStyle(palette.secondaryText).lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
-            .frame(width: 100)
+            .frame(width: 96)
         }
-        .accessibilityLabel(name)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([name, first ? T("№1") : nil, below].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityAddTraits(.isButton)
+    }
+
+    @ViewBuilder private var monthlyRow: some View {
+        let months = ringsShown ? bondStore.months : []
+        if !months.isEmpty {
+            NavigationLink { MonthlyTopView().phoneBack() } label: {
+                HStack(spacing: PD.gap) {
+                    HStack(spacing: -8) { // optical: overlapping photos
+                        ForEach(Array(months.prefix(4).enumerated()), id: \.offset) { _, month in
+                            TastePortrait(artist: Bonds.artist(named: month.name, music: music))
+                                .frame(width: 28, height: 28)
+                                .overlay { Circle().strokeBorder(palette.base, lineWidth: 2) }
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(T("Ваш №1 щомісяця")).font(.subheadline.weight(.semibold))
+                        Text(months.prefix(2).enumerated().map { index, month in
+                            Bonds.monthName(month, capital: index == 0) + " — " + Bonds.artist(named: month.name, music: music).shownName
+                        }.joined(separator: ", "))
+                            .font(.caption).foregroundStyle(palette.secondaryText).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary).opacity(0.6).accessibilityHidden(true)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 6)
+                .frame(minHeight: 52)
+                .phoneGlass(radius: 18, minTint: 0.4)
+                .contentShape(Rectangle())
+            }
+            .padding(.top, 14 - PD.tight) // 14 pt under the strip
+        }
     }
 
     @ViewBuilder private var topSongs: some View {
@@ -367,52 +436,63 @@ struct AccountView: View {
         let streams = all?.streams ?? 0, hours = (all?.minutes ?? 0) / 60
         let streak = month?.streak ?? 0, artists = all?.artists.count ?? 0
         return [
-            Achievement(id: "p100", symbol: "play.circle.fill", title: T("{0} прослуховувань", 100), value: streams, goal: 100),
-            Achievement(id: "p1000", symbol: "star.circle.fill", title: T("{0} прослуховувань", 1000), value: streams, goal: 1000),
+            Achievement(id: "p100", symbol: "play.fill", title: T("{0} прослуховувань", 100), value: streams, goal: 100),
+            Achievement(id: "p1000", symbol: "star.fill", title: T("{0} прослуховувань", 1000), value: streams, goal: 1000),
             Achievement(id: "h10", symbol: "clock.fill", title: T("{0} год музики", 10), value: hours, goal: 10),
-            Achievement(id: "h100", symbol: "hourglass.circle.fill", title: T("{0} год музики", 100), value: hours, goal: 100),
+            Achievement(id: "h100", symbol: "hourglass", title: T("{0} год музики", 100), value: hours, goal: 100),
             Achievement(id: "d7", symbol: "flame.fill", title: streakSentence(7), value: streak, goal: 7),
-            Achievement(id: "d30", symbol: "flame.circle.fill", title: streakSentence(30), value: streak, goal: 30),
+            Achievement(id: "d30", symbol: "flame.fill", title: streakSentence(30), value: streak, goal: 30),
             Achievement(id: "a50", symbol: "music.mic", title: T("{0} виконавців", 50), value: artists, goal: 50),
         ]
     }
 
-    /// The icon sits above the name: beside it, long words broke in the middle.
-    private func badgeTile(_ badge: Achievement) -> some View {
-        VStack(alignment: .leading, spacing: PD.tight) {
-            Image(systemName: badge.earned ? badge.symbol : "lock.fill")
-                .font(.system(size: badge.earned ? 24 : 18, weight: .semibold))
-                .foregroundStyle(badge.earned ? palette.tint : palette.secondaryText)
-                .symbolEffect(.bounce, value: fresh.contains(badge.id))
-                .frame(width: 44, height: 44)
-                .background(palette.tint.opacity(badge.earned ? 0.18 : 0.06), in: Circle())
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) { // optical: name and progress
-                Text(badge.title).font(.subheadline.weight(.semibold))
-                Text(badge.earned ? T("Отримано") : "\(badge.value) / \(badge.goal)")
-                    .font(.caption).foregroundStyle(palette.secondaryText)
+    /// A closed ring once earned, else the share of the way there, with the symbol inside.
+    private func badgeRow(_ badge: Achievement) -> some View {
+        HStack(spacing: PD.gap) {
+            ZStack {
+                Circle().stroke(Color.primary.opacity(badge.earned ? 0.95 : 0.16), lineWidth: 2.4)
+                if !badge.earned {
+                    Circle().trim(from: 0, to: min(1, Double(badge.value) / Double(badge.goal)))
+                        .stroke(palette.tint, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+                Image(systemName: badge.symbol).font(.system(size: 17, weight: .semibold))
+                    .symbolEffect(.bounce, value: fresh.contains(badge.id))
+                    .opacity(badge.earned ? 1 : 0.75)
             }
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(width: 40, height: 40)
+            .accessibilityHidden(true)
+            Text(badge.title).font(.body.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(badge.earned ? T("Отримано") : "\(badge.value) / \(badge.goal)")
+                .font(.subheadline.monospacedDigit()).foregroundStyle(palette.secondaryText).fixedSize()
         }
-        .padding(PD.gap)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(PhoneCardFill(radius: PD.heroRadius))
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .frame(minHeight: 64)
         .accessibilityElement(children: .combine)
     }
 
     private var achievements: some View {
         let list = badges
         return VStack(alignment: .leading, spacing: PD.tight) {
-            sectionTitle(T("Досягнення"))
-            EqualRowGrid(columns: type.isAccessibilitySize ? 1 : 2, spacing: PD.tight) {
+            HStack {
+                sectionTitle(T("Досягнення"))
+                Spacer()
+                Text(T("{0} з {1}", list.filter(\.earned).count, list.count))
+                    .font(.subheadline).foregroundStyle(palette.secondaryText)
+            }
+            VStack(spacing: 0) {
                 ForEach(Array(list.enumerated()), id: \.element.id) { index, badge in
-                    badgeTile(badge)
+                    badgeRow(badge)
+                        .overlay(alignment: .bottom) {
+                            if index < list.count - 1 { palette.hairline.frame(height: 0.5).padding(.leading, 68) }
+                        }
                         .opacity(shownBadges ? 1 : 0)
-                        .scaleEffect(shownBadges || reduceMotion ? 1 : 0.96)
                         .animation(PM.standard.delay(Double(min(index, 8)) * 0.03), value: shownBadges)
                 }
             }
+            .phoneGlass(radius: 20, minTint: 0.4)
         }
         .onAppear { shownBadges = true }
         .task(id: list.filter(\.earned).map(\.id)) { celebrate(list.filter(\.earned).map(\.id)) }
@@ -426,45 +506,6 @@ struct AccountView: View {
         let seen = UserDefaults.standard.stringArray(forKey: key)
         UserDefaults.standard.set(earned, forKey: key)
         if let seen { fresh = Set(earned).subtracting(seen) }
-    }
-}
-
-/// Tiles in equal columns: the tiles of a row are as tall as its tallest, and a last odd one takes the whole row,
-/// so no text is cut and there are no holes (F17-A).
-struct EqualRowGrid: Layout {
-    var columns: Int
-    var spacing: CGFloat
-
-    /// The indices of each row.
-    static func rows(count: Int, columns: Int) -> [Range<Int>] {
-        stride(from: 0, to: count, by: max(1, columns)).map { $0..<min($0 + max(1, columns), count) }
-    }
-
-    private func frames(width: CGFloat, subviews: Subviews) -> [CGRect] {
-        var result: [CGRect] = []
-        var y: CGFloat = 0
-        for row in Self.rows(count: subviews.count, columns: columns) {
-            // A short last row shares the whole width.
-            let cell = (width - spacing * CGFloat(row.count - 1)) / CGFloat(row.count)
-            let height = row.map { subviews[$0].sizeThatFits(ProposedViewSize(width: cell, height: nil)).height }.max() ?? 0
-            for (position, _) in row.enumerated() {
-                result.append(CGRect(x: CGFloat(position) * (cell + spacing), y: y, width: cell, height: height))
-            }
-            y += height + spacing
-        }
-        return result
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.replacingUnspecifiedDimensions().width
-        return CGSize(width: width, height: frames(width: width, subviews: subviews).map(\.maxY).max() ?? 0)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for (subview, frame) in zip(subviews, frames(width: bounds.width, subviews: subviews)) {
-            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
-                          proposal: ProposedViewSize(frame.size))
-        }
     }
 }
 
