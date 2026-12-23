@@ -13,7 +13,6 @@ struct TabSwipe: UIViewControllerRepresentable {
         private lazy var pan: UIPanGestureRecognizer = {
             let pan = UIPanGestureRecognizer(target: self, action: #selector(panned))
             pan.delegate = self
-            pan.cancelsTouchesInView = false
             pan.maximumNumberOfTouches = 1
             return pan
         }()
@@ -53,7 +52,16 @@ struct TabSwipe: UIViewControllerRepresentable {
         }
 
         func gestureRecognizer(_ gesture: UIGestureRecognizer,
-                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            other.view is UIScrollView || other is UILongPressGestureRecognizer
+        }
+
+        /// A sideways swipe over a row or a button must not also tap it: taps wait until the swipe has failed.
+        /// Scrolling and long-press menus do not wait.
+        func gestureRecognizer(_ gesture: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            !(other.view is UIScrollView && other is UIPanGestureRecognizer) && !(other is UILongPressGestureRecognizer)
+        }
     }
 
     func makeUIViewController(context: Context) -> Probe {
