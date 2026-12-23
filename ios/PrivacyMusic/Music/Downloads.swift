@@ -213,7 +213,7 @@ final class Downloads: ObservableObject {
                 result = try await fetchBytes(song, avoiding: refused, used: &used)
             }
             let (source, tmp, _) = result
-            LengthBook.shared.note(song.id, source.duration, .stated)
+            LengthBook.shared.note(song.id, source.duration, .stated) // length-ok: YouTube states it
             var saved = song
             if let seconds = LengthBook.shared.seconds(for: song) {
                 saved.duration = Int(seconds.rounded()) // length-ok: the catalogue of downloads follows the book

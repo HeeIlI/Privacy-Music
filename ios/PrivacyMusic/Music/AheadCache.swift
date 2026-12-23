@@ -65,7 +65,7 @@ final class AheadCache {
                     guard await StreamResolver.shared.preparationAllowed() else { return }
                     let source = try await StreamResolver.shared.stream(for: id, lane: .bulk)
                     try await TripCache.fetch(source.url, to: file, directory: Self.directory, cap: Self.limit)
-                    LengthBook.shared.note(id, source.duration, .stated)
+                    LengthBook.shared.note(id, source.duration, .stated) // length-ok: YouTube states it
                 } catch is CancellationError {
                     return
                 } catch {
