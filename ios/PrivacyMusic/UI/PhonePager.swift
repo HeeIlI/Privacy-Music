@@ -32,6 +32,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
     /// never calls `onEnded`, and the capsule stayed between two tabs (F33, A4).
     @GestureState private var touching = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.snowSeen) private var seen
     /// While Home is arranged the tabs hold still and the dock steps back (HM2).
     @ObservedObject var homeEdit = HomeEditRequest.shared
 
@@ -112,6 +113,8 @@ struct PhonePager<Page: View, Accessory: View>: View {
                         if mounted.contains(index) { stack(index) } else { PhoneBackdrop() }
                     }
                     .frame(width: size.width, height: size.height)
+                    // Only the tab in front has snow.
+                    .environment(\.snowSeen, seen && index == page)
                     .id(index)
                 }
             }

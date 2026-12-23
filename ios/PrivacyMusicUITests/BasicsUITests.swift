@@ -10,11 +10,12 @@ final class BasicsUITests: XCTestCase {
         continueAfterFailure = true
     }
 
-    private func launch(classic: Bool = false) {
+    private func launch(classic: Bool = false, snow: Bool = false) {
         app = XCUIApplication()
         app.launchArguments += ["-phone.tasteComplete", "YES", "-phone.offline", "YES", "-ui_lang", "uk",
-                                // The falling snow keeps the simulator (no GPU) too busy to answer UI queries.
-                                "-phone.snow", "NO", "-phone.classicTabs", classic ? "YES" : "NO", "-uiTestTones"]
+                                // The falling snow keeps the simulator (no GPU) busy, so only one test has it: the
+                                // one that proves the app still answers with it on, as on a winter phone.
+                                "-phone.snow", snow ? "YES" : "NO", "-phone.classicTabs", classic ? "YES" : "NO", "-uiTestTones"]
         app.launch()
     }
 
@@ -50,7 +51,7 @@ final class BasicsUITests: XCTestCase {
     }
 
     func testTabsByTapAndSwipe() {
-        launch()
+        launch(snow: true)
         tapTabs()
         swipeTabs()
     }

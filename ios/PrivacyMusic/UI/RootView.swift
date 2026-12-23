@@ -65,6 +65,8 @@ struct RootView: View {
         }
         .modifier(PlaybackFailureAlert(enabled: !showNowPlaying, lift: miniLift))
         .accessibilityHidden(phone && showNowPlaying)
+        // Under the player the tabs' snow stops; the player has its own.
+        .environment(\.snowSeen, !(phone && showNowPlaying))
         .overlay {
             if phone {
                 PlayerHost(model: transition) {

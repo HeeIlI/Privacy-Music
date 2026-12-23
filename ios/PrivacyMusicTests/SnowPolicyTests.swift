@@ -23,6 +23,7 @@ final class SnowPolicyTests: XCTestCase {
             ("heat", { $0.thermal = .serious }),
             ("heat", { $0.thermal = .critical }),
             ("video", { $0.video = true }),
+            ("unseen", { $0.seen = false }),
         ]
         for (reason, change) in reasons {
             let result = plan(change)
