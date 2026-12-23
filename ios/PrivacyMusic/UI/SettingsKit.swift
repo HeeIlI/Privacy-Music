@@ -247,7 +247,7 @@ struct PhoneToggleRow: View {
     var body: some View {
         PhoneRow(title, subtitle: subtitle) {
             HStack(spacing: PD.tight) {
-                if let tip { tip }
+                if let tip { tip.inRow }
                 Toggle(title, isOn: $isOn).labelsHidden().tint(palette.tint)
             }
         }
@@ -398,10 +398,14 @@ struct PhoneChoiceLine<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [PhoneOption<Value>]
     var text: String? = nil
+    var tip: InfoTip? = nil
 
     var body: some View {
         PhoneRow(title, subtitle: subtitle) {
-            PhoneChoice(title: title, selection: $selection, options: options, text: text)
+            HStack(spacing: PD.tight) {
+                if let tip { tip.inRow }
+                PhoneChoice(title: title, selection: $selection, options: options, text: text)
+            }
         }
     }
 }
