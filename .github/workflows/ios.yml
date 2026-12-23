@@ -152,7 +152,7 @@ jobs:
             2>&1 | tee build/logs/test.log
 
       - name: UI smoke tests (simulator)
-        if: ${{ !inputs.ipaOnly }}
+        if: ${{ !inputs.ipaOnly && !inputs.live }}
         # Taps through tabs, Library and Settings in Privacy mode (no network). Not blocking yet: the first runs show
         # whether the selectors are stable on the runner. Failures are in ui-test.log and ui-tests.xcresult.
         continue-on-error: true
@@ -170,7 +170,7 @@ jobs:
             2>&1 | tee build/logs/ui-test.log
 
       - name: Animation film (simulator video)
-        if: ${{ !inputs.ipaOnly }}
+        if: ${{ !inputs.ipaOnly && !inputs.live }}
         continue-on-error: true
         run: |
           set -euo pipefail
