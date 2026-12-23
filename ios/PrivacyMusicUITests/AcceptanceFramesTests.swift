@@ -82,6 +82,7 @@ final class AcceptanceFramesTests: XCTestCase {
         check("запуск")
         snapshot("F41-dock-bottom")
         app.buttons["tab.1"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Медіатека"].waitForExistence(timeout: 8), "сторінка не перемкнулась")
         check("інша вкладка")
         app.buttons["tab.0"].firstMatch.tap()
         app.staticTexts["Test tone"].firstMatch.tap()

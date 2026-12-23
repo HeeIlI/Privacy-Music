@@ -20,6 +20,9 @@ struct PhonePager<Page: View, Accessory: View>: View {
     @State private var mounted: Set<Int> = [0]
     @State private var resets: [Int: Int] = [:]
     @State private var barHeight: CGFloat = 0
+    /// How far the dock reaches below the safe area (IMG_0979). Kept in state: reading the window while SwiftUI
+    /// builds the body left the pager deaf to its own changes, and the tabs stopped turning the pages.
+    @State private var sink: CGFloat = 0
     @State private var barWidth: CGFloat = 0
     /// The tab under a finger dragged along the bar (F28).
     @State private var hovered: Int?
@@ -39,7 +42,8 @@ struct PhonePager<Page: View, Accessory: View>: View {
                 // liked in Classic navigation, while the pages still swipe under it (F37-S). The system bar
                 // brings its own side margins.
                 if #available(iOS 26.0, *) {
-                    LensTabBar(progress: progress, page: page, items: items, tint: palette.tint, select: tap)
+                    LensTabBar(progress: progress, page: page, items: items, tint: palette.tint, inset: sink,
+                               select: tap)
                         .padding(.horizontal, -PD.margin)
                 } else {
                     bar
@@ -48,7 +52,12 @@ struct PhonePager<Page: View, Accessory: View>: View {
             .padding(.horizontal, PD.margin)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("phone.dock")
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = max(0, $0 - Self.sink) }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                var inset: CGFloat = 0
+                if #available(iOS 26.0, *) { inset = PhoneWindow.bottomInset }
+                sink = inset
+                barHeight = max(0, height - inset)
+            }
             // What scrolls under the dock fades into the theme: page text was read through both glasses and ran
             // into the captions (F35.1, IMG_0979).
             .background(alignment: .top) {
@@ -62,15 +71,8 @@ struct PhonePager<Page: View, Accessory: View>: View {
             }
             .ignoresSafeArea(.keyboard, edges: .bottom)
             // Down into the home indicator's area, where the system bar keeps its own room.
-            .padding(.bottom, -Self.sink)
+            .padding(.bottom, -sink)
         }
-    }
-
-    /// The system tab bar's height already holds the home indicator's area (49 + 34 pt), so the dock reaches the
-    /// screen's edge; standing above the safe area counted that room twice and the bar hung 55 pt up (IMG_0979).
-    @MainActor private static var sink: CGFloat {
-        if #available(iOS 26.0, *) { return PhoneWindow.bottomInset }
-        return 0
     }
 
     /// Pages are sized from the whole screen: `containerRelativeFrame` leaves the safe areas out of the size and the
@@ -334,11 +336,12 @@ private struct LensTabBar: View {
     let page: Int
     let items: [(title: String, symbol: String)]
     let tint: Color
+    let inset: CGFloat
     let select: (Int) -> Void
 
     var body: some View {
         let under = min(max(0, Int(progress.value.rounded())), items.count - 1)
-        SystemTabBar(selected: progress.swiping ? under : page, items: items, tint: tint, select: select)
+        SystemTabBar(selected: progress.swiping ? under : page, items: items, tint: tint, inset: inset, select: select)
     }
 }
 
@@ -346,6 +349,9 @@ private struct SystemTabBar: UIViewRepresentable {
     let selected: Int
     let items: [(title: String, symbol: String)]
     let tint: Color
+    /// The system tab bar's height already holds the home indicator's area (49 + 34 pt), so the dock reaches the
+    /// screen's edge; standing above the safe area counted that room twice and the bar hung 55 pt up (IMG_0979).
+    let inset: CGFloat
     let select: (Int) -> Void
 
     final class Coordinator: NSObject, UITabBarDelegate {
@@ -379,7 +385,6 @@ private struct SystemTabBar: UIViewRepresentable {
         let width = proposal.width ?? 320
         // One height in every state: the system's answer depends on whether the bar is in a window yet, and a
         // changing one made the dock jump.
-        let inset = PhoneWindow.bottomInset
         let system = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
         return CGSize(width: width, height: inset > 0 ? 49 + inset : system)
     }
