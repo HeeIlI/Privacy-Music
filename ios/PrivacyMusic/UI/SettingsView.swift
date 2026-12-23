@@ -256,6 +256,7 @@ enum SettingsPage: CaseIterable {
         case .sound: return [T("Якість у Wi‑Fi"), T("Якість у мобільній мережі"), T("Якість завантажень"), T("Еквалайзер")]
         case .playback: return [T("Плавний перехід"), T("Без пауз в альбомах"), T("Скорочувати тишу в кінці файлів"), T("Коли черга закінчилась"),
                                 T("Сердечко зберігає в"), T("Таймер сну"), T("Швидкий старт"), T("Енергозбереження"),
+                                T("Менше повторів у перемішуванні"), T("Продовжувати з того місця"), T("Плавно стишувати в кінці"),
                                 T("Плеєр YouTube для онлайн-пісень")]
         case .lyrics: return [T("Синхронізовані тексти (LRCLIB)"), T("Відкривати текст автоматично"), T("Поступове підсвічування"), T("Оцінювати час без міток")]
         case .appearance: return [T("Теми й кольори"), T("Фон плеєра"), T("Форма обкладинки"), T("Розмір тексту пісні"),
@@ -335,7 +336,18 @@ struct PlaybackOptions: View {
     @AppStorage("phone.transition") private var duration = 0.0
     @AppStorage("phone.eco") private var eco = false
     @AppStorage("phone.official") private var official = false
+    @AppStorage(ShuffleSpread.key) private var spread = true
+    @AppStorage(Resume.key) private var resume = true
+    @AppStorage(SleepFade.key) private var sleepFade = true
     var palette = PhonePalette()
+
+    /// A switch with its «і».
+    private func explained(_ title: String, _ text: String, _ isOn: Binding<Bool>) -> some View {
+        PhoneRow(title) {
+            InfoTip(title: title, text: text)
+            Toggle(title, isOn: isOn).labelsHidden().tint(palette.tint)
+        }
+    }
 
     var body: some View {
         PhonePage(title: T("Відтворення")) {
@@ -356,6 +368,12 @@ struct PlaybackOptions: View {
                                 options: [PhoneOption("similar", T("Схожі пісні")), PhoneOption("restart", T("Почати спочатку")),
                                           PhoneOption("stop", T("Зупинитись"))])
                 PhoneDivider()
+                explained(T("Менше повторів у перемішуванні"),
+                          T("Виконавець не повторюється в чотирьох піснях поспіль, а щойно прослухане грає пізніше."), $spread)
+                PhoneDivider()
+                explained(T("Продовжувати з того місця"),
+                          T("Після перезапуску черга й місце в пісні чекають на паузі."), $resume)
+                PhoneDivider()
                 // A playlist that no longer exists shows as "Liked songs", which is what the heart does then.
                 PhoneChoiceLine(title: T("Сердечко зберігає в"), selection: Binding(
                     get: { music.heartPlaylist(heartTarget)?.id ?? "" }, set: { heartTarget = $0 }),
@@ -371,6 +389,9 @@ struct PlaybackOptions: View {
                                     + [PhoneOption(-1, T("До кінця пісні"))],
                                 text: player.sleepAfterSong ? T("До кінця пісні")
                                     : (player.sleepMinutes > 0 ? T("{0} хв", player.sleepMinutes) : nil))
+                PhoneDivider()
+                explained(T("Плавно стишувати в кінці"),
+                          T("Перед паузою за таймером гучність поступово спадає."), $sleepFade)
             }
             PhoneCard(title: T("Заряд і трафік")) {
                 PhoneToggleRow(title: T("Швидкий старт"), subtitle: T("Наступна пісня готується заздалегідь"), isOn: $preheat)
@@ -385,6 +406,7 @@ struct PlaybackOptions: View {
             }
         }
         .onChange(of: official) { _, _ in player.clearPreloading() }
+        .onChange(of: resume) { _, enabled in if enabled { player.saveState() } else { player.forgetSavedState() } }
         .onChange(of: preheat) { _, enabled in if !enabled { player.clearPreloading() } }
         .onChange(of: queueEnd) { _, value in
             player.setQueueEnd(PlayerController.QueueEnd(rawValue: value) ?? .similar)

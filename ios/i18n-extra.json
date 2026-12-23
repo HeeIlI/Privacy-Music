@@ -4246,5 +4246,77 @@
     "pt": "A neve é desenhada pelo sistema. Quase não gasta bateria e para sozinha no modo de baixo consumo.",
     "tr": "Karı sistem çizer. Pili neredeyse hiç harcamaz ve Düşük Güç Modunda kendiliğinden durur.",
     "zh": "雪花由系统绘制，几乎不耗电，并会在低电量模式下自动暂停。"
+  },
+  "Менше повторів у перемішуванні": {
+    "de": "Weniger Wiederholungen beim Mischen",
+    "en": "Fewer repeats in shuffle",
+    "es": "Menos repeticiones al mezclar",
+    "fr": "Moins de répétitions en aléatoire",
+    "it": "Meno ripetizioni in ordine casuale",
+    "ja": "シャッフルの重複を減らす",
+    "pl": "Mniej powtórek przy losowaniu",
+    "pt": "Menos repetições na ordem aleatória",
+    "tr": "Karışık çalmada daha az tekrar",
+    "zh": "随机播放减少重复"
+  },
+  "Виконавець не повторюється в чотирьох піснях поспіль, а щойно прослухане грає пізніше.": {
+    "de": "Ein Interpret wiederholt sich nicht innerhalb von vier Titeln, und gerade Gehörtes kommt später.",
+    "en": "An artist does not repeat within four songs in a row, and what you just heard plays later.",
+    "es": "Un artista no se repite en cuatro canciones seguidas, y lo recién escuchado suena más tarde.",
+    "fr": "Un artiste ne revient pas sur quatre titres d’affilée, et ce que vous venez d’écouter passe plus tard.",
+    "it": "Un artista non si ripete in quattro brani di fila e ciò che hai appena ascoltato arriva più tardi.",
+    "ja": "同じアーティストは4曲続く中で重複せず、直前に聴いた曲は後で流れます。",
+    "pl": "Wykonawca nie powtarza się w czterech utworach z rzędu, a dopiero co słuchane gra później.",
+    "pt": "Um artista não se repete em quatro músicas seguidas e o que acabou de ouvir toca mais tarde.",
+    "tr": "Bir sanatçı art arda dört şarkıda tekrarlanmaz, az önce dinledikleriniz daha sonra çalar.",
+    "zh": "连续四首歌内同一歌手不重复，刚听过的歌会稍后播放。"
+  },
+  "Продовжувати з того місця": {
+    "de": "An derselben Stelle fortsetzen",
+    "en": "Continue where you left off",
+    "es": "Continuar donde lo dejaste",
+    "fr": "Reprendre où vous en étiez",
+    "it": "Riprendi da dove eri",
+    "ja": "続きから再生",
+    "pl": "Wznawiaj od tego miejsca",
+    "pt": "Continuar de onde parou",
+    "tr": "Kaldığın yerden devam et",
+    "zh": "从上次位置继续"
+  },
+  "Після перезапуску черга й місце в пісні чекають на паузі.": {
+    "de": "Nach einem Neustart warten Warteschlange und Position pausiert.",
+    "en": "After a restart the queue and your place in the song wait, paused.",
+    "es": "Tras reiniciar, la cola y el punto de la canción esperan en pausa.",
+    "fr": "Après un redémarrage, la file et la position attendent en pause.",
+    "it": "Dopo il riavvio la coda e il punto del brano restano in pausa.",
+    "ja": "再起動後、キューと再生位置は一時停止の状態で残ります。",
+    "pl": "Po ponownym uruchomieniu kolejka i miejsce w utworze czekają wstrzymane.",
+    "pt": "Depois de reiniciar, a fila e o ponto da música ficam em pausa.",
+    "tr": "Yeniden açınca sıra ve şarkıdaki konum duraklatılmış bekler.",
+    "zh": "重新启动后，播放队列和歌曲位置会暂停等待。"
+  },
+  "Плавно стишувати в кінці": {
+    "de": "Am Ende sanft ausblenden",
+    "en": "Fade out at the end",
+    "es": "Bajar el volumen al final",
+    "fr": "Baisser le son à la fin",
+    "it": "Sfuma alla fine",
+    "ja": "終了時にフェードアウト",
+    "pl": "Ścisz płynnie na końcu",
+    "pt": "Baixar o volume no fim",
+    "tr": "Sonda sesi yavaşça kıs",
+    "zh": "结束时逐渐减弱"
+  },
+  "Перед паузою за таймером гучність поступово спадає.": {
+    "de": "Vor der Timer-Pause wird es allmählich leiser.",
+    "en": "The volume goes down gradually before the timer pauses.",
+    "es": "El volumen baja poco a poco antes de que el temporizador pause.",
+    "fr": "Le volume baisse progressivement avant la pause du minuteur.",
+    "it": "Il volume scende gradualmente prima della pausa del timer.",
+    "ja": "タイマーで停止する前に音量が少しずつ下がります。",
+    "pl": "Przed pauzą z minutnika głośność stopniowo maleje.",
+    "pt": "O volume desce aos poucos antes de o temporizador parar.",
+    "tr": "Zamanlayıcı duraklatmadan önce ses yavaşça azalır.",
+    "zh": "定时暂停前音量会逐渐降低。"
   }
 }
