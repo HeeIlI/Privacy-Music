@@ -91,13 +91,15 @@ final class NavigationSmokeTests: XCTestCase {
     func testSettingsScreensOpen() {
         openSettings()
         snapshot("Налаштування")
-        visit("Кольори, фон і обкладинки", title: "Оформлення")
-        visit("Звук і переходи", title: "Звук і переходи")
-        visit("Офлайн-музика", title: "Офлайн-музика")
-        visit("Приватний режим увімкнено", title: "Приватність")
-        visit("Синхронізація", title: "Синхронізація")
+        visit("Оформлення", title: "Оформлення")
+        visit("Відтворення", title: "Відтворення")
+        visit("Офлайн і дані", title: "Офлайн-музика")
+        visit("Приватність", title: "Приватність")
+        visit("Комп'ютер і копії", title: "Синхронізація")
+        let sound = button("Звук і якість")
+        if !sound.waitForExistence(timeout: 4) { app.swipeDown() }
+        sound.tap()
         let equalizer = button("Еквалайзер")
-        if !equalizer.waitForExistence(timeout: 4) { app.swipeDown() }
         XCTAssertTrue(equalizer.waitForExistence(timeout: 4), "Немає кнопки «Еквалайзер»")
         equalizer.tap()
         XCTAssertTrue(shows("Еквалайзер"), "Не відкрився еквалайзер")
@@ -117,25 +119,39 @@ final class NavigationSmokeTests: XCTestCase {
 
     func testDiagnosticsIsReachable() {
         openSettings()
-        let sound = button("Звук і переходи")
-        XCTAssertTrue(sound.waitForExistence(timeout: 6))
-        sound.tap()
-        XCTAssertTrue(shows("Звук і переходи"))
-        // The row is the last one of a long form: scroll the form itself (not the middle of the screen, where a
-        // slider may take the drag) and look it up by its identifier.
+        let about = button("Про застосунок")
+        for _ in 0..<4 where !(about.exists && about.isHittable) { app.swipeUp() }
+        XCTAssertTrue(about.waitForExistence(timeout: 6), "Немає «Про застосунок»")
+        about.tap()
         let row = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label BEGINSWITH %@",
                                                    "settings.diagnostics", "Діагностика")).firstMatch
-        // The form of this screen (the Settings list below it in the stack is a collection view too).
-        let form = app.collectionViews.containing(NSPredicate(format: "label == %@", "Енергозбереження")).firstMatch
-        for _ in 0..<4 where !(row.exists && row.isHittable) {
-            if form.exists { form.swipeUp(velocity: .slow) } else { app.swipeUp() }
-            _ = row.waitForExistence(timeout: 3)
-        }
         XCTAssertTrue(row.waitForExistence(timeout: 5), "Немає кнопки «Діагностика»")
         guard row.exists else { return }
         row.tap()
         XCTAssertTrue(shows("Діагностика"), "Не відкрився екран «Діагностика»")
         snapshot("Діагностика")
         back()
+    }
+
+    func testSettingsSearchAndChoiceMenu() {
+        openSettings()
+        let field = app.textFields["settings.search"]
+        XCTAssertTrue(field.waitForExistence(timeout: 6), "Немає пошуку в налаштуваннях")
+        field.tap()
+        field.typeText("таймер")
+        let playback = button("Відтворення")
+        XCTAssertTrue(playback.waitForExistence(timeout: 4), "Пошук не знайшов «Відтворення»")
+        snapshot("F16V-search")
+        playback.tap()
+        let timer = app.buttons["choice.Таймер сну"]
+        for _ in 0..<3 where !(timer.exists && timer.isHittable) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(timer.waitForExistence(timeout: 4), "Немає вибору «Таймер сну»")
+        timer.tap()
+        let option = button("30 хв")
+        XCTAssertTrue(option.waitForExistence(timeout: 4), "Не відкрилося меню вибору")
+        snapshot("F16V-choice-open")
+        option.tap()
+        XCTAssertTrue(timer.waitForExistence(timeout: 4))
+        XCTAssertTrue(timer.label.contains("30 хв"), "Значення не збереглося: \(timer.label)")
     }
 }

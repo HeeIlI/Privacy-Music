@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Settings → Appearance → Customization.
 struct CustomizeView: View {
-    @AppStorage(Customize.startTabKey) private var startTab = "home"
+    @AppStorage("phone.classicTabs") private var classicTabs = false
     @AppStorage(Customize.backgroundKey) private var background = "cover"
     @AppStorage(Customize.coverShapeKey) private var coverShape = "rounded"
     @AppStorage(Customize.lyricsSizeKey) private var lyricsSize = "m"
@@ -25,24 +25,28 @@ struct CustomizeView: View {
     }
 
     var body: some View {
-        Form {
-            Section {
-                NavigationLink { HomeSectionsView().phoneBack() } label: {
-                    SettingsLabel(T("Секції головної"), "rectangle.grid.1x2.fill", .indigo)
+        PhonePage(title: T("Оформлення")) {
+            PhoneCard {
+                PhoneLinkRow(title: T("Теми й кольори")) { PhoneSettings() }
+            }
+            PhoneCard(title: T("Плеєр")) {
+                PhoneChoiceLine(title: T("Фон плеєра"), selection: $background,
+                                options: [PhoneOption("cover", T("Обкладинка")), PhoneOption("gradient", T("Градієнт")),
+                                          PhoneOption("color", T("Колір теми"))])
+                PhoneDivider()
+                PhoneChoiceLine(title: T("Форма обкладинки"), selection: $coverShape,
+                                options: [PhoneOption("rounded", T("Заокруглена")), PhoneOption("square", T("Квадрат"))])
+                PhoneDivider()
+                PhoneChoiceLine(title: T("Розмір тексту пісні"), selection: $lyricsSize,
+                                options: [PhoneOption("s", T("Малий")), PhoneOption("m", T("Середній")), PhoneOption("l", T("Великий"))])
+            }
+            if #available(iOS 18.0, *), UIDevice.current.userInterfaceIdiom == .phone {
+                PhoneCard {
+                    PhoneToggleRow(title: T("Класична навігація"), isOn: $classicTabs)
                 }
-                PhoneChoiceRow(title: T("Стартова вкладка"), selection: $startTab,
-                               options: [("home", T("Головна")), ("library", T("Медіатека")), ("search", T("Пошук"))])
-            }.phoneRows()
-            Section(T("Плеєр")) {
-                PhoneChoiceRow(title: T("Фон плеєра"), selection: $background,
-                               options: [("cover", T("Обкладинка")), ("gradient", T("Градієнт")), ("color", T("Колір теми"))])
-                PhoneChoiceRow(title: T("Форма обкладинки"), selection: $coverShape,
-                               options: [("rounded", T("Заокруглена")), ("square", T("Квадрат"))])
-                PhoneChoiceRow(title: T("Розмір тексту пісні"), selection: $lyricsSize,
-                               options: [("s", T("Малий")), ("m", T("Середній")), ("l", T("Великий"))])
-            }.phoneRows()
+            }
             if UIApplication.shared.supportsAlternateIcons {
-                Section(T("Іконка застосунку")) {
+                PhoneCard(title: T("Іконка застосунку")) {
                     HStack(spacing: PD.gap) {
                         ForEach(icons) { item in
                             Button { choose(item.name) } label: {
@@ -62,12 +66,10 @@ struct CustomizeView: View {
                             .accessibilityAddTraits(icon == item.name ? .isSelected : [])
                         }
                     }
-                    .padding(.vertical, PD.tight)
-                }.phoneRows()
+                    .padding(PD.gap)
+                }
             }
         }
-        .phoneSurface()
-        .navigationTitle(T("Кастомізація")).phonePageTitle()
         .onAppear { icon = UIApplication.shared.alternateIconName }
         .alert(T("Не вдалося змінити іконку"), isPresented: $iconFailed) { Button(T("Готово")) {} }
     }

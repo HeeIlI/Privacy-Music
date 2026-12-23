@@ -115,8 +115,8 @@ final class AcceptanceFramesTests: XCTestCase {
         gear.tap()
         pages("settings")
         for _ in 0..<5 { app.swipeDown(velocity: .fast) }
-        for (row, name) in [("Звук і переходи", "sound"), ("Офлайн-музика", "offline"),
-                            ("Кольори, фон і обкладинки", "appearance")] {
+        for (row, name) in [("Відтворення", "playback"), ("Офлайн і дані", "offline"),
+                            ("Оформлення", "appearance")] {
             if open(row) {
                 pages(name)
                 back()

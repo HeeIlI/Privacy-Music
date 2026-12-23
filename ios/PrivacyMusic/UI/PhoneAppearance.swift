@@ -161,6 +161,8 @@ private struct PhoneGlass: ViewModifier {
     var interactive = false
     /// The theme colour under the glass, where rows scroll behind it and must not be read through (F1).
     var backing = false
+    /// The least theme (dark) or white (light) tint under the glass, where text must stay crisp (F16-G).
+    var minTint = 0.0
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -182,13 +184,15 @@ private struct PhoneGlass: ViewModifier {
             content.background(palette.base.opacity(0.25), in: shape)
                 .background(.ultraThinMaterial, in: shape)
         } else if #available(iOS 26.0, *) {
-            let glass = palette.dark ? Glass.regular.tint(palette.base.opacity(palette.opacity * 0.4)) : Glass.regular
+            let glass = palette.dark ? Glass.regular.tint(palette.base.opacity(max(palette.opacity * 0.4, minTint)))
+                : minTint > 0 ? Glass.regular.tint(Color.white.opacity(0.6)) : Glass.regular
             content.glassEffect(limited || reduceMotion || !interactive ? glass : glass.interactive(), in: shape)
         } else if palette.dark {
-            content.background(palette.base.opacity(palette.opacity), in: shape)
+            content.background(palette.base.opacity(max(palette.opacity, minTint)), in: shape)
                 .background(.thinMaterial, in: shape)
         } else {
-            content.background(.regularMaterial, in: shape)
+            content.background(Color.white.opacity(minTint > 0 ? 0.6 : 0), in: shape)
+                .background(.regularMaterial, in: shape)
         }
     }
 }
@@ -202,8 +206,8 @@ extension EnvironmentValues {
 }
 
 extension View {
-    func phoneGlass(radius: CGFloat, interactive: Bool = false, backing: Bool = false) -> some View {
-        modifier(PhoneGlass(radius: radius, interactive: interactive, backing: backing))
+    func phoneGlass(radius: CGFloat, interactive: Bool = false, backing: Bool = false, minTint: Double = 0) -> some View {
+        modifier(PhoneGlass(radius: radius, interactive: interactive, backing: backing, minTint: minTint))
     }
 
     @ViewBuilder func phoneSurface() -> some View {
@@ -251,7 +255,7 @@ struct PhoneSettings: View {
             }.padding(PD.margin)
         }
         .phoneSurface()
-        .navigationTitle(T("Оформлення")).phonePageTitle()
+        .navigationTitle(T("Теми й кольори")).phonePageTitle()
         .animation(reduceMotion ? nil : PM.quick, value: palette.dense)
         .task(id: photo) {
             guard let photo else { return }

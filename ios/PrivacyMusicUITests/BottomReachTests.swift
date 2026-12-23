@@ -52,20 +52,19 @@ final class BottomReachTests: XCTestCase {
 
     func testSettingsReachesItsLastRow() {
         openSettings()
-        XCTAssertTrue(button("Звук і переходи").waitForExistence(timeout: 8))
+        XCTAssertTrue(button("Звук і якість").waitForExistence(timeout: 8))
         scrollToEnd()
-        check(button("Діагностика"), page: "settings")
+        check(button("Про застосунок"), page: "settings")
     }
 
-    func testSoundSettingsReachTheirLastRow() {
+    func testPlaybackSettingsReachTheirLastRow() {
         openSettings()
-        let sound = button("Звук і переходи")
-        XCTAssertTrue(sound.waitForExistence(timeout: 8))
-        sound.tap()
-        XCTAssertTrue(app.navigationBars["Звук і переходи"].waitForExistence(timeout: 8))
+        let playback = button("Відтворення")
+        XCTAssertTrue(playback.waitForExistence(timeout: 8))
+        playback.tap()
+        XCTAssertTrue(app.navigationBars["Відтворення"].waitForExistence(timeout: 8))
         scrollToEnd()
-        check(app.buttons.matching(NSPredicate(format: "identifier == %@ OR label BEGINSWITH %@",
-                                               "settings.diagnostics", "Діагностика")).firstMatch, page: "sound")
+        check(app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "Плеєр YouTube")).firstMatch, page: "playback")
     }
 
     func testLibraryReachesItsLastRow() {
