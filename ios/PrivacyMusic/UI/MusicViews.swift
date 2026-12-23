@@ -1109,9 +1109,7 @@ struct BrowsePageView: View {
                     Text(header.title).font(.largeTitle.weight(.bold))
                         .lineLimit(dynamicType >= .xLarge ? 3 : 2).minimumScaleFactor(0.8)
                         .accessibilityAddTraits(.isHeader)
-                    if !header.secondSubtitle.isEmpty {
-                        Text(header.secondSubtitle).font(.subheadline).foregroundStyle(palette.secondaryText).lineLimit(1)
-                    }
+                    ArtistBondLine(artist: artist(header), subtitle: header.secondSubtitle, faded: collapse > 0.6)
                 }
                 .padding(.horizontal, PD.margin).padding(.bottom, PD.tight * 2)
                 .opacity(min(1, max(0, (0.9 - collapse) / 0.3)))
