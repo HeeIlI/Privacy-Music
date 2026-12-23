@@ -122,13 +122,16 @@ struct PlayerCoverCarousel: View {
         }
         .task(id: "\(shown ?? "")|\(interacting)") {
             guard active, !interacting, let shown, shown != currentID else { return }
+            // Several quick swipes load only the song they stop on. The pause also keeps a scroll view that
+            // writes its own page back from answering us in a tight loop.
+            do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
             if #available(iOS 18.0, *), !swiped {
                 // Not the finger: the view drifted. Show the playing song again instead of switching songs.
-                self.shown = currentID
+                var quiet = Transaction()
+                quiet.disablesAnimations = true
+                withTransaction(quiet) { self.shown = currentID }
                 return
             }
-            // Several quick swipes load only the song they stop on.
-            do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
             swiped = false
             if let index = ids.firstIndex(of: shown) { player.show(index) }
         }
