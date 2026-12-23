@@ -14,7 +14,9 @@ final class AcceptanceFramesTests: XCTestCase {
         app.launchArguments += ["-phone.tasteComplete", "YES", "-phone.offline", offline ? "YES" : "NO", "-ui_lang", "uk",
                                 "-uiTestPlayer", "-uiTestSeed", "-UIPreferredContentSizeCategoryName", size] + extra
         app.launch()
-        XCTAssertTrue(app.buttons["tab.0"].firstMatch.waitForExistence(timeout: 20))
+        // Classic navigation is the system's own tab view: its buttons carry no identifiers of ours.
+        let tab = extra.contains("-phone.classicTabs") ? app.tabBars.buttons.firstMatch : app.buttons["tab.0"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 20))
     }
 
     private func button(_ label: String) -> XCUIElement {
@@ -304,6 +306,29 @@ final class AcceptanceFramesTests: XCTestCase {
         snapshot("F44-related-heading")
         app.segmentedControls.buttons["Черга"].firstMatch.tap()
         XCTAssertEqual(width(), opened, accuracy: 0.5, "Після повернення інша ширина")
+    }
+
+    /// IMG_1017, IMG_1018: our tab bar is as wide as the mini player; both navigations for the frames.
+    func testTabBarWidth() {
+        for (name, extra) in [("F46-bar", [String]()), ("F46-bar-fill", ["-PMTabFill"]),
+                              ("F46-bar-classic", ["-phone.classicTabs", "YES"])] {
+            launch(extra: extra)
+            let first = app.buttons["tab.0"].firstMatch.exists ? app.buttons["tab.0"].firstMatch
+                : app.tabBars.buttons.element(boundBy: 0)
+            let bar = app.tabBars.buttons.allElementsBoundByIndex.map(\.frame)
+            print("PMTAB \(name) screen=\(app.frame.width) buttons=\(bar) first=\(first.frame)")
+            snapshot(name)
+            app.swipeUp()
+            snapshot(name + "-scrolled")
+            if extra.isEmpty {
+                let last = app.buttons["tab.2"].firstMatch
+                XCTAssertEqual(first.frame.minX, app.frame.width - last.frame.maxX, accuracy: 1, "несиметрично")
+                XCTAssertLessThanOrEqual(first.frame.minX, 28, "панель вужча за міні-плеєр")
+                XCTAssertGreaterThanOrEqual(first.frame.minX, 18, "панель ширша за міні-плеєр")
+                XCTAssertEqual(first.frame.width, last.frame.width, accuracy: 1, "вкладки не рівні")
+            }
+            app.terminate()
+        }
     }
 
     func testPlayerPanels() {

@@ -362,7 +362,7 @@ private struct SystemTabBar: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> UITabBar {
-        let bar = UITabBar()
+        let bar = WideTabBar()
         bar.items = items.indices.map { index in
             let item = UITabBarItem(title: items[index].title, image: UIImage(systemName: items[index].symbol), tag: index)
             item.accessibilityIdentifier = "tab.\(index)"
@@ -387,6 +387,28 @@ private struct SystemTabBar: UIViewRepresentable {
         // changing one made the dock jump.
         let system = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
         return CGSize(width: width, height: inset > 0 ? 49 + inset : system)
+    }
+}
+
+/// The system bar alone hugs its captions and stood narrower than the mini player (IMG_1017): its three tabs
+/// share the width between the mini player's edges.
+private final class WideTabBar: UITabBar {
+    override func layoutSubviews() {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-PMTabFill") {
+            itemPositioning = .fill
+            super.layoutSubviews()
+            return
+        }
+        #endif
+        let count = CGFloat(items?.count ?? 0)
+        // The glass platter is the items, overlapping by 8 pt, inside 4 pt of rim.
+        let wide = count > 0 ? (bounds.width - 2 * PD.margin + 8) / count : 0
+        if wide > 0, itemPositioning != .centered || abs(itemWidth - wide) > 0.5 {
+            itemPositioning = .centered
+            itemWidth = wide
+        }
+        super.layoutSubviews()
     }
 }
 
