@@ -182,7 +182,7 @@ final class PlayerControllerTests: XCTestCase {
 
     func testSavedFileUsesItsMeasuredLength() async throws {
         let id = "savedLength"
-        SavedLengths.set(id, 2)
+        LengthBook.shared.note(id, 2, .stated)
         let player = makePlayer(downloaded: [id: try tone("saved")])
         player.play([song(id)], startAt: 0)
         try await eventually("the measured length") { player.phase == .ready && abs(player.duration - 2) < 0.01 }

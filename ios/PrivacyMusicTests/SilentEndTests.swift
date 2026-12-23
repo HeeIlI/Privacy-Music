@@ -30,10 +30,4 @@ final class SilentEndTests: XCTestCase {
         XCTAssertNil(QuietTail.silentFrom(url: try file([(20, true), (30, false), (10, true)])))
         XCTAssertNil(QuietTail.silentFrom(url: try file([(30, true), (4, false)])))
     }
-
-    func testOnlyInflatedSavedLengthsAreDropped() {
-        XCTAssertTrue(SavedLengths.inflated(315, catalogue: 157))
-        XCTAssertFalse(SavedLengths.inflated(170, catalogue: 157))
-        XCTAssertFalse(SavedLengths.inflated(315, catalogue: nil))
-    }
 }

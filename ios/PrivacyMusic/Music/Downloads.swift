@@ -94,6 +94,12 @@ final class Downloads: ObservableObject {
         songs = updated
     }
 
+    /// FIX-lengths: the catalogue of saved songs follows the book.
+    func applyLengths() {
+        let healed = LengthMigration.healed(songs)
+        if writable, healed != songs { try? persist(healed) }
+    }
+
     func cancelPending() {
         for song in pending { progress[song.id] = nil }
         pending.removeAll()
@@ -213,9 +219,10 @@ final class Downloads: ObservableObject {
                 result = try await fetchBytes(song, avoiding: refused, used: &used)
             }
             let (source, tmp, _) = result
+            LengthBook.shared.note(song.id, source.duration, .stated) // length-ok: YouTube states it
             var saved = song
-            if let seconds = source.duration, seconds < Double(Int.max) {
-                saved.duration = Int(seconds.rounded(.up))
+            if let seconds = LengthBook.shared.seconds(for: song) {
+                saved.duration = Int(seconds.rounded()) // length-ok: the catalogue of downloads follows the book
             }
             // Catalogue first: a crash after this line leaves an entry whose file is missing, which the next launch
             // drops (reconcile). The reverse order could leave audio that no screen lists or can delete.
@@ -232,7 +239,6 @@ final class Downloads: ObservableObject {
                 try? persist(previous)
                 throw error
             }
-            SavedLengths.set(song.id, source.duration)
             breaker.succeeded()
             progress[song.id] = nil
             if let thumb = song.thumbnail { _ = await ImageCache.shared.load(YTParser.resize(thumb, 544) ?? thumb) }

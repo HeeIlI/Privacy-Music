@@ -138,9 +138,33 @@ final class PlayerController: ObservableObject {
     private var startup: PlaybackDiagnostics?
     private var monitor: Task<Void, Never>?
     private var timing = PlaybackTiming()
-    private var sourceDuration: Double?
-    /// The player's own length of the current item, which may be inflated; `duration` is the corrected one.
-    private var containerDuration: Double?
+    /// FIX-lengths: everything the player knows about the current song's length. `duration` is its `shown`.
+    struct PlayerLength: Equatable {
+        var truth: SongLength? = nil
+        var container: Double? = nil
+        var listed: Double? = nil
+        var isYouTube: Bool
+        /// The timeline, lock screen, Live Activity and lyrics use this.
+        var shown: Double {
+            if let truth { return container.map { min(truth.shown, $0) } ?? truth.shown }
+            if !isYouTube { return container ?? listed ?? 0 }
+            return listed ?? container ?? 0
+        }
+        /// True when the number came from YouTube (or the file is the user's own): safe to remember.
+        var verified: Bool { truth.map { $0.origin >= .catalogue } ?? !isYouTube }
+        /// Where the item must stop; nil = its natural end.
+        var end: Double? {
+            guard let real = truth?.shown, let container, container > real + 1 else { return nil }
+            return real
+        }
+        func overran(_ position: Double) -> Bool {
+            guard isYouTube, let real = truth?.shown, real >= 5 else { return false }
+            return position > real + 2
+        }
+    }
+    private var length = PlayerLength(isYouTube: false)
+    /// The id whose audio plays (a clip's album audio differs from the id in the queue).
+    private var playingID: String?
     /// Where the true audio ends (the item stops there), and where digital silence at the end of a file starts.
     private var hardEnd = CMTime.invalid
     private var tailEnd: Double?
@@ -200,6 +224,9 @@ final class PlayerController: ObservableObject {
         var alternative: (@Sendable (Track) async -> Song?)? = nil
         /// The album audio id behind a clip; nil keeps the clip.
         var audioVersion: (@Sendable (Track) async -> String?)? = nil
+        /// Tests: the container length AVFoundation would claim, and the length the resolver states.
+        var container: (@Sendable (AVPlayerItem) -> Double?)? = nil
+        var resolvedLength: Double? = nil
     }
     private let dependencies: Dependencies?
     private var integrated: Bool { dependencies?.systemIntegration ?? true }
@@ -222,6 +249,7 @@ final class PlayerController: ObservableObject {
     }
     var loadedItemURL: URL? { (player.currentItem?.asset as? AVURLAsset)?.url }
     var transportTime: Double { player.currentTime().seconds }
+    var itemEndTime: Double? { player.currentItem.map { $0.forwardPlaybackEndTime.seconds } }
     var transportIsRunning: Bool { player.rate > 0 }
     var pendingSeekTarget: Double? { pendingSeek }
     func shutdown() {
@@ -448,7 +476,8 @@ final class PlayerController: ObservableObject {
         if listen!.record == nil, listen!.heard >= 1000 {
             var song = MusicLibrary.song(from: track) ?? Song(id: id, title: track.title,
                 artists: [NameRef(name: track.displayArtist, id: nil)], album: track.album.map { NameRef(name: $0, id: nil) })
-            if duration > 0, duration < 604800 { song.duration = Int(duration.rounded()) }
+            // Statistics and taste keep only a length YouTube confirmed, never the player's guess of the moment.
+            song.duration = length.verified && duration > 0 && duration < 604800 ? Int(duration.rounded()) : nil // length-ok: verified only
             listen!.record = MusicLibrary.shared.startPlay(song)
             if listen!.song == nil {
                 listen!.song = song
@@ -497,10 +526,10 @@ final class PlayerController: ObservableObject {
             letSleep()
         }
         position = seconds
-        if isPlaying, current?.videoId != nil, let containerDuration, let expected = sourceDuration ?? current?.duration,
-           PlaybackTiming.overran(position: seconds, duration: containerDuration, expected: expected) {
+        if isPlaying, length.overran(seconds) {
             overruns += 1
-            Diag.log("overrun", ["tag": Diag.tag(current?.videoId), "position": "\(Int(seconds))", "expected": "\(Int(expected))"])
+            Diag.log("overrun", ["tag": Diag.tag(current?.videoId), "position": "\(Int(seconds))",
+                                 "expected": "\(Int(length.truth?.shown ?? 0))"])
             finishedCurrent()
             return
         }
@@ -534,8 +563,8 @@ final class PlayerController: ObservableObject {
         recoveryTask = nil
         if !retry { recovery = StreamRecovery() }
         streaming = false
-        sourceDuration = nil
-        containerDuration = nil
+        playingID = nil
+        length = PlayerLength(isYouTube: false)
         hardEnd = .invalid
         tailEnd = nil
         loadToken = nil
@@ -553,7 +582,8 @@ final class PlayerController: ObservableObject {
         failure = nil
         position = startAt
         clock.buffered = 0
-        duration = current?.duration ?? 0
+        length = lengthOfCurrent()
+        duration = length.shown // length-apply
         guard autoplay, let track = current else {
             player.replaceCurrentItem(with: nil)
             saveState()
@@ -571,22 +601,18 @@ final class PlayerController: ObservableObject {
            let entry = standby, entry.id == id {
             // The next song is already buffered (from the network or from a saved file): use exactly that buffer.
             streaming = !entry.url.isFileURL
-            sourceDuration = PlaybackTiming.expectedLength(source: entry.duration, saved: SavedLengths.get(id))
-            if let seconds = sourceDuration { duration = seconds }
+            LengthBook.shared.note(id, entry.duration, .stated) // length-ok: YouTube states it
+            length.truth = LengthBook.shared.trusted(id)
+            applyLength()
             attach(entry.url, track: track, autoplay: autoplay, startAt: startAt)
             return
         }
         if let dependencies, let id = track.videoId, let file = dependencies.downloadedFile(id) {
-            sourceDuration = SavedLengths.get(id)
             attach(file, track: track, autoplay: autoplay, startAt: startAt)
             return
         }
         if dependencies == nil, let videoId = track.videoId, let file = OfflineAudio.file(videoId) {
             if file.path.hasPrefix(AheadCache.directory.path) { AheadCache.touch(file) }
-            sourceDuration = SavedLengths.get(videoId)
-            // Without a measured length the download's rounded seconds are only a hint.
-            let rounded = Downloads.shared.songs.first { $0.id == videoId }?.duration
-            if let seconds = sourceDuration ?? rounded.map(Double.init), seconds > 0 { duration = seconds }
             attach(file, track: track, autoplay: autoplay, startAt: startAt)
             return
         }
@@ -642,7 +668,8 @@ final class PlayerController: ObservableObject {
                                                                        onCancel: { early.cancel() })
                     } else if let dependencies {
                         early?.cancel()
-                        source = .init(url: try await dependencies.resolve(playID), expires: .distantFuture, duration: nil)
+                        source = .init(url: try await dependencies.resolve(playID), expires: .distantFuture,
+                                       duration: dependencies.resolvedLength)
                     } else {
                         early?.cancel()
                         source = try await StreamResolver.shared.stream(for: playID, urgent: true, avoiding: avoiding)
@@ -656,9 +683,13 @@ final class PlayerController: ObservableObject {
                         self.queue[self.index].artist = artist
                         if self.integrated { MusicLibrary.shared.fillArtist(id: videoId, name: artist) }
                     }
-                    SavedLengths.set(playID, source.duration)
-                    self.sourceDuration = PlaybackTiming.expectedLength(source: source.duration, saved: SavedLengths.get(playID))
-                    if let duration = self.sourceDuration { self.duration = duration }
+                    self.playingID = playID
+                    LengthBook.shared.note(playID, source.duration, .stated) // length-ok: YouTube states it
+                    if playID != videoId, LengthBook.shared.trusted(videoId) == nil {
+                        LengthBook.shared.note(videoId, source.duration, .stated) // length-ok: YouTube states it
+                    }
+                    self.length.truth = LengthBook.shared.trusted(playID)
+                    self.applyLength()
                     self.attach(source.url, track: track, autoplay: self.isPlaying, startAt: self.position)
                 } catch {
                     guard let self else { return }
@@ -888,7 +919,7 @@ final class PlayerController: ObservableObject {
             if let file = OfflineAudio.file(id) {
                 // A saved song is buffered from the file: no network, and the crossfade can use it.
                 guard PhonePolicy.canBufferAhead else { return }
-                self.buffer(id, url: file, duration: SavedLengths.get(id))
+                self.buffer(id, url: file, duration: LengthBook.shared.trusted(id)?.seconds)
                 return
             }
             guard await StreamResolver.shared.preparationAllowed() else { return }
@@ -903,8 +934,8 @@ final class PlayerController: ObservableObject {
             }
             guard !Task.isCancelled, PhonePolicy.canResolveAhead, !self.externalRoute,
                   self.isPlaying == queued, !self.resolving, PhonePolicy.canBufferAhead else { return }
-            SavedLengths.set(id, resolved.duration)
-            self.buffer(id, url: resolved.url, duration: resolved.duration ?? SavedLengths.get(id))
+            LengthBook.shared.note(id, resolved.duration, .stated) // length-ok: YouTube states it
+            self.buffer(id, url: resolved.url, duration: LengthBook.shared.trusted(id)?.seconds)
         }
     }
 
@@ -1216,7 +1247,7 @@ final class PlayerController: ObservableObject {
             }
             let seconds = await withTaskCancellationHandler(operation: { await work.value }, onCancel: { work.cancel() })
             guard let self, let seconds, !Task.isCancelled, self.player.currentItem === item,
-                  abs(item.duration.seconds - length) < 0.15, self.position < length - seconds else { return }
+                  self.length.verified, abs(self.duration - length) < 0.15, self.position < length - seconds else { return }
             let point = NSValue(time: CMTime(seconds: length - seconds, preferredTimescale: 600))
             self.transitionPoint = self.player.addBoundaryTimeObserver(forTimes: [point], queue: .main) { [weak self] in
                 Task { @MainActor in
@@ -1263,15 +1294,47 @@ final class PlayerController: ObservableObject {
         Task { [weak self] in
             let scan = Task.detached(priority: .utility) { QuietTail.silentFrom(url: url) }
             guard let end = await scan.value, let self, self.player.currentItem === item, end < self.duration else { return }
-            if let id = track.videoId { SavedLengths.set(id, end) }
+            if let id = track.videoId, LengthBook.shared.noteSilence(id, from: end)?.audibleEnd == end {
+                self.length.truth = LengthBook.shared.trusted(id)
+            } else {
+                // No YouTube number to shorten: this play ends at the silence, nothing is remembered.
+                self.length.truth = SongLength(seconds: end, origin: .legacy)
+            }
             Diag.log("length", ["tag": Diag.tag(track.videoId), "path": "file", "rule": "silence", "applied": "\(end)"])
             self.tailTask?.cancel()
-            self.hardEnd = CMTime(seconds: end, preferredTimescale: 600)
-            item.forwardPlaybackEndTime = self.hardEnd
-            self.sourceDuration = end
-            self.duration = end
+            self.applyLength(item)
             if self.position >= end, self.isPlaying { self.finishedCurrent() }
-            else { self.publishState() }
+        }
+    }
+
+    private func lengthOfCurrent() -> PlayerLength {
+        PlayerLength(truth: current?.videoId.flatMap { LengthBook.shared.trusted($0) },
+                     listed: current.flatMap { LengthBook.shared.seconds(for: $0) }, isYouTube: current?.videoId != nil)
+    }
+
+    /// FIX-lengths: the only writer of the current item's `duration` and end. Lock screen and Live Activity follow.
+    private func applyLength(_ item: AVPlayerItem? = nil) {
+        let shown = length.shown
+        if abs(duration - shown) > 0.01 { duration = shown } // length-apply
+        if let item = item ?? player.currentItem, let end = length.end {
+            let time = CMTime(seconds: end, preferredTimescale: 600)
+            hardEnd = time
+            if tailEnd.map({ $0 >= end }) ?? true { item.forwardPlaybackEndTime = time }
+        }
+        publishState()
+    }
+
+    /// FIX-lengths: a YouTube song with no number from YouTube yet (an old saved file, a restored queue): ask once.
+    /// Offline it keeps the container number, marked unverified: never saved, never counted as a length.
+    private func fetchStatedLength(_ track: Track, item: AVPlayerItem) {
+        guard let id = track.videoId, !PhonePolicy.offline, dependencies == nil else { return }
+        Task { [weak self] in
+            guard let found = try? await YTMusic.shared.songs(ids: [id]).first else { return }
+            LengthBook.shared.learn([found])
+            guard let self, self.player.currentItem === item else { return }
+            self.length.truth = LengthBook.shared.trusted(id)
+            self.applyLength(item)
+            if self.length.overran(self.position), self.isPlaying { self.finishedCurrent() }
         }
     }
 
@@ -1282,8 +1345,7 @@ final class PlayerController: ObservableObject {
         let next = queue[index + 1 < queue.count ? index + 1 : 0]
         // Inside an album the silence is part of the record, unless the file itself is clearly inflated.
         if let album = track.album, album == next.album {
-            guard let expected = sourceDuration ?? track.duration, let containerDuration,
-                  containerDuration > expected * 1.4 else { return }
+            guard let real = self.length.truth?.shown, let container = self.length.container, container > real + 1 else { return }
         }
         let length = duration
         tailTask = Task { [weak self] in
@@ -1303,50 +1365,26 @@ final class PlayerController: ObservableObject {
         case .readyToPlay:
             restrictedSkips = 0
             startup?.ready()
-            let seconds = item.duration.seconds
-            containerDuration = seconds.isFinite && seconds > 0 ? seconds : nil
-            let videoId = track.videoId
-            let saved = videoId.flatMap(SavedLengths.get)
-            let limit = videoId == nil ? nil : PlaybackTiming.trueLength(container: seconds, source: sourceDuration,
-                    saved: saved, catalogue: track.duration, audioEnd: nil)
-            if videoId != nil {
+            length.container = dependencies?.container?(item) ?? MediaLength.container(item)
+            if let id = track.videoId {
+                length.truth = LengthBook.shared.trusted(playingID ?? id) ?? LengthBook.shared.trusted(id)
                 // Always written, so that a report shows where a wrong length came from (F29).
-                Diag.log("length", ["tag": Diag.tag(videoId), "path": streaming ? "stream" : "file",
-                                    "container": "\(seconds)", "source": "\(sourceDuration ?? 0)", "saved": "\(saved ?? 0)",
-                                    "catalogue": "\(track.duration ?? 0)", "applied": "\(limit ?? 0)"])
+                Diag.log("length", ["tag": Diag.tag(id), "path": streaming ? "stream" : "file",
+                                    "container": "\(length.container ?? 0)", "truth": "\(length.truth?.seconds ?? 0)",
+                                    "origin": length.truth.map { "\($0.origin)" } ?? "none",
+                                    "listed": "\(length.listed ?? 0)", "shown": "\(length.shown)",
+                                    "end": "\(length.end ?? 0)", "verified": "\(length.verified)"])
             }
-            if let limit {
-                #if DEBUG
-                print("Adjusting native duration from \(seconds) to \(limit)")
-                #endif
-                duration = limit
-                hardEnd = CMTime(seconds: limit, preferredTimescale: 600)
-                item.forwardPlaybackEndTime = hardEnd
-            } else if seconds.isFinite && seconds > 0 {
-                duration = seconds
-            }
+            applyLength(item)
             if let target = pendingSeek {
                 // A previously persisted position may land in the old empty tail.
                 seek(to: duration > 0 && target >= duration ? 0 : target)
             }
-            publishState()
             startIfReady()
             guard integrated else { return }
             checkTail(item, track: track)
             checkSilentEnd(item, track: track)
-            // Some containers continue long after their only audio track. Don't truncate
-            // genuine extended versions based on catalogue estimates or another track's clock.
-            Task { [weak self] in
-                guard let tracks = try? await item.asset.loadTracks(withMediaType: .audio), tracks.count == 1,
-                      let range = try? await tracks[0].load(.timeRange),
-                      let limit = PlaybackTiming.audioLimit(container: seconds, audioEnd: range.end.seconds),
-                      let self, self.player.currentItem === item, limit < self.duration else { return }
-                self.hardEnd = range.end
-                if self.tailEnd.map({ $0 >= limit }) ?? true { item.forwardPlaybackEndTime = range.end }
-                self.duration = limit
-                if self.position >= limit, self.isPlaying { self.finishedCurrent() }
-                else { self.publishState() }
-            }
+            if track.videoId != nil, length.truth == nil { fetchStatedLength(track, item: item) }
         case .failed:
             streamFailure(track, allowRetry: true)
         default:
@@ -1725,7 +1763,8 @@ final class PlayerController: ObservableObject {
         queue = []
         index = 0
         position = 0
-        duration = 0
+        length = PlayerLength(isYouTube: false)
+        duration = 0 // length-apply
         failure = nil
         publishState()
     }
@@ -1996,7 +2035,8 @@ final class PlayerController: ObservableObject {
         let sameTrack = state.trackIDs.indices.contains(state.index) && restored[newIndex].id == state.trackIDs[state.index]
         queue = restored
         index = newIndex
-        duration = current?.duration ?? 0
+        length = lengthOfCurrent()
+        duration = length.shown // length-apply
         position = sameTrack ? max(0, state.position) : 0
     }
 }

@@ -32,13 +32,13 @@ final class AheadCache {
 
     /// Files saved before lengths were kept may hold a container twice as long as the song and have no number to
     /// cut it by. They are only a cache: delete them once, they are fetched again.
-    nonisolated static func dropUnmeasured(in folder: URL = AheadCache.directory, store: LengthStore = SavedLengths.store,
+    nonisolated static func dropUnmeasured(in folder: URL = AheadCache.directory, book: LengthBook = .shared,
                                            defaults: UserDefaults = .standard) {
-        let flag = "phone.aheadLengthsV1"
+        let flag = "phone.aheadLengthsV2"
         guard !defaults.bool(forKey: flag) else { return }
         defaults.set(true, forKey: flag)
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        for file in files where file.pathExtension == "m4a" && store.get(file.deletingPathExtension().lastPathComponent) == nil {
+        for file in files where file.pathExtension == "m4a" && book.trusted(file.deletingPathExtension().lastPathComponent) == nil {
             try? FileManager.default.removeItem(at: file)
         }
     }
@@ -65,7 +65,7 @@ final class AheadCache {
                     guard await StreamResolver.shared.preparationAllowed() else { return }
                     let source = try await StreamResolver.shared.stream(for: id, lane: .bulk)
                     try await TripCache.fetch(source.url, to: file, directory: Self.directory, cap: Self.limit)
-                    SavedLengths.set(id, source.duration)
+                    LengthBook.shared.note(id, source.duration, .stated) // length-ok: YouTube states it
                 } catch is CancellationError {
                     return
                 } catch {

@@ -1,7 +1,7 @@
 import Foundation
 
 extension UserPlaylist {
-    var seconds: Double { songs.reduce(0) { $0 + Double(max(0, $1.duration ?? 0)) } }
+    var seconds: Double { songs.reduce(0) { $0 + max(0, LengthBook.shared.seconds(for: $1) ?? 0) } }
 
     func matches(_ text: String) -> Bool {
         text.isEmpty || name.localizedStandardContains(text) || description.localizedStandardContains(text)
@@ -60,8 +60,9 @@ enum PlaylistSongOrder: String, CaseIterable {
             case .artist: return a.artistText.localizedStandardCompare(b.artistText) == .orderedAscending
             case .title: return a.title.localizedStandardCompare(b.title) == .orderedAscending
             case .album: return (a.album?.name ?? "").localizedStandardCompare(b.album?.name ?? "") == .orderedAscending
-            case .shortest: return (a.duration ?? .max) < (b.duration ?? .max)
-            case .longest: return (a.duration ?? 0) > (b.duration ?? 0)
+            case .shortest:
+                return (LengthBook.shared.seconds(for: a) ?? .infinity) < (LengthBook.shared.seconds(for: b) ?? .infinity)
+            case .longest: return (LengthBook.shared.seconds(for: a) ?? 0) > (LengthBook.shared.seconds(for: b) ?? 0)
             }
         }
     }

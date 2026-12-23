@@ -21,9 +21,9 @@ actor AlternativeFinder {
     static func pick(_ candidates: [Song], for track: Track) -> Song? {
         let title = LRCLib.clean(track.title).lowercased()
         let artists = ArtistName.key(track.displayArtist)
-        func seconds(_ song: Song) -> Double? { song.duration.map(Double.init) }
+        func seconds(_ song: Song) -> Double? { LengthBook.shared.seconds(for: song) }
         func distance(_ song: Song) -> Double? {
-            guard let a = seconds(song), let b = track.duration else { return nil }
+            guard let a = seconds(song), let b = LengthBook.shared.seconds(for: track) else { return nil }
             return abs(a - b)
         }
         // A replacement nobody chose must pass the filter, unless the song itself was chosen despite it.

@@ -262,7 +262,7 @@ struct PhonePlayerRelated: View {
                                 Button { player.enqueue(song.track) } label: {
                                     Image(systemName: "plus.circle").font(.title3).frame(width: 44, height: 44)
                                 }.accessibilityLabel(T("Додати в чергу") + " · " + song.title)
-                                if let seconds = SavedLengths.shown(song.id, catalogue: song.duration.map(Double.init)) {
+                                if let seconds = LengthBook.shared.seconds(for: song) {
                                     Text(formatTime(seconds)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                                 }
                             }
@@ -375,7 +375,7 @@ struct PhonePlayerInfo: View {
                     if let albumYear = albumYear ?? track.year.map({ String($0) }) { field(phoneText("Рік виходу альбому", "Album release year"), albumYear) }
                     if let id = track.videoId {
                         if music.statsOn && !music.statsUnavailable {
-                            let duration = (track.duration ?? player.duration) * 1000
+                            let duration = (LengthBook.shared.seconds(for: track) ?? player.duration) * 1000
                             let count = music.playCount(id, durationMs: duration)
                             field(phoneText("Кількість прослуховувань", "Play count"), count.formatted())
                         }

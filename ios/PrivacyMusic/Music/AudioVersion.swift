@@ -23,7 +23,7 @@ enum AudioVersion {
             swapped.id = audio.id
             swapped.videoType = audio.videoType
             swapped.isVideo = false
-            swapped.duration = audio.duration ?? row.duration
+            swapped.duration = audio.duration ?? row.duration // length-ok: the paired audio's own listed text
             return swapped
         }
     }

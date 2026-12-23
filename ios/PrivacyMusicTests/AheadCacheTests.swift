@@ -28,16 +28,16 @@ final class AheadCacheTests: XCTestCase {
             try? FileManager.default.removeItem(at: dir)
             defaults.removePersistentDomain(forName: suite)
         }
-        let store = LengthStore(file: dir.appendingPathComponent("lengths.json"))
-        store.set("measured111", 100)
+        let book = LengthBook(file: dir.appendingPathComponent("lengths-v2.json"))
+        book.note("measured111", 100, .stated)
         for name in ["measured111", "unknown1111"] {
             try Data([1]).write(to: dir.appendingPathComponent(name + ".m4a"))
         }
-        AheadCache.dropUnmeasured(in: dir, store: store, defaults: defaults)
+        AheadCache.dropUnmeasured(in: dir, book: book, defaults: defaults)
         XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("measured111.m4a").path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("unknown1111.m4a").path))
         try Data([1]).write(to: dir.appendingPathComponent("unknown1111.m4a"))
-        AheadCache.dropUnmeasured(in: dir, store: store, defaults: defaults)
+        AheadCache.dropUnmeasured(in: dir, book: book, defaults: defaults)
         XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("unknown1111.m4a").path))
     }
 

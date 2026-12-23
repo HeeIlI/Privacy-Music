@@ -123,6 +123,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/sync_i18n.py
+          python3 scripts/check_lengths.py
+          python3 scripts/test_check_lengths.py
           xcodegen generate --spec project.yml 2>&1 | tee build/logs/xcodegen.log
 
       - name: Unit tests (simulator)

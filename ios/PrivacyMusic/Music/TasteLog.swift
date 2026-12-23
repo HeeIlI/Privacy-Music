@@ -54,6 +54,17 @@ final class TasteLog: @unchecked Sendable {
         save()
     }
 
+    /// FIX-lengths: the lengths kept here were the player's numbers; only YouTube's stay.
+    func cleanLengths() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !entries.isEmpty else { return }
+        for i in entries.indices {
+            entries[i].song.duration = LengthBook.shared.trusted(entries[i].song.id).map { Int($0.shown.rounded()) } // length-ok: the book's number
+        }
+        save()
+    }
+
     func remove(_ songID: String) {
         lock.lock()
         defer { lock.unlock() }

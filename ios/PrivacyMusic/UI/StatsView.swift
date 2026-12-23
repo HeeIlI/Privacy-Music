@@ -45,7 +45,7 @@ struct StatsView: View {
         for p in plays where p.at >= from && p.at <= now && p.ms > 0 {
             total += p.ms
             let song = songs[p.song]
-            let dur = Int64(min(30, max(0, song?.duration ?? 0))) * 1000
+            let dur = Int64(min(30, max(0, song.flatMap { LengthBook.shared.seconds(for: $0) } ?? 0))) * 1000
             if p.ms >= 30_000 || (dur > 0 && dur < 30_000 && p.ms >= dur * 9 / 10) { songCount[p.song, default: 0] += 1; c.streams += 1 }
             for a in song?.artists ?? [] { artistMs[a.name, default: 0] += p.ms }
             let date = Date(timeIntervalSince1970: Double(p.at) / 1000)

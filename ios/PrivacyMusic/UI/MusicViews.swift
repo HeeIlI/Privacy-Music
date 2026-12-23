@@ -95,7 +95,7 @@ struct SongRow: View {
     var body: some View {
         let hidden = filter.blocks(song)
         TrackColumns(title: song.title, subtitle: song.artistText == hideArtist ? "" : song.artistText,
-                     duration: showsDuration ? SavedLengths.shown(song.id, catalogue: song.duration.map(Double.init)) : nil,
+                     duration: showsDuration ? LengthBook.shared.seconds(for: song) : nil,
                      isCurrent: player.current?.videoId == song.id) {
             if let index {
                 ZStack {

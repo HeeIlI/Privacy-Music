@@ -458,9 +458,16 @@ actor StreamResolver {
                       received: received, wait: Self.adWait(json))
     }
 
-    /// AAC in MP4 (AVPlayer has no Opus/WebM), AAC-LC whenever there is one: AVPlayer measures HE-AAC (itag 139)
-    /// at twice its length, silence after the song (F29, confirmed by the live probe). "auto" is itag 140,
-    /// "low" the smallest LC from 64 kbit/s, "high" the largest.
+    /// AAC in MP4 (AVPlayer has no Opus/WebM). "auto" is itag 140, "low" the smallest AAC-LC from 64 kbit/s, "high" the
+    /// largest. AVPlayer measures every one of them at twice the song, so the length comes only from approxDurationMs
+    /// (FIX-lengths).
+    /// The length YouTube states for the chosen format: the only trusted length of a song (FIX-lengths).
+    nonisolated static func statedLength(format: JSONObj, answer: JSONObj) -> Double? {
+        let millis = format.s("approxDurationMs").flatMap(Double.init) ?? (format["approxDurationMs"] as? NSNumber)?.doubleValue
+        let seconds = millis.map { $0 / 1000 } ?? answer.o("videoDetails")?.s("lengthSeconds").flatMap(Double.init)
+        return seconds.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+    }
+
     nonisolated static func audioFormat(_ answer: JSONObj, quality: String) -> JSONObj? {
         let formats = answer.o("streamingData")?.a("adaptiveFormats") ?? []
         let aac = formats.filter { ($0.s("mimeType") ?? "").hasPrefix("audio/mp4") }
@@ -589,9 +596,7 @@ actor StreamResolver {
         let expire = address.firstMatch(#"[?&]expire=(\d+)"#).flatMap(Double.init).map { Date(timeIntervalSince1970: $0) } ?? Date().addingTimeInterval(5 * 3600)
         // Keep the selected audio representation's timebase alongside its URL, including
         // prefetched items. Some fragmented AAC containers report twice this length on iOS.
-        let millis = format.s("approxDurationMs").flatMap(Double.init) ?? (format["approxDurationMs"] as? NSNumber)?.doubleValue
-        let seconds = millis.map { $0 / 1000 } ?? answer.json.o("videoDetails")?.s("lengthSeconds").flatMap(Double.init)
-        let duration = seconds.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        let duration = Self.statedLength(format: format, answer: answer.json)
         let artist = answer.json.o("videoDetails")?.s("author")?.replacingOccurrences(of: " - Topic", with: "")
         let stages = ResolverStages(setup: answer.setup, catalog: answer.catalog, processing: solvedAt - received,
                                     wait: ProcessInfo.processInfo.systemUptime - solvedAt,
