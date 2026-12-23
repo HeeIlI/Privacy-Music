@@ -1,4 +1,4 @@
-import UIKit
+import SwiftUI
 
 /// Which stream quality to ask for: its own choice for Wi‑Fi, for mobile data and for downloads. All three start
 /// from the single choice of earlier versions.
@@ -43,10 +43,31 @@ enum PrivateSession {
         active(defaults.double(forKey: key), now: now)
     }
 
+    /// Seconds until a timed session ends; nil when it is off or lasts until switched off.
+    static func remaining(_ until: Double, now: Date = Date()) -> TimeInterval? {
+        until > 0 ? max(0, until - now.timeIntervalSince1970) : nil
+    }
+
     /// The stored number for a choice: 0 off, −1 until switched off, otherwise a length in seconds.
     static func until(choice: Int, now: Date = Date()) -> Double {
         choice > 0 ? now.timeIntervalSince1970 + Double(choice) : Double(min(choice, 0))
     }
+}
+
+/// Switches a timed private session off when its time comes, so the eye and the choice never outlive it.
+private struct PrivateSessionExpiry: ViewModifier {
+    @AppStorage(PrivateSession.key) private var until = 0.0
+    func body(content: Content) -> some View {
+        content.task(id: until) {
+            guard let wait = PrivateSession.remaining(until) else { return }
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1e9))
+            if !Task.isCancelled, !PrivateSession.active(until) { until = 0 }
+        }
+    }
+}
+
+extension View {
+    func expiresPrivateSession() -> some View { modifier(PrivateSessionExpiry()) }
 }
 
 /// «Тактильний відгук»: the app's own taps. The system's switches keep theirs.

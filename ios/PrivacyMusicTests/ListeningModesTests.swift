@@ -50,6 +50,14 @@ final class ListeningModesTests: XCTestCase {
         XCTAssertFalse(PrivateSession.isOn(defaults, now: now))
     }
 
+    func testOnlyATimedSessionHasAnEnd() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertEqual(PrivateSession.remaining(1_000_060, now: now), 60)
+        XCTAssertEqual(PrivateSession.remaining(999_000, now: now), 0)
+        XCTAssertNil(PrivateSession.remaining(0, now: now))
+        XCTAssertNil(PrivateSession.remaining(-1, now: now))
+    }
+
     func testAlbumsFadeOnlyWhenGaplessIsOff() {
         func kind(_ gapless: Bool) -> TransitionKind {
             TransitionPlan.kind(sameAlbum: true, fadeSeconds: 4, length: 200, nextReady: true, externalRoute: false,

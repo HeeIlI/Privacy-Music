@@ -97,6 +97,7 @@ struct MiniPlayer: View {
                     }
                 }
                 .contentShape(Rectangle())
+                .expiresPrivateSession()
             }
             .buttonStyle(.plain)
             if phone && palette.dense && !inline && !accessory {

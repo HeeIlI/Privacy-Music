@@ -582,6 +582,7 @@ struct PrivacyOptions: View {
                     }
             }
         }
+        .expiresPrivateSession()
         .onChange(of: offline) { _, value in player.changePrivacy(value) }
         .onChange(of: hidden) { _, _ in player.publishState() }
     }
