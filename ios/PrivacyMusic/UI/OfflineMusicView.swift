@@ -337,7 +337,7 @@ struct OfflineMusicView: View {
                 captioned(T("Завантажувати через мобільну мережу"), T("Вимкнено: вподобані й плейлисти чекають на Wi‑Fi"))
             }.frame(minHeight: PD.hit)
             Toggle(isOn: $dataSaver) {
-                captioned(T("Економити мобільні дані"), T("У мобільній мережі: економна якість, малі обкладинки, без підготовки наперед"))
+                captioned(T("Економити мобільні дані"), T("У мобільній мережі: економна якість, малі обкладинки, без підвантаження наперед і без автозавантажень"))
             }.frame(minHeight: PD.hit)
                 .onChange(of: dataSaver) { _, _ in
                     player.clearPreloading()
