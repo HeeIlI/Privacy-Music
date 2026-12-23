@@ -48,18 +48,27 @@ final class RussianFilter: ObservableObject, @unchecked Sendable {
     private var cache: [String: Reason?] = [:]
     private var counted: [Reason: Int] = [:]
     private var storedRules: [Rule]
-    private var on: Bool
-    private var byLanguage: Bool
-    private var byArtist: Bool
+    // Read from UserDefaults on every use, never kept from launch: a launch before the first unlock (prewarming)
+    // reads every setting as unset, and a kept copy would leave the filter off until the app is closed.
+    private var on: Bool { defaults.bool(forKey: Self.enabledKey) }
+    // The filter never hides nothing: with both stored off (an earlier build allowed that) both count as on.
+    private var byLanguage: Bool { stored(Self.languageKey) || !stored(Self.artistsKey) }
+    private var byArtist: Bool { stored(Self.artistsKey) || !stored(Self.languageKey) }
+    private func stored(_ key: String) -> Bool { defaults.object(forKey: key) as? Bool ?? true }
+
+    /// Switching off the last of the two switches the whole filter off.
+    private func setPart(_ key: String, _ value: Bool) {
+        let other = key == Self.languageKey ? byArtist : byLanguage
+        defaults.set(value, forKey: key)
+        if !value && !other { defaults.set(false, forKey: Self.enabledKey) }
+        changed()
+    }
 
     init(defaults: UserDefaults, listed: [Listed]) {
         self.defaults = defaults
         channels = Set(listed.compactMap { $0.c }.filter { !$0.isEmpty })
         // A short Latin name belongs to too many people; the channel still matches.
         names = Set(listed.flatMap { $0.n ?? [] }.map(ArtistName.key).filter { $0.count >= 4 || Self.isCyrillic($0) })
-        on = defaults.bool(forKey: Self.enabledKey)
-        byLanguage = defaults.object(forKey: Self.languageKey) as? Bool ?? true
-        byArtist = defaults.object(forKey: Self.artistsKey) as? Bool ?? true
         storedRules = defaults.data(forKey: Self.rulesKey).flatMap { try? JSONDecoder().decode([Rule].self, from: $0) } ?? []
     }
 
@@ -72,16 +81,24 @@ final class RussianFilter: ObservableObject, @unchecked Sendable {
     // MARK: Settings (changed on the main thread)
 
     var enabled: Bool {
-        get { lock.withLock { on } }
-        set { lock.withLock { on = newValue }; defaults.set(newValue, forKey: Self.enabledKey); changed() }
+        get { on }
+        set {
+            // Switching the filter on starts with both kinds of hiding.
+            if newValue && !on {
+                defaults.set(true, forKey: Self.languageKey)
+                defaults.set(true, forKey: Self.artistsKey)
+            }
+            defaults.set(newValue, forKey: Self.enabledKey)
+            changed()
+        }
     }
     var languageOn: Bool {
-        get { lock.withLock { byLanguage } }
-        set { lock.withLock { byLanguage = newValue }; defaults.set(newValue, forKey: Self.languageKey); changed() }
+        get { byLanguage }
+        set { setPart(Self.languageKey, newValue) }
     }
     var artistsOn: Bool {
-        get { lock.withLock { byArtist } }
-        set { lock.withLock { byArtist = newValue }; defaults.set(newValue, forKey: Self.artistsKey); changed() }
+        get { byArtist }
+        set { setPart(Self.artistsKey, newValue) }
     }
     var rules: [Rule] { lock.withLock { storedRules } }
     var counts: [Reason: Int] { lock.withLock { counted } }
@@ -164,8 +181,8 @@ final class RussianFilter: ObservableObject, @unchecked Sendable {
     }
 
     private func judged(_ key: String, _ decide: () -> Reason?) -> Reason? {
-        let (active, hit): (Bool, Reason??) = lock.withLock { (on, cache[key]) }
-        guard active else { return nil }
+        guard on else { return nil }
+        let hit: Reason?? = lock.withLock { cache[key] }
         if let hit { return hit }
         let result = decide()
         lock.withLock {
@@ -196,7 +213,8 @@ final class RussianFilter: ObservableObject, @unchecked Sendable {
 
     /// Order: the person's exception for this song, then for its artists, the list, the language.
     private func judge(ownKey: String?, title: String, album: String?, artists: [NameRef]) -> Reason? {
-        let (rules, language, list) = lock.withLock { (storedRules, byLanguage, byArtist) }
+        let rules = lock.withLock { storedRules }
+        let language = byLanguage, list = byArtist
         if let ownKey, let own = rules.first(where: { $0.key == ownKey }) { return own.hide ? .manual : nil }
         let about = rules.filter { rule in artists.contains { matches(rule, $0) } }
         if about.contains(where: \.hide) { return .manual }
@@ -214,7 +232,8 @@ final class RussianFilter: ObservableObject, @unchecked Sendable {
     }
 
     private func collection(_ key: String, title: String, subtitle: String) -> Reason? {
-        let (rules, language) = lock.withLock { (storedRules, byLanguage) }
+        let rules = lock.withLock { storedRules }
+        let language = byLanguage
         if let own = rules.first(where: { $0.key == key }) { return own.hide ? .manual : nil }
         // "Альбом • Artist • 2020": each part is judged alone, so a Ukrainian word does not hide a Russian name.
         let parts = subtitle.components(separatedBy: "•").flatMap { $0.components(separatedBy: ",") }
@@ -223,7 +242,7 @@ final class RussianFilter: ObservableObject, @unchecked Sendable {
         let about = rules.filter { rule in artists.contains { matches(rule, $0) } }
         if about.contains(where: \.hide) { return .manual }
         if !about.isEmpty { return nil }
-        if lock.withLock({ byArtist }), artists.contains(where: listed) { return .list }
+        if byArtist, artists.contains(where: listed) { return .list }
         return language && ([title] + parts).contains(where: Self.isRussian) ? .language : nil
     }
 

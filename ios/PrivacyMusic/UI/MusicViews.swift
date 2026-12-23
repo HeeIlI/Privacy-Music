@@ -695,7 +695,7 @@ struct SearchView: View {
             }
         }
         .navigationTitle(T("Пошук"))
-        .navigationBarTitleDisplayMode(.large)
+        // No `.large` here: it won over the line below and left the title under an empty bar.
         .phoneRootTitle()
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: T("Що хочете послухати?"))
         .onSubmit(of: .search) { submit(query) }
