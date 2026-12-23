@@ -310,11 +310,14 @@ final class AcceptanceFramesTests: XCTestCase {
 
     /// IMG_1017, IMG_1018: our tab bar is as wide as the mini player; both navigations for the frames.
     func testTabBarWidth() {
-        for (name, extra) in [("F46-bar", [String]()), ("F46-bar-fill", ["-PMTabFill"]),
-                              ("F46-bar-classic", ["-phone.classicTabs", "YES"])] {
-            launch(extra: extra)
-            let first = app.buttons["tab.0"].firstMatch.exists ? app.buttons["tab.0"].firstMatch
-                : app.tabBars.buttons.element(boundBy: 0)
+        for (name, extra) in [("X-look", ["-PMTabLook"]), ("X-lookfill", ["-PMTabLookFill"]),
+                              ("X-host", ["-PMTabHost"]), ("X-hostfill", ["-PMTabHostFill"])] {
+            app = XCUIApplication()
+            app.launchArguments += ["-phone.tasteComplete", "YES", "-phone.offline", "YES", "-ui_lang", "uk",
+                                    "-uiTestPlayer", "-uiTestSeed"] + extra
+            app.launch()
+            Thread.sleep(forTimeInterval: 8)
+            let first = app.tabBars.buttons.element(boundBy: 0)
             let bar = app.tabBars.buttons.allElementsBoundByIndex.map(\.frame)
             print("PMTAB \(name) screen=\(app.frame.width) buttons=\(bar) first=\(first.frame)")
             snapshot(name)

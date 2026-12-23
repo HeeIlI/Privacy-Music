@@ -356,23 +356,51 @@ private struct SystemTabBar: UIViewRepresentable {
 
     final class Coordinator: NSObject, UITabBarDelegate {
         var select: (Int) -> Void = { _ in }
+        var host: UITabBarController?
         func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) { select(item.tag) }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeUIView(context: Context) -> UITabBar {
-        let bar = WideTabBar()
-        bar.items = items.indices.map { index in
+    func makeUIView(context: Context) -> UIView {
+        var bar: UITabBar = WideTabBar()
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-PMTabHost") || arguments.contains("-PMTabHostFill") {
+            let host = UITabBarController()
+            host.viewControllers = items.map { _ in UIViewController() }
+            context.coordinator.host = host
+            bar = host.tabBar
+        }
+        let built = items.indices.map { index -> UITabBarItem in
             let item = UITabBarItem(title: items[index].title, image: UIImage(systemName: items[index].symbol), tag: index)
             item.accessibilityIdentifier = "tab.\(index)"
             return item
         }
-        bar.delegate = context.coordinator
+        if let host = context.coordinator.host {
+            for (controller, item) in zip(host.viewControllers ?? [], built) { controller.tabBarItem = item }
+        } else {
+            bar.items = built
+            bar.delegate = context.coordinator
+        }
+        if arguments.contains("-PMTabLook") || arguments.contains("-PMTabLookFill") || arguments.contains("-PMTabHostFill") {
+            let look = UITabBarAppearance()
+            look.configureWithDefaultBackground()
+            look.stackedItemPositioning = arguments.contains("-PMTabLook") ? .centered : .fill
+            look.stackedItemWidth = 118
+            look.stackedItemSpacing = 0
+            bar.standardAppearance = look
+            bar.scrollEdgeAppearance = look
+        }
+        if let host = context.coordinator.host {
+            host.view.backgroundColor = .clear
+            host.viewControllers?.forEach { $0.view.backgroundColor = .clear }
+            return host.view
+        }
         return bar
     }
 
-    func updateUIView(_ bar: UITabBar, context: Context) {
+    func updateUIView(_ view: UIView, context: Context) {
+        guard let bar = context.coordinator.host?.tabBar ?? view as? UITabBar else { return }
         context.coordinator.select = select
         bar.tintColor = UIColor(tint)
         for (index, item) in (bar.items ?? []).enumerated() where index < items.count { item.title = items[index].title }
@@ -381,7 +409,7 @@ private struct SystemTabBar: UIViewRepresentable {
         }
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITabBar, context: Context) -> CGSize? {
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIView, context: Context) -> CGSize? {
         let width = proposal.width ?? 320
         // One height in every state: the system's answer depends on whether the bar is in a window yet, and a
         // changing one made the dock jump.
