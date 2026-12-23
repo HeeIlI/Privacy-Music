@@ -53,9 +53,10 @@ struct PhonePager<Page: View, Accessory: View>: View {
             // into the captions (F35.1, IMG_0979).
             .background(alignment: .top) {
                 // Light: the glass does the blurring. At 0.85–0.94 the mini player sat on a dark slab (IMG_0988).
+                // It follows the glass slider.
                 LinearGradient(stops: [.init(color: palette.base.opacity(0), location: 0),
-                                       .init(color: palette.base.opacity(0.4), location: 0.35),
-                                       .init(color: palette.base.opacity(0.7), location: 1)],
+                                       .init(color: palette.base.opacity(0.2 + 0.6 * palette.opacity), location: 0.35),
+                                       .init(color: palette.base.opacity(0.35 + 0.6 * palette.opacity), location: 1)],
                                startPoint: .top, endPoint: .bottom)
                     .padding(.top, -40)
                     .ignoresSafeArea(edges: .bottom)

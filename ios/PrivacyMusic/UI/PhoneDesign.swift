@@ -30,7 +30,7 @@ enum PD {
 
 extension PhonePalette {
     /// Cards sit on the app's own backdrop instead of the system grey.
-    var card: Color { Color(rgb: current.glass).opacity(current.glassAlpha) }
+    var card: Color { Color(rgb: current.glass).opacity(current.glassAlpha * (0.5 + 0.5 * frost)) }
     var cardStroke: Color { dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06) }
     var hairline: Color { dark ? Color.white.opacity(0.10) : Color.black.opacity(0.08) }
 }
@@ -134,12 +134,15 @@ enum PlayerGlyphs {
 struct PhoneBacking: View {
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.phoneHot) private var hot
     var palette = PhonePalette()
     var body: some View {
         if solid || contrast == .increased {
             palette.base
+        } else if #available(iOS 26.0, *), palette.glass, !hot {
+            Color.clear.glassEffect(palette.liquid(), in: Rectangle())
         } else {
-            ZStack { Rectangle().fill(.ultraThinMaterial); palette.backing }
+            ZStack { Rectangle().fill(.ultraThinMaterial); palette.backing.opacity(palette.frost) }
         }
     }
 }

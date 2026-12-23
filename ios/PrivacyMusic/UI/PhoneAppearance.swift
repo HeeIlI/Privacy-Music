@@ -11,7 +11,8 @@ struct PhonePalette: DynamicProperty {
     @AppStorage("phone.monochrome") var mono = false
     @AppStorage("phone.scale") var scale = 0
     @AppStorage("phone.glass") var glass = true
-    @AppStorage("phone.opacity") var opacity = 0.34
+    /// The one glass setting: 0 is «Прозорість 100 %», the default, and nothing of ours lies on the glass.
+    @AppStorage("phone.opacity") var opacity = 0.0
     @AppStorage("phone.gradient") var gradient = true
     @AppStorage("phone.blur") var blur = 10.0
     /// The chosen theme; with `auto` it is the night one and `themeDayID` the day one (F12).
@@ -36,15 +37,29 @@ struct PhonePalette: DynamicProperty {
     var glow: Color { tint.turned(-10) }
     var base: Color { Color(rgb: current.bg) }
 
-    /// The theme's colour under system glass; `minimum` keeps text crisp on cards (F16-G).
+    /// How much of the app's own frosting is on: nothing at 100 % transparency, all of it from 66 % down
+    /// (the old default), so readability aids come back as the person thickens the glass.
+    var frost: Double { min(1, max(0, opacity / 0.34)) }
+
+    /// The theme's colour under system glass; `minimum` keeps text crisp on cards (F16-G) unless the person
+    /// asked for clear glass.
     func glassTint(minimum: Double) -> Color {
         let theme = current
-        guard theme.dark else { return Color(rgb: theme.glass).opacity(minimum > 0 ? theme.glassAlpha : 0.25) }
+        let alpha = max(opacity * 0.6, minimum * frost)
+        guard theme.dark else { return Color(rgb: theme.glass).opacity(alpha) }
         func mix(_ shift: UInt32) -> Double {
             let top = Double((theme.glass >> shift) & 255) / 255, bottom = Double((theme.bg >> shift) & 255) / 255
             return top * theme.glassAlpha + bottom * (1 - theme.glassAlpha)
         }
-        return Color(red: mix(16), green: mix(8), blue: mix(0)).opacity(max(opacity * 0.4, minimum))
+        return Color(red: mix(16), green: mix(8), blue: mix(0)).opacity(alpha)
+    }
+
+    /// The one glass of the app: the clearest the system has, turning into its regular, tinted glass past the
+    /// middle of the slider.
+    @available(iOS 26.0, *)
+    func liquid(minimum: Double = 0) -> Glass {
+        let glass: Glass = opacity > 0.5 ? .regular : .clear
+        return max(opacity, minimum * frost) > 0.01 ? glass.tint(glassTint(minimum: minimum)) : glass
     }
 }
 
@@ -164,7 +179,7 @@ private struct PhoneGlass: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         if backing {
-            surface(content, shape: shape).background(palette.base.opacity(0.55), in: shape)
+            surface(content, shape: shape).background(palette.base.opacity(0.55 * palette.frost), in: shape)
         } else {
             surface(content, shape: shape)
         }
@@ -181,14 +196,14 @@ private struct PhoneGlass: ViewModifier {
             content.background(palette.base.opacity(0.25), in: shape)
                 .background(.ultraThinMaterial, in: shape)
         } else if #available(iOS 26.0, *) {
-            let glass = Glass.regular.tint(palette.glassTint(minimum: minTint))
+            let glass = palette.liquid(minimum: minTint)
             content.glassEffect(limited || reduceMotion || !interactive ? glass : glass.interactive(), in: shape)
         } else if palette.dark {
-            content.background(palette.base.opacity(max(palette.opacity, minTint)), in: shape)
-                .background(.thinMaterial, in: shape)
+            content.background(palette.base.opacity(max(palette.opacity, minTint * palette.frost)), in: shape)
+                .background(.ultraThinMaterial, in: shape)
         } else {
-            content.background(Color.white.opacity(minTint > 0 ? 0.6 : 0), in: shape)
-                .background(.regularMaterial, in: shape)
+            content.background(Color.white.opacity(minTint > 0 ? 0.6 * palette.frost : 0), in: shape)
+                .background(.ultraThinMaterial, in: shape)
         }
     }
 }
@@ -327,7 +342,7 @@ struct PhoneSettings: View {
             Toggle("Liquid Glass", isOn: palette.$glass)
             if palette.glass {
                 LabeledContent("Прозорість", value: "\(Int((1 - palette.opacity) * 100))%")
-                Slider(value: Binding(get: { 1 - palette.opacity }, set: { palette.opacity = 1 - $0 }), in: 0.1...1)
+                Slider(value: Binding(get: { 1 - palette.opacity }, set: { palette.opacity = 1 - $0 }), in: 0...1)
                     .accessibilityLabel("Прозорість")
             }
             Toggle("Градієнт фону", isOn: palette.$gradient)
@@ -349,7 +364,7 @@ struct PhoneSettings: View {
         palette.glass = true
         palette.ambient = true
         palette.compact = false
-        palette.opacity = 0.34
+        palette.opacity = 0
         palette.gradient = true
         palette.blur = 10
         palette.auto = false

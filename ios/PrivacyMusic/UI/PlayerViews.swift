@@ -145,7 +145,8 @@ struct MiniPlayer: View {
     }
 }
 
-/// The docked mini player wears the tab bar's glass: the same capsule, clear, with no theme tint (IMG_0988).
+/// The docked mini player wears the tab bar's glass: the system bar is always the regular kind, so this is too,
+/// with the theme's colour only as far as the glass slider asks (IMG_0988).
 /// A warm phone, «Зменшити прозорість», more contrast, glass switched off and iOS 17–18 keep the app's own surface.
 private struct DockGlass: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var solid
@@ -157,7 +158,8 @@ private struct DockGlass: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *), palette.glass, !solid, contrast != .increased, !hot {
-            content.glassEffect(limited || reduceMotion ? Glass.regular : Glass.regular.interactive(), in: Capsule())
+            let glass = palette.opacity > 0.01 ? Glass.regular.tint(palette.glassTint(minimum: 0)) : Glass.regular
+            content.glassEffect(limited || reduceMotion ? glass : glass.interactive(), in: Capsule())
         } else {
             content.phoneGlass(radius: 28, interactive: true)
         }

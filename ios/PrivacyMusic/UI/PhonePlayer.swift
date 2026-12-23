@@ -517,7 +517,7 @@ struct PhonePlayer: View {
                 if active {
                     Circle().fill(Color.primary)
                 } else {
-                    ZStack { Circle().fill(palette.base); Circle().fill(palette.card) }
+                    Color.clear.phoneGlass(radius: 24)
                 }
             }
             .contentShape(Circle())
