@@ -7,13 +7,8 @@ struct DiagSections: View {
     @AppStorage(DiagLog.titlesKey) private var titles = false
     @State private var filter = "усі"
     @State private var lines: [String] = []
-    @State private var report: Report?
+    @State private var report: DiagShareItem?
     @State private var failure: String?
-
-    private struct Report: Identifiable {
-        let file: URL
-        var id: URL { file }
-    }
 
     var body: some View {
         Section {
@@ -25,7 +20,7 @@ struct DiagSections: View {
             if titles { Text(verbatim: "Звіт міститиме назви пісень").font(.footnote).foregroundStyle(.red) }
             // One button: the file is made and the system's window opens. A ShareLink with a tap gesture of its
             // own did nothing on the phone.
-            Button { share() } label: { Text(verbatim: "Поділитися звітом") }
+            Button { share() } label: { Text(T("Поділитися звітом")) }
                 .accessibilityIdentifier("diag.share")
                 // On the button, not the section: a section hands its modifiers to every row. The names switch
                 // goes off after one share.
@@ -45,7 +40,8 @@ struct DiagSections: View {
         }.phoneRows()
         Section {
             Picker(selection: $filter) {
-                ForEach(["усі", "start", "length", "transition", "substitute", "error", "version", "system", "hang"], id: \.self) {
+                ForEach(["усі", "start", "started", "fail", "stall", "hitch", "hang", "exit", "action", "length", "transition",
+                         "substitute", "error", "version", "system"], id: \.self) {
                     Text(verbatim: $0).tag($0)
                 }
             } label: { Text(verbatim: "Журнал") }
@@ -66,27 +62,32 @@ struct DiagSections: View {
     }
 
     private func share() {
-        let stamp = Int(Date().timeIntervalSince1970)
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("PrivacyMusic-diag-\(stamp).txt")
-        let text = DiagLog.shared.report(header: DiagSystem.header())
-        do {
-            try Data(text.utf8).write(to: file, options: .atomic)
+        if let file = DiagReport.file() {
             failure = nil
-            report = Report(file: file)
-        } catch {
-            failure = "Не вдалося створити звіт: " + error.localizedDescription
+            report = DiagShareItem(file: file)
+        } else {
+            failure = T("Не вдалося створити звіт.")
         }
         reload()
     }
 }
 
-private struct DiagShare: UIViewControllerRepresentable {
-    let file: URL
+/// What is wrong, in plain words, above everything else on the diagnostics screen.
+struct DiagSummarySection: View {
+    @State private var summary: DiagSummary?
 
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [file], applicationActivities: nil)
+    var body: some View {
+        Section {
+            if let summary {
+                Text(verbatim: summary.verdict).font(.headline).fixedSize(horizontal: false, vertical: true)
+                ForEach(summary.rows) { row in
+                    LabeledContent(row.title, value: row.value)
+                }
+            }
+        } header: { Text(T("Підсумок")) } footer: {
+            Text(T("Зберігається лише на цьому пристрої. Нікуди не надсилається, доки ви самі не поділитесь звітом."))
+        }.phoneRows()
+        .onAppear { summary = DiagSummary(DiagLog.shared.records) }
     }
-
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 #endif

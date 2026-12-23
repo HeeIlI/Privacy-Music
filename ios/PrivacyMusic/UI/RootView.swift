@@ -31,6 +31,7 @@ struct RootView: View {
 
     var body: some View {
         navigation
+        .diagTrace(tab: "\(selection)", player: showNowPlaying)
         .onReceive(RussianFilter.shared.$revision.dropFirst()) { _ in
             player.applyContentFilter()
             HomeFeed.shared.refilter()
