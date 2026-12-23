@@ -49,9 +49,11 @@ struct ContentFilterView: View {
                 if filter.enabled {
                     PhoneDivider()
                     PhoneToggleRow(title: T("Пісні російською мовою"),
+                                   subtitle: T("Ховає пісні з російською назвою, хто б їх не співав"),
                                    isOn: Binding(get: { filter.languageOn }, set: { filter.languageOn = $0 }))
                     PhoneDivider()
                     PhoneToggleRow(title: T("Виконавці з Росії"),
+                                   subtitle: T("Ховає російських виконавців, навіть з англійськими назвами"),
                                    isOn: Binding(get: { filter.artistsOn }, set: { filter.artistsOn = $0 }))
                 }
             }

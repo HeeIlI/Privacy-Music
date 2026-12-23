@@ -23,6 +23,10 @@ on:
         type: boolean
         description: Only run the layout audit UI test (screen margins), without unit tests and IPA
         default: false
+      only:
+        type: string
+        description: Only run these UI tests (space-separated, e.g. ContextMenuTests AcceptanceFramesTests/testAlbumPage)
+        default: ""
       ruList:
         type: boolean
         description: Only rebuild the list of artists for the content filter (Wikidata)
@@ -32,7 +36,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-${{ github.ref }}-${{ inputs.ipaOnly }}-${{ inputs.audit }}
+  group: ios-${{ github.ref }}-${{ inputs.ipaOnly }}-${{ inputs.audit }}-${{ inputs.only }}
   cancel-in-progress: true
 
 env:
@@ -63,12 +67,19 @@ jobs:
           retention-days: 14
 
   build:
+    name: ${{ matrix.part }}
     if: ${{ !inputs.ruList }}
+    # Side by side: the IPA does not wait for the UI tests, and the UI suite is split three ways. "rest" takes every
+    # UI test class the other two do not name, so a new one is never lost.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.only && '["only"]' || inputs.ipaOnly && '["ipa"]' || inputs.audit && '["audit"]' || inputs.live && '["unit","ipa"]' || '["unit","frames","layout","rest","ipa"]') }}
     # Forks use the Intel image (same macOS 26 and Xcode 26.6): Apple silicon runners there were not assigned for
     # lack of capacity ("The job was not acquired by Runner of type hosted").
     runs-on: ${{ github.repository_owner == 'CEOofFameIndustry' && 'macos-26' || 'macos-26-intel' }}
-    # The Intel runner needs 36 to 47 minutes without the live checks (installing XcodeGen alone can take 7).
-    timeout-minutes: ${{ inputs.live && 165 || 150 }}
+    # The Intel runner needs 36 to 47 minutes for the unit tests and the IPA (installing XcodeGen alone can take 7).
+    timeout-minutes: ${{ inputs.live && 165 || 100 }}
     defaults:
       run:
         working-directory: ios
@@ -132,7 +143,7 @@ jobs:
           xcodegen generate --spec project.yml 2>&1 | tee build/logs/xcodegen.log
 
       - name: Unit tests (simulator)
-        if: ${{ !inputs.ipaOnly }}
+        if: matrix.part != 'ipa'
         run: |
           set -euo pipefail
           UDID=$(xcrun simctl list devices available -j | python3 -c '
@@ -145,7 +156,7 @@ jobs:
           print(max(phones)[1] if phones else "")')
           if [ -z "$UDID" ]; then echo "::error::No iPhone simulator available"; xcrun simctl list devices available; exit 1; fi
           xcrun simctl list devices available | grep "$UDID" | tee build/logs/simulator.txt
-          if [ "${{ inputs.audit }}" = true ]; then exit 0; fi
+          if [ "${{ matrix.part }}" != unit ]; then exit 0; fi
           xcodebuild test \
             -project PrivacyMusic.xcodeproj -scheme PrivacyMusic \
             -destination "id=$UDID" \
@@ -157,26 +168,37 @@ jobs:
             2>&1 | tee build/logs/test.log
 
       - name: UI smoke tests (simulator)
-        if: ${{ !inputs.ipaOnly && !inputs.live }}
+        if: matrix.part != 'unit' && matrix.part != 'ipa'
         # Taps through tabs, Library and Settings in Privacy mode (no network). Not blocking yet: the first runs show
         # whether the selectors are stable on the runner. Failures are in ui-test.log and ui-tests.xcresult.
         continue-on-error: true
+        env:
+          PART: ${{ matrix.part }}
+          ONLY: ${{ inputs.only }}
         run: |
           set -euo pipefail
           UDID=$(grep -Eo '[A-F0-9-]{36}' build/logs/simulator.txt | head -1)
+          U=PrivacyMusicUITests
+          case "$PART" in
+            frames) SELECT=(-only-testing:$U/AcceptanceFramesTests) ;;
+            layout) SELECT=(-only-testing:$U/LayoutAuditTests -only-testing:$U/ContextMenuTests) ;;
+            audit) SELECT=(-only-testing:$U/LayoutAuditTests) ;;
+            rest) SELECT=(-only-testing:$U -skip-testing:$U/AnimationFilmTests -skip-testing:$U/AcceptanceFramesTests
+                          -skip-testing:$U/LayoutAuditTests -skip-testing:$U/ContextMenuTests) ;;
+            only) SELECT=(); for test in $ONLY; do SELECT+=("-only-testing:$U/$test"); done ;;
+          esac
           xcodebuild test \
             -project PrivacyMusic.xcodeproj -scheme PrivacyMusic \
             -destination "id=$UDID" \
             -derivedDataPath build/DerivedData-test \
-            -only-testing:PrivacyMusicUITests${{ inputs.audit && '/LayoutAuditTests' || '' }} \
-            -skip-testing:PrivacyMusicUITests/AnimationFilmTests \
+            "${SELECT[@]}" \
             -resultBundlePath build/logs/ui-tests.xcresult \
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee build/logs/ui-test.log
 
       - name: UI test failures in the summary
         # The UI step does not fail the run, so its failures are listed where they are seen.
-        if: ${{ always() && !inputs.ipaOnly && !inputs.live }}
+        if: ${{ always() && matrix.part != 'unit' && matrix.part != 'ipa' }}
         run: |
           {
             echo "### UI tests"
@@ -188,7 +210,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Animation film (simulator video)
-        if: ${{ !inputs.ipaOnly && !inputs.audit && !inputs.live }}
+        if: matrix.part == 'rest'
         continue-on-error: true
         run: |
           set -euo pipefail
@@ -233,13 +255,13 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: PrivacyMusic-ios-screens-${{ github.run_number }}
+          name: PrivacyMusic-ios-screens-${{ github.run_number }}-${{ matrix.part }}
           path: ios/build/screens
           if-no-files-found: warn
           retention-days: 14
 
       - name: Build unsigned Release IPA
-        if: ${{ !inputs.audit }}
+        if: matrix.part == 'ipa'
         run: |
           set -euo pipefail
           xcodebuild build \
@@ -301,7 +323,7 @@ jobs:
           echo '```' >> "$GITHUB_STEP_SUMMARY"; cat build/ipa/build-info.txt >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload IPA
-        if: ${{ !inputs.audit }}
+        if: matrix.part == 'ipa'
         uses: actions/upload-artifact@v4
         with:
           name: PrivacyMusic-iOS-${{ env.APP_VERSION }}
@@ -313,7 +335,7 @@ jobs:
           retention-days: 30
 
       - name: Build simulator app
-        if: ${{ !inputs.audit }}
+        if: matrix.part == 'ipa'
         # A Debug build for the iOS Simulator (Apple silicon and Intel), zipped for browser-based simulators.
         # It cannot be installed on an iPhone; use the IPA for that.
         run: |
@@ -329,7 +351,7 @@ jobs:
           lipo -info build/DerivedData-sim/Build/Products/Debug-iphonesimulator/PrivacyMusic.app/PrivacyMusic | tee -a build/logs/simulator-build.log
 
       - name: Upload simulator app
-        if: ${{ !inputs.audit }}
+        if: matrix.part == 'ipa'
         uses: actions/upload-artifact@v4
         with:
           name: PrivacyMusic-ios-simulator-${{ github.run_number }}
@@ -338,7 +360,7 @@ jobs:
           retention-days: 14
 
       - name: Live provider checks (manual)
-        if: inputs.live
+        if: inputs.live && matrix.part == 'unit'
         run: |
           set -euo pipefail
           UDID=$(grep -Eo '[A-F0-9-]{36}' build/logs/simulator.txt | head -1)
@@ -350,7 +372,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: PrivacyMusic-ios-logs-${{ github.run_number }}
+          name: PrivacyMusic-ios-logs-${{ github.run_number }}-${{ matrix.part }}
           path: ios/build/logs
           if-no-files-found: warn
           retention-days: 14

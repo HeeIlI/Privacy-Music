@@ -427,6 +427,56 @@ final class PlayerControllerTests: XCTestCase {
         XCTAssertEqual(player.index, 0)
     }
 
+    /// Owner 23.12 (IMG_1003): tap a song, press repeat one while it loads — the pause button at 0:00, no sound.
+    func testRepeatOnePressedWhileLoadingStillStarts() async throws {
+        let player = makePlayer()
+        player.play([song("A"), song("B")], startAt: 0)
+        try await resolver.waitForRequests("A")
+        setRepeat(.one, on: player)
+        await resolver.complete("A", with: .success(try tone("A")))
+        try await eventually("A plays") { player.transportIsRunning }
+        XCTAssertEqual(player.current?.videoId, "A")
+    }
+
+    /// A start that never comes (item never ready) is loaded once more, then shown as an error: never a silent
+    /// "playing" state at 0:00 that only an app restart ends.
+    func testStuckStartRetriesOnceThenReports() async throws {
+        let stall = StallLoader()
+        var made = 0
+        let resolver = resolver, prefetches = prefetches
+        let deps = PlayerController.Dependencies(
+            resolve: { try await resolver.resolve($0) },
+            prefetch: { prefetches.add($0) },
+            downloadedFile: { _ in URL(fileURLWithPath: "/stuck.m4a") },
+            stateFile: nil,
+            systemIntegration: false,
+            makeItem: { _ in
+                made += 1
+                let asset = AVURLAsset(url: URL(string: "pmstall://song\(made).m4a")!)
+                asset.resourceLoader.setDelegate(stall, queue: .main)
+                return AVPlayerItem(asset: asset)
+            },
+            startTimeout: 0.4)
+        let player = PlayerController(library: LibraryStore(loadFromDisk: false), dependencies: deps)
+        addTeardownBlock { await player.shutdown() }
+        player.play([song("A")], startAt: 0)
+        XCTAssertTrue(player.isPlaying)
+        try await eventually("loaded once more", timeout: 5) { made == 2 }
+        XCTAssertNil(player.failure)
+        try await eventually("error shown", timeout: 5) { player.failure != nil }
+        XCTAssertFalse(player.isPlaying)
+        XCTAssertEqual(made, 2)
+    }
+
+    /// Asking to play is not playing: only a running player or a moving time ends the watch on a start.
+    func testStartIsConfirmedByThePlayerOrTheClockOnly() {
+        XCTAssertFalse(PlayerController.startConfirmed(playing: false, time: 0, from: 0))
+        XCTAssertFalse(PlayerController.startConfirmed(playing: false, time: 90, from: 90))
+        XCTAssertFalse(PlayerController.startConfirmed(playing: false, time: .nan, from: 0))
+        XCTAssertTrue(PlayerController.startConfirmed(playing: true, time: 0, from: 0))
+        XCTAssertTrue(PlayerController.startConfirmed(playing: false, time: 2, from: 0))
+    }
+
     func testResumeAfterQueueEndCreatesNewOccurrence() async throws {
         let player = makePlayer(downloaded: ["A": try tone("A")])
         player.play([song("A")], startAt: 0)
@@ -598,5 +648,15 @@ final class SingleFlightTests: XCTestCase {
         XCTAssertEqual(next, 7, "a finished operation does not answer a new one")
         let started = await gate.started
         XCTAssertEqual(started, 1)
+    }
+}
+
+/// A resource loader that takes every request and never answers: the item stays "unknown" for ever.
+final class StallLoader: NSObject, AVAssetResourceLoaderDelegate {
+    private var held: [AVAssetResourceLoadingRequest] = []
+    func resourceLoader(_ loader: AVAssetResourceLoader,
+                        shouldWaitForLoadingOfRequestedResource request: AVAssetResourceLoadingRequest) -> Bool {
+        held.append(request)
+        return true
     }
 }

@@ -4,15 +4,13 @@ import SwiftUI
 @available(iOS 26.0, *)
 struct PlayerAccessory: View {
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    var palette = PhonePalette()
     let open: () -> Void
 
     var body: some View {
         MiniPlayer(open: open, accessory: true, inline: placement == .inline)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // Text under the glass must not compete with the song's name (same backing as the sheets).
-            .background { PhoneBacking().clipShape(Capsule()).opacity(reduceTransparency ? 0 : 1) }
+        // No backing of our own: the system's accessory is already the bar's glass, and a material plus the theme
+        // colour over it made a matte dark slab (IMG_1018). The list is faded under it by the scroll edge effect.
     }
 }
 
