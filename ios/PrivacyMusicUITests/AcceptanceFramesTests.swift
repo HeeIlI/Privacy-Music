@@ -57,6 +57,27 @@ final class AcceptanceFramesTests: XCTestCase {
         return true
     }
 
+    /// 0.7.3 S6: snow over a dark and a light theme, «Мало» and «Більше», Large and xLarge. The tabs are tapped with
+    /// the snow on screen, so it lets touches through.
+    func testSnowFrames() {
+        for (name, extra) in [("dark-few", ["-phone.themeID", "shovk", "-phone.snow.level", "few"]),
+                              ("light-more", ["-phone.themeID", "perly", "-phone.snow.level", "more"])] {
+            for size in ["UICTContentSizeCategoryL", "UICTContentSizeCategoryXL"] {
+                launch(size, extra: extra)
+                let tag = "S-snow-" + name + (size.hasSuffix("XL") ? "-xl" : "-l")
+                snapshot(tag + "-home")
+                app.buttons["tab.1"].firstMatch.tap()
+                XCTAssertTrue(app.buttons["tab.1"].firstMatch.isSelected)
+                snapshot(tag + "-library")
+                let mini = app.staticTexts["Test tone"].firstMatch
+                XCTAssertTrue(mini.waitForExistence(timeout: 15), "Немає міні-плеєра")
+                mini.tap()
+                snapshot(tag + "-player")
+                app.terminate()
+            }
+        }
+    }
+
     /// F28: dragging along the tab bar turns the page once the finger is let go.
     func testDraggingTheTabBar() {
         launch()

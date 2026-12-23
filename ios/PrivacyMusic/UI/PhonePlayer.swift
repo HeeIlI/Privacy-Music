@@ -150,6 +150,8 @@ struct PhonePlayer: View {
                     LinearGradient(colors: [palette.base.opacity(0.25), palette.base.opacity(0.1), palette.base.opacity(0.95)],
                                    startPoint: .top, endPoint: .bottom)
                 }
+                // Over the blurred cover, under the artwork and the controls (S1).
+                SnowLayer(inPlayer: true)
             }
         }
         .animation(PM.standard, value: artworkImage.map { ObjectIdentifier($0) })
