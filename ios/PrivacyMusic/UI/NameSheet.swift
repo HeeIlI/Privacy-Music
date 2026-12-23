@@ -11,7 +11,6 @@ struct NameSheet: View {
     @State private var name: String
     @State private var details: String
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var type
     @FocusState private var focused: Bool
 
     /// `details`: the initial text of a second field; nil leaves it out.
@@ -30,26 +29,14 @@ struct NameSheet: View {
     private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: PD.gap) {
-                    field(placeholder, $name).focused($focused).submitLabel(.done).onSubmit(commit)
-                    if withDetails { field(T("Опис"), $details) }
-                }
-                .padding(PD.margin)
-            }
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { SheetCloseButton { dismiss() } }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(confirm, action: commit).fontWeight(.semibold).disabled(trimmed.isEmpty)
-                }
-            }
+        PhoneCompactSheet(title: title) {
+            field(placeholder, $name).focused($focused).submitLabel(.done).onSubmit(commit)
+            if withDetails { field(T("Опис"), $details) }
+            Button(action: commit) { Text(confirm).frame(maxWidth: .infinity) }
+                .buttonStyle(.pmPrimary).disabled(trimmed.isEmpty)
         }
         .onAppear { focused = true }
         .onChange(of: name) { _, value in if value.count > limit { name = String(value.prefix(limit)) } }
-        .presentationDetents(withDetails || type >= .xLarge ? [.medium] : [.height(220)])
     }
 
     private func field(_ prompt: String, _ text: Binding<String>) -> some View {

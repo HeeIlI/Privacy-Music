@@ -8,7 +8,6 @@ struct InfoTip: View {
     var privacy: String? = nil
     var palette = PhonePalette()
     @State private var shown = false
-    @State private var height: CGFloat = 240
     @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
@@ -17,32 +16,20 @@ struct InfoTip: View {
                 .frame(width: PD.hit, height: PD.hit).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        // The sheet's height is known before it opens, so it does not jump once shown (F33, A9).
-        .background {
-            if type > .large {
-                message.frame(width: UIScreen.main.bounds.width).fixedSize(horizontal: false, vertical: true)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-                    .hidden().allowsHitTesting(false).accessibilityHidden(true)
-            }
-        }
         .accessibilityLabel(T("Детальніше") + ", " + title)
         .sensoryFeedback(.selection, trigger: shown)
         // With larger text a popover cuts the words off: a sheet as tall as they are.
         .popover(isPresented: presented(large: false), arrowEdge: .top) {
             ViewThatFits(in: .vertical) {
-                message
-                ScrollView { message }
+                message(titled: true)
+                ScrollView { message(titled: true) }
             }
             .frame(idealWidth: 320, maxWidth: 320, maxHeight: UIScreen.main.bounds.height * 0.6)
             .presentationCompactAdaptation(.popover)
             .presentationBackground { PhoneBacking() }
         }
         .sheet(isPresented: presented(large: true)) {
-            ScrollView { message }
-            .scrollBounceBehavior(.basedOnSize)
-            .presentationDetents([.height(height + 24)])
-            .presentationDragIndicator(.visible)
-            .phoneSheet()
+            PhoneCompactSheet(title: title) { message(titled: false) }
         }
     }
 
@@ -50,9 +37,9 @@ struct InfoTip: View {
         Binding(get: { shown && (type > .large) == large }, set: { if !$0 { shown = false } })
     }
 
-    private var message: some View {
+    private func message(titled: Bool) -> some View {
         VStack(alignment: .leading, spacing: PD.tight) {
-            Text(title).font(.headline)
+            if titled { Text(title).font(.headline) }
             Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
             if let privacy {
                 Label { Text(privacy) } icon: { Image(systemName: "lock.shield.fill").foregroundStyle(palette.tint) }

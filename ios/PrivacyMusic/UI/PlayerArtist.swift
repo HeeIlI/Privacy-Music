@@ -98,31 +98,10 @@ struct PlayerCreditPage: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if credit.useLocal(offline: offline) {
-                    localTracks
-                } else if !checked && needsCredit {
-                    PhoneLoading().transition(.phoneFade)
-                } else if choosing {
-                    chooser
-                } else if credit.kind == .artist {
-                    let artist = chosen ?? people[0]
-                    BrowsePageView(browseId: artist.browseID ?? "", expectedArtist: artist)
-                } else if let album = (resolved ?? credit).channel {
-                    BrowsePageView(browseId: album)
-                } else {
-                    localTracks
-                }
-            }
-            .phoneSurface()
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { SheetCloseButton { dismiss() } }
-            }
-            .musicDestinations()
+        // The choice between several artists is a small sheet; a page is a whole one.
+        Group {
+            if choosing { chooser } else { page }
         }
-        .presentationDetents(choosing ? [.height(CGFloat(people.count) * 56 + 110)] : [.large])
         .task(id: offline) {
             // A joined label is split only after the whole of it was not found (e.g. Tyler, The Creator).
             guard !credit.useLocal(offline: offline), needsCredit, !checked,
@@ -146,21 +125,51 @@ struct PlayerCreditPage: View {
         .sheet(item: $music.addToPlaylist) { pick in AddToPlaylistSheet(songs: pick.songs) }
     }
 
-    private var chooser: some View {
-        List {
-            ForEach(people) { person in
-                Button { chosen = person } label: {
-                    HStack(spacing: PD.gap) {
-                        TastePortrait(artist: person).frame(width: PD.hit, height: PD.hit)
-                        Text(person.shownName).font(.body.weight(.semibold)).lineLimit(1)
-                        Spacer(minLength: 0)
-                    }
-                    .frame(minHeight: PD.hit).contentShape(Rectangle())
+    private var page: some View {
+        NavigationStack {
+            Group {
+                if credit.useLocal(offline: offline) {
+                    localTracks
+                } else if !checked && needsCredit {
+                    PhoneLoading().transition(.phoneFade)
+                } else if credit.kind == .artist {
+                    let artist = chosen ?? people[0]
+                    BrowsePageView(browseId: artist.browseID ?? "", expectedArtist: artist)
+                } else if let album = (resolved ?? credit).channel {
+                    BrowsePageView(browseId: album)
+                } else {
+                    localTracks
                 }
-                .buttonStyle(.plain)
-            }.phoneRows()
+            }
+            .phoneSurface()
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { SheetCloseButton { dismiss() } }
+            }
+            .musicDestinations()
         }
-        .navigationTitle(T("До виконавця"))
+    }
+
+    private var chooser: some View {
+        PhoneCompactSheet(title: T("До виконавця")) {
+            VStack(spacing: 0) {
+                ForEach(people) { person in
+                    Button { chosen = person } label: {
+                        HStack(spacing: PD.gap) {
+                            TastePortrait(artist: person).frame(width: PD.hit, height: PD.hit)
+                            Text(person.shownName).font(.body.weight(.semibold)).lineLimit(1)
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                                .foregroundStyle(.tertiary).accessibilityHidden(true)
+                        }
+                        .padding(.horizontal, PD.gap)
+                        .frame(minHeight: 64).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .background(PhoneCardFill(radius: PD.cardRadius))
+        }
     }
 
     private var localTracks: some View {

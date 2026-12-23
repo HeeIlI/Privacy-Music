@@ -395,21 +395,12 @@ struct AddToPlaylistSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                LazyVStack(spacing: PD.gap) {
-                    newPlaylist
-                    ForEach(ordered) { list in row(list) }
-                }
-                .padding(.horizontal, PD.margin)
-                .padding(.vertical, PD.tight)
+        PhoneCompactSheet(title: T("Додати до плейлиста")) {
+            LazyVStack(spacing: PD.gap) {
+                newPlaylist
+                ForEach(ordered) { list in row(list) }
             }
-            .navigationTitle(T("Додати до плейлиста"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { SheetCloseButton { dismiss() } } }
         }
-        .presentationDetents([.medium, .large])
-        .phoneSheet()
     }
 
     private var newPlaylist: some View {
