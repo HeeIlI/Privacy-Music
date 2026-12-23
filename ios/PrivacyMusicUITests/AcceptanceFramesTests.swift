@@ -243,6 +243,18 @@ final class AcceptanceFramesTests: XCTestCase {
         }
     }
 
+    /// IMG_0981: the titles of the three tabs in the bar, unscrolled and scrolled, at the default text size
+    /// (the larger one is in testHomeLibraryAndSearch).
+    func testRootTitles() {
+        launch("UICTContentSizeCategoryL")
+        for (tab, name) in [(0, "home"), (1, "library"), (2, "search")] {
+            app.buttons["tab.\(tab)"].firstMatch.tap()
+            snapshot("F43-title-" + name)
+            app.swipeUp()
+            snapshot("F43-title-" + name + "-scrolled")
+        }
+    }
+
     func testPlayerPanels() {
         launch()
         let mini = app.staticTexts["Test tone"].firstMatch

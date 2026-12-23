@@ -206,9 +206,16 @@ extension View {
         modifier(PhoneGlass(radius: radius, interactive: interactive, backing: backing, minTint: minTint))
     }
 
-    @ViewBuilder func phoneSurface() -> some View {
+    /// `root` is a tab's first page: its title stands in the bar, which has no backing and no line there,
+    /// only the soft fade over rows that scroll under it (IMG_0981).
+    @ViewBuilder func phoneSurface(root: Bool = false) -> some View {
         if UIDevice.current.userInterfaceIdiom == .phone {
-            if #available(iOS 26.0, *) {
+            if #available(iOS 26.0, *), root {
+                scrollContentBackground(.hidden).background { PhoneBackdrop() }
+                    .listSectionSpacing(PD.section)
+                    .scrollEdgeEffectStyle(.soft, for: .all)
+                    .toolbarBackground(.hidden, for: .navigationBar)
+            } else if #available(iOS 26.0, *) {
                 scrollContentBackground(.hidden).background { PhoneBackdrop() }
                     .listSectionSpacing(PD.section).phoneSoftEdges()
                     // Appears only once rows reach under the bar (F7.2).

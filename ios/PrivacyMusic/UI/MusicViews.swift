@@ -472,7 +472,14 @@ struct HomeView: View {
             }
             .padding(.top, 4).padding(.bottom)
         }
-        .navigationBarTitleDisplayMode(.large)
+        // The greeting stands between the profile picture and the gear (IMG_0981).
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Text(greeting).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.8)
+                    .accessibilityAddTraits(.isHeader)
+            }
+        }
     }
 
     private var visibleShelves: [Shelf] {
@@ -685,6 +692,7 @@ struct SearchView: View {
         }
         .navigationTitle(T("Пошук"))
         .navigationBarTitleDisplayMode(.large)
+        .phoneRootTitle()
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: T("Що хочете послухати?"))
         .onSubmit(of: .search) { submit(query) }
         .onChange(of: submitted) { _, _ in showFiltered = false }

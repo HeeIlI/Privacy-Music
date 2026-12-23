@@ -150,7 +150,7 @@ struct RootView: View {
     private func tab<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         NavigationStack {
             // One registration per tab stack: Library pages open albums and artists too.
-            content().phoneSurface().musicDestinations()
+            content().phoneSurface(root: true).musicDestinations()
         }
     }
 }

@@ -103,6 +103,13 @@ extension View {
 }
 
 extension View {
+    /// A tab's large title on the same line as the bar's buttons, not on a line of its own (IMG_0981).
+    @ViewBuilder func phoneRootTitle() -> some View {
+        if UIDevice.current.userInterfaceIdiom == .phone { toolbarTitleDisplayMode(.inlineLarge) } else { self }
+    }
+}
+
+extension View {
     /// The touch area stays 44 pt, but layout sees only the glyph, so the glyph's edge sits on the grid (J11.2).
     func opticalWidth(_ glyph: CGFloat, hit: CGFloat = PD.hit) -> some View {
         frame(width: hit, height: hit).contentShape(Rectangle()).padding(.horizontal, -(hit - glyph) / 2)

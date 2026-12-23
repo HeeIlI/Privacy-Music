@@ -142,7 +142,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
                 // The dock's height goes to UIKit: a SwiftUI `safeAreaInset` on a NavigationStack does not reach
                 // the pages inside it, so their last rows stayed under the mini player (F2).
                 .background(BarMargins(dock: barHeight > 0 ? barHeight + PD.gap : 0, active: page == index))
-                .phoneSurface()
+                .phoneSurface(root: true)
                 .musicDestinations()
                 .modifier(CreditPush(active: page == index))
                 .onAppear { pushed.remove(index) }

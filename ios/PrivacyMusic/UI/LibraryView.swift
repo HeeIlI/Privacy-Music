@@ -20,6 +20,7 @@ struct LibraryView: View {
             }
         }
         .navigationTitle(T("Медіатека"))
+        .phoneRootTitle()
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { importing = true } label: { Label(T("Додати музику"), systemImage: "plus") }
