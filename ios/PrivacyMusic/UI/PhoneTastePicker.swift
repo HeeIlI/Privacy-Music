@@ -277,6 +277,8 @@ struct TastePortrait: View {
             .overlay {
                 Text(artist.name.split(separator: " ").prefix(2).map { String($0.prefix(1)) }.joined())
                     .font(.title3.bold()).foregroundStyle(.white)
+                    // Small circles (the artist capsule, the months) shrink the initials instead of cutting them.
+                    .lineLimit(1).minimumScaleFactor(0.3).padding(2)
                 // A photo seen before is there on the first frame, also without a network (F38).
                 if let thumbnail = artist.thumbnail ?? looked ?? ArtistPortraits.shared.url(for: artist.id) {
                     RemoteImage(url: YTParser.resize(thumbnail, 280), round: true)

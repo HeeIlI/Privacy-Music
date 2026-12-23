@@ -533,7 +533,7 @@ struct HomeEditActionsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        PhoneCompactSheet(title: title, subtitle: subtitle, icon: icon) {
+        PhoneCompactSheet(title: title, subtitle: subtitle, leading: icon) {
             HStack(spacing: PD.tight) {
                 ForEach(steps.indices, id: \.self) { index in
                     let step = steps[index]
