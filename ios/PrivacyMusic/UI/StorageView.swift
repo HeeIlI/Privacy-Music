@@ -208,7 +208,10 @@ enum StorageRing {
 enum StorageCleaner {
     /// The playing song and the next three are never removed.
     static func protected(_ player: PlayerController) -> Set<String> {
-        Set(player.queue.dropFirst(max(0, player.index)).prefix(4).compactMap(\.videoId))
+        var next = Array(player.queue.dropFirst(max(0, player.index)).prefix(4))
+        // With the queue going round, what follows the last song is the first one (D2).
+        if player.wraps { next += player.queue.prefix(4 - next.count) }
+        return Set(next.compactMap(\.videoId))
     }
 
     static func clean(_ categories: Set<StorageCategory>, player: PlayerController, downloads: Downloads,

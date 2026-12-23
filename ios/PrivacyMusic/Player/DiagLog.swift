@@ -111,7 +111,10 @@ final class DiagLog: @unchecked Sendable {
     static func sanitize(_ value: String) -> String {
         if value.contains("://") || value.contains("watch?v=") || value.contains("videoId=")
             || value.contains("googlevideo")
-            || value.range(of: #"\b\d{1,3}(\.\d{1,3}){3}\b"#, options: .regularExpression) != nil { return "removed" }
+            || value.range(of: #"\b\d{1,3}(\.\d{1,3}){3}\b"#, options: .regularExpression) != nil
+            // IPv6: four groups or more, or the short form with "::" (D3).
+            || value.range(of: #"([0-9a-fA-F]{1,4}:){4,}|[0-9a-fA-F]{0,4}::[0-9a-fA-F]{1,4}"#,
+                           options: .regularExpression) != nil { return "removed" }
         return value.replacingOccurrences(of: "\n", with: " ")
     }
 

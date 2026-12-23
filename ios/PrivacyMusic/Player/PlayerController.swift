@@ -108,7 +108,8 @@ final class PlayerController: ObservableObject {
     enum QueueEnd: String { case similar, restart, stop }
     var queueEnd: QueueEnd { QueueEnd(rawValue: UserDefaults.standard.string(forKey: "phone.queueEnd") ?? "") ?? .similar }
     var autoplayOn: Bool { queueEnd == .similar }
-    private var wraps: Bool { repeatMode == .all || queueEnd == .restart }
+    /// The end of the queue leads back to its start (the covers beside the current one follow this, D1).
+    var wraps: Bool { repeatMode == .all || queueEnd == .restart }
 
     func setQueueEnd(_ value: QueueEnd) {
         objectWillChange.send()
@@ -1650,7 +1651,7 @@ final class PlayerController: ObservableObject {
     /// The previous song itself, without the "more than 3 s in: start over" rule of the button (cover swipe).
     func previousTrack() {
         if index > 0 { show(index - 1) }
-        else if repeatMode == .all, queue.count > 1 { show(queue.count - 1) }
+        else if wraps, queue.count > 1 { show(queue.count - 1) }
     }
 
     /// Moves to another song of the queue and keeps playing or staying paused.

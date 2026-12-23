@@ -73,7 +73,7 @@ struct PlayerCoverCarousel: View {
 
     private var pages: [Page] {
         let ids = self.ids
-        return CoverWindow.indices(current: player.index, count: player.queue.count, wraps: player.repeatMode == .all)
+        return CoverWindow.indices(current: player.index, count: player.queue.count, wraps: player.wraps)
             .map { Page(id: ids[$0], index: $0, track: player.queue[$0]) }
     }
 
