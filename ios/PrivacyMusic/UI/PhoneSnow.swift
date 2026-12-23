@@ -305,14 +305,27 @@ final class SnowView: UIView {
         wind.repeatCount = .infinity
         wind.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 4)
         wind.isRemovedOnCompletion = false
+        // A slow drift needs no 120 Hz.
+        wind.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
         emitter.add(wind, forKey: "wind")
         return emitter
+    }
+
+    /// The flakes are drawn once and shared by every layer.
+    private static var pictures: [String: CGImage] = [:]
+
+    private static func picture(_ flake: SnowFlake, dark: Bool, scale: CGFloat) -> CGImage? {
+        let key = "\(flake)-\(dark)-\(scale)"
+        if let made = pictures[key] { return made }
+        let made = flake.image(dark: dark, scale: scale).cgImage
+        pictures[key] = made
+        return made
     }
 
     private func cell(_ flake: SnowFlake, count: Double, share: Double) -> CAEmitterCell {
         let cell = CAEmitterCell()
         let scale = window?.screen.scale ?? UIScreen.main.scale
-        cell.contents = flake.image(dark: dark, scale: scale).cgImage
+        cell.contents = Self.picture(flake, dark: dark, scale: scale)
         cell.contentsScale = scale
         let speed = flake.speed
         let height = Double(bounds.height) + 24
