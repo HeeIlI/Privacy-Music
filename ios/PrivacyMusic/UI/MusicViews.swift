@@ -198,14 +198,17 @@ struct SongMenu: View {
         } else {
             Button { downloads.download([song]) } label: { Label(T("Завантажити"), systemImage: "arrow.down.circle") }
         }
-        Button {
-            if UIDevice.current.userInterfaceIdiom == .phone, !music.isLiked(song.id), taste.isHidden(song.id) {
-                taste.toggleHidden(song)
-            }
-            music.toggleLike(song)
-        } label: {
+        Button { Self.toggleLike(song, in: music) } label: {
             Label(music.isLiked(song.id) ? T("Прибрати лайк") : T("Подобається"), systemImage: music.isLiked(song.id) ? "heart.fill" : "heart")
         }
+    }
+
+    /// Liking a song marked «Не цікавить» takes that mark off.
+    static func toggleLike(_ song: Song, in music: MusicLibrary) {
+        if UIDevice.current.userInterfaceIdiom == .phone, !music.isLiked(song.id), PhoneTaste.shared.isHidden(song.id) {
+            PhoneTaste.shared.toggleHidden(song)
+        }
+        music.toggleLike(song)
     }
 
     @ViewBuilder private var moreActions: some View {

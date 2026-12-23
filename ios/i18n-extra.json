@@ -4750,5 +4750,29 @@
     "pt": "Oculta artistas russos, mesmo com títulos em inglês",
     "tr": "İngilizce adlı olsa bile Rus sanatçıları gizler",
     "zh": "隐藏俄罗斯歌手，即使歌名是英文"
+  },
+  "Вище": {
+    "de": "Nach oben",
+    "en": "Move up",
+    "es": "Subir",
+    "fr": "Monter",
+    "it": "Sposta su",
+    "ja": "上へ",
+    "pl": "Wyżej",
+    "pt": "Subir",
+    "tr": "Yukarı",
+    "zh": "上移"
+  },
+  "Нижче": {
+    "de": "Nach unten",
+    "en": "Move down",
+    "es": "Bajar",
+    "fr": "Descendre",
+    "it": "Sposta giù",
+    "ja": "下へ",
+    "pl": "Niżej",
+    "pt": "Descer",
+    "tr": "Aşağı",
+    "zh": "下移"
   }
 }

@@ -2002,7 +2002,13 @@ final class PlayerController: ObservableObject {
 
     func move(from offsets: IndexSet, to destination: Int) {
         resetShuffle()
-        autoplayFrom = nil
+        // One song moved by hand: the «Автоплей» line stays, and the song joins the side it lands on.
+        if let from = autoplayFrom, offsets.count == 1, let source = offsets.first {
+            autoplayFrom = QueueReorder.boundary(from, source: source,
+                                                 target: destination > source ? destination - 1 : destination)
+        } else {
+            autoplayFrom = nil
+        }
         let currentID = current?.id
         let currentIndex = index
         var order = Array(queue.indices)

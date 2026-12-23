@@ -44,6 +44,21 @@ struct PrivacyMusicApp: App {
             player.pause()
         }
         if ProcessInfo.processInfo.arguments.contains("-uiTestIssue") { player.showTestIssue() }
+        // A queue with a played song, the playing one and songs ahead, for the queue's menu and reordering.
+        if ProcessInfo.processInfo.arguments.contains("-uiTestQueue") {
+            let names = ["LoveDrug", "Bad Romance", "Monster", "Telephone (feat. Beyoncé)", "Paparazzi", "LoveGame",
+                         "Alejandro", "Poker Face", "Speechless", "So Happy I Could Die"]
+            let songs = names.enumerated().map { place, name in
+                var song = Track.testTone
+                song.id = Track.testToneID + String(place)
+                song.title = name
+                // The playing song stays a local one, so that nothing is asked for over the network.
+                if place != 1 { song.videoId = "uiqueue" + String(place) }
+                return song
+            }
+            player.play(songs, startAt: 1)
+            player.pause()
+        }
         // A song by two performers, so the choice between them can be photographed.
         if ProcessInfo.processInfo.arguments.contains("-uiTestDuet") {
             var duet = Track.testTone

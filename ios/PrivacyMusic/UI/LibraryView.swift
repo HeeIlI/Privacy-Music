@@ -274,6 +274,9 @@ struct TrackRow: View {
     let track: Track
     let isCurrent: Bool
     var showsDuration = true
+    /// The queue draws a moving wave over the playing song's cover.
+    var playingMark = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var filter = RussianFilter.shared
 
     var body: some View {
@@ -283,6 +286,14 @@ struct TrackRow: View {
                      isCurrent: isCurrent, emphasized: isCurrent) {
             CoverView(track: track, size: 48)
                 .clipShape(RoundedRectangle(cornerRadius: PD.rowArtRadius, style: .continuous))
+                .overlay {
+                    if playingMark && isCurrent {
+                        Image(systemName: "waveform").font(.body.weight(.bold)).foregroundStyle(.white)
+                            .symbolEffect(.variableColor.iterative, isActive: NowPlayingMark.shared.isPlaying && !reduceMotion)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: PD.rowArtRadius, style: .continuous))
+                    }
+                }
         } marks: {
             if hidden {
                 Image(systemName: "nosign").font(.caption2).foregroundStyle(.secondary)
