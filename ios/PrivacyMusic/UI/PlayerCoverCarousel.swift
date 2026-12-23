@@ -61,6 +61,7 @@ struct PlayerCoverCarousel: View {
     let tap: () -> Void
     @State private var shown: String?
     @State private var interacting = false
+    @AppStorage(Customize.coverShapeKey) private var shape = "rounded"
 
     private struct Page: Identifiable {
         let id: String
@@ -114,8 +115,14 @@ struct PlayerCoverCarousel: View {
 
     @ViewBuilder private func cover(_ page: Page) -> some View {
         let current = page.index == player.index
+        // The shadow is cast by a plain shape behind: from the picture itself it is worked out again, from the
+        // picture's alpha, on every frame the cover moves (P6).
         let picture = PlayerCoverPage(track: page.track, side: side)
-            .shadow(color: .black.opacity(0.26), radius: 18, y: 12)
+            .background {
+                RoundedRectangle(cornerRadius: shape == "square" ? 0 : PD.heroRadius, style: .continuous)
+                    .fill(.black)
+                    .shadow(color: .black.opacity(0.26), radius: 18, y: 12)
+            }
             .contentShape(Rectangle())
         if current {
             picture

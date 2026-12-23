@@ -223,12 +223,21 @@ struct PhoneQueueActions: View {
 
 /// Row ids that survive removing or moving other rows: the n-th occurrence of a track keeps its id.
 enum PhoneQueueIDs {
+    /// The queue and the cover carousel ask several times per redraw with the same list (P7).
+    private static let lock = NSLock()
+    private static var last: (input: [String], output: [String]) = ([], [])
+
     static func stable(_ ids: [String]) -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        if ids == last.input { return last.output }
         var seen: [String: Int] = [:]
-        return ids.map { id in
+        let output = ids.map { id in
             seen[id, default: 0] += 1
             return "\(id)#\(seen[id] ?? 1)"
         }
+        last = (ids, output)
+        return output
     }
 }
 

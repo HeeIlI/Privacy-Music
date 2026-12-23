@@ -29,6 +29,9 @@ struct PhonePlayer: View {
     @Environment(\.accessibilityReduceTransparency) private var solid
     @State private var panel: Panel?
     @State private var queueEditing = false
+    /// The queue is built while the cover still stands, so opening it does not build a list mid-flight.
+    @State private var listsReady = false
+    @State private var listsBuild = 0
     @State private var relatedRefresh = 0
     @State private var sheet: Sheet?
     @Environment(\.phoneLimited) private var limited
@@ -271,21 +274,23 @@ struct PhonePlayer: View {
             .animation(nil, value: arriving)
             .allowsHitTesting(panel == nil)
             .accessibilityHidden(panel != nil)
-            if let track = player.current, let panel {
+            if let track = player.current, panel != nil || listsReady {
                 VStack(spacing: PD.tight) {
                     heading(track)
                     if panel == .queue || panel == .related { queueBar }
                     ZStack {
-                        if panel == .queue || panel == .related {
+                        if panel == nil || panel == .queue || panel == .related {
                             // Both lists stay built while either is open: the switch has no empty frame (F33.5).
                             PhonePlayerQueue(editing: $queueEditing)
+                                .id(listsBuild)
                                 .modifier(PanelSide(shown: panel == .queue, offset: -24, still: reduceMotion))
-                            if canSuggest || panel == .related {
+                            // Suggestions ask the network, so they wait until the person opens a list.
+                            if panel != nil && (canSuggest || panel == .related) {
                                 PhonePlayerRelated(track: track, refresh: relatedRefresh).id(track.id)
                                     .padding(.horizontal, PD.playerMargin)
                                     .modifier(PanelSide(shown: panel == .related, offset: 24, still: reduceMotion))
                             }
-                        } else {
+                        } else if let panel {
                             panelContents(panel, track: track)
                                 .padding(.horizontal, PD.playerMargin)
                                 .id(panel).transition(.opacity)
@@ -294,10 +299,22 @@ struct PhonePlayer: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .animation(PM.quick, value: panel)
                 }
+                .opacity(panel == nil ? 0 : 1)
+                .animation(panel == nil ? .easeOut(duration: 0.15).speed(PM.rate) : PM.headingIn, value: panel == nil)
+                .allowsHitTesting(panel != nil)
+                .accessibilityHidden(panel == nil)
                 .transition(reduceMotion ? .phoneFade : .asymmetric(
                     insertion: .opacity.animation(PM.headingIn),
                     removal: .opacity.animation(.easeOut(duration: 0.15).speed(PM.rate))))
             }
+        }
+        .task(id: panel == nil) {
+            guard panel == nil else { return }
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled else { return }
+            // A fresh list each time, standing at the song that plays.
+            listsBuild += 1
+            listsReady = true
         }
     }
 
@@ -635,7 +652,10 @@ private struct PlayerFlyingCover: View, Animatable {
         }
         .frame(width: side, height: side)
         .clipShape(RoundedRectangle(cornerRadius: max(0, radius), style: .continuous))
-        .shadow(color: .black.opacity(0.26 * (1 - t)), radius: 18, y: 12)
+        .background {
+            RoundedRectangle(cornerRadius: max(0, radius), style: .continuous).fill(.black)
+                .shadow(color: .black.opacity(0.26 * (1 - t)), radius: 18, y: 12)
+        }
         .offset(x: x, y: y)
     }
 }

@@ -18,6 +18,8 @@ final class TasteLog: @unchecked Sendable {
 
     private let file: URL
     private let lock = NSLock()
+    /// Writing up to 3000 entries took place on the main thread just as the next song's cover moved (P2).
+    private let disk = DispatchQueue(label: "taste-log", qos: .utility)
     private var entries: [Entry]
 
     init(file: URL) {
@@ -76,12 +78,20 @@ final class TasteLog: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         entries = []
-        try? FileManager.default.removeItem(at: file)
+        let file = file
+        // After any write still waiting, so a cleared log does not come back.
+        disk.sync { try? FileManager.default.removeItem(at: file) }
     }
 
+    /// Returns once everything recorded so far is on disk (tests).
+    func flush() { disk.sync {} }
+
     private func save() {
-        guard let data = try? JSONEncoder().encode(entries) else { return }
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? Storage.write(data, to: file)
+        let snapshot = entries, file = file
+        disk.async {
+            guard let data = try? JSONEncoder().encode(snapshot) else { return }
+            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? Storage.write(data, to: file)
+        }
     }
 }

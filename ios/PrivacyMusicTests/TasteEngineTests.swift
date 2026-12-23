@@ -142,6 +142,7 @@ final class TasteEngineTests: XCTestCase {
         log.record(song("x", "Logged"), at: at - 91 * 86_400_000, ms: 60_000)
         log.record(song("y", "Logged"), at: at, ms: 1_000)
         log.record(song("y", "Logged"), at: at, ms: 60_000)
+        log.flush()
         XCTAssertEqual(TasteLog(file: file).all.map(\.ms), [60_000])
         let history = log.history
         let s = signals(seeds: [], plays: history.plays, songs: Array(history.songs.values))
