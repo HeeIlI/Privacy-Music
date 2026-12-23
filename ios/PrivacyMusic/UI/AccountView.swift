@@ -376,7 +376,8 @@ struct AccountView: View {
     }
 
     private func badgeTile(_ badge: Achievement) -> some View {
-        HStack(spacing: PD.gap) {
+        // Icon over the text: beside it a half-width tile broke long words in two.
+        VStack(alignment: .leading, spacing: PD.tight) {
             Image(systemName: badge.earned ? badge.symbol : "lock.fill")
                 .font(.system(size: badge.earned ? 24 : 18, weight: .semibold))
                 .foregroundStyle(badge.earned ? palette.tint : palette.secondaryText)
