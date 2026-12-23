@@ -49,6 +49,11 @@ struct CustomizeView: View {
             PhoneCard {
                 PhoneToggleRow(title: T("Тактильний відгук"), isOn: $haptics)
             }
+            VStack(alignment: .leading, spacing: PD.tight) {
+                Text(T("Іконки в налаштуваннях")).font(.footnote.weight(.semibold)).foregroundStyle(palette.secondaryText)
+                    .padding(.horizontal, 16).accessibilityAddTraits(.isHeader)
+                SettingsIconPicker()
+            }
             if UIApplication.shared.supportsAlternateIcons {
                 PhoneCard(title: T("Іконка застосунку")) {
                     HStack(spacing: PD.gap) {

@@ -46,11 +46,11 @@ struct PhonePager<Page: View, Accessory: View>: View {
                                select: tap)
                         // Under 100 % on the glass slider the theme gathers under the system's capsule, which the
                         // system itself cannot make denser. It stands where that capsule is drawn (62 pt high,
-                        // 21 pt from the sides); the lens stays above it.
+                        // the mini player's width); the lens stays above it.
                         .background(alignment: .top) {
                             Capsule().fill(palette.base.opacity(0.8 * palette.opacity))
                                 .frame(height: 62)
-                                .padding(.horizontal, 21)
+                                .padding(.horizontal, PD.margin)
                                 .allowsHitTesting(false)
                         }
                         .padding(.horizontal, -PD.margin)
@@ -368,8 +368,7 @@ private struct LensTabBar: View {
     let select: (Int) -> Void
 
     var body: some View {
-        SystemTabBar(selected: progress.swiping ? progress.under : page, items: items, tint: tint, inset: inset,
-                     select: select)
+        SystemTabBar(selected: progress.swiping ? progress.under : page, items: items, tint: tint, inset: inset, select: select)
     }
 }
 
