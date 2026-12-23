@@ -312,9 +312,8 @@ private struct PagerHighlight: View {
     }
 }
 
-/// The system's tab bar on its own, without a `TabView`, so that the pager stays under it.
-@available(iOS 26.0, *)
 /// The open tab takes the album or artist page the player asked for.
+@available(iOS 18.0, *)
 private struct CreditPush: ViewModifier {
     let active: Bool
     @ObservedObject private var router = PlayerRouter.shared
