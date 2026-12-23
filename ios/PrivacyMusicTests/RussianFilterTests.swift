@@ -93,4 +93,33 @@ final class RussianFilterTests: XCTestCase {
         _ = filter.reason(song("1", "Это любовь"))
         XCTAssertEqual(filter.counts, [.language: 1])
     }
+
+    /// Owner 23.12 (IMG_1024): «егор крид» in search. Every spelling and every row of that screen is hidden by the
+    /// built-in list or the language; Ukrainian songs stay.
+    func testEgorKreedSearchIsHiddenInEverySpelling() {
+        let filter = RussianFilter(defaults: defaults, listed: RussianFilter.builtIn(Bundle(for: PlayerController.self)))
+        filter.enabled = true
+        let artist = Item.artist(ArtistItem(browseId: "UCW0m-ZQqxy4DgtiEZm7ryPg", name: "Егор Крид", subtitle: "", thumbnail: nil))
+        XCTAssertEqual(filter.reason(artist), .list)
+        XCTAssertEqual(filter.reason(song("k1", "We Gotta Get Love", by: "ЕГОР КРИД")), .list)
+        XCTAssertEqual(filter.reason(song("k2", "PUSSY BOY", by: "EGOR KREED")), .list)
+        XCTAssertEqual(filter.reason(song("k3", "Coco L'Eau", by: "Unknown", channel: "UCZeinbsBPa37qf4HPj_w-lw")), .list)
+        XCTAssertEqual(filter.reason(song("k4", "Риски", by: "Дора", with: [NameRef(name: "ЕГОР КРИД", id: nil)])), .list)
+        XCTAssertEqual(filter.reason(Song(id: "k5", title: "Миллион алых роз", artists: [])), .language)
+        XCTAssertEqual(filter.reason(Song(id: "k6", title: "милый ублюдок", artists: [])), .language)
+        let album = Item.album(AlbumItem(browseId: "MPREb_k", title: "Холостяк", subtitle: "Альбом • Егор Крид • 2015", thumbnail: nil))
+        XCTAssertEqual(filter.reason(album), .list)
+        for (i, title) in ["Стефанія", "Обійми", "Їжачок", "Вона", "Шум"].enumerated() {
+            XCTAssertNil(filter.reason(song("ua\(i)", title, by: ["Kalush Orchestra", "Океан Ельзи", "Сестри Feel", "KAZKA", "Go_A"][i])), title)
+        }
+    }
+
+    /// A launch before the first unlock reads the switch as off. The verdict follows the stored switch later on.
+    func testSwitchIsReadEachTimeNotKeptFromLaunch() {
+        let filter = RussianFilter(defaults: defaults, listed: [])
+        XCTAssertNil(filter.reason(song("r1", "Я тебя люблю")))
+        defaults.set(true, forKey: RussianFilter.enabledKey)
+        XCTAssertEqual(filter.reason(song("r2", "Я тебя люблю")), .language)
+    }
 }
+
