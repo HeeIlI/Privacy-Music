@@ -197,6 +197,8 @@ final class PlayerController: ObservableObject {
     private var startExtensions = 0
     /// A call holds the audio session: the tapped song waits for it instead of showing an error.
     private var waitingForSession = false
+    /// Since when, for which load: asking again stops after ten minutes, the end of the call still starts it.
+    private var heldSince: (load: UUID, date: Date)?
     private var seekToken = UUID()
     // One muted, paused buffer shared by the queue and the visible suggestion.
     private struct Standby {
@@ -376,9 +378,13 @@ final class PlayerController: ObservableObject {
             do { try AVAudioSession.sharedInstance().setActive(true) }
             catch let error where Self.heldByCall(error) {
                 // A call: wait for its end (the timeline shows loading), no error card.
-                Diag.log("sessionBusy", ["code": "\((error as NSError).code)"])
+                if heldSince?.load != loadGeneration {
+                    heldSince = (loadGeneration, Date())
+                    Diag.log("sessionBusy", ["code": "\((error as NSError).code)"])
+                }
                 waitingForSession = true
                 refreshClock()
+                if let since = heldSince?.date, Date().timeIntervalSince(since) > 600 { return }
                 // A call that was already on when the song was tapped sends no "interruption ended": ask again.
                 let generation = loadGeneration
                 Task { [weak self] in
@@ -390,6 +396,7 @@ final class PlayerController: ObservableObject {
                 return
             }
             catch { report(track, T("Не вдалося відтворити")); return }
+            heldSince = nil
         }
         if integrated { refreshLatency() }
         startup?.event("Play requested")
