@@ -4,6 +4,7 @@ import SwiftUI
 struct EqualizerSheet: View {
     @EnvironmentObject private var player: PlayerController
     @ObservedObject private var eq = Equalizer.shared
+    var palette = PhonePalette()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var perSong = false
@@ -292,7 +293,7 @@ struct EqualizerSheet: View {
             Text(title).font(.subheadline).padding(.horizontal, 12).padding(.vertical, 7)
                 .frame(minHeight: minimumHeight)
                 .background(selected ? Color.accentColor : Color.secondary.opacity(0.15), in: Capsule())
-                .foregroundStyle(selected ? PhonePalette().onTint : Color.primary)
+                .foregroundStyle(selected ? palette.onTint : Color.primary)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])

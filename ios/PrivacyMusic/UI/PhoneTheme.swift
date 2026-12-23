@@ -1,42 +1,6 @@
 import SwiftUI
 import UIKit
 
-/// A backdrop with its own accent (AP). Every pair of themes is visibly different, in both light and dark.
-struct PhoneTheme: Identifiable {
-    let id: String
-    let dark: UInt32
-    let light: UInt32
-    let accent: String
-
-    /// Names are Ukrainian source strings; "OLED" is the same everywhere.
-    var name: String {
-        switch id {
-        case "graphite": return T("Графіт")
-        case "midnight": return T("Північ")
-        case "emerald": return T("Смарагд")
-        case "wine": return T("Вино")
-        case "plum": return T("Слива")
-        case "cacao": return T("Какао")
-        case "lagoon": return T("Лагуна")
-        case "olive": return T("Олива")
-        default: return "OLED"
-        }
-    }
-
-    static let all: [PhoneTheme] = [
-        PhoneTheme(id: "graphite", dark: 0x131316, light: 0xEBEBEF, accent: "silver"),
-        PhoneTheme(id: "midnight", dark: 0x0A1630, light: 0xE6EDFB, accent: "sapphire"),
-        PhoneTheme(id: "emerald", dark: 0x0A2219, light: 0xE3F3EA, accent: "emerald"),
-        PhoneTheme(id: "wine", dark: 0x2A0F1C, light: 0xF9E6EE, accent: "wine"),
-        PhoneTheme(id: "plum", dark: 0x1F1238, light: 0xEFE7FB, accent: "plum"),
-        PhoneTheme(id: "cacao", dark: 0x26170E, light: 0xF6EADC, accent: "amber"),
-        PhoneTheme(id: "lagoon", dark: 0x062430, light: 0xE2F3F6, accent: "lagoon"),
-        PhoneTheme(id: "olive", dark: 0x1F1E0C, light: 0xEEF0D6, accent: "champagne"),
-        PhoneTheme(id: "oled", dark: 0x000000, light: 0xFFFFFF, accent: "silver"),
-    ]
-    static func find(_ id: String) -> PhoneTheme? { all.first { $0.id == id } }
-}
-
 /// A deep accent: the dark value is for dark backdrops, the light one for light backdrops.
 struct PhoneAccent: Identifiable {
     let id: String

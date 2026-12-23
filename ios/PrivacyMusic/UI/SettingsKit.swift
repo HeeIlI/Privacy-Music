@@ -187,6 +187,7 @@ struct PhoneRow<Trailing: View>: View {
     private let value: String?
     private let chevron: Bool
     private let trailing: Trailing
+    var palette = PhonePalette()
 
     init(_ title: String, glyph: PhoneGlyph? = nil, symbol: String? = nil, subtitle: String? = nil, value: String? = nil,
          chevron: Bool = false, @ViewBuilder trailing: () -> Trailing) {
@@ -205,7 +206,7 @@ struct PhoneRow<Trailing: View>: View {
             VStack(alignment: .leading, spacing: 2) { // optical: title and its note
                 Text(title).font(.body).foregroundStyle(.primary)
                 if let subtitle {
-                    Text(subtitle).font(.footnote).foregroundStyle(PhonePalette().secondaryText)
+                    Text(subtitle).font(.footnote).foregroundStyle(palette.secondaryText)
                 }
             }
             .multilineTextAlignment(.leading)
@@ -213,7 +214,7 @@ struct PhoneRow<Trailing: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             trailing
             if let value {
-                Text(value).font(.body).foregroundStyle(PhonePalette().secondaryText).lineLimit(1)
+                Text(value).font(.body).foregroundStyle(palette.secondaryText).lineLimit(1)
             }
             if chevron {
                 Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
@@ -284,11 +285,12 @@ struct PhoneDivider: View {
 struct PhoneCard<Content: View>: View {
     var title: String? = nil
     @ViewBuilder let content: () -> Content
+    var palette = PhonePalette()
 
     var body: some View {
         VStack(alignment: .leading, spacing: PD.tight) {
             if let title {
-                Text(title).font(.footnote.weight(.semibold)).foregroundStyle(PhonePalette().secondaryText)
+                Text(title).font(.footnote.weight(.semibold)).foregroundStyle(palette.secondaryText)
                     .padding(.horizontal, 16).accessibilityAddTraits(.isHeader)
             }
             VStack(spacing: 0) { content() }

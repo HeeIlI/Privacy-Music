@@ -8,7 +8,7 @@ final class PhoneLayoutTests: XCTestCase {
         let library = LibraryStore()
         let player = try XCTUnwrap(PlayerController.shared)
         let defaults = UserDefaults.standard
-        let keys = ["phone.theme", "phone.dense", "phone.tasteComplete", RussianFilter.enabledKey]
+        let keys = ["phone.themeID", "phone.themeAuto", "phone.dense", "phone.tasteComplete", RussianFilter.enabledKey]
         let original = keys.map { defaults.object(forKey: $0) }
         defer { for (key, value) in zip(keys, original) { defaults.set(value, forKey: key) } }
         defaults.set(true, forKey: "phone.tasteComplete")
@@ -126,7 +126,7 @@ final class PhoneLayoutTests: XCTestCase {
                 player.pause()
             }
             RussianFilter.shared.enabled = label.hasSuffix("Content")
-            defaults.set(dark ? 2 : 1, forKey: "phone.theme")
+            defaults.set(dark ? "shovk" : "perly", forKey: "phone.themeID")
             defaults.set(label == "Dense" || label == "Compact", forKey: "phone.dense")
             let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
             let window = UIWindow(windowScene: scene)
