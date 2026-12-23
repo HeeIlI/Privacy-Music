@@ -534,7 +534,8 @@ final class MusicLibrary: ObservableObject {
     // MARK: searches
 
     func addSearch(_ q: String) {
-        guard !PhonePolicy.offline, !UserDefaults.standard.bool(forKey: "phone.noSearch") else { return }
+        // Nothing looked up in a private session is remembered either (N4).
+        guard !PhonePolicy.offline, !UserDefaults.standard.bool(forKey: "phone.noSearch"), !PrivateSession.isOn() else { return }
         let q = q.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
         let recent = searches.filter { $0.caseInsensitiveCompare(q) != .orderedSame }
