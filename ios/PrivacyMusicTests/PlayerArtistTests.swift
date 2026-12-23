@@ -17,6 +17,7 @@ final class PlayerArtistTests: XCTestCase {
     func testMissingChannelUsesExactNameAndUnknownHasNoButton() throws {
         var track = song.track
         track.artistID = nil
+        track.artists = nil
         let credit = try XCTUnwrap(PlayerCredit(.artist, track: track))
         XCTAssertNil(credit.channel)
         XCTAssertTrue(credit.artist.accepts(PageHeader(title: "  BILLIE EILISH ", kind: .artist)))
@@ -43,5 +44,38 @@ final class PlayerArtistTests: XCTestCase {
         let credit = try XCTUnwrap(PlayerCredit(.artist, track: duo.track, credits: duo))
         XCTAssertEqual(credit.name, "Tyler, The Creator")
         XCTAssertEqual(credit.channel, "UC3")
+    }
+
+    func testEveryPerformerIsACandidateWithItsOwnChannel() throws {
+        var duo = song
+        duo.artists = [NameRef(name: "The Weeknd", id: "UC1"), NameRef(name: "Future", id: "UC2")]
+        let credit = try XCTUnwrap(PlayerCredit(.artist, track: duo.track))
+        XCTAssertEqual(credit.people.map(\.name), ["The Weeknd", "Future"])
+        XCTAssertEqual(credit.people.map(\.browseID), ["UC1", "UC2"])
+        XCTAssertTrue(credit.people[0].accepts(PageHeader(title: "The Weeknd", kind: .artist)))
+    }
+
+    func testWholeLabelWinsOverSplitting() async {
+        let found = await ArtistCandidates.resolve("Tyler, The Creator") { name in
+            [ArtistItem(browseId: "UC3", name: name, subtitle: "", thumbnail: nil)]
+        }
+        XCTAssertEqual(found.map(\.name), ["Tyler, The Creator"])
+    }
+
+    func testJoinedLabelIsSplitWhenTheWholeIsNotFound() async {
+        var asked: [String] = []
+        let found = await ArtistCandidates.resolve("The Weeknd, Future") { name in
+            asked.append(name)
+            return name.contains(",") ? [] : [ArtistItem(browseId: "UC" + name, name: name, subtitle: "", thumbnail: nil)]
+        }
+        XCTAssertEqual(found.map(\.name), ["The Weeknd", "Future"])
+        XCTAssertEqual(asked, ["The Weeknd, Future", "The Weeknd", "Future"])
+    }
+
+    func testEarlierSavedTracksStillDecode() throws {
+        let old = #"{"id":"yt:a","title":"t","fileName":"","hasCover":false,"addedAt":0}"#
+        let track = try JSONDecoder().decode(Track.self, from: Data(old.utf8))
+        XCTAssertNil(track.artists)
+        XCTAssertNil(track.videoType)
     }
 }

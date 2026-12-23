@@ -15,12 +15,24 @@ on:
         type: boolean
         description: Run external YouTube tests separately
         default: false
+      ipaOnly:
+        type: boolean
+        description: Only build the IPA, without simulator tests (compile check and a quick build for the phone)
+        default: false
+      audit:
+        type: boolean
+        description: Only run the layout audit UI test (screen margins), without unit tests and IPA
+        default: false
+      ruList:
+        type: boolean
+        description: Only rebuild the list of artists for the content filter (Wikidata)
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ios-${{ github.ref }}
+  group: ios-${{ github.ref }}-${{ inputs.ipaOnly }}-${{ inputs.audit }}
   cancel-in-progress: true
 
 env:
@@ -32,12 +44,31 @@ env:
   BUILD_NUMBER_OFFSET: ${{ github.repository_owner == 'CEOofFameIndustry' && '0' || '1000' }}
 
 jobs:
+  ru-list:
+    if: inputs.ruList
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Query Wikidata
+        run: |
+          set -euo pipefail
+          mkdir -p ios/build
+          python3 ios/scripts/build_ru_artists.py ios/build/ru-artists.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PrivacyMusic-ru-artists
+          path: ios/build/ru-artists.json
+          if-no-files-found: error
+          retention-days: 14
+
   build:
+    if: ${{ !inputs.ruList }}
     # Forks use the Intel image (same macOS 26 and Xcode 26.6): Apple silicon runners there were not assigned for
     # lack of capacity ("The job was not acquired by Runner of type hosted").
     runs-on: ${{ github.repository_owner == 'CEOofFameIndustry' && 'macos-26' || 'macos-26-intel' }}
-    # The Intel runner needs about 36 minutes without the live checks; with them 45 was always cut off.
-    timeout-minutes: ${{ inputs.live && 75 || 45 }}
+    # The Intel runner needs 36 to 47 minutes without the live checks (installing XcodeGen alone can take 7).
+    timeout-minutes: ${{ inputs.live && 165 || 150 }}
     defaults:
       run:
         working-directory: ios
@@ -64,19 +95,44 @@ jobs:
           xcrun simctl list runtimes | tee -a build/logs/xcode-version.txt
           sw_vers | tee -a build/logs/xcode-version.txt
 
+      # The Intel runner has no bottle and compiles XcodeGen for about ten minutes: keep what it built.
+      - name: Restore XcodeGen
+        id: xcodegen
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/xcodegen-cellar
+          key: xcodegen-${{ runner.os }}-${{ runner.arch }}-v1
+
       - name: Install XcodeGen
         run: |
           set -euo pipefail
-          brew install xcodegen
+          if [ -d "$HOME/xcodegen-cellar/xcodegen" ]; then
+            cp -R "$HOME/xcodegen-cellar/xcodegen" "$(brew --cellar)/"
+            brew link xcodegen
+          else
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+            mkdir -p "$HOME/xcodegen-cellar"
+            cp -R "$(brew --cellar)/xcodegen" "$HOME/xcodegen-cellar/"
+          fi
           xcodegen --version | tee -a build/logs/xcode-version.txt
+
+      - name: Save XcodeGen
+        if: steps.xcodegen.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/xcodegen-cellar
+          key: xcodegen-${{ runner.os }}-${{ runner.arch }}-v1
 
       - name: Generate project
         run: |
           set -euo pipefail
           python3 scripts/sync_i18n.py
+          python3 scripts/check_lengths.py
+          python3 scripts/test_check_lengths.py
           xcodegen generate --spec project.yml 2>&1 | tee build/logs/xcodegen.log
 
       - name: Unit tests (simulator)
+        if: ${{ !inputs.ipaOnly }}
         run: |
           set -euo pipefail
           UDID=$(xcrun simctl list devices available -j | python3 -c '
@@ -89,6 +145,7 @@ jobs:
           print(max(phones)[1] if phones else "")')
           if [ -z "$UDID" ]; then echo "::error::No iPhone simulator available"; xcrun simctl list devices available; exit 1; fi
           xcrun simctl list devices available | grep "$UDID" | tee build/logs/simulator.txt
+          if [ "${{ inputs.audit }}" = true ]; then exit 0; fi
           xcodebuild test \
             -project PrivacyMusic.xcodeproj -scheme PrivacyMusic \
             -destination "id=$UDID" \
@@ -100,6 +157,7 @@ jobs:
             2>&1 | tee build/logs/test.log
 
       - name: UI smoke tests (simulator)
+        if: ${{ !inputs.ipaOnly && !inputs.live }}
         # Taps through tabs, Library and Settings in Privacy mode (no network). Not blocking yet: the first runs show
         # whether the selectors are stable on the runner. Failures are in ui-test.log and ui-tests.xcresult.
         continue-on-error: true
@@ -110,10 +168,32 @@ jobs:
             -project PrivacyMusic.xcodeproj -scheme PrivacyMusic \
             -destination "id=$UDID" \
             -derivedDataPath build/DerivedData-test \
-            -only-testing:PrivacyMusicUITests \
+            -only-testing:PrivacyMusicUITests${{ inputs.audit && '/LayoutAuditTests' || '' }} \
+            -skip-testing:PrivacyMusicUITests/AnimationFilmTests \
             -resultBundlePath build/logs/ui-tests.xcresult \
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee build/logs/ui-test.log
+
+      - name: Animation film (simulator video)
+        if: ${{ !inputs.ipaOnly && !inputs.audit && !inputs.live }}
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          UDID=$(grep -Eo '[A-F0-9-]{36}' build/logs/simulator.txt | head -1)
+          mkdir -p build/screens
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl io "$UDID" recordVideo --codec h264 --force build/screens/film.mp4 &
+          RECORDER=$!
+          xcodebuild test-without-building \
+            -project PrivacyMusic.xcodeproj -scheme PrivacyMusic \
+            -destination "id=$UDID" \
+            -derivedDataPath build/DerivedData-test \
+            -only-testing:PrivacyMusicUITests/AnimationFilmTests \
+            -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build/logs/film.log || true
+          kill -INT "$RECORDER"
+          wait "$RECORDER" || true
 
       - name: Export screenshots
         # PhoneLayoutTests and the UI smoke test attach screenshots; this turns them into plain PNG files.
@@ -139,6 +219,7 @@ jobs:
           retention-days: 14
 
       - name: Build unsigned Release IPA
+        if: ${{ !inputs.audit }}
         run: |
           set -euo pipefail
           xcodebuild build \
@@ -200,6 +281,7 @@ jobs:
           echo '```' >> "$GITHUB_STEP_SUMMARY"; cat build/ipa/build-info.txt >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload IPA
+        if: ${{ !inputs.audit }}
         uses: actions/upload-artifact@v4
         with:
           name: PrivacyMusic-iOS-${{ env.APP_VERSION }}
@@ -211,6 +293,7 @@ jobs:
           retention-days: 30
 
       - name: Build simulator app
+        if: ${{ !inputs.audit }}
         # A Debug build for the iOS Simulator (Apple silicon and Intel), zipped for browser-based simulators.
         # It cannot be installed on an iPhone; use the IPA for that.
         run: |
@@ -226,6 +309,7 @@ jobs:
           lipo -info build/DerivedData-sim/Build/Products/Debug-iphonesimulator/PrivacyMusic.app/PrivacyMusic | tee -a build/logs/simulator-build.log
 
       - name: Upload simulator app
+        if: ${{ !inputs.audit }}
         uses: actions/upload-artifact@v4
         with:
           name: PrivacyMusic-ios-simulator-${{ github.run_number }}

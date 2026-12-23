@@ -1,0 +1,133 @@
+import Foundation
+
+/// Developer diagnostics. Calls compile to nothing without PM_DIAGNOSTICS (removed before a public release).
+/// Never titles (unless switched on), ids, addresses, IPs or names of devices.
+enum Diag {
+    static func log(_ kind: String, _ fields: [String: String] = [:]) {
+        #if PM_DIAGNOSTICS
+        DiagLog.shared.add(kind, fields)
+        #endif
+    }
+
+    static func count(_ key: String, _ amount: Int = 1) {
+        #if PM_DIAGNOSTICS
+        DiagLog.shared.count(key, amount)
+        #endif
+    }
+
+    /// An anonymous stand-in for a song, stable only within one launch.
+    static func tag(_ id: String?) -> String {
+        #if PM_DIAGNOSTICS
+        return id.map(DiagLog.shared.tag) ?? "-"
+        #else
+        return "-"
+        #endif
+    }
+
+    /// The song's title, only when the person has switched that on for a report.
+    static func title(_ title: String) -> [String: String] {
+        #if PM_DIAGNOSTICS
+        return DiagLog.titlesOn() ? ["title": title] : [:]
+        #else
+        return [:]
+        #endif
+    }
+}
+
+#if PM_DIAGNOSTICS
+import CryptoKit
+
+final class DiagLog: @unchecked Sendable {
+    struct Event {
+        let time: Double
+        let kind: String
+        let fields: [String: String]
+    }
+
+    static let shared = DiagLog()
+    static let capacity = 2000
+    static let titlesKey = "phone.diagTitles"
+    static let collectKey = "phone.diagCollect"
+    static let titlesSinceKey = "phone.diagTitlesSince"
+
+    /// Song names go into a report only for a day after the switch (F11): a forgotten switch must not leak them.
+    static func titlesOn(_ defaults: UserDefaults = .standard, now: Date = Date()) -> Bool {
+        defaults.bool(forKey: titlesKey) && now.timeIntervalSince1970 - defaults.double(forKey: titlesSinceKey) < 86_400
+    }
+
+    private let lock = NSLock()
+    private let salt: String
+    private let now: @Sendable () -> Double
+    private let started: Double
+    private var ring: [Event] = []
+    private var next = 0
+    private var counters: [String: Int] = [:]
+
+    init(salt: String = UUID().uuidString, now: @escaping @Sendable () -> Double = { ProcessInfo.processInfo.systemUptime }) {
+        self.salt = salt
+        self.now = now
+        started = now()
+    }
+
+    private var collecting: Bool { UserDefaults.standard.object(forKey: Self.collectKey) as? Bool ?? true }
+
+    func add(_ kind: String, _ fields: [String: String] = [:]) {
+        guard collecting else { return }
+        let event = Event(time: now(), kind: kind, fields: fields)
+        lock.lock(); defer { lock.unlock() }
+        if ring.count < Self.capacity { ring.append(event) } else { ring[next] = event }
+        next = (next + 1) % Self.capacity
+    }
+
+    func count(_ key: String, _ amount: Int = 1) {
+        guard collecting else { return }
+        lock.lock(); defer { lock.unlock() }
+        counters[key, default: 0] += amount
+    }
+
+    func tag(_ id: String) -> String {
+        SHA256.hash(data: Data((salt + id).utf8)).prefix(3).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Oldest first.
+    var events: [Event] {
+        lock.lock(); defer { lock.unlock() }
+        return ring.count < Self.capacity ? ring : Array(ring[next...] + ring[..<next])
+    }
+
+    var totals: [String: Int] {
+        lock.lock(); defer { lock.unlock() }
+        return counters
+    }
+
+    func clear() {
+        lock.lock(); defer { lock.unlock() }
+        ring = []
+        next = 0
+        counters = [:]
+    }
+
+    /// An address or an IP that slipped into a value by mistake does not leave the phone.
+    static func sanitize(_ value: String) -> String {
+        if value.contains("://") || value.contains("watch?v=") || value.contains("videoId=")
+            || value.contains("googlevideo")
+            || value.range(of: #"\b\d{1,3}(\.\d{1,3}){3}\b"#, options: .regularExpression) != nil { return "removed" }
+        return value.replacingOccurrences(of: "\n", with: " ")
+    }
+
+    func line(_ event: Event) -> String {
+        let fields = event.fields.sorted { $0.key < $1.key }.map { "\($0.key)=\(Self.sanitize($0.value))" }
+        return (["+\(Int((event.time - started) * 1000))ms", event.kind] + fields).joined(separator: " ")
+    }
+
+    /// Without the switch, names logged while it was on are left out too; with it, the header says so.
+    func report(header: [String], titles: Bool = DiagLog.titlesOn()) -> String {
+        let counts = totals.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
+        let listed = events.map { event -> Event in
+            titles ? event : Event(time: event.time, kind: event.kind, fields: event.fields.filter { $0.key != "title" })
+        }
+        return (header + (titles ? ["titles=on"] : []) + ["", "[counters]"] + counts + ["", "[events]"] + listed.map(line))
+            .joined(separator: "\n")
+    }
+}
+#endif

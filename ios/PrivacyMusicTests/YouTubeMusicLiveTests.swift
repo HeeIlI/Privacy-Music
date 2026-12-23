@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import PrivacyMusic
 
@@ -19,6 +20,50 @@ final class YouTubeMusicLiveTests: XCTestCase {
         XCTAssertTrue(items.compactMap(\.song).allSatisfy { !$0.title.isEmpty && $0.id.count == 11 })
     }
 
+    /// Every built-in starter artist must resolve to a channel whose page is accepted and has a photo. The printed
+    /// SEEDS_JSON is what Resources/SeedArtists.json is made from (no personal data: only the built-in names).
+    func testEverySeedArtistResolves() async throws {
+        try await online()
+        var found: [String] = []
+        var failed: [String] = []
+        for name in TasteArtist.builtInNames {
+            do {
+                // The runner's network sometimes times out on single requests: a timeout is asked again twice,
+                // anything else (no match, a rejected page) fails at once.
+                var attempt = 0
+                var answer: [Shelf]?
+                while answer == nil {
+                    do { answer = try await YTMusic.shared.search(name, params: TasteArtist.artistsParams, language: "en") }
+                    catch let error as URLError where error.code == .timedOut && attempt < 2 {
+                        attempt += 1
+                        try await Task.sleep(nanoseconds: 2_000_000_000)
+                    }
+                }
+                let shelves = answer ?? []
+                let wanted = TasteArtist(name: name)
+                guard let match = TasteArtist.catalogue(shelves).first(where: { $0.matches(wanted) }),
+                      let channel = match.browseID else { failed.append(name + ": no exact match"); continue }
+                let page = try await YTMusic.shared.browse(channel)
+                let artist = TasteArtist(name: name, browseID: channel)
+                if !artist.accepts(page.header) { failed.append(name + ": page rejected") }
+                if (page.header?.thumbnail ?? match.thumbnail) == nil { failed.append(name + ": no photo") }
+                found.append("{\"name\":\"\(name)\",\"id\":\"\(channel)\"}")
+            } catch {
+                failed.append(name + ": \(error)")
+            }
+        }
+        print("SEEDS_JSON:[\(found.joined(separator: ","))]")
+        XCTAssertEqual(failed, [], "seeds that did not resolve")
+    }
+
+    func testMoodsAndChartPagesParse() async throws {
+        try await online()
+        let moods = try await YTMusic.shared.moods()
+        XCTAssertFalse(moods.isEmpty, "no mood buttons")
+        let chart = SearchSections.chartItems(try await YTMusic.shared.browse("FEmusic_charts").shelves)
+        XCTAssertFalse(chart.isEmpty, "no chart items")
+    }
+
     func testHomeHasShelves() async throws {
         try await online()
         let page = try await YTMusic.shared.home()
@@ -38,6 +83,34 @@ final class YouTubeMusicLiveTests: XCTestCase {
         XCTAssertNotNil(page.songs.first?.album)
         let radio = try await YTMusic.shared.radio("dQw4w9WgXcQ")
         XCTAssertGreaterThan(radio.count, 5, "a song's radio")
+    }
+
+    /// Logs which version each row of an album and of its queue is: does YouTube list a clip where audio exists?
+    func testAlbumTrackVersions() async throws {
+        try await online()
+        let shelves = try await YTMusic.shared.search("Hurry Up Tomorrow The Weeknd")
+        let album = try XCTUnwrap(shelves.flatMap(\.items).compactMap { item -> AlbumItem? in
+            if case .album(let album) = item { return album }
+            return nil
+        }.first)
+        let page = try await YTMusic.shared.browse(album.browseId)
+        for song in page.songs { print("ALBUM_ROW \(song.id) \(song.videoType ?? "unknown") \(song.title)") }
+        let pid = try XCTUnwrap(page.header?.playlistId ?? album.playlistId)
+        let queue = try await YTMusic.shared.playlistSongs(pid)
+        XCTAssertFalse(queue.isEmpty)
+        for song in queue { print("QUEUE_ROW \(song.id) \(song.videoType ?? "unknown") \(song.title)") }
+        // What the player asks to find a clip's audio pair.
+        if let clip = queue.first(where: { $0.videoType == "MUSIC_VIDEO_TYPE_OMV" }) {
+            let radio = try await YTMusic.shared.queue(videoId: clip.id, playlistId: "RDAMVM" + clip.id).songs
+            for song in radio.prefix(3) { print("PAIR_ROW \(song.id) \(song.videoType ?? "unknown") \(song.title)") }
+        }
+        // Does the songs-only search offer an audio version (ATV) of an album row that is a real clip?
+        for title in ["Open Hearts", "Timeless", "Cry For Me"] {
+            let found = try await YTMusic.shared.search("The Weeknd " + title, params: "EgWKAQIIAWoMEA4QChADEAQQCRAF")
+            for song in found.flatMap(\.items).compactMap(\.song).prefix(3) {
+                print("SONGS_ROW \(title) | \(song.id) \(song.videoType ?? "unknown") \(song.duration ?? -1) \(song.title)")
+            }
+        }
     }
 
     func testStreamAddressServesTheWholeFile() async throws {
@@ -93,6 +166,75 @@ final class YouTubeMusicLiveTests: XCTestCase {
         XCTAssertEqual(data.count, 100_000, "visionOS audio bytes")
     }
 
+    /// F29, a probe and not a check: where does a doubled length come from? Prints, per song, what YouTube states
+    /// for each AAC format and what the downloaded file measures. The reviewer reads the LENGTHPROBE lines.
+    func testLiveLengthProbe() async throws {
+        try await online()
+        for query in ["Fat Papi FREAKED OUT", "Fat Papi ON MY MIND", "Rick Astley Never Gonna Give You Up",
+                      "The Weeknd Blinding Lights"] {
+            guard let song = try await YTMusic.shared.search(query).flatMap(\.items).compactMap(\.song).first else {
+                print("LENGTHPROBE \(query): not found"); continue
+            }
+            let client = StreamResolver.Client.vision
+            var context: JSONObj = ["clientName": client.name, "clientVersion": client.version,
+                                    "userAgent": client.userAgent, "hl": "en", "gl": "US"]
+            for (key, value) in client.device { context[key] = value }
+            let body: JSONObj = ["context": ["client": context], "videoId": song.id, "contentCheckOk": true,
+                                 "racyCheckOk": true]
+            var request = URLRequest(url: try XCTUnwrap(URL(string: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false")))
+            request.httpMethod = "POST"
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue(client.userAgent, forHTTPHeaderField: "User-Agent")
+            request.setValue(client.number, forHTTPHeaderField: "X-YouTube-Client-Name")
+            request.setValue(client.version, forHTTPHeaderField: "X-YouTube-Client-Version")
+            let answer = try await Net.json(request, for: .player)
+            let formats = (answer.o("streamingData")?.a("adaptiveFormats") ?? [])
+                .filter { ($0.s("mimeType") ?? "").hasPrefix("audio/mp4") }
+            let seconds = answer.o("videoDetails")?.s("lengthSeconds") ?? "-"
+            for format in formats {
+                print("LENGTHPROBE \(query) [\(song.id)] itag=\(format["itag"] ?? "-") \(format.s("mimeType") ?? "-") "
+                      + "approxDurationMs=\(format.s("approxDurationMs") ?? "-") lengthSeconds=\(seconds) catalogue=\(song.duration ?? 0)")
+                guard let address = format.s("url"), let url = URL(string: address) else { continue }
+                let wait = StreamResolver.adWait(answer)
+                if wait > 0 { try await Task.sleep(nanoseconds: UInt64((wait + 0.2) * 1_000_000_000)) }
+                var media = URLRequest(url: url)
+                for (k, v) in StreamResolver.mediaHeaders(for: url) { media.setValue(v, forHTTPHeaderField: k) }
+                media.setValue("bytes=0-6291455", forHTTPHeaderField: "Range")
+                guard let (data, _) = try? await Net.response(media, for: .media) else { continue }
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+                try data.write(to: file)
+                defer { try? FileManager.default.removeItem(at: file) }
+                let asset = AVURLAsset(url: file)
+                let container = (try? await asset.load(.duration))?.seconds ?? -1
+                let range = (try? await asset.loadTracks(withMediaType: .audio).first?.load(.timeRange))?.end.seconds ?? -1
+                let silent = QuietTail.silentFrom(url: file) ?? -1
+                let decoded = MediaLength.decodedSeconds(file) ?? -1
+                print("LENGTHPROBE \(query) itag=\(format["itag"] ?? "-") decoded=\(decoded)")
+                print("LENGTHPROBE \(query) itag=\(format["itag"] ?? "-") bytes=\(data.count) container=\(container) "
+                      + "timeRange=\(range) silentFrom=\(silent)")
+            }
+            for quality in ["auto", "low", "high"] {
+                guard let chosen = StreamResolver.audioFormat(answer, quality: quality) else { continue }
+                await StreamResolver.shared.forget(song.id)
+                let previous = UserDefaults.standard.string(forKey: "phone.quality")
+                UserDefaults.standard.set(quality, forKey: "phone.quality")
+                defer { UserDefaults.standard.set(previous, forKey: "phone.quality") }
+                guard let resolved = try? await StreamResolver.shared.stream(for: song.id) else { continue }
+                var media = URLRequest(url: resolved.url)
+                for (k, v) in StreamResolver.mediaHeaders(for: resolved.url) { media.setValue(v, forHTTPHeaderField: k) }
+                media.setValue("bytes=0-6291455", forHTTPHeaderField: "Range")
+                guard let (data, _) = try? await Net.response(media, for: .media) else { continue }
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+                try data.write(to: file)
+                defer { try? FileManager.default.removeItem(at: file) }
+                let container = (try? await AVURLAsset(url: file).load(.duration))?.seconds ?? -1 // length-ok: probe
+                print("LENGTHPROBE \(query) quality=\(quality) itag=\(chosen["itag"] ?? "-") stated=\(resolved.duration ?? -1) "
+                      + "bytes=\(data.count) container=\(container) decoded=\(MediaLength.decodedSeconds(file) ?? -1)")
+            }
+        }
+    }
+
     @MainActor
     func testTimeToFirstMediaProgress() async throws {
         try await online()
@@ -127,6 +269,42 @@ final class YouTubeMusicLiveTests: XCTestCase {
             print("First media progress (\(mode)): \(elapsed) s at \(player.position)")
             player.pause()
         }
+    }
+
+    /// FIX-lengths step 11: the economy format (HE-AAC) shows YouTube's length, seeks in real time and ends on time.
+    @MainActor
+    func testEconomyHEAACSeeksAndEndsOnTime() async throws {
+        try await online()
+        let previous = UserDefaults.standard.string(forKey: "phone.quality")
+        UserDefaults.standard.set("low", forKey: "phone.quality")
+        defer { UserDefaults.standard.set(previous, forKey: "phone.quality") }
+        let id = "dQw4w9WgXcQ"
+        await StreamResolver.shared.forget(id)
+        let source = try await StreamResolver.shared.stream(for: id)
+        let expected = try XCTUnwrap(source.duration)
+        XCTAssertTrue((200...225).contains(expected))
+        let player = try XCTUnwrap(PlayerController.shared)
+        player.clearPreloading()
+        defer { player.pause() }
+        player.playSongs([Song(id: id, title: "HE-AAC", duration: 213), Song(id: id, title: "next", duration: 213)], startAt: 0)
+        func wait(_ seconds: Int, _ what: String, _ condition: () -> Bool) async throws {
+            for _ in 0..<(seconds * 10) {
+                if condition() { return }
+                if let failure = player.failure { XCTFail(failure.message); throw URLError(.unknown) }
+                try await Task.sleep(nanoseconds: 100_000_000)
+            }
+            XCTFail("timed out: " + what)
+            throw URLError(.timedOut)
+        }
+        try await wait(60, "first sound") { player.isPlaying && !player.isBuffering && player.position > 0.5 }
+        XCTAssertEqual(player.duration, expected, accuracy: 1, "the length is YouTube's, not the doubled container")
+        player.seek(to: 100)
+        try await wait(30, "after the seek") { !player.isBuffering && player.position > 100.5 }
+        let start = player.position
+        try await Task.sleep(nanoseconds: 3_000_000_000)
+        XCTAssertEqual(player.position - start, 3, accuracy: 0.8, "the clock keeps real time after a seek")
+        player.seek(to: expected - 3)
+        try await wait(30, "the next song") { player.index == 1 }
     }
 
     /// Exercise the native media stack as well as the HTTP client. Seek near each

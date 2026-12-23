@@ -7,6 +7,7 @@ struct LibraryView: View {
     @EnvironmentObject private var player: PlayerController
     @State private var importing = false
     @State private var importingHere = false
+    @State private var namingPlaylist = false
     @EnvironmentObject private var music: MusicLibrary
     @EnvironmentObject private var downloads: Downloads
 
@@ -28,11 +29,14 @@ struct LibraryView: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: [.audio], allowsMultipleSelection: true,
                       onCompletion: handleImport)
         .overlay {
-            if library.isImporting {
-                ProgressView(T("Імпорт…"))
-                    .padding()
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            ZStack {
+                if library.isImporting {
+                    PhoneToast(text: T("Імпорт…"), symbol: "square.and.arrow.down")
+                        .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, UIDevice.current.userInterfaceIdiom == .phone ? PD.tight : PD.overlayBottom)
+                        .transition(.phoneFade)
+                }
             }
+            .animation(PM.standard, value: library.isImporting)
         }
         .alert(T("Не вдалося імпортувати"), isPresented: errorsShown) {
             Button(T("Закрити"), role: .cancel) {}
@@ -72,31 +76,30 @@ struct LibraryView: View {
                 } else {
                     VStack(spacing: 0) { categories }
                         .padding(.horizontal, 14).padding(.vertical, 6)
-                        .phoneGlass(radius: 26).padding(.horizontal)
+                        .phoneGlass(radius: PD.cardRadius).padding(.horizontal)
                 }
                 if palette.dense && !music.playlists.isEmpty {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 138), spacing: 16)], spacing: 20) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 138), spacing: 16, alignment: .top)], spacing: 20) {
                         ForEach(music.playlists) { list in
                             NavigationLink {
                                 UserPlaylistView(id: list.id).phoneBack().phoneSurface()
                             } label: {
-                                VStack(alignment: .leading, spacing: 8) {
+                                // The count follows the name at once; a row's tiles are aligned by their tops.
+                                VStack(alignment: .leading, spacing: 2) {
                                     Color.clear.aspectRatio(1, contentMode: .fit)
                                         .overlay { PlaylistCover(playlist: list) }
-                                        .clipShape(RoundedRectangle(cornerRadius: 15))
-                                    Text(list.name).font(.headline).lineLimit(1)
-                                    Text(T("{0} пісень", list.songs.count)).font(.caption).foregroundStyle(.secondary)
+                                        .clipShape(RoundedRectangle(cornerRadius: PD.heroRadius))
+                                        .padding(.bottom, 6)
+                                    Text(list.name).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
+                                    Text(songCount(list.songs.count)).font(.caption).foregroundStyle(.secondary)
                                 }
                             }
                         }
+                        // An odd count left a hole beside the last tile (F35.7).
+                        if music.playlists.count % 2 == 1 { newPlaylistTile }
                     }.padding(.horizontal)
                 }
                 HomeTrackShelf(title: T("Колекція"), tracks: Array(collection.prefix(24)))
-                HStack {
-                    queueLink
-                    Spacer()
-                    statisticsLink
-                }.font(.subheadline.bold()).padding().phoneGlass(radius: 20).padding(.horizontal)
             }.padding(.vertical, 10)
         }
         .buttonStyle(.plain)
@@ -106,6 +109,22 @@ struct LibraryView: View {
                     Label(T("Налаштування"), systemImage: "gearshape")
                 }
             }
+        }
+    }
+
+    private var newPlaylistTile: some View {
+        Button { namingPlaylist = true } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                RoundedRectangle(cornerRadius: PD.heroRadius)
+                    .strokeBorder(Color.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
+                    .aspectRatio(1, contentMode: .fit)
+                    .overlay { Image(systemName: "plus").font(.title).foregroundStyle(palette.tint) }
+                    .padding(.bottom, 6)
+                Text(T("Новий плейлист")).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
+            }
+        }
+        .sheet(isPresented: $namingPlaylist) {
+            NameSheet(title: T("Новий плейлист"), confirm: T("Створити")) { name, _ in music.createPlaylist(name) }.phoneSheet()
         }
     }
 
@@ -120,7 +139,7 @@ struct LibraryView: View {
             List {
                 if library.tracks.isEmpty { emptyState { importingHere = true } }
                 importedTracks
-            }.navigationTitle(T("На цьому пристрої"))
+            }.navigationTitle(T("На цьому пристрої")).phonePageTitle()
                 .toolbar {
                     Button { importingHere = true } label: { Label(T("Додати музику"), systemImage: "plus") }
                         .disabled(library.isImporting)
@@ -129,10 +148,14 @@ struct LibraryView: View {
                 .fileImporter(isPresented: $importingHere, allowedContentTypes: [.audio], allowsMultipleSelection: true,
                               onCompletion: handleImport)
                 .overlay {
-                    if library.isImporting {
-                        ProgressView(T("Імпорт…")).padding()
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    ZStack {
+                        if library.isImporting {
+                            PhoneToast(text: T("Імпорт…"), symbol: "square.and.arrow.down")
+                                .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, UIDevice.current.userInterfaceIdiom == .phone ? PD.tight : PD.overlayBottom)
+                                .transition(.phoneFade)
+                        }
                     }
+                    .animation(PM.standard, value: library.isImporting)
                 }
         }
     }
@@ -236,7 +259,7 @@ struct LibraryView: View {
             Label(T("Медіатека порожня"), systemImage: "music.note.house")
                 .font(.headline)
             Button(action: add) { Label(T("Додати музику"), systemImage: "plus.circle.fill") }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.pmPrimary)
         }
         .padding(.vertical, 8)
     }
@@ -250,27 +273,22 @@ struct TrackRow: View {
     let track: Track
     let isCurrent: Bool
     var showsDuration = true
+    @ObservedObject private var filter = RussianFilter.shared
 
     var body: some View {
-        HStack(spacing: 12) {
-            CoverView(track: track, size: 44)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(track.displayTitle)
-                    .font(.body.weight(isCurrent ? .semibold : .regular))
-                    .foregroundStyle(isCurrent ? Color.accentColor : Color.primary)
-                    .lineLimit(1)
-                Text(track.displayArtist)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 8)
-            if showsDuration, let duration = track.duration {
-                Text(formatTime(duration))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+        let hidden = filter.blocks(track)
+        TrackColumns(title: track.displayTitle, subtitle: track.displayArtist,
+                     duration: showsDuration ? LengthBook.shared.seconds(for: track) : nil,
+                     isCurrent: isCurrent, emphasized: isCurrent) {
+            CoverView(track: track, size: 48)
+                .clipShape(RoundedRectangle(cornerRadius: PD.rowArtRadius, style: .continuous))
+        } marks: {
+            if hidden {
+                Image(systemName: "nosign").font(.caption2).foregroundStyle(.secondary)
+                    .accessibilityLabel(T("Приховано фільтром"))
             }
         }
+        .opacity(hidden ? 0.45 : 1)
         .accessibilityElement(children: .combine)
     }
 }
@@ -288,7 +306,7 @@ private struct LibraryGroups: View {
             title(groups[$0]?.first).localizedCaseInsensitiveCompare(title(groups[$1]?.first)) == .orderedAscending
         }
         List {
-            if keys.isEmpty { ContentUnavailableView(T("Поки немає даних"), systemImage: "music.note") }
+            if keys.isEmpty { PhoneEmptyState(T("Поки немає даних"), symbol: "music.note") }
             ForEach(keys, id: \.self) { key in
                 if let items = groups[key], let first = items.first {
                     NavigationLink {
@@ -303,20 +321,20 @@ private struct LibraryGroups: View {
                                     TrackRow(track: track, isCurrent: player.current?.id == track.id)
                                 }.buttonStyle(.plain)
                             }
-                        }.navigationTitle(title(first)).phoneSurface().phoneBack()
+                        }.navigationTitle(title(first)).phonePageTitle().phoneSurface().phoneBack()
                     } label: {
                         HStack(spacing: 14) {
                             CoverView(track: first, size: 54)
                                 .clipShape(RoundedRectangle(cornerRadius: albums ? 9 : 27))
                             VStack(alignment: .leading) {
                                 Text(title(first)).font(.headline)
-                                Text(T("{0} пісень", items.count)).font(.caption).foregroundStyle(.secondary)
+                                Text(T("Пісень: {0}", items.count)).font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }
                 }
             }
-        }.navigationTitle(albums ? T("Альбоми") : T("Виконавці"))
+        }.navigationTitle(albums ? T("Альбоми") : T("Виконавці")).phonePageTitle()
     }
 
     private func title(_ track: Track?) -> String {
@@ -328,6 +346,6 @@ private struct LibraryGroups: View {
 private struct LibraryChip: ViewModifier {
     let on: Bool
     func body(content: Content) -> some View {
-        if on { content.phoneGlass(radius: 23, interactive: true) } else { content }
+        if on { content.phoneGlass(radius: PD.cardRadius, interactive: true) } else { content }
     }
 }

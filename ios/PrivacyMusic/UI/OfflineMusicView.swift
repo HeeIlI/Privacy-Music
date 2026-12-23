@@ -18,18 +18,14 @@ struct OfflineMusicView: View {
     @State private var marked = Set<String>()
     @State private var count = 10.0
     @State private var chosen: Set<String>?
-    @State private var bytes = 0
-    @State private var usage = (downloads: 0, trip: 0, cache: 0, free: 0)
-    @State private var clearing = false
     @State private var done = false
-    @State private var confirm = false
+    @State private var fetching: String?
     @State private var error: String?
-    private static let directories = [Storage.imageCache, Storage.playerJSCache, TripCache.directory, AheadCache.directory]
 
     var body: some View {
         ScrollView {
             VStack(spacing: PD.gap) {
-                storage
+                StorageSection()
                 Picker(T("Що завантажити"), selection: $source) {
                     Text(T("Плейлисти")).tag(Source.playlists)
                     Text(T("Альбоми")).tag(Source.albums)
@@ -53,33 +49,9 @@ struct OfflineMusicView: View {
         }
         .contentMargins(.bottom, PD.section, for: .scrollContent)
         .phoneSurface()
+        .phoneChoiceHost()
         .navigationTitle(T("Офлайн-музика"))
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: "\(cache.busy)|\(downloads.songs.count)") { await refresh() }
-        .confirmationDialog(T("Очистити кеш"), isPresented: $confirm, titleVisibility: .visible) {
-            Button(T("Очистити"), role: .destructive) { Task { await purge() } }
-        }
-    }
-
-    // MARK: storage
-
-    private var storage: some View {
-        card {
-            StorageBar(downloads: usage.downloads, trip: usage.trip, cache: usage.cache, free: usage.free)
-            LabeledContent(T("Обкладинки й тимчасові файли"),
-                           value: sizeText(Int64(bytes)))
-                .font(.footnote)
-            Button(role: .destructive) { confirm = true } label: {
-                HStack {
-                    Label(done ? T("Кеш очищено") : T("Очистити кеш"), systemImage: done ? "checkmark.circle.fill" : "trash")
-                    Spacer()
-                    if clearing { ProgressView() }
-                }.frame(minHeight: PD.hit)
-            }.disabled(cache.busy || clearing)
-            if let error { Text(error).font(.footnote) }
-            Text(T("Завантаження, власні обкладинки, плейлисти й історія залишаться."))
-                .font(.caption).foregroundStyle(.secondary)
-        }
     }
 
     // MARK: playlists
@@ -145,7 +117,7 @@ struct OfflineMusicView: View {
         return card(glass: false) {
             searchField
             if shown.isEmpty {
-                Text(T("Поки немає даних")).font(.footnote).foregroundStyle(.secondary)
+                Text(T("Поки немає даних")).font(.footnote).foregroundStyle(.secondary).transition(.phoneFade)
             }
             LazyVStack(spacing: PD.tight) {
                 ForEach(shown) { album in albumRow(album, saved: saved) }
@@ -165,16 +137,28 @@ struct OfflineMusicView: View {
                 Text(T("{0} з {1} завантажено", ready, album.songs.count)).font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: PD.tight)
-            Button { downloads.download(missing) } label: {
+            Button { Task { await downloadWhole(album) } } label: {
                 Image(systemName: ready == album.songs.count ? "checkmark.circle.fill" : "arrow.down.circle")
                     .font(.title2).frame(width: PD.hit, height: PD.hit)
             }
             .buttonStyle(.plain)
             .foregroundStyle(palette.tint)
-            .disabled(missing.isEmpty || blocked)
+            .disabled(blocked || fetching != nil)
             .accessibilityLabel(T("Завантажити") + ", " + album.name)
         }
         .frame(minHeight: PD.hit)
+    }
+
+    /// The whole album from YouTube Music, not only the songs the library knows; those when it cannot be had.
+    private func downloadWhole(_ album: Album) async {
+        fetching = album.id
+        defer { fetching = nil }
+        var songs: [Song] = []
+        if album.id.hasPrefix("MPRE"), let page = try? await YTMusic.shared.browse(album.id),
+           let playlist = page.header?.playlistId {
+            songs = (try? await YTMusic.shared.playlistSongs(playlist)) ?? []
+        }
+        downloads.download(songs.isEmpty ? album.songs : songs)
     }
 
     // MARK: single songs
@@ -184,10 +168,9 @@ struct OfflineMusicView: View {
 
     private var searchField: some View {
         VStack(alignment: .leading, spacing: PD.tight) {
-            TextField(phoneText("Пісня, виконавець або альбом", "Song, artist or album"), text: $query)
-                .textFieldStyle(.roundedBorder).autocorrectionDisabled()
+            CollectionSearchField(text: $query)
             if blocked && !PhonePolicy.offline {
-                Text(T("Лише через Wi‑Fi")).font(.caption).foregroundStyle(.secondary)
+                Text(T("Лише через Wi‑Fi")).font(.caption).foregroundStyle(.secondary).transition(.phoneFade)
             }
         }
     }
@@ -202,7 +185,7 @@ struct OfflineMusicView: View {
         let all = candidates
         let shown = all.filter { $0.matchesPlaylistQuery(query) }
         let selected = all.filter { marked.contains($0.id) }
-        let megabytes = Self.megabytes(selected.map { $0.duration.map(Double.init) })
+        let megabytes = Self.megabytes(selected.map { LengthBook.shared.seconds(for: $0) })
         return card(glass: false) {
             searchField
             Button {
@@ -210,12 +193,14 @@ struct OfflineMusicView: View {
                 marked = []
             } label: {
                 Text(T("Завантажити {0} · {1} МБ", selected.count, megabytes))
+                    .contentTransition(.numericText())
                     .font(.headline).frame(maxWidth: .infinity)
             }
             .phoneAction(prominent: true)
             .disabled(selected.isEmpty || blocked)
+            .phoneReveal(!selected.isEmpty)
             if shown.isEmpty {
-                Text(T("Нічого не знайдено")).font(.footnote).foregroundStyle(.secondary)
+                Text(T("Нічого не знайдено")).font(.footnote).foregroundStyle(.secondary).transition(.phoneFade)
             }
             LazyVStack(spacing: PD.tight) {
                 ForEach(shown) { song in
@@ -269,12 +254,14 @@ struct OfflineMusicView: View {
             } label: {
                 LabeledContent(T("Вибрати"), value: T("Вибрано: {0}", selection.count)).frame(minHeight: PD.hit)
             }.disabled(upcoming.isEmpty)
-            if !selection.isEmpty {
-                Text(T("{0} пісень • {1} МБ", selection.count, Self.megabytes(selection.map(\.duration))))
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
+            Text(T("Пісень: {0}", selection.count) + " • " + T("{0} МБ", Self.megabytes(selection.map { LengthBook.shared.seconds(for: $0) })))
+                .font(.footnote).foregroundStyle(.secondary)
+                .contentTransition(.numericText())
+                .animation(PM.quick, value: selection.count)
+                .phoneReveal(!selection.isEmpty)
+            ZStack {
             if cache.busy {
-                Button(T("Зупинити"), role: .cancel) { cache.cancel() }.frame(minHeight: PD.hit)
+                Button(T("Зупинити"), role: .cancel) { cache.cancel() }.frame(minHeight: PD.hit).transition(.phoneFade)
             } else {
                 Button {
                     cache.prepare(selection, count: selection.count)
@@ -285,8 +272,11 @@ struct OfflineMusicView: View {
                         .font(.headline).frame(maxWidth: .infinity)
                 }
                 .phoneAction(prominent: true)
-                .disabled(PhonePolicy.offline || clearing || selection.isEmpty)
+                .disabled(PhonePolicy.offline || selection.isEmpty)
+                .transition(.phoneFade)
             }
+            }
+            .animation(PM.standard, value: cache.busy)
             if !cache.message.isEmpty && !done { Text(cache.message).font(.footnote) }
             Text(T("Від поточної пісні, до 400 МБ. Використовує інтернет. iOS може звільнити цей кеш. Для тривалого зберігання виберіть «Завантажити»."))
                 .font(.caption).foregroundStyle(.secondary)
@@ -333,10 +323,12 @@ struct OfflineMusicView: View {
         card {
             Toggle(T("Лише через Wi‑Fi"), isOn: $wifiOnly).frame(minHeight: PD.hit)
                 .onChange(of: wifiOnly) { _, _ in downloads.syncOffline(music) }
-            Picker(T("Якість звуку"), selection: $quality) {
-                Text(T("Авто")).tag("auto")
-                Text(T("Висока")).tag("high")
-                Text(T("Економна")).tag("low")
+            HStack {
+                Text(T("Якість звуку"))
+                Spacer(minLength: PD.gap)
+                PhoneChoice(title: T("Якість звуку"), selection: $quality,
+                            options: [PhoneOption("auto", T("Авто")), PhoneOption("high", T("Висока")),
+                                      PhoneOption("low", T("Економна"))])
             }.frame(minHeight: PD.hit)
             NavigationLink { DownloadsView().phoneSurface().phoneBack() } label: {
                 LabeledContent(T("Завантажено"), value: "\(downloads.songs.count)").frame(minHeight: PD.hit)
@@ -351,44 +343,5 @@ struct OfflineMusicView: View {
         // A very long list is drawn as a plain card: glass over thousands of points of height is costly.
         if glass { stack.phoneGlass(radius: PD.cardRadius) }
         else { stack.background { PhoneCardFill(palette: palette) } }
-    }
-
-    // MARK: cache
-
-    private func refresh() async {
-        let folders = Self.directories
-        let result = await Task.detached(priority: .utility) { () -> (Int, Int, Int, Int, Int) in
-            let all = folders.reduce(0) { $0 + TripCache.bytes($1) }
-            let trip = TripCache.bytes(TripCache.directory)
-            let downloads = TripCache.bytes(Storage.downloads)
-            let free = Int(Downloads.freeBytes())
-            return (all, downloads, trip, all - trip, free)
-        }.value
-        bytes = result.0
-        usage = (downloads: result.1, trip: result.2, cache: result.3, free: result.4)
-    }
-
-    private func purge() async {
-        clearing = true
-        error = nil
-        done = false
-        player.clearPreloading()
-        AheadCache.shared.cancel()
-        await ImageCache.shared.clear()
-        await StreamResolver.shared.clear()
-        let folders = Self.directories
-        do {
-            try await Task.detached(priority: .utility) {
-                let fm = FileManager.default
-                for folder in folders where fm.fileExists(atPath: folder.path) {
-                    for file in try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) {
-                        try fm.removeItem(at: file)
-                    }
-                }
-            }.value
-            withAnimation(.easeOut(duration: 0.2)) { done = true }
-        } catch { self.error = error.userMessage }
-        await refresh()
-        clearing = false
     }
 }

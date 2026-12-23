@@ -63,7 +63,7 @@ struct PlaylistCover: View {
                 RemoteImage(url: YTParser.resize(playlist.songs.first?.thumbnail, 544))
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: PD.rowArtRadius, style: .continuous))
         .task(id: "\(playlist.id)|\(version)") {
             guard let date = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date else {
                 image = nil; return
@@ -114,8 +114,6 @@ struct PlaylistArtPicker: View {
                         }
                     }
                     Button { save(nil) } label: { Label(phoneText("Стандартна обкладинка", "Default artwork"), systemImage: "arrow.uturn.backward") }
-                } footer: {
-                    Text(phoneText("Власна обкладинка зберігається лише в цьому профілі на пристрої.", "Custom artwork stays in this profile on this device."))
                 }.phoneRows()
                 if let failure { Text(failure).foregroundStyle(.red) }
                 if !songs.isEmpty {
@@ -135,11 +133,11 @@ struct PlaylistArtPicker: View {
                 }
             }
             .disabled(busy)
-            .overlay { if busy { ProgressView().padding().background(.regularMaterial, in: Capsule()) } }
-            .searchable(text: $search, prompt: phoneText("Пісня, виконавець або альбом", "Song, artist or album"))
+            .overlay { if busy { ProgressView().padding(PD.gap).background(.regularMaterial, in: Capsule()) } }
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: phoneText("Пісня, виконавець або альбом", "Song, artist or album"))
             .navigationTitle(T("Змінити обкладинку"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button(T("Скасувати")) { dismiss() }.disabled(busy) }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { SheetCloseButton { dismiss() }.disabled(busy) } }
             .task(id: item) {
                 guard let item else { return }
                 busy = true

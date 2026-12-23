@@ -1,12 +1,19 @@
+import AVFoundation
 import SwiftUI
 import UniformTypeIdentifiers
 
 /// Explicit timestamps win. Plain text stays distinguishable from synchronized lyrics.
 struct PhoneLyrics {
+    struct Word: Equatable {
+        let text: String
+        let start: Double
+    }
     struct Line: Equatable {
         let text: String
         let start: Double?
         var end: Double? = nil
+        /// Real word times (enhanced LRC); most sources have only line times.
+        var words: [Word]? = nil
     }
 
     let lines: [Line]
@@ -81,7 +88,9 @@ struct PhoneLyrics {
                 remaining = remaining[remaining.index(after: end)...]
             }
             guard !times.isEmpty else { return nil }
-            let text = remaining.trimmingCharacters(in: .whitespaces)
+            var text = remaining.trimmingCharacters(in: .whitespaces)
+            var words: [Word]?
+            if let parsed = enhanced(text) { (text, words) = parsed }
             guard result.count + times.count <= 10_000 else { return nil }
             if text.isEmpty {
                 // Empty LRC cues delimit instrumental sections.
@@ -89,13 +98,43 @@ struct PhoneLyrics {
                     result[last].end = end
                 }
             } else {
-                result += times.map { Line(text: text, start: $0) }
+                // Word times belong to one place in the song: a repeated line keeps them on its first use only.
+                result += times.enumerated().map { Line(text: text, start: $0.element, words: $0.offset == 0 ? words : nil) }
             }
         }
         guard !result.isEmpty else { return nil }
         return sorted(result.map { row in
-            Line(text: row.text, start: max(0, (row.start ?? 0) - offset), end: row.end.map { max(0, $0 - offset) })
+            Line(text: row.text, start: max(0, (row.start ?? 0) - offset), end: row.end.map { max(0, $0 - offset) },
+                 words: row.words?.map { Word(text: $0.text, start: max(0, $0.start - offset)) })
         })
+    }
+
+    /// "<00:12.34>Hello <00:12.90>world": the clean line and the time of each word. Nil when there are no tags.
+    static func enhanced(_ line: String) -> (String, [Word]?)? {
+        guard line.contains("<") else { return nil }
+        var words: [Word] = []
+        var clean = ""
+        var rest = line[...]
+        var time: Double?
+        func take(_ piece: Substring) {
+            guard !piece.isEmpty else { return }
+            clean += piece
+            if let time { words.append(Word(text: String(piece), start: time)) }
+        }
+        var found = false
+        while let open = rest.firstIndex(of: "<"), let close = rest[open...].firstIndex(of: ">") {
+            let parts = rest[rest.index(after: open)..<close].split(separator: ":")
+            guard parts.count == 2, let minutes = Int(parts[0]), let seconds = Double(parts[1]) else { break }
+            take(rest[..<open])
+            found = true
+            time = Double(minutes) * 60 + seconds
+            rest = rest[rest.index(after: close)...]
+        }
+        guard found else { return nil }
+        take(rest)
+        let text = clean.split(separator: " ").joined(separator: " ")
+        // Word lengths must add up to the line for the fill to match it.
+        return (text, words.map(\.text).joined() == text ? words : nil)
     }
 
     private static func sorted(_ rows: [Line]) -> [Line] {
@@ -119,12 +158,44 @@ struct PhoneLyrics {
         return low - 1
     }
 
+    var hasWords: Bool { lines.contains { $0.words != nil } }
+
+    /// Text made for another recording: it runs past the end of this one, or starts absurdly late.
+    func mismatch(duration: Double) -> Bool {
+        guard duration > 0, let first = lines.first?.start, let last = lines.last?.start else { return false }
+        return last > duration + 3 || (first > 60 && duration < 180)
+    }
+
     func fraction(_ index: Int, at position: Double, duration: Double) -> Double {
+        let line = lines[index]
         let start = time(index, duration: duration)
         let next = time(index + 1, duration: duration)
-        let end = min(next, lines[index].end ?? next)
-        let length = max(0.1, end - start)
-        return min(1, max(0, (position - start) / length))
+        var end = min(next, line.end ?? next)
+        if line.words == nil && !estimated { end = SungText.sungEnd(line.text, start: start, limit: end) }
+        return SungText.fraction(line.text, timed: line.words, start: start, end: max(start + 0.1, end), at: position)
+    }
+}
+
+/// The delay of an output (Bluetooth, AirPlay, car) that the person corrected, remembered for at most 8 outputs.
+enum LyricRouteOffset {
+    private static let key = "phone.lyricRouteOffset"
+    private static var output: AVAudioSessionPortDescription? { AVAudioSession.sharedInstance().currentRoute.outputs.first }
+    static var current: String { output?.portType.rawValue ?? "" }
+    static var name: String { output?.portName ?? "" }
+    static var external: Bool {
+        guard let port = output?.portType else { return false }
+        return port != .builtInSpeaker && port != .builtInReceiver
+    }
+
+    static func load(_ route: String, defaults: UserDefaults = .standard) -> Int {
+        (defaults.dictionary(forKey: key) as? [String: Int])?[route] ?? 0
+    }
+
+    static func save(_ tenths: Int, for route: String, defaults: UserDefaults = .standard) {
+        var all = defaults.dictionary(forKey: key) as? [String: Int] ?? [:]
+        all[route] = tenths == 0 ? nil : tenths
+        while all.count > 8, let other = all.keys.sorted().first(where: { $0 != route }) { all[other] = nil }
+        defaults.set(all, forKey: key)
     }
 }
 
@@ -157,11 +228,14 @@ struct PhonePlayerLyrics: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("phone.lyrics.progressive") private var progressive = false
     @AppStorage("phone.lyrics.estimate") private var estimate = false
+    @AppStorage(Customize.lyricsSizeKey) private var lyricsSize = "m"
     @State private var showOffset = false
     var palette = PhonePalette()
     @State private var lyrics: PhoneLyrics?
     @State private var importing = false
     @State private var selectedFile: URL?
+    /// Texts fetched since launch, in memory only.
+    @MainActor private static var memory: [String: PhoneLyrics] = [:]
     @State private var imported = false
     @State private var fileError = false
     @State private var confirmRemove = false
@@ -172,31 +246,56 @@ struct PhonePlayerLyrics: View {
     /// Whether the person has already answered about LRCLIB (here or in Settings).
     @State private var lrclibAnswered = UserDefaults.standard.object(forKey: "phone.lrclib") != nil
     @State private var active: Int?
+    /// The line the list was last brought to; nil means the next one is reached without animation.
+    @State private var shown: Int?
+    @State private var placed = false
+    @State private var routeTenths = 0
+    @Environment(\.scenePhase) private var scenePhase
     let clock: PlaybackClock
     @Binding var tenths: Int
     let track: Track
 
-    private var offset: Double { Double(tenths) / 10 }
+    /// Text read before is there on the first frame of the panel (F33.5).
+    init(clock: PlaybackClock, tenths: Binding<Int>, track: Track) {
+        self.clock = clock
+        _tenths = tenths
+        self.track = track
+        _lyrics = State(initialValue: track.videoId.flatMap { Self.memory[Self.memoryKey($0)] })
+    }
+
+    /// The text of the recording that actually plays (an album clip is played as its audio).
+    private static func memoryKey(_ listed: String) -> String {
+        (AudioVersions.shared.known(listed) ?? listed) + (LRCLib.enabled ? "+lrclib" : "")
+    }
+
+    private var offset: Double { Double(tenths + routeTenths) / 10 }
+    private var mismatched: Bool { lyrics?.mismatch(duration: player.duration) == true }
+    /// Word-timed text is filled by word unless the person chose otherwise.
+    private var fills: Bool {
+        if UserDefaults.standard.object(forKey: "phone.lyrics.progressive") != nil { return progressive }
+        return lyrics?.hasWords == true && !mismatched
+    }
 
     var body: some View {
         VStack(spacing: 8) {
-            if askLRCLib { lrclibQuestion }
+            if askLRCLib { lrclibQuestion.transition(.phoneFade) }
             if let lyrics {
-                lines(lyrics).id(imported)
+                lines(lyrics).id(imported).transition(.phoneFade)
             } else if loading {
-                ProgressView().frame(maxHeight: .infinity)
+                PhoneLoading(rows: 5).frame(maxHeight: .infinity).transition(.phoneFade)
             } else if failed {
-                LoadError(message: T("Не вдалося завантажити текст")) { attempt += 1 }
+                LoadError(message: T("Не вдалося завантажити текст")) { attempt += 1 }.transition(.phoneFade)
             } else {
-                ContentUnavailableView {
-                    Label(T("Тексту немає"), systemImage: "text.quote")
-                } description: {
-                    Text(phoneText("Додайте файл із часовими мітками для цієї версії пісні.", "Add a timestamped file for this version of the song."))
-                } actions: {
-                    Button(phoneText("Імпортувати LRC", "Import LRC")) { importing = true }.buttonStyle(.bordered)
+                PhoneEmptyState(title: T("Тексту немає"), symbol: "text.quote",
+                                message: phoneText("Додайте файл із часовими мітками для цієї версії пісні.", "Add a timestamped file for this version of the song.")) {
+                    Button(phoneText("Імпортувати LRC", "Import LRC")) { importing = true }.phoneAction()
                 }
+                .transition(.phoneFade)
             }
         }
+        .animation(PM.standard, value: lyrics == nil)
+        .animation(PM.standard, value: loading)
+        .animation(PM.standard, value: askLRCLib)
         .overlay(alignment: .topTrailing) { controls }
         .overlay(alignment: .bottom) { if showOffset && timed { offsetStrip } }
         .fileImporter(isPresented: $importing, allowedContentTypes: [
@@ -222,6 +321,10 @@ struct PhonePlayerLyrics: View {
             }
         }
         .task(id: attempt) { await loadLyrics() }
+        .onAppear { routeTenths = LyricRouteOffset.load(LyricRouteOffset.current) }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)
+            .receive(on: DispatchQueue.main)) { _ in routeTenths = LyricRouteOffset.load(LyricRouteOffset.current) }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { shown = nil } }
     }
 
     private var askLRCLib: Bool {
@@ -233,12 +336,12 @@ struct PhonePlayerLyrics: View {
             Text(T("Шукати синхронні тексти в LRCLIB? Сервіс отримує лише назву, виконавця й довжину пісні."))
                 .font(.subheadline)
             HStack(spacing: 10) {
-                Button(T("Так")) { answerLRCLib(true) }.buttonStyle(.borderedProminent)
-                Button(T("Ні")) { answerLRCLib(false) }.buttonStyle(.bordered)
+                Button(T("Так")) { answerLRCLib(true) }.buttonStyle(.pmPrimary)
+                Button(T("Ні")) { answerLRCLib(false) }.buttonStyle(.pmSecondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16).phoneGlass(radius: 22)
+        .padding(16).phoneGlass(radius: PD.cardRadius)
         // Leaves room for the text-size button in the corner.
         .padding(.top, 52)
     }
@@ -275,20 +378,32 @@ struct PhonePlayerLyrics: View {
                 guard !Task.isCancelled else { return }
                 lyrics = saved
                 imported = true
-            } else if !Task.isCancelled, !PhonePolicy.offline, let id = track.videoId {
+            } else if !Task.isCancelled, !PhonePolicy.offline, let listed = track.videoId {
+                // The text of the recording that actually plays (an album clip is played as its audio).
+                let id = AudioVersions.shared.known(listed) ?? listed
+                // Opening and closing the panel must not ask for the same text again (F3).
+                let key = Self.memoryKey(listed)
+                if let hit = Self.memory[key] { lyrics = hit; return }
                 // Synced YouTube (same recording) → synced LRCLIB → plain YouTube → plain LRCLIB.
                 var youtube: PhoneLyrics?
                 var youtubeError: Error?
                 do { youtube = try await PhoneLyrics.load(id) } catch { youtubeError = error }
                 var result = youtube
                 if youtube?.estimated != false, LRCLib.enabled, !Task.isCancelled {
-                    let length = player.duration > 0 ? player.duration : track.duration
+                    let length = player.duration > 0 ? player.duration : LengthBook.shared.seconds(for: track)
                     let found = await LRCLib.shared.lyrics(id: id, title: track.title, artist: track.displayArtist,
                                                            album: track.album, duration: length)
                     if let found, !found.estimated || youtube == nil { result = found }
                 }
                 if result == nil, let youtubeError { throw youtubeError }
-                if !Task.isCancelled { lyrics = result }
+                if !Task.isCancelled {
+                    if Self.memory.count >= 60 { Self.memory.removeAll() }
+                    Self.memory[key] = result
+                    lyrics = result
+                    Diag.log("lyrics", ["source": result?.source.isEmpty == false ? (result?.source == "LRCLIB" ? "lrclib" : "youtube") : "none",
+                                        "timing": result.map { $0.hasWords ? "words" : $0.estimated ? "none" : "lines" } ?? "none",
+                                        "mismatch": "\(result?.mismatch(duration: player.duration) == true)"])
+                }
             }
         } catch { if !Task.isCancelled { failed = true } }
     }
@@ -301,14 +416,16 @@ struct PhonePlayerLyrics: View {
     private var controls: some View {
         Menu {
             if lyrics?.estimated == true {
-                Toggle(phoneText("Приблизне підсвічування", "Estimated highlighting"), isOn: $estimate)
+                Toggle(isOn: $estimate) {
+                    Label(phoneText("Приблизне підсвічування", "Estimated highlighting"), systemImage: "wand.and.stars")
+                }
             }
-            Picker(T("Точність підсвічування тексту"), selection: $progressive) {
-                Text(T("Рядками")).tag(false)
-                Text(T("Поступово")).tag(true)
+            Picker(T("Точність підсвічування тексту"), selection: Binding(get: { fills }, set: { progressive = $0 })) {
+                Label(T("Рядками"), systemImage: "text.alignleft").tag(false)
+                Label(T("Поступово"), systemImage: "text.word.spacing").tag(true)
             }.disabled(!timed)
             if timed {
-                Button { withAnimation(.smooth(duration: 0.25)) { showOffset = true } } label: {
+                Button { withAnimation(PM.standard) { showOffset = true } } label: {
                     Label(T("Зсув тексту"), systemImage: "timer")
                 }
             }
@@ -316,14 +433,16 @@ struct PhonePlayerLyrics: View {
                 Label(phoneText("Імпортувати LRC", "Import LRC"), systemImage: "square.and.arrow.down")
             }
             if imported {
-                Button(phoneText("Видалити LRC", "Remove LRC"), role: .destructive) { confirmRemove = true }
+                Button(role: .destructive) { confirmRemove = true } label: {
+                    Label(phoneText("Видалити LRC", "Remove LRC"), systemImage: "trash")
+                }
             }
         } label: {
             Image(systemName: "textformat.size").font(.headline).frame(width: 44, height: 44)
                 .overlay(alignment: .topTrailing) {
-                    if tenths != 0 { Circle().fill(palette.tint).frame(width: 8, height: 8).padding(6) }
+                    if tenths != 0 || mismatched { Circle().fill(palette.tint).frame(width: 8, height: 8).padding(6) } // optical: corner dot
                 }
-                .phoneGlass(radius: 22, interactive: true)
+                .phoneGlass(radius: PD.cardRadius, interactive: true, backing: true)
         }
         .accessibilityLabel(T("Точність підсвічування тексту"))
         .padding(.trailing, 12).padding(.top, 4)
@@ -332,30 +451,51 @@ struct PhonePlayerLyrics: View {
     private var offsetStrip: some View {
         HStack(spacing: 0) {
             offsetControls
-            Button { withAnimation(.smooth(duration: 0.25)) { showOffset = false } } label: {
+            Button { withAnimation(PM.standard) { showOffset = false } } label: {
                 Image(systemName: "xmark").font(.footnote.bold()).frame(width: 44, height: 44)
             }.accessibilityLabel(T("Закрити"))
         }
-        .padding(.horizontal, 6).phoneGlass(radius: 22).padding(.bottom, 8)
-        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .padding(.horizontal, 6).phoneGlass(radius: PD.cardRadius).padding(.bottom, 8)
+        .transition(reduceMotion ? .phoneFade : .move(edge: .bottom).combined(with: .opacity))
+    }
+
+    /// Headphones and speakers add their own delay: there the shift is remembered for the output, not the song.
+    private var shift: Int { LyricRouteOffset.external ? routeTenths : tenths }
+    private func setShift(_ value: Int) {
+        let value = min(300, max(-300, value))
+        if LyricRouteOffset.external {
+            routeTenths = value
+            LyricRouteOffset.save(value, for: LyricRouteOffset.current)
+        } else {
+            tenths = value
+        }
     }
 
     private var offsetControls: some View {
         HStack(spacing: 0) {
-            Button { tenths = max(-300, tenths - 1) } label: {
+            Button { setShift(shift - 1) } label: {
                 Image(systemName: "minus").frame(width: 44, height: 44)
             }.buttonRepeatBehavior(.enabled).accessibilityLabel(T("Текст раніше"))
-            Button { tenths = 0 } label: {
-                Text(String(format: "%+.1f с", offset)).font(.body.monospacedDigit()).frame(minHeight: 44)
-                    .lineLimit(1).minimumScaleFactor(0.8)
+            Button { setShift(0) } label: {
+                VStack(spacing: 0) { // optical: rows keep their own 44-pt height
+                    Text(String(format: "%+.1f с", Double(shift) / 10)).font(.body.monospacedDigit())
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                    if LyricRouteOffset.external {
+                        Text(LyricRouteOffset.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }.frame(minHeight: PD.hit)
             }
             .accessibilityLabel(T("Зсув тексту"))
-            .accessibilityValue(String(format: "%+.1f с", offset))
+            .accessibilityValue(String(format: "%+.1f с", Double(shift) / 10))
             .accessibilityHint(T("Скинути"))
-            Button { tenths = min(300, tenths + 1) } label: {
+            Button { setShift(shift + 1) } label: {
                 Image(systemName: "plus").frame(width: 44, height: 44)
             }.buttonRepeatBehavior(.enabled).accessibilityLabel(T("Текст пізніше"))
         }
+    }
+
+    private var lyricFont: Font {
+        .system(lyricsSize == "s" ? .title2 : lyricsSize == "l" ? .largeTitle : .title, design: .default, weight: .bold)
     }
 
     private func lines(_ song: PhoneLyrics) -> some View {
@@ -369,24 +509,25 @@ struct PhonePlayerLyrics: View {
                                 follow = true
                             } label: {
                                 Group {
-                                    if i == active && progressive {
-                                        ProgressiveLine(clock: clock, text: song.lines[i].text, offset: offset + player.outputLatency) {
+                                    if i == active && fills {
+                                        ProgressiveLine(clock: clock, player: player, text: song.lines[i].text, offset: offset) {
                                             song.fraction(i, at: $0, duration: player.duration)
                                         }
                                     } else {
-                                        lyric(song, i, active: i == active)
+                                        Text(verbatim: song.lines[i].text)
                                     }
                                 }
-                                    .font(.system(.title, design: .default, weight: .bold)).multilineTextAlignment(.leading)
+                                    .font(lyricFont).multilineTextAlignment(.leading)
+                                    .opacity(level(i))
                                     .scaleEffect(i == active ? 1 : 0.97, anchor: .leading)
-                                    .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: active)
+                                    .animation(reduceMotion ? nil : PM.sheet, value: active)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .contentShape(Rectangle())
                             }
                             .disabled(song.estimated && player.duration <= 0)
                             .id(i)
                         } else {
-                            Text(verbatim: song.lines[i].text).font(.system(.title, design: .default, weight: .bold))
+                            Text(verbatim: song.lines[i].text).font(lyricFont)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
@@ -395,7 +536,7 @@ struct PhonePlayerLyrics: View {
                         Button(T("Синхронізовані тексти (LRCLIB)")) {
                             UserDefaults.standard.set(true, forKey: "phone.lrclib")
                             attempt += 1
-                        }.font(.subheadline.bold()).buttonStyle(.bordered)
+                        }.font(.subheadline.bold()).buttonStyle(.pmSecondary)
                         Text(T("LRCLIB (тексти в такт): отримує назву, виконавця й тривалість пісні, текст якої ви відкриваєте."))
                             .font(.caption).foregroundStyle(.secondary)
                     }
@@ -409,30 +550,40 @@ struct PhonePlayerLyrics: View {
                                          .init(color: .black, location: 0.9), .init(color: .clear, location: 1)],
                                  startPoint: .top, endPoint: .bottom))
             .modifier(StopFollowingOnScroll(follow: $follow))
+            .opacity(placed || !timed ? 1 : 0)
+            .onAppear { placed = true }
+            .onDisappear { shown = nil; placed = false }
             .onChange(of: active, initial: true) { _, index in
                 guard follow, let index else { return }
-                withAnimation(reduceMotion ? nil : .smooth(duration: 0.45)) {
+                let glide = LyricsScrollPlan.decide(from: shown, to: index) == .animate && !reduceMotion
+                shown = index
+                var transaction = Transaction(animation: glide ? .spring(response: 0.5, dampingFraction: 0.9) : nil)
+                transaction.disablesAnimations = !glide
+                withTransaction(transaction) {
                     proxy.scrollTo(index, anchor: UnitPoint(x: 0.5, y: 0.3))
                 }
             }
             .overlay(alignment: .bottomTrailing) {
-                if timed && !follow {
-                    Button {
-                        follow = true
-                        if let active { proxy.scrollTo(active, anchor: .center) }
-                    } label: {
-                        Image(systemName: "waveform").frame(width: 44, height: 44)
-                            .background(.regularMaterial, in: Circle())
-                    }.accessibilityLabel(T("Текст у такт музиці"))
+                ZStack {
+                    if timed && !follow {
+                        Button {
+                            follow = true
+                            if let active { proxy.scrollTo(active, anchor: .center) }
+                        } label: {
+                            Image(systemName: "waveform").frame(width: 44, height: 44)
+                                .background(.regularMaterial, in: Circle())
+                        }.accessibilityLabel(T("Текст у такт музиці")).transition(.phoneFade)
+                    }
                 }
+                .animation(PM.quick, value: follow)
             }
         }
     }
 
-    private func lyric(_ song: PhoneLyrics, _ index: Int, active: Bool) -> Text {
-        let text = song.lines[index].text
-        if !active { return Text(verbatim: text).foregroundColor(.primary.opacity(0.35)) }
-        return Text(verbatim: text)
+    /// The line being sung is bright, sung ones are half, coming ones are faint (LY7).
+    private func level(_ index: Int) -> Double {
+        guard let active else { return 0.35 }
+        return index == active ? 1 : index < active ? 0.55 : 0.35
     }
 }
 
@@ -449,7 +600,9 @@ private struct LyricClock: View {
     @Binding var active: Int?
 
     /// What is heard now, in the lyrics' time.
-    private var heard: Double { player.preciseTime - offset - player.outputLatency }
+    private var heard: Double { player.lyricPosition() - offset + Self.lead }
+    /// The list starts moving a moment before the line is sung, so the eye gets there first.
+    static let lead = 0.15
 
     private var current: Int? {
         // `clock.position` is read so that every tick of the clock recomputes this.
@@ -474,14 +627,76 @@ private struct LyricClock: View {
 
 /// The active line filled as it is sung (the "progressive" setting). Only this one line follows the clock.
 private struct ProgressiveLine: View {
+    /// Redraws after a seek while paused.
     @ObservedObject var clock: PlaybackClock
+    let player: PlayerController
     let text: String
     let offset: Double
     let fraction: (Double) -> Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
-        let f = min(1, max(0, fraction(clock.position - offset)))
-        let split = text.index(text.startIndex, offsetBy: Int(f * Double(text.count)))
-        return Text(verbatim: String(text[..<split])) + Text(verbatim: String(text[split...])).foregroundColor(.secondary)
+        if reduceMotion {
+            Text(verbatim: text)
+        } else {
+            // Only this one line redraws; the rest of the list is still text.
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !player.isPlaying || player.isBuffering)) { _ in
+                filled(min(1, max(0, fraction(player.lyricPosition() - offset))))
+            }
+        }
+    }
+
+    @ViewBuilder private func filled(_ part: Double) -> some View {
+        if #available(iOS 18.0, *) {
+            // Row by row over a wrapped line, with a 12-point soft edge.
+            Text(verbatim: text).textRenderer(LyricFill(part: part))
+        } else {
+            Text(verbatim: text).opacity(0.35)
+                .overlay(alignment: .topLeading) {
+                    Text(verbatim: text).mask {
+                        GeometryReader { proxy in
+                            let end = CGFloat(part) * (proxy.size.width + LyricFillMetrics.edge)
+                            HStack(spacing: 0) {
+                                Rectangle().frame(width: max(0, end - LyricFillMetrics.edge))
+                                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                                    .frame(width: min(end, LyricFillMetrics.edge))
+                                Spacer(minLength: 0)
+                            }
+                        }
+                    }
+                }
+        }
+    }
+}
+
+private enum LyricFillMetrics {
+    static let edge: CGFloat = 12
+}
+
+@available(iOS 18.0, *)
+private struct LyricFill: TextRenderer {
+    let part: Double
+
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        let widths = layout.map { $0.typographicBounds.rect.width }
+        var left = CGFloat(part) * widths.reduce(0, +)
+        for (line, width) in zip(layout, widths) {
+            var faint = context
+            faint.opacity = 0.35
+            faint.draw(line)
+            if left > 0 {
+                let box = line.typographicBounds.rect
+                let end = box.minX + min(left, width + LyricFillMetrics.edge)
+                var bright = context
+                bright.clipToLayer { layer in
+                    layer.fill(Path(box.insetBy(dx: -LyricFillMetrics.edge, dy: -LyricFillMetrics.edge / 2)),
+                               with: .linearGradient(Gradient(colors: [.black, .clear]),
+                                                     startPoint: CGPoint(x: end - LyricFillMetrics.edge, y: box.midY),
+                                                     endPoint: CGPoint(x: end, y: box.midY)))
+                }
+                bright.draw(line)
+            }
+            left -= width
+        }
     }
 }
 

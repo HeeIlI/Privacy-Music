@@ -8,6 +8,8 @@ struct PhonePlayerRating: View {
     let negative: Bool
     var asRow = false
     @AppStorage("phone.heartTarget") private var heartTarget = ""
+    /// Bounces the heart once when the person likes a song, not when a liked song is shown.
+    @State private var liked = 0
 
     private var target: UserPlaylist? { negative ? nil : music.heartPlaylist(heartTarget) }
     private var active: Bool {
@@ -27,6 +29,7 @@ struct PhonePlayerRating: View {
                 taste.toggleHidden(song)
             } else {
                 if !active && taste.isHidden(song.id) { taste.toggleHidden(song) }
+                if !active { liked += 1 }
                 if let target { music.toggle(song, in: target.id) } else { music.toggleLike(song) }
             }
         } label: {
@@ -36,6 +39,9 @@ struct PhonePlayerRating: View {
             } else {
                 Image(systemName: symbol).font(.title2.weight(.medium)).frame(width: 44, height: 44)
                     .foregroundStyle(active && !negative ? palette.tint : Color.primary)
+                    .contentTransition(.symbolEffect(.replace))
+                    .symbolEffect(.bounce, value: liked)
+                    .animation(PM.quick, value: active)
             }
         }
         .accessibilityLabel(title)
@@ -43,36 +49,49 @@ struct PhonePlayerRating: View {
     }
 }
 
-struct PhoneSleepMenu: View {
+/// The sleep timer unfolds in place: a system submenu without a name lay over the sheet (F35.12).
+struct PhoneSleepRow: View {
     @EnvironmentObject private var player: PlayerController
-    var asRow = false
+    @State private var open = false
 
     var body: some View {
         let minutes = player.sleepMinutes
-        let title = T("Таймер сну") + (minutes > 0 ? " · " + T("{0} хв", minutes) : "")
-        Menu {
-            ForEach([5, 10, 15, 20, 30, 45, 60, 90], id: \.self) { value in
-                Button(T("{0} хв", value)) { player.setSleepTimer(value) }
+        VStack(alignment: .leading, spacing: 0) {
+            Button { withAnimation(PM.standard) { open.toggle() } } label: {
+                HStack {
+                    PhoneActionRow(title: T("Таймер сну"), symbol: minutes > 0 ? "moon.fill" : "moon")
+                    Text(minutes > 0 ? T("{0} хв", minutes) : T("Вимк.")).foregroundStyle(.secondary).padding(.trailing, 10)
+                }
             }
-            if minutes > 0 { Button(T("Вимкнути таймер")) { player.setSleepTimer(0) } }
-        } label: {
-            if asRow {
-                PhoneActionRow(title: title, symbol: minutes > 0 ? "moon.fill" : "moon")
-            } else {
-                Image(systemName: minutes > 0 ? "moon.fill" : "moon").font(.title3)
-                    .frame(width: 44, height: 44)
+            if open {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: PD.tight) {
+                        ForEach([5, 10, 15, 30, 45, 60, 90], id: \.self) { value in
+                            Button(T("{0} хв", value)) { choose(value) }.buttonStyle(.pmSecondary)
+                        }
+                        if minutes > 0 { Button(T("Вимкнути таймер")) { choose(0) }.buttonStyle(.pmSecondary) }
+                    }
+                    .padding(.horizontal, 10).padding(.bottom, PD.tight)
+                }
+                .transition(.phoneFade)
             }
-        }.accessibilityLabel(title)
+        }
+    }
+
+    private func choose(_ minutes: Int) {
+        player.setSleepTimer(minutes)
+        withAnimation(PM.standard) { open = false }
     }
 }
 
-private struct PhoneActionRow: View {
+struct PhoneActionRow: View {
     let title: String
     let symbol: String
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: symbol).font(.title3).frame(width: 44)
-            Text(title).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                .contentTransition(.symbolEffect(.replace))
+            Text(title).contentTransition(.numericText()).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(.vertical, 4)
@@ -156,23 +175,21 @@ struct PhonePlayerActions: View {
                             }
                         }
                     }
+                    if player.queue.count > 1 { actionCard { PhoneQueueActions() } }
                     actionCard {
                         Button { player.toggleShuffle() } label: {
                             PhoneActionRow(title: T("Перемішати"), symbol: player.shuffled ? "shuffle.circle.fill" : "shuffle")
                         }.disabled(player.queue.count < 2)
-                        PhoneSleepMenu(asRow: true)
+                        PhoneSleepRow()
                         Button { equalizer = true } label: {
                             PhoneActionRow(title: T("Еквалайзер"), symbol: "slider.horizontal.3")
                         }
+                        Divider()
                         NavigationLink { DevicesView().phoneSurface() } label: {
                             PhoneActionRow(title: T("Пристрої поруч"), symbol: "laptopcomputer.and.iphone")
                         }
-                        HStack(spacing: 8) {
-                            PhoneAudioRoutePicker().frame(width: 44, height: 44)
-                                .accessibilityLabel(T("Пристрій виводу звуку"))
-                            Text("AirPlay")
-                            Spacer()
-                        }.frame(minHeight: 48)
+                        Divider()
+                        PhoneAudioRouteRow()
                     }
                 }
                 .padding(.horizontal, 20).padding(.top, 4)
@@ -190,8 +207,8 @@ struct PhonePlayerActions: View {
         }
         .presentationDetents([.fraction(0.78), .large])
         .presentationDragIndicator(.visible)
-        .sheet(item: $credit) { PlayerCreditPage(credit: $0) }
-        .sheet(isPresented: $equalizer) { EqualizerSheet() }
+        .sheet(item: $credit) { PlayerCreditPage(credit: $0).phoneSheet() }
+        .sheet(isPresented: $equalizer) { EqualizerSheet().phoneSheet() }
         .sheet(item: Binding(get: { credit == nil ? music.addToPlaylist : nil },
                              set: { if credit == nil { music.addToPlaylist = $0 } })) { pick in
             AddToPlaylistSheet(songs: pick.songs)
@@ -231,7 +248,7 @@ struct PhonePlayerActions: View {
             Text(title).font(.caption).lineLimit(2).minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, minHeight: 72)
-        .phoneGlass(radius: 16, interactive: true)
+        .phoneGlass(radius: PD.heroRadius, interactive: true)
     }
 
     private func actionCard<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {

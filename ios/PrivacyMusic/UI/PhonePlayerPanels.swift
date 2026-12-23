@@ -2,11 +2,30 @@ import SwiftUI
 
 struct PhonePlayerQueue: View {
     @EnvironmentObject private var player: PlayerController
-    @EnvironmentObject private var music: MusicLibrary
-    @State private var editing = EditMode.inactive
-    @State private var clearing = false
+    /// The order is being changed: rows get handles and stop playing on a tap (F25).
+    @Binding var editing: Bool
+    @Binding var away: Bool
+    let jump: Int
     @State private var currentVisible = true
-    @State private var jumpToCurrent = 0
+    private struct Removed: Equatable {
+        let track: Track
+        let index: Int
+        let id = UUID()
+    }
+    /// The song just swiped away, so it can be put back.
+    @State private var removed: Removed?
+    var palette = PhonePalette()
+
+    private struct Row: Identifiable {
+        let id: String
+        let index: Int
+        let track: Track
+    }
+
+    private var rows: [Row] {
+        let ids = PhoneQueueIDs.stable(player.queue.map(\.id))
+        return player.queue.indices.map { Row(id: ids[$0], index: $0, track: player.queue[$0]) }
+    }
 
     private var autoplayTitle: String {
         if let seed = player.seedID, let track = player.queue.first(where: { $0.videoId == seed }) {
@@ -15,99 +34,189 @@ struct PhonePlayerQueue: View {
         return T("Автоплей")
     }
 
-    /// The row and, above the first song the app added by itself, the "Autoplay" line.
+    /// The row, above it the "Up next" line, and above the first song the app added by itself the "Autoplay" line.
     private func queueRow(index: Int, track: Track) -> some View {
         VStack(alignment: .leading, spacing: 8) {
+            if index == player.index + 1 {
+                Text(T("Далі · {0}", player.queue.count - index)).font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+            }
             if index == player.autoplayFrom {
                 Text(autoplayTitle).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                     .accessibilityAddTraits(.isHeader)
+                    .transition(.phoneFade)
             }
             Button { player.jump(to: index) } label: {
-                TrackRow(track: track, isCurrent: index == player.index).contentShape(Rectangle())
+                TrackRow(track: track, isCurrent: index == player.index, showsDuration: !editing)
+                    .contentShape(Rectangle())
             }
-            .opacity(index < player.index ? 0.5 : 1)
+            .allowsHitTesting(!editing)
+            .opacity(index < player.index || (editing && index == player.index) ? 0.5 : 1)
             .contextMenu {
-                if index != player.index {
+                if index != player.index && !editing {
                     Button { player.move(from: IndexSet(integer: index), to: player.index + 1) } label: {
                         Label(T("Відтворити наступною в черзі"), systemImage: "text.insert")
                     }
-                    Button(role: .destructive) { player.remove(at: IndexSet(integer: index)) } label: {
+                    Button(role: .destructive) { remove(index) } label: {
                         Label(T("Видалити з черги"), systemImage: "minus.circle")
                     }
                 }
+            } preview: {
+                MenuPreview(artwork: track.thumbnail, title: track.title, subtitle: track.artist ?? "")
             }
         }
     }
 
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Text(T("Далі")).font(.headline)
-                let upcoming = max(0, player.queue.count - player.index - 1)
-                if upcoming > 0 {
-                    Text("\(upcoming)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
-                }
-                Spacer()
-                if !currentVisible && !editing.isEditing {
-                    Button(T("До поточної")) { jumpToCurrent += 1 }.font(.subheadline.bold()).frame(minHeight: 44)
-                }
-                if editing.isEditing {
-                    Button(T("Готово")) { editing = .inactive }.font(.subheadline.bold()).frame(minHeight: 44)
-                } else {
-                    Menu {
-                        if !player.queue.isEmpty && player.queue.allSatisfy(\.isRemote) {
-                            Button {
-                                let songs = player.queue.compactMap { MusicLibrary.song(from: $0) }
-                                music.addToPlaylist = MusicLibrary.Pick(songs: songs)
-                            } label: { Label(T("Зберегти чергу як плейлист"), systemImage: "text.badge.plus") }
+    private func remove(_ index: Int) {
+        guard player.queue.indices.contains(index), index != player.index else { return }
+        let gone = Removed(track: player.queue[index], index: index)
+        withAnimation(PM.standard) {
+            player.remove(at: IndexSet(integer: index))
+            removed = gone
+        }
+        UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+    }
+
+    private var list: some View {
+        ScrollViewReader { proxy in
+            let rows = self.rows
+            let current = rows.indices.contains(player.index) ? rows[player.index].id : ""
+            queueList(rows: rows, current: current, proxy: proxy)
+        }
+    }
+
+    private func queueList(rows: [Row], current: String, proxy: ScrollViewProxy) -> some View {
+        List {
+            ForEach(rows) { row in
+                queueRow(index: row.index, track: row.track)
+                    .onAppear { if row.index == player.index { currentVisible = true } }
+                    .onDisappear { if row.index == player.index { currentVisible = false } }
+                    // As in Telegram: swipe the row away. The playing song stays.
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        if row.index != player.index && !editing {
+                            Button(role: .destructive) { remove(row.index) } label: {
+                                Label(T("Прибрати"), systemImage: "minus.circle.fill")
+                            }
                         }
-                        Picker(T("Коли черга закінчилась"), selection: Binding(get: { player.queueEnd },
-                                                                             set: { player.setQueueEnd($0) })) {
-                            Text(T("Схожі пісні")).tag(PlayerController.QueueEnd.similar)
-                            Text(T("Почати спочатку")).tag(PlayerController.QueueEnd.restart)
-                            Text(T("Зупинитись")).tag(PlayerController.QueueEnd.stop)
-                        }.pickerStyle(.menu)
-                        Button { editing = .active } label: { Label(T("Змінити"), systemImage: "arrow.up.arrow.down") }
-                        Button(role: .destructive) { clearing = true } label: {
-                            Label(T("Очистити наступні"), systemImage: "text.badge.xmark")
-                        }.disabled(player.index + 1 >= player.queue.count)
-                    } label: {
-                        Image(systemName: "ellipsis").font(.headline).frame(width: 44, height: 44)
-                    }.accessibilityLabel(T("Більше"))
-                }
-            }.padding(.horizontal, 4)
-            ScrollViewReader { proxy in
-                List {
-                    ForEach(Array(player.queue.enumerated()), id: \.offset) { index, track in
-                        queueRow(index: index, track: track)
-                        .id(index)
-                        .onAppear { if index == player.index { currentVisible = true } }
-                        .onDisappear { if index == player.index { currentVisible = false } }
-                        .deleteDisabled(index == player.index)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                     }
-                    .onDelete { player.remove(at: $0) }
-                    .onMove { player.move(from: $0, to: $1) }
-                }
-                .listStyle(.plain).scrollContentBackground(.hidden)
-                .onAppear { proxy.scrollTo(player.index, anchor: .center) }
-                .onChange(of: jumpToCurrent) { _, _ in
-                    proxy.scrollTo(player.index, anchor: .center)
-                    currentVisible = true
-                }
-                .onChange(of: player.index) { _, index in
-                    currentVisible = true
-                    if !editing.isEditing { proxy.scrollTo(index, anchor: .center) }
+                    .moveDisabled(row.index <= player.index)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 6, leading: PD.playerMargin, bottom: 6, trailing: PD.playerMargin)) // optical: row rhythm
+            }
+            .onMove { player.move(from: $0, to: $1) }
+        }
+        .listStyle(.plain).scrollContentBackground(.hidden)
+        .environment(\.editMode, .constant(editing ? .active : .inactive))
+        .animation(PM.standard, value: editing)
+        .animation(PM.standard, value: player.queue.count)
+        .animation(PM.standard, value: player.autoplayFrom)
+        .contentMargins(.vertical, PD.gap, for: .scrollContent)
+        // Rows dissolve under the switch above and before the timeline below instead of being cut.
+        .mask { PhoneFadedEdges() }
+        .onAppear { proxy.scrollTo(current, anchor: .center) }
+        .onChange(of: jump) { _, _ in
+            proxy.scrollTo(current, anchor: .center)
+            currentVisible = true
+        }
+        .onChange(of: player.index) { _, index in
+            currentVisible = true
+            let ids = PhoneQueueIDs.stable(player.queue.map(\.id))
+            if !editing, ids.indices.contains(index) { proxy.scrollTo(ids[index], anchor: .center) }
+        }
+    }
+
+    var body: some View {
+        list
+        .overlay(alignment: .bottom) {
+            VStack(spacing: PD.tight) {
+                if let removed {
+                    HStack(spacing: PD.gap) {
+                        Text(T("Прибрано")).font(.subheadline)
+                        Button(T("Повернути")) {
+                            withAnimation(PM.standard) {
+                                player.restore(removed.track, at: removed.index)
+                                self.removed = nil
+                            }
+                        }
+                        .font(.subheadline.bold()).foregroundStyle(palette.tint).frame(minHeight: PD.hit)
+                    }
+                    .padding(.horizontal, PD.margin)
+                    .background { PhoneBacking().clipShape(Capsule()) }
+                    .transition(.phoneFade)
                 }
             }
+            .padding(.bottom, PD.tight)
         }
-        .environment(\.editMode, $editing)
+        .animation(PM.standard, value: removed)
+        .task(id: removed?.id) {
+            guard removed != nil else { return }
+            try? await Task.sleep(for: .seconds(4))
+            if !Task.isCancelled { removed = nil }
+        }
+        // A moment later, so the button does not blink while scrolling.
+        .task(id: currentVisible) {
+            if currentVisible { away = false; return }
+            try? await Task.sleep(for: .milliseconds(150))
+            if !Task.isCancelled { away = true }
+        }
+        .onDisappear { editing = false; away = false }
+    }
+}
+
+/// A mask: clear at the very top and bottom, solid between.
+struct PhoneFadedEdges: View {
+    var top: CGFloat = 16
+    var bottom: CGFloat = 32
+    var body: some View {
+        VStack(spacing: 0) {
+            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: top)
+            Color.black
+            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: bottom)
+        }
+    }
+}
+
+/// The queue's own actions, a section of the player's "•••" (F35.9).
+struct PhoneQueueActions: View {
+    @EnvironmentObject private var player: PlayerController
+    @EnvironmentObject private var music: MusicLibrary
+    @State private var clearing = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if !player.queue.isEmpty && player.queue.allSatisfy(\.isRemote) {
+                Button {
+                    let songs = player.queue.compactMap { MusicLibrary.song(from: $0) }
+                    music.addToPlaylist = MusicLibrary.Pick(songs: songs)
+                } label: { PhoneActionRow(title: T("Зберегти як плейлист"), symbol: "text.badge.plus") }
+            }
+            PhoneChoiceRow(title: T("Коли черга закінчилась"),
+                           selection: Binding(get: { player.queueEnd.rawValue },
+                                              set: { player.setQueueEnd(PlayerController.QueueEnd(rawValue: $0) ?? .similar) }),
+                           options: [("similar", T("Схожі пісні")), ("restart", T("Почати спочатку")), ("stop", T("Зупинитись"))])
+                .padding(.horizontal, 10)
+            Button(role: .destructive) { clearing = true } label: {
+                PhoneActionRow(title: T("Очистити наступні"), symbol: "trash")
+            }
+            .disabled(player.index + 1 >= player.queue.count)
+        }
         .confirmationDialog(T("Очистити наступні"), isPresented: $clearing, titleVisibility: .visible) {
             Button(T("Очистити наступні"), role: .destructive) {
                 let next = player.index + 1
                 if next < player.queue.count { player.remove(at: IndexSet(integersIn: next..<player.queue.count)) }
             }
+        }
+    }
+}
+
+/// Row ids that survive removing or moving other rows: the n-th occurrence of a track keeps its id.
+enum PhoneQueueIDs {
+    static func stable(_ ids: [String]) -> [String] {
+        var seen: [String: Int] = [:]
+        return ids.map { id in
+            seen[id, default: 0] += 1
+            return "\(id)#\(seen[id] ?? 1)"
         }
     }
 }
@@ -125,57 +234,62 @@ struct PhonePlayerRelated: View {
     @EnvironmentObject private var player: PlayerController
     @ObservedObject private var taste = PhoneTaste.shared
     let track: Track
+    /// Counted up by the button beside «Черга / Схожі».
+    let refresh: Int
     @State private var songs: [Song] = []
     @State private var previous = Set<String>()
     @State private var continuation: String?
     @State private var consumed = Set<String>()
     @State private var loading = false
     @State private var failed = false
-    @State private var refresh = 0
+    @State private var retry = 0
 
     var body: some View {
         let excluded = Set(player.queue.compactMap(\.videoId)).union(taste.hidden.map(\.id))
         let choices = PhoneQueueChoices.select(songs, excluding: excluded, previous: previous)
         VStack(spacing: 0) {
-            HStack {
-                Text(phoneText("Пропозиції для черги", "Queue suggestions")).font(.headline)
-                Spacer()
-                Button { refresh += 1 } label: {
-                    Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
-                }.accessibilityLabel(T("Оновити")).disabled(loading)
-            }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 10) {
                         Color.clear.frame(height: 1).id("top")
                         ForEach(choices) { song in
-                            HStack {
+                            // The duration ends on the same edge as in the queue; "+" stands before it (F35.11).
+                            HStack(spacing: PD.tight) {
                                 Button {
                                     player.playNext(song.track)
                                     player.jump(to: player.index + 1)
-                                } label: { SongRow(song: song) }
+                                } label: { SongRow(song: song, showsDuration: false) }
                                 Button { player.enqueue(song.track) } label: {
-                                    Image(systemName: "plus.circle").font(.title2).frame(width: 44, height: 44)
+                                    Image(systemName: "plus.circle").font(.title3).frame(width: 44, height: 44)
                                 }.accessibilityLabel(T("Додати в чергу") + " · " + song.title)
+                                if let seconds = LengthBook.shared.seconds(for: song) {
+                                    Text(formatTime(seconds)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                                }
                             }
                         }
                         if failed {
                             Button(T("Спробувати ще раз")) {
                                 Task { await load(token: continuation) }
-                            }.frame(minHeight: 44)
+                            }.frame(minHeight: 44).transition(.phoneFade)
                         } else if let token = continuation {
-                            ProgressView().padding().task(id: token) { await load(token: token) }
+                            PhoneLoading(rows: choices.isEmpty ? 6 : 2).task(id: token) { await load(token: token) }.transition(.phoneFade)
                         } else if loading {
-                            ProgressView().padding()
+                            PhoneLoading(rows: choices.isEmpty ? 6 : 2).transition(.phoneFade)
                         } else if choices.isEmpty {
-                            Text(T("Схожих пісень не знайдено.")).foregroundStyle(.secondary)
+                            PhoneEmptyState(title: T("Схожих поки немає"), symbol: "music.note.list") {
+                                Button(T("Оновити")) { retry += 1 }.phoneAction()
+                            }
+                            .transition(.phoneFade)
                         }
                     }
+                    .animation(PM.standard, value: failed)
+                    .animation(PM.standard, value: loading)
                 }
-                .onChange(of: refresh) { _, _ in proxy.scrollTo("top", anchor: .top) }
+                .onChange(of: refresh + retry) { _, _ in proxy.scrollTo("top", anchor: .top) }
+                .mask { PhoneFadedEdges(top: 8) }
             }
         }
-        .task(id: refresh) { await load(token: continuation, replacing: true) }
+        .task(id: refresh + retry) { await load(token: continuation, replacing: true) }
     }
 
     @MainActor private func load(token: String?, replacing: Bool = false) async {
@@ -248,6 +362,10 @@ struct PhonePlayerInfo: View {
                         stat("calendar", T("опубліковано"), date)
                     }
                 }
+                if let reason = RussianFilter.shared.reason(track) {
+                    Label(T("Приховано фільтром") + ": " + reason.label, systemImage: "nosign")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     field(T("Виконавець"), artist,
                           link: PlayerCredit(.artist, track: track, credits: credits, fallbackArtist: details?.artist))
@@ -257,7 +375,7 @@ struct PhonePlayerInfo: View {
                     if let albumYear = albumYear ?? track.year.map({ String($0) }) { field(phoneText("Рік виходу альбому", "Album release year"), albumYear) }
                     if let id = track.videoId {
                         if music.statsOn && !music.statsUnavailable {
-                            let duration = (track.duration ?? player.duration) * 1000
+                            let duration = (LengthBook.shared.seconds(for: track) ?? player.duration) * 1000
                             let count = music.playCount(id, durationMs: duration)
                             field(phoneText("Кількість прослуховувань", "Play count"), count.formatted())
                         }
@@ -269,9 +387,12 @@ struct PhonePlayerInfo: View {
                     }
                 }
                 .padding(.horizontal, 14).padding(.vertical, 8)
-                .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+                .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: PD.heroRadius))
                 if let id = track.videoId, !PhonePolicy.offline {
-                    remoteInfo(id)
+                    VStack(alignment: .leading, spacing: 10) { remoteInfo(id) } // optical: same rhythm as the stack above
+                        .animation(PM.standard, value: details == nil)
+                        .animation(PM.standard, value: comments == nil)
+                        .animation(PM.standard, value: requestedComments)
                 }
             }.padding(.vertical, 4)
         }
@@ -346,16 +467,17 @@ struct PhonePlayerInfo: View {
                     Text(text).font(.subheadline).foregroundStyle(.secondary)
                         .lineLimit(expanded ? nil : 5).textSelection(.enabled)
                     if text.count > 120 || text.filter({ $0 == "\n" }).count > 4 {
-                        Button(expanded ? T("Сховати") : T("Більше")) { expanded.toggle() }
-                            .font(.subheadline.bold())
+                        Button(expanded ? T("Сховати") : T("Більше")) { withAnimation(PM.standard) { expanded.toggle() } }
+                            .font(.subheadline.bold()).contentTransition(.opacity)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading).padding(14).background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+                .frame(maxWidth: .infinity, alignment: .leading).padding(14).background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: PD.heroRadius))
+                .clipped().transition(.phoneFade)
             }
         } else if failed {
-            Button(T("Спробувати ще раз")) { attempt += 1 }
+            Button(T("Спробувати ще раз")) { attempt += 1 }.transition(.phoneFade)
         } else {
-            ProgressView().frame(maxWidth: .infinity)
+            PhoneLoading(rows: 3).transition(.phoneFade)
         }
         commentSection(id)
     }
@@ -385,7 +507,7 @@ struct PhonePlayerInfo: View {
                     }
                 }
             } else {
-                ProgressView().frame(maxWidth: .infinity)
+                PhoneLoading(rows: 2)
                     .task {
                         let result = try? await PhoneSongComments.load(id)
                         guard !Task.isCancelled else { return }
@@ -398,7 +520,7 @@ struct PhonePlayerInfo: View {
                     Label(T("Коментарі") + " · YouTube", systemImage: "bubble.left.and.bubble.right")
                     Spacer()
                     Image(systemName: "chevron.down")
-                }.padding().phoneGlass(radius: 18)
+                }.padding(PD.gap).phoneGlass(radius: PD.heroRadius)
             }
         }
     }
@@ -410,7 +532,7 @@ struct PhonePlayerInfo: View {
             Text(label).foregroundStyle(.secondary).font(.caption)
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-        .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 15))
+        .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: PD.heroRadius))
         .accessibilityElement(children: .combine)
     }
 }

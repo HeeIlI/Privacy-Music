@@ -24,11 +24,11 @@ struct YouTubePlayback: View {
                         if let url = URL(string: "https://www.youtube.com/watch?v=" + id) {
                             SwiftUI.Link(destination: url) { Label("Відкрити в YouTube", systemImage: "arrow.up.right.square") }
                         }
-                    }.padding()
+                    }.padding(PD.margin)
                 }
             }
             .navigationTitle("YouTube").navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button(T("Закрити")) { dismiss() } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { SheetCloseButton { dismiss() } } }
         }
         .onChange(of: player.isPlaying) { _, active in if active { dismiss() } }
         .onChange(of: offline) { _, enabled in if enabled { dismiss() } }

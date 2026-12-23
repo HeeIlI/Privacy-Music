@@ -8,7 +8,7 @@ final class PhoneLayoutTests: XCTestCase {
         let library = LibraryStore()
         let player = try XCTUnwrap(PlayerController.shared)
         let defaults = UserDefaults.standard
-        let keys = ["phone.theme", "phone.dense", "phone.tasteComplete"]
+        let keys = ["phone.themeID", "phone.themeAuto", "phone.dense", "phone.tasteComplete", RussianFilter.enabledKey]
         let original = keys.map { defaults.object(forKey: $0) }
         defer { for (key, value) in zip(keys, original) { defaults.set(value, forKey: key) } }
         defaults.set(true, forKey: "phone.tasteComplete")
@@ -28,18 +28,36 @@ final class PhoneLayoutTests: XCTestCase {
             let token = try XCTUnwrap(music.startPlay(song))
             music.updatePlay(token, ms: 200000, final: false)
         }
-        for (label, screen, width, height) in [
+        // Typed up front: the type checker gives up on a literal this long.
+        let frames: [(String, AnyView, Int, Int)] = [
             ("Home", AnyView(RootView()), 393, 852),
             ("Player", AnyView(NowPlayingView()), 393, 790),
             ("Compact", AnyView(NowPlayingView()), 375, 610),
             ("Library", AnyView(NavigationStack { LibraryView().phoneSurface() }), 393, 852),
             ("Dense", AnyView(NavigationStack { LibraryView().phoneSurface() }), 375, 740),
             ("Stats", AnyView(NavigationStack { StatsView() }), 393, 852),
+            ("Customize", AnyView(NavigationStack { CustomizeView() }), 393, 852),
+            ("XLCustomize", AnyView(NavigationStack { CustomizeView() }.dynamicTypeSize(.xLarge)), 393, 852),
+            ("HomeEditor", AnyView(HomeEditor(automatic: [HomeTile(kind: .liked), HomeTile(kind: .history),
+                HomeTile(kind: .playlist, ref: weekend.id, title: "Weekend")])), 393, 852),
+            ("Content", AnyView(NavigationStack { ContentFilterView() }), 393, 852),
+            ("XLContent", AnyView(NavigationStack { ContentFilterView() }.dynamicTypeSize(.xLarge)), 393, 852),
             ("Taste", AnyView(PhoneTastePicker()), 393, 852),
             ("Appearance", AnyView(NavigationStack { PhoneSettings() }), 393, 852),
             ("Backup", AnyView(NavigationStack { PhoneBackupView() }), 393, 852),
             ("Profiles", AnyView(NavigationStack { ProfilesView() }), 393, 852),
+            ("XLProfiles", AnyView(NavigationStack { ProfilesView() }.dynamicTypeSize(.xLarge)), 393, 852),
+            ("Account", AnyView(NavigationStack { AccountView() }), 393, 852),
+            ("XLAccount", AnyView(NavigationStack { AccountView() }.dynamicTypeSize(.xLarge)), 393, 852),
+            ("ProfileEditor", AnyView(ProfileEditor(card: ProfileCard(nick: String(repeating: "W", count: 24), bio: "Слухаю все")) {}), 393, 852),
+            ("ShareProfile", AnyView(ProfileShareSheet(card: ProfileCard(), banner: nil,
+                                                       month: StatsView.calc(plays: music.plays, songs: music.songs, days: 30))), 393, 852),
             ("Sound", AnyView(NavigationStack { PlaybackOptions() }), 393, 852),
+            ("SoundQuality", AnyView(NavigationStack { SoundOptions() }), 393, 852),
+            ("LyricsSettings", AnyView(NavigationStack { LyricsOptions() }), 393, 852),
+            ("Recommendations", AnyView(NavigationStack { RecommendationOptions() }), 393, 852),
+            ("XLPrivacy", AnyView(NavigationStack { PrivacyOptions() }.dynamicTypeSize(.xLarge)), 393, 852),
+            ("About", AnyView(NavigationStack { AboutOptions() }), 393, 852),
             ("Privacy", AnyView(NavigationStack { PrivacyOptions() }), 393, 852),
             ("Cache", AnyView(NavigationStack { OfflineMusicView() }), 393, 852),
             ("TripPicker", AnyView(NavigationStack { TripPicker(songs: [song.track], chosen: .constant([song.track.id])) }), 393, 852),
@@ -55,6 +73,7 @@ final class PhoneLayoutTests: XCTestCase {
             ("Actions", AnyView(PhonePlayerActions(track: song.track)), 393, 852),
             ("Equalizer", AnyView(EqualizerSheet()), 393, 852),
             ("Devices", AnyView(NavigationStack { DevicesView().phoneSurface() }), 393, 852),
+            ("XLDevices", AnyView(NavigationStack { DevicesView().phoneSurface() }.dynamicTypeSize(.xLarge)), 393, 852),
             ("AddToPlaylist", AnyView(AddToPlaylistSheet(songs: [song])), 393, 852),
             ("ImportPlaylist", AnyView(ImportPlaylistSheet()), 393, 852),
             ("HomeLight", AnyView(RootView()), 393, 852),
@@ -66,11 +85,48 @@ final class PhoneLayoutTests: XCTestCase {
             ("light-playlist", AnyView(NavigationStack { UserPlaylistView(id: weekend.id).phoneSurface() }), 393, 852),
             ("light-queue", AnyView(NavigationStack { QueueView().phoneSurface() }), 393, 852),
             ("light-search", AnyView(NavigationStack { SearchView().phoneSurface() }), 393, 852),
-            ("light-player", AnyView(NowPlayingView()), 393, 790)
-        ] {
+            ("light-player", AnyView(NowPlayingView()), 393, 790),
+            ("XLHome", AnyView(RootView().dynamicTypeSize(.xLarge)), 393, 852),
+            ("XLPlaylist", AnyView(NavigationStack { UserPlaylistView(id: weekend.id).phoneSurface() }.dynamicTypeSize(.xLarge)), 393, 852),
+            ("XLLiked", AnyView(NavigationStack { LikedSongsView().phoneSurface() }.dynamicTypeSize(.xLarge)), 393, 852),
+            ("XLDownloads", AnyView(NavigationStack { DownloadsView().phoneSurface() }.dynamicTypeSize(.xLarge)), 393, 852),
+            // The owner reads at xLarge: every main screen once more at that size (review of 3b).
+            ("XLLibrary", AnyView(NavigationStack { LibraryView().phoneSurface() }.dynamicTypeSize(.xLarge)), 393, 852),
+            ("XLSearch", AnyView(NavigationStack { SearchView().phoneSurface() }.dynamicTypeSize(.xLarge)), 393, 852),
+            ("XLSettings", AnyView(NavigationStack { SettingsView() }.dynamicTypeSize(.xLarge)), 393, 852),
+            ("XLPlaylists", AnyView(NavigationStack { PlaylistsView().phoneSurface() }.dynamicTypeSize(.xLarge)), 393, 852),
+            ("XLCache", AnyView(NavigationStack { OfflineMusicView() }.dynamicTypeSize(.xLarge)), 393, 852),
+            ("XLStats", AnyView(NavigationStack { StatsView() }.dynamicTypeSize(.xLarge)), 393, 852),
+            ("XLSound", AnyView(NavigationStack { PlaybackOptions() }.dynamicTypeSize(.xLarge)), 393, 852),
+            ("XLEqualizer", AnyView(EqualizerSheet().dynamicTypeSize(.xLarge)), 393, 852),
+            ("light-add", AnyView(AddToPlaylistSheet(songs: [song])), 393, 852),
+            ("IssueCard", AnyView(PlaybackIssueCard(track: song.track, reason: "YouTube просить увійти. Спробуйте вбудований плеєр або відкрийте оригінал.",
+                                                    canRetry: true, youtube: URL(string: "https://www.youtube.com"), skip: {}, retry: {},
+                                                    watch: {}, alternative: {}, close: {}).dynamicTypeSize(.xLarge)), 393, 300),
+            ("NameSheet", AnyView(NameSheet(title: "Новий плейлист", confirm: "Створити") { _, _ in }), 393, 400),
+            ("IssueCardSE", AnyView(PlaybackIssueCard(track: song.track, reason: "YouTube просить увійти. Спробуйте вбудований плеєр або відкрийте оригінал.",
+                                                      canRetry: true, youtube: URL(string: "https://www.youtube.com"), skip: {}, retry: {},
+                                                      watch: {}, alternative: {}, close: {})), 375, 300),
+            ("SEPlayer", AnyView(PhonePlayer()), 375, 647),
+            ("XLPlayer", AnyView(PhonePlayer().dynamicTypeSize(.xLarge)), 393, 790),
+            ("MaxPlayer", AnyView(PhonePlayer()), 430, 880),
+            ("MiddleCover", AnyView(PhonePlayer()), 393, 790),
+            ("PlayerQueue", AnyView(PhonePlayer(startsWithQueue: true)), 393, 790),
+            ("XLPlayerQueue", AnyView(PhonePlayer(startsWithQueue: true).dynamicTypeSize(.xLarge)), 375, 647)
+        ]
+        for (label, screen, width, height) in frames {
             let dark = !["Compact", "Settings", "HomeLight", "LibraryLight", "PlayerLight",
-                         "light-settings", "light-playlist", "light-queue", "light-search", "light-player"].contains(label)
-            defaults.set(dark ? 2 : 1, forKey: "phone.theme")
+                         "light-settings", "light-playlist", "light-queue", "light-search", "light-player", "light-add"].contains(label)
+            // Three songs from here on: the carousel has neighbours and the queue has rows.
+            if label == "MiddleCover" {
+                let others = ["First neighbour", "Second neighbour"].enumerated().map { offset, title in
+                    Song(id: "neighbour-\(offset)", title: title, artists: [NameRef(name: "Artist", id: nil)], duration: 180)
+                }
+                player.play([others[0].track, song.track, others[1].track], startAt: 1)
+                player.pause()
+            }
+            RussianFilter.shared.enabled = label.hasSuffix("Content")
+            defaults.set(dark ? "shovk" : "perly", forKey: "phone.themeID")
             defaults.set(label == "Dense" || label == "Compact", forKey: "phone.dense")
             let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
             let window = UIWindow(windowScene: scene)
@@ -82,7 +138,7 @@ final class PhoneLayoutTests: XCTestCase {
             window.rootViewController = root
             window.isHidden = false
             defer { window.isHidden = true }
-            try await Task.sleep(nanoseconds: ["Home", "Taste", "HomeLight"].contains(label) ? 3_000_000_000 : 550_000_000)
+            try await Task.sleep(nanoseconds: ["Home", "Taste", "HomeLight", "XLHome"].contains(label) ? 3_000_000_000 : 550_000_000)
             root.view.layoutIfNeeded()
             let image = UIGraphicsImageRenderer(bounds: root.view.bounds).image { _ in
                 root.view.drawHierarchy(in: root.view.bounds, afterScreenUpdates: true)

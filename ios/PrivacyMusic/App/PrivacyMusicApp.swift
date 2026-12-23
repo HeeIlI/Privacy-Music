@@ -17,10 +17,24 @@ struct PrivacyMusicApp: App {
     init() {
         UserDefaults.standard.register(defaults: ["phone.transition": 3.0])
         Storage.prepare()
+        PhoneThemeMigration.run()
+        AheadCache.dropUnmeasured()
+        #if PM_DIAGNOSTICS
+        DiagSystem.shared.start()
+        Diag.log("launch")
+        #endif
         let library = LibraryStore()
         // Created right away (not lazily by StateObject): a Live Activity button can launch the app in the
         // background, and its intent needs the controller before any window exists.
         let player = PlayerController(library: library)
+        #if DEBUG
+        // UI tests only: something in the player without the network.
+        if ProcessInfo.processInfo.arguments.contains("-uiTestPlayer") {
+            player.play([Track.testTone], startAt: 0)
+            player.pause()
+        }
+        if ProcessInfo.processInfo.arguments.contains("-uiTestSeed") { UITestSeed.fill(MusicLibrary.shared) }
+        #endif
         _library = StateObject(wrappedValue: library)
         _player = StateObject(wrappedValue: player)
     }
@@ -63,9 +77,14 @@ struct PrivacyMusicApp: App {
             if UIDevice.current.userInterfaceIdiom == .phone {
                 PhoneResources.shared.update(background: phase == .background)
             }
+            #if PM_DIAGNOSTICS
+            if phase == .active { DiagSystem.shared.foreground() }
+            if phase == .background { DiagSystem.shared.background() }
+            #endif
             if phase == .active {
                 MusicLibrary.shared.retryStats()
                 downloads.syncOffline(MusicLibrary.shared)
+                StorageCleaner.autoCleanIfDue(player: player)
                 // The computer may have come back while the app was away; syncing follows the connection.
                 if link.enabled { link.connect() }
                 // Starts the Live Activity if playback began while the app was in the background.
@@ -75,6 +94,7 @@ struct PrivacyMusicApp: App {
                 player.saveState()
                 player.flushListening()
                 MusicLibrary.shared.flushStats()
+                MusicLibrary.shared.flushPendingSave()
                 Equalizer.shared.flush()
                 LibrarySnapshots.saveIfDue(MusicLibrary.shared)
             }

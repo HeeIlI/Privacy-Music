@@ -867,9 +867,22 @@ pub fn PairingPanel() -> Element {
 #[component]
 fn PairHelp() -> Element {
     let name = crate::link::device_name();
+    // The QR code for an iPhone: the same while it is valid, renewed as it runs out or after "Cancel".
+    let mut qr = use_signal(crate::link::qr_payload);
+    use_future(move || async move {
+        loop {
+            super::sleep_ms(2000).await;
+            let now = crate::link::qr_payload();
+            if *qr.peek() != now { qr.set(now) }
+        }
+    });
     rsx! {
         div { class: "pair-box pair-help",
             div { class: "pair-wait", span { class: "spinner small" } b { {tr!("Комп'ютер готовий до під'єднання")} } }
+            if let Some(text) = qr.read().clone() {
+                div { class: "dim small", {tr!("iPhone: у Privacy Music відкрийте «Пристрої поруч» і натисніть «Сканувати QR». Код діє 5 хвилин і лише один раз.")} }
+                div { class: "qr", dangerous_inner_html: "{qr_svg(&text)}" }
+            }
             ol {
                 li { {tr!("Телефон і цей комп'ютер — в одній мережі Wi‑Fi.")} }
                 li { {tr!("На телефоні в Privacy Music натисніть кнопку пристроїв у плеєрі (або Налаштування → Пристрої поруч) і виберіть «{0}».", name)} }

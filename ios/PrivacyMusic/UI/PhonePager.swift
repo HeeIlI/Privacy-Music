@@ -1,0 +1,381 @@
+import SwiftUI
+import Observation
+
+/// The phone's tabs as pages that slide under the finger, with the app's own glass tab bar (F4).
+/// Settings → Sound and transitions → Classic navigation brings the system tabs back.
+@available(iOS 18.0, *)
+struct PhonePager<Page: View, Accessory: View>: View {
+    var palette = PhonePalette()
+    @Binding var page: Int
+    let items: [(title: String, symbol: String)]
+    @ViewBuilder let content: (Int) -> Page
+    @ViewBuilder let accessory: () -> Accessory
+
+    @State private var position: Int? = 0
+    /// Read only by the highlight: a swipe redraws the capsule, not the pages.
+    @State private var progress = PagerProgress()
+    /// Tabs with a page pushed over their root: swiping there belongs to "back".
+    @State private var pushed: Set<Int> = []
+    /// A tab is built the first time it comes into view, so launch does no extra work.
+    @State private var mounted: Set<Int> = [0]
+    @State private var resets: [Int: Int] = [:]
+    @State private var barHeight: CGFloat = 0
+    @State private var barWidth: CGFloat = 0
+    /// The tab under a finger dragged along the bar (F28).
+    @State private var hovered: Int?
+    /// Whether the drag now going on is along the bar; nil until it has moved enough to tell.
+    @State private var horizontal: Bool?
+    /// True while a finger is on the bar. It falls back by itself when the system cancels the drag, which
+    /// never calls `onEnded`, and the capsule stayed between two tabs (F33, A4).
+    @GestureState private var touching = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            pages
+            VStack(spacing: PD.tight) {
+                accessory()
+                // On iOS 26 the bar is the system's own: the glass, the lens and its drag are what the owner
+                // liked in Classic navigation, while the pages still swipe under it (F37-S). The system bar
+                // brings its own side margins.
+                if #available(iOS 26.0, *) {
+                    SystemTabBar(selected: page, items: items, tint: palette.tint, select: tap)
+                        .padding(.horizontal, -PD.margin)
+                } else {
+                    bar
+                }
+            }
+            .padding(.horizontal, PD.margin)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("phone.dock")
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+            // What scrolls under the dock fades into the theme, so nothing is read through the captions.
+            // A light fade only, so captions do not tear over bright covers: the glass does the work (F37).
+            .background(alignment: .top) {
+                LinearGradient(colors: [palette.base.opacity(0), palette.base.opacity(0.6)], startPoint: .top,
+                               endPoint: .bottom)
+                    .padding(.top, -40)
+                    .ignoresSafeArea(edges: .bottom)
+                    .allowsHitTesting(false)
+            }
+            .ignoresSafeArea(.keyboard, edges: .bottom)
+        }
+    }
+
+    /// Pages are sized from the whole screen: `containerRelativeFrame` leaves the safe areas out of the size and the
+    /// pages ended above a black strip.
+    private var pages: some View {
+        GeometryReader { screen in
+            strip(screen.size)
+        }
+        .ignoresSafeArea()
+    }
+
+    private func strip(_ size: CGSize) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 0) {
+                ForEach(items.indices, id: \.self) { index in
+                    ZStack {
+                        if mounted.contains(index) { stack(index) } else { PhoneBackdrop() }
+                    }
+                    .frame(width: size.width, height: size.height)
+                    .id(index)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $position)
+        .scrollDisabled(pushed.contains(page))
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            geometry.contentOffset.x / max(1, geometry.containerSize.width)
+        } action: { _, value in
+            progress.value = value
+            // A let-go capsule waits where it is until the pages reach it; no timer (F33.5).
+            if horizontal == nil, let held = progress.drag, abs(value - held) < 0.01 { progress.drag = nil }
+            let low = max(0, Int(value.rounded(.down))), high = max(0, Int(value.rounded(.up)))
+            let near: Set<Int> = [min(low, items.count - 1), min(high, items.count - 1)]
+            if !mounted.isSuperset(of: near) { mounted.formUnion(near) }
+        }
+        .onAppear {
+            // The tab chosen before the pager came (Classic navigation switched off on another tab).
+            mounted.insert(page)
+            if position != page { position = page }
+        }
+        // The tab changes once the pages stand still: changing it mid-swipe rebuilt the screen under the finger.
+        .onScrollPhaseChange { _, phase in
+            if phase == .interacting { cancelDrag() }
+            if phase == .idle {
+                if let position, position != page { page = position }
+                if horizontal == nil { progress.drag = nil }
+            }
+        }
+        // Every page is built right after launch, not under the first swipe.
+        .task {
+            try? await Task.sleep(for: .milliseconds(600))
+            if !Task.isCancelled { mounted = Set(items.indices) }
+        }
+        .onChange(of: page) { _, value in
+            mounted.insert(value)
+            if position != value { withAnimation(PM.standard) { position = value } }
+        }
+    }
+
+    private func stack(_ index: Int) -> some View {
+        NavigationStack {
+            content(index)
+                // The dock's height goes to UIKit: a SwiftUI `safeAreaInset` on a NavigationStack does not reach
+                // the pages inside it, so their last rows stayed under the mini player (F2).
+                .background(BarMargins(dock: barHeight > 0 ? barHeight + PD.gap : 0, active: page == index))
+                .phoneSurface()
+                .musicDestinations()
+                .onAppear { pushed.remove(index) }
+                .onDisappear { pushed.insert(index) }
+        }
+        .id(resets[index, default: 0])
+    }
+
+    private var bar: some View {
+        HStack(spacing: 0) {
+            ForEach(items.indices, id: \.self) { index in
+                Button { tap(index) } label: {
+                    PagerLabel(progress: progress, index: index, title: items[index].title,
+                               symbol: items[index].symbol, tint: palette.tint)
+                    .frame(maxWidth: .infinity, minHeight: PD.rowArt)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(items[index].title)
+                // XCUITest does not report this bar as a TabBar element, so the UI tests find the tabs by this.
+                .accessibilityIdentifier("tab.\(index)")
+                .accessibilityAddTraits(page == index ? .isSelected : [])
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
+        // The capsule follows the finger along the bar; the page turns once it is let go, so that pages passed
+        // on the way are neither built nor drawn.
+        .simultaneousGesture(drag)
+        .onChange(of: touching) { _, now in
+            // After `onEnded`, which has cleared `horizontal` when the drag finished normally.
+            if !now { DispatchQueue.main.async { cancelDrag() } }
+        }
+        // The highlight follows the finger.
+        .background(alignment: .leading) {
+            PagerHighlight(progress: progress, count: items.count, color: palette.tint)
+                .allowsHitTesting(false)
+        }
+        .padding(4) // optical: highlight inside the capsule
+        .phoneGlass(radius: (PD.rowArt + 8) / 2, interactive: true)
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isTabBar)
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 10)
+            .updating($touching) { _, state, _ in state = true }
+            .onChanged { value in
+                if horizontal == nil { horizontal = abs(value.translation.width) > abs(value.translation.height) }
+                guard horizontal == true else { return }
+                let position = PagerDrag.position(x: value.location.x, width: barWidth, count: items.count)
+                let near = Int(position.rounded())
+                if reduceMotion {
+                    progress.drag = CGFloat(near)
+                } else {
+                    progress.drag = position
+                    if !progress.lifted { withAnimation(PM.quick) { progress.lifted = true } }
+                }
+                if hovered != near { hovered = near }
+            }
+            .onEnded { value in
+                defer { horizontal = nil }
+                guard horizontal == true, let target = hovered else { return }
+                // Lifted well above the bar: the person changed their mind.
+                let chosen = value.location.y < -60 ? page : target
+                withAnimation(PM.standard) {
+                    progress.drag = CGFloat(chosen)
+                    progress.lifted = false
+                    hovered = nil
+                    if chosen != page { tap(chosen) }
+                }
+                // Already there: the pages will not move, so the scroll has to take the capsule back now.
+                if abs(progress.value - CGFloat(chosen)) < 0.01 { progress.drag = nil }
+            }
+    }
+
+    /// Puts the capsule back on the open tab after a drag that did not finish.
+    private func cancelDrag() {
+        guard horizontal != nil else { return }
+        horizontal = nil
+        hovered = nil
+        progress.lifted = false
+        progress.drag = nil
+    }
+
+    private func tap(_ index: Int) {
+        if page == index {
+            // A second tap on the open tab returns to its first page.
+            if pushed.contains(index) { resets[index, default: 0] += 1; pushed.remove(index) }
+        } else {
+            mounted.insert(index)
+            page = index
+        }
+    }
+}
+
+@available(iOS 18.0, *)
+@Observable final class PagerProgress {
+    /// Pages scrolled from the first one: 0 on the first tab, 1.5 halfway between the second and the third.
+    var value: CGFloat = 0
+    /// Where a finger on the bar holds the highlight, in tabs.
+    var drag: CGFloat?
+    var lifted = false
+}
+
+enum PagerDrag {
+    /// The place of a finger on the bar in tabs: 0 is the middle of the first one.
+    static func position(x: CGFloat, width: CGFloat, count: Int) -> CGFloat {
+        guard width > 0, count > 0 else { return 0 }
+        return min(CGFloat(count - 1), max(0, x / (width / CGFloat(count)) - 0.5))
+    }
+}
+
+/// A tab's caption takes its colour from how far the capsule is over it, not from the open page.
+@available(iOS 18.0, *)
+private struct PagerLabel: View {
+    let progress: PagerProgress
+    let index: Int
+    let title: String
+    let symbol: String
+    let tint: Color
+
+    var body: some View {
+        let share = max(0, 1 - abs((progress.drag ?? progress.value) - CGFloat(index)))
+        ZStack {
+            face.foregroundStyle(Color.primary).opacity(1 - share)
+            face.foregroundStyle(tint).opacity(share).accessibilityHidden(true)
+        }
+    }
+
+    private var face: some View {
+        VStack(spacing: 2) { // optical: icon over its caption
+            Image(systemName: symbol).font(.system(size: 19, weight: .semibold))
+            Text(title).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+        }
+    }
+}
+
+@available(iOS 18.0, *)
+private struct PagerHighlight: View {
+    let progress: PagerProgress
+    let count: Int
+    let color: Color
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.phoneHot) private var hot
+
+    /// A glass lens over the chosen tab, tinted, that follows the finger and the swipe (F37).
+    @ViewBuilder private var lens: some View {
+        if #available(iOS 26.0, *), !solid, !hot {
+            Color.clear.glassEffect(.regular.tint(color.opacity(0.28)).interactive(), in: Capsule())
+        } else {
+            Capsule().fill(color.opacity(0.22))
+        }
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width / CGFloat(max(1, count))
+            lens
+                .frame(width: width)
+                .scaleEffect(progress.lifted ? 1.12 : 1)
+                .offset(x: min(CGFloat(count - 1), max(0, progress.drag ?? progress.value)) * width)
+        }
+    }
+}
+
+/// The system's tab bar on its own, without a `TabView`, so that the pager stays under it.
+@available(iOS 26.0, *)
+private struct SystemTabBar: UIViewRepresentable {
+    let selected: Int
+    let items: [(title: String, symbol: String)]
+    let tint: Color
+    let select: (Int) -> Void
+
+    final class Coordinator: NSObject, UITabBarDelegate {
+        var select: (Int) -> Void = { _ in }
+        func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) { select(item.tag) }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UITabBar {
+        let bar = UITabBar()
+        bar.items = items.indices.map { index in
+            let item = UITabBarItem(title: items[index].title, image: UIImage(systemName: items[index].symbol), tag: index)
+            item.accessibilityIdentifier = "tab.\(index)"
+            return item
+        }
+        bar.delegate = context.coordinator
+        return bar
+    }
+
+    func updateUIView(_ bar: UITabBar, context: Context) {
+        context.coordinator.select = select
+        bar.tintColor = UIColor(tint)
+        for (index, item) in (bar.items ?? []).enumerated() where index < items.count { item.title = items[index].title }
+        if let all = bar.items, all.indices.contains(selected), bar.selectedItem !== all[selected] {
+            bar.selectedItem = all[selected]
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITabBar, context: Context) -> CGSize? {
+        let width = proposal.width ?? 320
+        return CGSize(width: width, height: uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
+    }
+}
+
+/// Inside the paging strip the navigation bar gets no side margin, and large titles sat on the screen's edge.
+/// The same probe keeps every page of the stack clear of the dock (mini player and tab bar): the navigation
+/// controller's extra safe area reaches the root, pushed pages and their scroll views alike.
+private struct BarMargins: UIViewControllerRepresentable {
+    var dock: CGFloat
+    var active: Bool
+
+    final class Probe: UIViewController {
+        var dock: CGFloat = 0
+
+        override func didMove(toParent parent: UIViewController?) { super.didMove(toParent: parent); apply() }
+        override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); apply() }
+        override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); apply() }
+        override func viewSafeAreaInsetsDidChange() { super.viewSafeAreaInsetsDidChange(); apply() }
+
+        func apply() {
+            guard let navigation = navigationController else { return }
+            let bar = navigation.navigationBar
+            bar.preservesSuperviewLayoutMargins = true
+            bar.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 16, bottom: 0,
+                                                                   trailing: 16) // the system’s own
+            guard let window = navigation.view.window, dock > 0 else { return }
+            // The pages ignore the safe area, so whatever the stack does not get from the screen is added here.
+            let inherited = navigation.view.safeAreaInsets.bottom - navigation.additionalSafeAreaInsets.bottom
+            let wanted = max(0, dock + window.safeAreaInsets.bottom - max(0, inherited))
+            if abs(navigation.additionalSafeAreaInsets.bottom - wanted) > 0.5 {
+                navigation.additionalSafeAreaInsets.bottom = wanted
+            }
+        }
+    }
+
+    func makeUIViewController(context: Context) -> Probe {
+        let probe = Probe()
+        probe.view.isUserInteractionEnabled = false
+        probe.view.backgroundColor = .clear
+        return probe
+    }
+
+    func updateUIViewController(_ controller: Probe, context: Context) {
+        controller.dock = dock
+        // Also when the tab comes into view: an off-screen page may have had different safe areas.
+        _ = active
+        DispatchQueue.main.async { [weak controller] in controller?.apply() }
+    }
+}

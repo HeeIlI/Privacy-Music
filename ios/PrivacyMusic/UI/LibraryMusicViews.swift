@@ -42,11 +42,12 @@ struct PlaylistsView: View {
                         Button(T("Видалити"), role: .destructive) { deleting = list }
                     }
                 }
-                if !likes.matches(query) && lists.isEmpty { ContentUnavailableView.search(text: query) }
+                if !likes.matches(query) && lists.isEmpty { PhoneEmptyState(T("Нічого не знайдено"), symbol: "magnifyingglass", message: query) }
             }.phoneRows()
         }
-        .navigationTitle(T("Плейлисти"))
-        .searchable(text: $query, prompt: phoneText("Плейлист, пісня або виконавець", "Playlist, song or artist"))
+        .navigationTitle(T("Плейлисти")).phonePageTitle()
+        .scrollDismissesKeyboard(.interactively)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: phoneText("Плейлист, пісня або виконавець", "Playlist, song or artist"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -78,8 +79,8 @@ struct PlaylistsView: View {
             HStack(spacing: 12) {
                 PlaylistCover(playlist: list).frame(width: 56, height: 56)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(list.name).font(.headline).lineLimit(1)
-                    Text(T("{0} пісень", list.songs.count)).font(.caption).foregroundStyle(.secondary)
+                    Text(list.name).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(T("Пісень: {0}", list.songs.count)).font(.caption).foregroundStyle(.secondary)
                     if list.modified > 0 {
                         Text(Date(timeIntervalSince1970: Double(list.modified) / 1000), style: .date)
                             .font(.caption2).foregroundStyle(.secondary)
@@ -102,7 +103,6 @@ struct PlaylistActionButtons: View {
 
 struct PlaylistActionPresentation: ViewModifier {
     @EnvironmentObject private var music: MusicLibrary
-    @State private var name = ""
     @Binding var naming: Bool
     @Binding var importing: Bool
 
@@ -113,15 +113,10 @@ struct PlaylistActionPresentation: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: naming) { _, shown in if !shown { name = "" } }
-            .alert(T("Новий плейлист"), isPresented: $naming) {
-                TextField(T("Назва"), text: $name)
-                Button(T("Скасувати"), role: .cancel) {}
-                Button(T("Створити")) {
-                    if !name.trimmingCharacters(in: .whitespaces).isEmpty { music.createPlaylist(name) }
-                }
+            .sheet(isPresented: $naming) {
+                NameSheet(title: T("Новий плейлист"), confirm: T("Створити")) { name, _ in music.createPlaylist(name) }.phoneSheet()
             }
-            .sheet(isPresented: $importing) { ImportPlaylistSheet() }
+            .sheet(isPresented: $importing) { ImportPlaylistSheet().phoneSheet() }
     }
 }
 
@@ -131,8 +126,6 @@ struct UserPlaylistView: View {
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var downloads: Downloads
     @State private var renaming = false
-    @State private var newName = ""
-    @State private var details = ""
     @State private var query = ""
     @State private var offline = false
     @State private var order = PlaylistSongOrder.original
@@ -142,16 +135,20 @@ struct UserPlaylistView: View {
     @State private var exportedFile: BackupDocument?
     @State private var exporting = false
     @State private var exportFailed = false
+    @State private var titleHidden = false
+    @State private var searchHidden = false
+    @State private var removed = RemovalStack()
 
     var body: some View {
         let playlist = id == nil ? music.likedPlaylist : id.flatMap(music.playlist)
         Group {
             if let playlist { content(playlist) }
-            else { ContentUnavailableView(phoneText("Плейлист недоступний", "Playlist unavailable"), systemImage: "music.note.list") }
+            else { PhoneEmptyState(phoneText("Плейлист недоступний", "Playlist unavailable"), symbol: "music.note.list") }
         }
-        .navigationTitle(playlist?.name ?? "")
+        .navigationTitle(UIDevice.current.userInterfaceIdiom != .phone || titleHidden ? playlist?.name ?? "" : "")
+        .scrollDismissesKeyboard(.interactively)
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: phoneText("Пісня, виконавець або альбом", "Song, artist or album"))
+        .padSearch($query)
     }
 
     private func content(_ list: UserPlaylist) -> some View {
@@ -160,52 +157,45 @@ struct UserPlaylistView: View {
         let songs = indices.map { list.songs[$0] }
         let movable = id != nil && order == .original && query.isEmpty && !offline
         return List {
-            Section {
-                header(list, songs: songs)
-            }.phoneRows().listRowBackground(Color.clear)
+            if UIDevice.current.userInterfaceIdiom == .phone {
+                Section {
+                    phoneHeader(list, songs: songs)
+                        .listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
+                }.listRowBackground(Color.clear)
+            } else {
+                Section {
+                    header(list, songs: songs)
+                }.phoneRows().listRowBackground(Color.clear)
+            }
             Section {
                 if songs.isEmpty {
                     if list.songs.isEmpty {
                         Text(id == nil ? phoneText("Натисніть серце в плеєрі, щоб додати пісню сюди.", "Tap the heart in the player to add songs here.")
                              : phoneText("Щоб додати пісню, утримуйте її назву та виберіть «Додати до плейлиста».", "Press and hold a song title and choose Add to playlist."))
                             .foregroundStyle(.secondary)
-                    } else { ContentUnavailableView(phoneText("Немає збігів", "No matches"), systemImage: "magnifyingglass") }
+                    } else { PhoneEmptyState(phoneText("Немає збігів", "No matches"), symbol: "magnifyingglass") }
                 }
-                ForEach(songs.indices, id: \.self) { i in
-                    Button { player.playSongs(songs, startAt: i) } label: {
-                        HStack {
-                            SongRow(song: songs[i])
-                            if downloaded.contains(songs[i].id) {
-                                Image(systemName: "arrow.down.circle.fill").foregroundStyle(.green).font(.caption)
-                                    .accessibilityLabel(T("Завантажено"))
-                            }
-                        }
+                ForEach(PlaylistRow.rows(songs)) { row in
+                    Button {
+                        if let start = PlaylistRow.index(of: row.id, in: songs) { player.playSongs(songs, startAt: start) }
+                    } label: {
+                        SongRow(song: row.song, marksDownload: true)
+                            .animation(PM.quick, value: downloaded.contains(row.song.id))
                     }.buttonStyle(.plain).moveDisabled(!movable)
-                }
-                .onDelete { offsets in
-                    if let id {
-                        let selected = IndexSet(offsets.map { indices[$0] })
-                        music.edit(id) { if $0.songs == list.songs { $0.songs.remove(atOffsets: selected) } }
-                    } else {
-                        for offset in offsets { music.setLiked(songs[offset], false) }
-                    }
+                    .swipeToRemove(T("Прибрати")) { remove(row) }
                 }
                 .onMove { from, to in
                     guard movable, let id else { return }
                     music.edit(id) { if $0.songs == list.songs { $0.songs.move(fromOffsets: from, toOffset: to) } }
                 }
             } header: {
-                HStack {
-                    Picker(T("Сортування"), selection: $order) {
-                        ForEach(PlaylistSongOrder.allCases, id: \.self) { Text(T($0.rawValue)).tag($0) }
-                    }.pickerStyle(.menu)
-                    Spacer()
-                    Button { offline.toggle() } label: {
-                        Label(phoneText("Офлайн", "Offline"), systemImage: offline ? "checkmark.circle.fill" : "arrow.down.circle")
-                    }.foregroundStyle(offline ? Color.accentColor : .secondary)
-                }.textCase(nil)
+                // The phone has these in the header above.
+                if UIDevice.current.userInterfaceIdiom != .phone { sortRow.textCase(nil) }
             }.phoneRows()
         }
+        .listSectionSpacing(UIDevice.current.userInterfaceIdiom == .phone ? .custom(0) : .default)
+        .pinnedSearch($query, shown: searchHidden && UIDevice.current.userInterfaceIdiom == .phone)
+        .undoBar(count: removed.count, undo: restore, expired: { removed.clear() })
         .environment(\.editMode, $editMode)
         .onAppear { if UIDevice.current.userInterfaceIdiom == .phone { player.preheat(songs) } }
         .toolbar {
@@ -214,16 +204,12 @@ struct UserPlaylistView: View {
                 Menu { actions(list) } label: { Image(systemName: "ellipsis.circle") }
             }
         }
-        .alert(T("Редагувати плейлист"), isPresented: $renaming) {
-            TextField(T("Назва"), text: $newName)
-            TextField(T("Опис"), text: $details)
-            Button(T("Скасувати"), role: .cancel) {}
-            Button(T("Зберегти")) {
-                let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-                if let id, !name.isEmpty { music.edit(id) { $0.name = name; $0.description = details } }
-            }
+        .sheet(isPresented: $renaming) {
+            NameSheet(title: T("Редагувати плейлист"), confirm: T("Зберегти"), initial: list.name, details: list.description) { name, details in
+                if let id { music.edit(id) { $0.name = name; $0.description = details } }
+            }.phoneSheet()
         }
-        .sheet(isPresented: $editingCover) { PlaylistArtPicker(playlist: list) }
+        .sheet(isPresented: $editingCover) { PlaylistArtPicker(playlist: list).phoneSheet() }
         .fileExporter(isPresented: $exporting, document: exportedFile, contentType: .json,
                       defaultFilename: "PrivacyMusic.pmplaylist.json") { result in
             exportedFile = nil
@@ -239,6 +225,88 @@ struct UserPlaylistView: View {
                 PhonePlayerArt(title: list.name, thumbnail: YTParser.resize(list.songs.first?.thumbnail, 544))
             }
         }
+    }
+
+    private func remove(_ row: PlaylistRow) {
+        withAnimation(PM.standard) {
+            if let id {
+                music.edit(id, soon: true) { list in
+                    guard let index = PlaylistRow.index(of: row.id, in: list.songs) else { return }
+                    removed.push(list.songs[index], at: index)
+                    list.songs.remove(at: index)
+                }
+            } else if let gone = music.unlike(row.song.id) {
+                removed.push(gone.song, at: gone.index, likedAt: gone.likedAt)
+            }
+        }
+    }
+
+    private func restore() {
+        let entries = removed.popAll()
+        if let id {
+            music.edit(id, soon: true) { RemovalStack.restore(entries, into: &$0.songs) }
+        } else {
+            for entry in entries { music.relike(entry.song, at: entry.index, likedAt: entry.likedAt) }
+        }
+    }
+
+    private func phoneHeader(_ list: UserPlaylist, songs: [Song]) -> some View {
+        var facts = [songCount(list.songs.count)]
+        if list.seconds > 0 { facts.append(collectionLength(list.seconds)) }
+        return CollectionHeader(title: list.name, meta: facts.joined(separator: " · "), note: list.description,
+                                canPlay: !songs.isEmpty,
+                                play: { player.playAll(songs) },
+                                shuffle: { player.playAll(songs, shuffled: true) },
+                                controls: AnyView(VStack(spacing: PD.gap) {
+                                    sortRow
+                                    CollectionSearchField(text: $query)
+                                        .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < collectionBarBottom }
+                                            action: { searchHidden = $0 }
+                                }),
+                                titleHidden: { titleHidden = $0 }) {
+            coverButton(list)
+        }
+    }
+
+    private var sortRow: some View {
+        HStack {
+            Menu {
+                Picker(T("Сортування"), selection: $order) {
+                    ForEach(PlaylistSongOrder.allCases, id: \.self) { Text(T($0.rawValue)).tag($0) }
+                }
+            } label: {
+                HStack(spacing: PD.tight / 2) {
+                    Text(T(order.rawValue)).lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                }
+                .foregroundStyle(Color.primary).font(.subheadline.weight(.semibold))
+                .frame(minHeight: PD.hit).contentShape(Rectangle())
+            }
+            .accessibilityLabel(T("Сортування"))
+            Spacer(minLength: PD.tight)
+            Button { offline.toggle() } label: {
+                Label(phoneText("Офлайн", "Offline"), systemImage: offline ? "checkmark" : "arrow.down.circle")
+                    .font(.subheadline)
+            }
+            .buttonStyle(PMCapsule(prominent: offline, small: true))
+            .accessibilityAddTraits(offline ? .isSelected : [])
+        }
+    }
+
+    private func created(_ list: UserPlaylist) -> String {
+        phoneText("Створено {0}", "Created {0}", Date(timeIntervalSince1970: Double(list.created) / 1000)
+            .formatted(Date.FormatStyle(date: .long, time: .omitted)
+                .locale(Locale(identifier: I18n.current == "zh" ? "zh-Hans" : I18n.current))))
+    }
+
+    private func coverButton(_ list: UserPlaylist) -> some View {
+        Button {
+            if (list.id.isEmpty || list.songs.first?.thumbnail == nil) &&
+                !FileManager.default.fileExists(atPath: PlaylistArt.file(list.id).path) { editingCover = true }
+            else { showArtwork = true }
+        } label: {
+            PlaylistCover(playlist: list)
+        }.buttonStyle(.plain).accessibilityLabel(T("Обкладинка"))
     }
 
     private func header(_ list: UserPlaylist, songs: [Song]) -> some View {
@@ -260,11 +328,11 @@ struct UserPlaylistView: View {
                     .formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(Locale(identifier: I18n.current == "zh" ? "zh-Hans" : I18n.current))))).font(.caption).foregroundStyle(.secondary)
             }
             HStack(spacing: PD.gap) {
-                Button { player.playSongs(songs, startAt: 0) } label: {
+                Button { player.playAll(songs) } label: {
                     Label(T("Відтворити"), systemImage: "play.fill")
                         .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
                 }.phoneAction(prominent: true)
-                Button { player.playSongs(songs, startAt: 0, shuffled: true) } label: {
+                Button { player.playAll(songs, shuffled: true) } label: {
                     Label(T("Перемішати"), systemImage: "shuffle")
                         .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
                 }.phoneAction()
@@ -281,7 +349,7 @@ struct UserPlaylistView: View {
             Button { withAnimation { editMode = editMode == .active ? .inactive : .active } } label: {
                 Label(T("Редагувати"), systemImage: "arrow.up.arrow.down")
             }
-            Button { newName = p.name; details = p.description; renaming = true } label: {
+            Button { renaming = true } label: {
                 Label(T("Редагувати плейлист"), systemImage: "pencil")
             }
         }
@@ -299,40 +367,106 @@ struct UserPlaylistView: View {
             Label(phoneText("Експорт плейлиста (.json)", "Export playlist (.json)"), systemImage: "square.and.arrow.up")
         }.disabled(p.songs.isEmpty)
         ShareLink(item: PlaylistShare.asText(name: p.name, songs: p.songs)) { Label(T("Текстом"), systemImage: "text.alignleft") }
+        if p.created > 0 {
+            Divider()
+            Button(created(p)) {}.disabled(true)
+        }
     }
 }
 
 /// "Add to playlist" for one or more songs.
 struct AddToPlaylistSheet: View {
     let songs: [Song]
+    var palette = PhonePalette()
     @EnvironmentObject private var music: MusicLibrary
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("phone.heartTarget") private var heartTarget = ""
     @State private var name = ""
+    @State private var naming = false
+    @FocusState private var focused: Bool
+
+    private var trimmed: String { name.trimmingCharacters(in: .whitespaces) }
+
+    /// The heart's playlist first, then the most recently changed.
+    private var ordered: [UserPlaylist] {
+        let lists = music.playlists.sorted { $0.modified > $1.modified }
+        guard let heart = music.heartPlaylist(heartTarget) else { return lists }
+        return lists.filter { $0.id == heart.id } + lists.filter { $0.id != heart.id }
+    }
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    HStack {
-                        TextField(T("Новий плейлист"), text: $name)
-                        Button(T("Створити")) { music.createPlaylist(name, songs: songs); dismiss() }
-                            .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-                    }
-                }.phoneRows()
-                Section {
-                    ForEach(music.playlists) { p in
-                        Button { music.add(songs, to: p.id); dismiss() } label: {
-                            HStack { Text(p.name); Spacer(); Text("\(p.songs.count)").foregroundStyle(.secondary) }
-                        }
-                        .foregroundStyle(.primary)
-                    }
-                }.phoneRows()
+        PhoneCompactSheet(title: T("Додати до плейлиста")) {
+            LazyVStack(spacing: PD.gap) {
+                newPlaylist
+                ForEach(ordered) { list in row(list) }
             }
-            .navigationTitle(T("Додати до плейлиста"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(T("Скасувати")) { dismiss() } } }
         }
-        .presentationDetents([.medium, .large])
+    }
+
+    private var newPlaylist: some View {
+        VStack(spacing: PD.tight) {
+            Button {
+                withAnimation(PM.standard) { naming.toggle() }
+            } label: {
+                HStack(spacing: PD.gap) {
+                    Image(systemName: "plus").font(.title3.bold()).foregroundStyle(.white)
+                        .frame(width: PD.rowArt, height: PD.rowArt)
+                        .background(palette.tint, in: RoundedRectangle(cornerRadius: PD.rowArtRadius, style: .continuous))
+                    Text(T("Новий плейлист")).font(.body.weight(.semibold)).foregroundStyle(palette.tint)
+                    Spacer(minLength: 0)
+                }
+                .frame(minHeight: PD.sheetRow - PD.gap)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if naming {
+                HStack(spacing: PD.tight) {
+                    TextField(T("Новий плейлист"), text: $name)
+                        .focused($focused)
+                        .submitLabel(.done)
+                        .onSubmit(create)
+                        .frame(minHeight: PD.hit)
+                    Button(T("Створити"), action: create)
+                        .phoneAction(prominent: true)
+                        .phoneReveal(!trimmed.isEmpty)
+                }
+                .onAppear { focused = true }
+                .transition(.phoneFade)
+            }
+        }
+        .padding(PD.gap)
+        .phoneGlass(radius: PD.cardRadius)
+    }
+
+    private func create() {
+        guard !trimmed.isEmpty else { return }
+        music.createPlaylist(trimmed, songs: songs)
+        dismiss()
+    }
+
+    private func row(_ list: UserPlaylist) -> some View {
+        let ids = Set(list.songs.map(\.id))
+        let added = !songs.isEmpty && songs.allSatisfy { ids.contains($0.id) }
+        return Button { music.add(songs, to: list.id); dismiss() } label: {
+            HStack(spacing: PD.gap) {
+                PlaylistCover(playlist: list).frame(width: PD.rowArt, height: PD.rowArt)
+                VStack(alignment: .leading, spacing: PD.tight / 2) {
+                    Text(list.name).font(.body).lineLimit(1)
+                    Text(T("Пісень: {0}", list.songs.count)).font(.footnote).foregroundStyle(palette.secondaryText)
+                }
+                Spacer(minLength: PD.tight)
+                if added {
+                    Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(palette.tint)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(minHeight: PD.sheetRow - PD.gap)
+            .padding(PD.gap / 2) // optical: 64-pt row around a 48-pt cover
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(added ? .isSelected : [])
+        .phoneGlass(radius: PD.cardRadius)
     }
 }
 
@@ -352,7 +486,7 @@ struct ImportPlaylistSheet: View {
             Form {
                 if let f = found {
                     Section(f.name.isEmpty ? T("Плейлист від друга") : f.name) {
-                        Text(T("{0} пісень", f.songs.count)).foregroundStyle(.secondary)
+                        Text(T("Пісень: {0}", f.songs.count)).foregroundStyle(.secondary)
                         ForEach(Array(f.songs.prefix(8).enumerated()), id: \.offset) { _, s in
                             Text("\(s.artistText) — \(s.title)").lineLimit(1)
                         }
@@ -378,13 +512,13 @@ struct ImportPlaylistSheet: View {
                     } footer: {
                         Text(phoneText("Виберіть .pmplaylist.json або файл .m3u, .m3u8 чи .txt з HTTPS-посиланнями на пісні YouTube. Локальні шляхи пропускаються.", "Choose a .pmplaylist.json file or an .m3u, .m3u8 or .txt file containing HTTPS links to YouTube songs. Local paths are skipped."))
                     }.phoneRows()
-                    if working { ProgressView() }
+                    if working { PhoneLoading(rows: 2) }
                     if let error { Text(error).foregroundStyle(.red) }
                 }
             }
             .navigationTitle(T("Імпортувати плейлист"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(T("Скасувати")) { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { SheetCloseButton { dismiss() } } }
             .fileImporter(isPresented: $picking, allowedContentTypes: [.json, .data]) { result in
                 do { load(try result.get()) }
                 catch { self.error = error.userMessage }
@@ -462,15 +596,36 @@ struct ImportPlaylistSheet: View {
 struct DownloadsView: View {
     @EnvironmentObject private var downloads: Downloads
     @EnvironmentObject private var player: PlayerController
+    /// Swiped away but not yet deleted: the file stays until the undo bar has gone.
+    @State private var removing: [String] = []
 
     @State private var query = ""
+    @State private var titleHidden = false
+    @State private var searchHidden = false
 
     var body: some View {
-        let songs = downloads.songs.filter { $0.matchesPlaylistQuery(query) }
+        let songs = downloads.songs.filter { $0.matchesPlaylistQuery(query) && !removing.contains($0.id) }
         List {
+            if UIDevice.current.userInterfaceIdiom == .phone && !downloads.songs.isEmpty {
+                Section {
+                    CollectionHeader(title: T("Завантажено"),
+                                     meta: songCount(downloads.songs.count) + " · "
+                                        + collectionLength(downloads.songs.reduce(0) { $0 + (LengthBook.shared.seconds(for: $1) ?? 0) }),
+                                     canPlay: true,
+                                     play: { player.playAll(downloads.songs) },
+                                     shuffle: { player.playAll(downloads.songs, shuffled: true) },
+                                     controls: AnyView(CollectionSearchField(text: $query)
+                                        .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < collectionBarBottom }
+                                            action: { searchHidden = $0 }),
+                                     titleHidden: { titleHidden = $0 }) {
+                        RemoteImage(url: YTParser.resize(downloads.songs.first?.thumbnail, 544))
+                    }
+                    .listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
+                }.listRowBackground(Color.clear)
+            }
             if downloads.songs.isEmpty && downloads.progress.isEmpty {
-                ContentUnavailableView(T("Немає завантажень"), systemImage: "arrow.down.circle",
-                                       description: Text(T("Завантажені пісні грають без інтернету. Завантажити можна з меню пісні або плейлиста.")))
+                PhoneEmptyState(T("Немає завантажень"), symbol: "arrow.down.circle",
+                                message: T("Завантажені пісні грають без інтернету. Завантажити можна з меню пісні або плейлиста."))
             }
             if !downloads.progress.isEmpty {
                 Section(T("Завантажується")) {
@@ -486,22 +641,35 @@ struct DownloadsView: View {
                 }.phoneRows()
             }
             Section {
-                if songs.isEmpty && !query.isEmpty { ContentUnavailableView.search(text: query) }
+                if songs.isEmpty && !query.isEmpty { PhoneEmptyState(T("Нічого не знайдено"), symbol: "magnifyingglass", message: query) }
                 ForEach(Array(songs.enumerated()), id: \.element.id) { i, s in
                     Button { player.playSongs(songs, startAt: i) } label: { SongRow(song: s) }.buttonStyle(.plain)
+                    .swipeToRemove(T("Прибрати")) { withAnimation(PM.standard) { removing.append(s.id) } }
                 }
-                .onDelete { idx in for id in idx.map({ songs[$0].id }) { downloads.remove(id) } }
             } footer: {
                 if !downloads.songs.isEmpty { Text(sizeText(downloads.bytesUsed)) }
             }.phoneRows()
         }
-        .navigationTitle(T("Завантажено"))
-        .searchable(text: $query, prompt: phoneText("Пісня, виконавець або альбом", "Song, artist or album"))
+        .navigationTitle(UIDevice.current.userInterfaceIdiom != .phone || titleHidden || downloads.songs.isEmpty
+                         ? T("Завантажено") : "")
+        .phonePageTitle()
+        .scrollDismissesKeyboard(.interactively)
+        .listSectionSpacing(UIDevice.current.userInterfaceIdiom == .phone ? .custom(0) : .default)
+        .pinnedSearch($query, shown: searchHidden && UIDevice.current.userInterfaceIdiom == .phone)
+        .padSearch($query)
+        .undoBar(count: removing.count, undo: { removing = [] }, expired: commit)
+        .onDisappear(perform: commit)
+    }
+
+    private func commit() {
+        let ids = removing
+        for id in ids { downloads.remove(id) }
+        removing = []
     }
 }
 
 @MainActor
-private func historyTrack(_ song: Song, library: LibraryStore) -> Track? {
+func historyTrack(_ song: Song, library: LibraryStore) -> Track? {
     song.id.hasPrefix("local:") ? library.track(id: String(song.id.dropFirst(6))) : song.track
 }
 
@@ -516,30 +684,38 @@ struct HistoryView: View {
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var library: LibraryStore
     @State private var confirm = false
+    /// Swiped away but not yet removed: the plays are gone for good once removed, so the undo bar comes first.
+    @State private var removing: [String] = []
 
     var body: some View {
-        let entries = music.history.prefix(300).compactMap { song in
+        let entries = music.history.prefix(300).filter { !removing.contains($0.id) }.compactMap { song in
             historyTrack(song, library: library).map { HistoryEntry(song: song, track: $0) }
         }
         let tracks = entries.map(\.track)
         List {
             if music.statsUnavailable { StatsUnavailableRow() }
-            else if tracks.isEmpty { ContentUnavailableView(T("Історія порожня"), systemImage: "clock") }
+            else if tracks.isEmpty { PhoneEmptyState(T("Історія порожня"), symbol: "clock") }
             ForEach(Array(entries.enumerated()), id: \.element.id) { i, entry in
                 Button { player.play(tracks, startAt: i) } label: {
                     TrackRow(track: entry.track, isCurrent: player.current?.id == entry.track.id)
                 }.buttonStyle(.plain)
-                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                    Button(T("Видалити з історії"), role: .destructive) { music.removeFromHistory(entry.song.id) }
-                }
+                .swipeToRemove(T("Видалити з історії")) { withAnimation(PM.standard) { removing.append(entry.song.id) } }
             }
         }
-        .navigationTitle(T("Історія"))
+        .undoBar(count: removing.count, undo: { removing = [] }, expired: commit)
+        .onDisappear(perform: commit)
+        .navigationTitle(T("Історія")).phonePageTitle()
         .toolbar { if !music.plays.isEmpty { Button(T("Очистити")) { confirm = true } } }
         .confirmationDialog(T("Очистити історію"), isPresented: $confirm, titleVisibility: .visible) {
             Button(T("Очистити"), role: .destructive) { music.clearHistory() }
             Button(T("Скасувати"), role: .cancel) {}
         }
+    }
+
+    private func commit() {
+        let ids = removing
+        for id in ids { music.removeFromHistory(id) }
+        removing = []
     }
 }
 
@@ -558,15 +734,18 @@ struct LyricsSheet: View {
                         Text(l.text).font(.title3.weight(.semibold)).lineSpacing(6)
                         if !l.source.isEmpty { Text(l.source).font(.caption).foregroundStyle(.secondary) }
                     }
-                    .padding()
+                    .padding(PD.margin)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .overlay {
-                if lyrics == nil {
-                    if state == 0 { ProgressView() }
-                    else { ContentUnavailableView(state == 1 ? T("Тексту немає") : T("Не вдалося завантажити"), systemImage: "text.quote") }
+                ZStack {
+                    if lyrics == nil {
+                        if state == 0 { PhoneLoading().transition(.phoneFade) }
+                        else { PhoneEmptyState(state == 1 ? T("Тексту немає") : T("Не вдалося завантажити"), symbol: "text.quote").transition(.phoneFade) }
+                    }
                 }
+                .animation(PM.standard, value: state)
             }
             .navigationTitle(track.displayTitle)
             .navigationBarTitleDisplayMode(.inline)
@@ -574,273 +753,6 @@ struct LyricsSheet: View {
                 guard let id = track.videoId else { state = 1; return }
                 do { lyrics = try await YTMusic.shared.lyrics(id); state = lyrics == nil ? 1 : 0 } catch { state = 2 }
             }
-        }
-    }
-}
-
-// MARK: - Statistics as year-in-review cards
-
-struct StatsView: View {
-    @EnvironmentObject private var music: MusicLibrary
-    @EnvironmentObject private var library: LibraryStore
-    @State private var days = 28
-    @Environment(\.dynamicTypeSize) private var type
-    var palette = PhonePalette()
-    private var periods: [(Int, String)] {
-        [(1, "24 години"), (3, "3 дні"), (7, T("7 днів")), (28, T("4 тижні")), (182, T("6 місяців")), (365, T("Рік")), (0, T("Весь час"))]
-    }
-
-    struct Calc {
-        var minutes = 0
-        var streams = 0
-        var songs: [(Song, Int)] = []
-        var artists: [(String, Int64)] = []
-        var hours = [Int64](repeating: 0, count: 24)
-        var streak = 0
-        var weekdays = [Int64](repeating: 0, count: 7)
-        var listeningAge: Int?
-        var datedSongs = 0
-    }
-
-    private static func releaseYear(_ song: Song, current: Int) -> Int? {
-        if let year = song.year, year >= 1900 && year <= current { return year }
-        // A bare four-digit title can be a song name. Only use explicit year annotations.
-        for text in [song.album?.name ?? "", song.title] where text.contains("(") || text.contains("[") {
-            if let digits = text.firstMatch(#"[\[(]((?:19|20)\d{2})[\])]"#),
-               let year = Int(digits), year <= current { return year }
-        }
-        return nil
-    }
-
-    static func calc(plays: [PlayRecord], songs: [String: Song], days: Int, now: Int64 = MusicLibrary.now()) -> Calc {
-        let from = days > 0 ? now - Int64(days) * 86_400_000 : 0
-        var c = Calc()
-        var songCount: [String: Int] = [:]
-        var artistMs: [String: Int64] = [:]
-        var daysWith = Set<Int>()
-        let cal = Calendar.current
-        var total: Int64 = 0
-        for p in plays where p.at >= from && p.at <= now && p.ms > 0 {
-            total += p.ms
-            let song = songs[p.song]
-            let dur = Int64(min(30, max(0, song?.duration ?? 0))) * 1000
-            if p.ms >= 30_000 || (dur > 0 && dur < 30_000 && p.ms >= dur * 9 / 10) { songCount[p.song, default: 0] += 1; c.streams += 1 }
-            for a in song?.artists ?? [] { artistMs[a.name, default: 0] += p.ms }
-            let date = Date(timeIntervalSince1970: Double(p.at) / 1000)
-            c.hours[cal.component(.hour, from: date)] += p.ms
-            c.weekdays[cal.component(.weekday, from: date) - 1] += p.ms
-            daysWith.insert(cal.ordinality(of: .day, in: .era, for: date) ?? 0)
-        }
-        c.minutes = Int(total / 60_000)
-        c.songs = songCount.compactMap { id, n in songs[id].map { ($0, n) } }.sorted { $0.1 > $1.1 }
-        let current = Calendar(identifier: .gregorian).component(.year, from: Date(timeIntervalSince1970: Double(now) / 1000))
-        let years = c.songs.compactMap { releaseYear($0.0, current: current) }.sorted()
-        c.datedSongs = years.count
-        if years.count >= 3 {
-            let middle = (years[(years.count - 1) / 2] + years[years.count / 2]) / 2
-            c.listeningAge = current - middle + 16
-        }
-        c.artists = artistMs.sorted { $0.value > $1.value }.map { ($0.key, $0.value) }
-        if let today = cal.ordinality(of: .day, in: .era, for: Date(timeIntervalSince1970: Double(now) / 1000)) {
-            var d = daysWith.contains(today) ? today : today - 1
-            while daysWith.contains(d) { c.streak += 1; d -= 1 }
-        }
-        return c
-    }
-
-    /// Recomputed when the play log or the period changes, not on every redraw.
-    private struct TaskKey: Equatable { let days: Int; let count: Int }
-    @State private var c = StatsView.Calc()
-
-    var body: some View {
-        let peak = c.hours.indices.max { c.hours[$0] < c.hours[$1] } ?? 21
-        let persona: (String, String) = peak >= 5 && peak <= 11 ? (T("Ранкова пташка"), "sun.max.fill")
-            : peak >= 12 && peak <= 17 ? (T("Денний слухач"), "bolt.fill")
-            : peak >= 18 && peak <= 22 ? (T("Вечірній мрійник"), "sparkles") : (T("Нічна сова"), "moon.stars.fill")
-        ScrollView {
-            VStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(ProfileStore.shared.currentName).font(.title2.bold())
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 20) { profileCounts }
-                        VStack(alignment: .leading) { profileCounts }
-                    }.font(.subheadline.bold())
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(periods, id: \.0) { value, name in
-                            Button { days = value } label: {
-                                Text(name).font(.subheadline.bold())
-                                    .foregroundStyle(days == value ? palette.base : Color.primary)
-                                    .padding(.horizontal, 16).frame(minHeight: 44)
-                                    .background(days == value ? palette.tint : Color.primary.opacity(0.08), in: Capsule())
-                            }.accessibilityAddTraits(days == value ? .isSelected : [])
-                        }
-                    }
-                }
-                if music.statsUnavailable { StatsUnavailableRow() }
-                if !music.statsOn { Toggle(T("Збирати статистику"), isOn: $music.statsOn) }
-                if c.hours.allSatisfy({ $0 == 0 }) {
-                    ContentUnavailableView(T("Поки немає даних"), systemImage: "chart.bar", description: Text(T("Послухайте музику — тут з'являться хвилини, топ пісень і виконавців.")))
-                } else {
-                    if type.isAccessibilitySize {
-                        stories(c, persona: persona)
-                    } else {
-                        TabView { stories(c, persona: persona) }
-                            .tabViewStyle(.page(indexDisplayMode: .always))
-                            .frame(height: 460)
-                            .id(days)
-                    }
-                    hourly(c.hours, peak: peak, cRepeats: c.streams - c.songs.count)
-                }
-            }
-            .padding()
-        }
-        .navigationTitle(T("Статистика"))
-        .phoneSurface()
-        .task(id: TaskKey(days: days, count: music.plays.count)) {
-            c = Self.calc(plays: music.plays, songs: music.songs, days: days)
-        }
-    }
-
-    @ViewBuilder private var profileCounts: some View {
-        Label(T("Вподобані") + " · \(music.liked.count)", systemImage: "heart.fill")
-        Label(T("Плейлисти") + " · \(music.playlists.count)", systemImage: "music.note.list")
-    }
-
-    private func hourly(_ hours: [Int64], peak: Int, cRepeats: Int) -> some View {
-        let high = max(1, hours[peak])
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Image(systemName: "waveform")
-                Text(T("Ви слухали")).font(.headline)
-                Spacer()
-                Text(String(format: "%02d:00 – %02d:00", peak, (peak + 1) % 24)).font(.callout.monospacedDigit())
-            }
-            HStack(alignment: .bottom, spacing: 4) {
-                ForEach(hours.indices, id: \.self) { i in
-                    Capsule().fill(i == peak ? palette.tint : palette.tint.opacity(0.45))
-                        .frame(height: 4 + 88 * CGFloat(hours[i]) / CGFloat(high))
-                        .accessibilityLabel("\(i):00").accessibilityValue(T("{0} хв", hours[i] / 60000))
-                }
-            }
-            HStack { Text("00"); Spacer(); Text("06"); Spacer(); Text("12"); Spacer(); Text("18"); Spacer(); Text("23") }
-                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            Label(T("Повтори") + "  \(max(0, cRepeats))", systemImage: "repeat")
-        }.padding(18).phoneGlass(radius: 24)
-    }
-
-    @ViewBuilder private func stories(_ c: Calc, persona: (String, String)) -> some View {
-        card([Color(red: 1, green: 0.32, blue: 0.06), .pink]) {
-            Image(systemName: "waveform.circle.fill").font(.system(size: 52))
-            Text(T("Ви слухали")).font(.title2.bold())
-            Text("\(c.minutes)").font(.system(size: 110, weight: .black, design: .rounded)).lineLimit(1).minimumScaleFactor(0.36)
-            Text(T("хвилин музики")).font(.title3.bold())
-            let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 18))
-            layout {
-                Label("\(c.streams)", systemImage: "play.fill").accessibilityLabel(T("{0} прослуховувань", c.streams))
-                Label("\(c.songs.count)", systemImage: "music.note").accessibilityLabel(T("Пісні") + " \(c.songs.count)")
-                Label("\(c.artists.count)", systemImage: "music.mic").accessibilityLabel(T("Виконавці") + " \(c.artists.count)")
-            }.font(.headline.monospacedDigit()).padding(.top, 12)
-        }
-        if let top = c.songs.first {
-            card([.indigo, .cyan]) {
-                Text(T("Ваша пісня №1")).font(.title2.bold())
-                RemoteImage(url: YTParser.resize(top.0.thumbnail, 600)).frame(width: 180, height: 180)
-                Text(top.0.title).font(.title2.weight(.black)).lineLimit(type.isAccessibilitySize ? nil : 2)
-                Text(top.0.artistText).font(.callout)
-                Text(T("{0} разів", top.1)).font(.footnote.bold())
-            }
-        }
-        if c.songs.count >= 3 {
-            card([.green, .mint]) {
-                Text(T("Ваш топ пісень")).font(.title2.bold())
-                ForEach(Array(c.songs.prefix(5).enumerated()), id: \.offset) { i, item in
-                    HStack(spacing: 10) {
-                        Text("\(i + 1)").font(.title2.weight(.black)).frame(width: 28)
-                        RemoteImage(url: YTParser.resize(item.0.thumbnail, 120)).frame(width: 44, height: 44)
-                        VStack(alignment: .leading) { Text(item.0.title).bold(); Text(item.0.artistText).font(.caption) }
-                            .lineLimit(type.isAccessibilitySize ? nil : 1)
-                        Spacer()
-                    }
-                }
-                Button {
-                    let tracks = c.songs.prefix(50).compactMap { historyTrack($0.0, library: library) }
-                    if !tracks.isEmpty { PlayerController.shared?.play(tracks, startAt: 0) }
-                } label: { Label(T("Слухати ваш топ"), systemImage: "play.fill") }
-                    .buttonStyle(.borderedProminent).tint(.white).foregroundStyle(.black)
-            }
-        }
-        if !c.artists.isEmpty {
-            card([.red, .purple]) {
-                Text(T("Ваші улюблені виконавці")).font(.title2.bold())
-                ForEach(Array(c.artists.prefix(5).enumerated()), id: \.offset) { i, a in
-                    HStack { Text("\(i + 1)").font(.title2.weight(.black)).frame(width: 28); Text(a.0).bold(); Spacer(); Text(T("{0} хв", a.1 / 60_000)).font(.caption) }
-                }
-            }
-        }
-        if let age = c.listeningAge {
-            card([.indigo, .pink]) {
-                MusicAgeGame(age: age, count: c.datedSongs).id(days)
-            }
-        }
-        card([.orange, .red]) {
-            Text(T("Який ви слухач")).font(.title2.bold())
-            Image(systemName: persona.1).font(.system(size: 64))
-            Text(persona.0).font(.largeTitle.weight(.black))
-            let day = c.weekdays.indices.max { c.weekdays[$0] < c.weekdays[$1] } ?? 0
-            let names = ["неділя", "понеділок", "вівторок", "середа", "четвер", "п’ятниця", "субота"]
-            Text("Найбільше музики · \(names[day])").font(.headline)
-            HStack(alignment: .bottom) {
-                ForEach([1, 2, 3, 4, 5, 6, 0], id: \.self) { i in
-                    VStack {
-                        Capsule().fill(Color.white.opacity(i == day ? 1 : 0.42))
-                            .frame(height: 4 + 55 * CGFloat(c.weekdays[i]) / CGFloat(max(1, c.weekdays[day])))
-                        Text(["Нд", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"][i])
-                            .font(.caption2).lineLimit(1).minimumScaleFactor(0.45)
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(names[i]).accessibilityValue(T("{0} хв", c.weekdays[i] / 60_000))
-                }
-            }
-            Text(T("{0} днів поспіль з музикою", c.streak)).font(.callout.bold())
-        }
-    }
-
-    private func card<Content: View>(_ colors: [Color], @ViewBuilder _ content: () -> Content) -> some View {
-        let panel = VStack(alignment: .leading, spacing: 14) { content() }
-                .foregroundStyle(.white)
-                .padding(22).padding(.bottom, 28)
-                .frame(maxWidth: .infinity, minHeight: 420, alignment: .leading)
-        return Group {
-            if type.isAccessibilitySize { panel }
-            else { ScrollView { panel } }
-        }
-        .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing).overlay(.black.opacity(0.20)))
-        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-    }
-}
-
-private struct MusicAgeGame: View {
-    let age: Int
-    let count: Int
-    @State private var revealed = false
-    @State private var guess = 25
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Label("Музичний вік", systemImage: "gamecontroller.fill").font(.title2.bold())
-            Text("Скільки вам за музичним смаком?").font(.title.bold())
-            Text("\(revealed ? age : guess)").font(.system(size: 88, weight: .black, design: .rounded))
-            if revealed {
-                Text(age == guess ? "Влучно!" : "Ваш прогноз · \(guess)").bold()
-            } else {
-                Stepper("Ваш прогноз", value: $guess, in: 0...150)
-            }
-            Button(revealed ? "Ще раз" : "Перевірити") { revealed.toggle() }
-                .buttonStyle(.borderedProminent).tint(.white).foregroundStyle(.black)
-            Text("Уявімо, що в рік виходу типової пісні вам було 16. Це гра. Пісень із роком · \(count).")
-                .font(.footnote)
         }
     }
 }
@@ -853,9 +765,8 @@ struct StatsUnavailableRow: View {
         VStack(alignment: .leading, spacing: 8) {
             Label(T("Статистика тимчасово недоступна, пробуємо ще раз…"), systemImage: "lock.fill")
             Button(T("Спробувати ще раз")) { retryFailed = !music.retryStats() }.font(.subheadline.bold())
-            if retryFailed && music.canStartStatsOver {
-                Button(T("Почати заново")) { confirm = true }.font(.subheadline.bold())
-            }
+            Button(T("Почати заново")) { confirm = true }.font(.subheadline.bold())
+                .phoneReveal(retryFailed && music.canStartStatsOver)
         }
         .task { music.retryStats() }
         .confirmationDialog(T("Почати заново"), isPresented: $confirm) {

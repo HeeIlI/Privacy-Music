@@ -1,0 +1,137 @@
+import SwiftUI
+
+/// Which covers stand next to the current one (CS1).
+enum CoverWindow {
+    /// Queue positions for the pages: one before, the current one, and two after (the last one only to decode).
+    static func indices(current: Int, count: Int, wraps: Bool) -> [Int] {
+        guard count > 0, (0..<count).contains(current) else { return [] }
+        // With fewer than four songs a wrapped window would show one song twice.
+        let around = wraps && count >= 4
+        return (-1...2).compactMap { step in
+            let index = current + step
+            if (0..<count).contains(index) { return index }
+            return around ? (index + count) % count : nil
+        }
+    }
+}
+
+/// The large cover of one song. The small picture already in memory stands in until the large one is read.
+struct PlayerCoverPage: View {
+    let track: Track
+    let side: CGFloat
+    @State private var picture: (String, UIImage)?
+    @AppStorage(Customize.coverShapeKey) private var shape = "rounded"
+
+    var body: some View {
+        Group {
+            if let image = picture?.0 == track.id ? picture?.1 : CoverMemory.hit(track.thumbnail) {
+                Image(uiImage: image).resizable().scaledToFill()
+                    .frame(width: side, height: side)
+                    .clipShape(RoundedRectangle(cornerRadius: shape == "square" ? 0 : PD.heroRadius, style: .continuous))
+            } else {
+                CoverView(track: track, size: side, corner: shape == "square" ? 0 : nil)
+            }
+        }
+        .accessibilityHidden(true)
+        .task(id: track.id) {
+            let id = track.id
+            if let image = await Self.load(track), !Task.isCancelled {
+                withAnimation(PM.quick) { picture = (id, image) }
+            }
+        }
+    }
+
+    static func load(_ track: Track) async -> UIImage? {
+        var path = track.coverURL
+        if path == nil, !PhonePolicy.offline, let thumbnail = track.thumbnail {
+            path = await ImageCache.shared.load(thumbnail)
+        }
+        guard !Task.isCancelled, let path else { return nil }
+        return await CoverMemory.picture("art:" + path.path, local: path, side: 1080)
+    }
+}
+
+/// Swiping between songs by the cover (CS): the neighbours are really there, the finger moves them one to one,
+/// and the sound changes once, after the page settles.
+struct PlayerCoverCarousel: View {
+    @EnvironmentObject private var player: PlayerController
+    let side: CGFloat
+    /// False while a panel covers the carousel: it keeps its page and changes no song.
+    var active = true
+    let tap: () -> Void
+    @State private var shown: String?
+    @State private var interacting = false
+
+    private struct Page: Identifiable {
+        let id: String
+        let index: Int
+        let track: Track
+    }
+
+    private var ids: [String] { PhoneQueueIDs.stable(player.queue.map(\.id)) }
+
+    private var pages: [Page] {
+        let ids = self.ids
+        return CoverWindow.indices(current: player.index, count: player.queue.count, wraps: player.repeatMode == .all)
+            .map { Page(id: ids[$0], index: $0, track: player.queue[$0]) }
+    }
+
+    private var currentID: String? {
+        let ids = self.ids
+        return ids.indices.contains(player.index) ? ids[player.index] : nil
+    }
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 0) {
+                ForEach(pages) { page in
+                    Button(action: tap) { cover(page) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(phoneText("Збільшити обкладинку", "Zoom artwork"))
+                        .accessibilityHidden(page.index != player.index)
+                        .containerRelativeFrame(.horizontal)
+                        .id(page.id)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $shown)
+        .scrollClipDisabled()
+        .modifier(CarouselTouch(interacting: $interacting))
+        .onAppear { shown = currentID }
+        .onChange(of: active) { _, value in if value { shown = currentID } }
+        .onChange(of: currentID) { _, id in
+            if shown != id { withAnimation(PM.standard) { shown = id } }
+        }
+        .task(id: "\(shown ?? "")|\(interacting)") {
+            guard active, !interacting, let shown, shown != currentID else { return }
+            // Several quick swipes load only the song they stop on.
+            do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
+            if let index = ids.firstIndex(of: shown) { player.show(index) }
+        }
+    }
+
+    @ViewBuilder private func cover(_ page: Page) -> some View {
+        let current = page.index == player.index
+        let picture = PlayerCoverPage(track: page.track, side: side)
+            .shadow(color: .black.opacity(0.26), radius: 18, y: 12)
+            .contentShape(Rectangle())
+        if current {
+            picture
+                .scaleEffect(player.isPlaying ? 1 : 0.86)
+                .animation(.spring(response: 0.45, dampingFraction: 0.75), value: player.isPlaying)
+        } else {
+            picture.scaleEffect(0.86)
+        }
+    }
+}
+
+private struct CarouselTouch: ViewModifier {
+    @Binding var interacting: Bool
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollPhaseChange { _, phase in interacting = phase == .interacting }
+        } else { content }
+    }
+}

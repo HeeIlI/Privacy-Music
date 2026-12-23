@@ -39,6 +39,10 @@ final class Downloads: ObservableObject {
     private var draining = false
     private var active: (id: String, task: Task<Void, Never>)?
     private var writable = true
+    private var breaker = DownloadBreaker()
+    private var runSize = 0
+    private var runFailures = 0
+    private var runStopped = false
 
     init() {
         do {
@@ -90,6 +94,12 @@ final class Downloads: ObservableObject {
         songs = updated
     }
 
+    /// FIX-lengths: the catalogue of saved songs follows the book.
+    func applyLengths() {
+        let healed = LengthMigration.healed(songs)
+        if writable, healed != songs { try? persist(healed) }
+    }
+
     func cancelPending() {
         for song in pending { progress[song.id] = nil }
         pending.removeAll()
@@ -105,65 +115,114 @@ final class Downloads: ObservableObject {
             progress[s.id] = 0
             titles[s.id] = s.title
             pending.append(s)
+            runSize += 1
         }
         guard !draining, !pending.isEmpty else { return }
         draining = true
         Task {
             while !pending.isEmpty {
-                let song = pending.removeFirst()
+                // Songs the person asked for come first; kept-offline ones wait for good conditions.
+                let manual = pending.firstIndex { !self.automatic.contains($0.id) }
+                guard let next = manual ?? (WorkBudget.allowed(.bulk, .now) ? 0 : nil) else { dropAutomatic(); break }
+                let song = pending.remove(at: next)
                 let task = Task { await self.fetch(song) }
                 active = (song.id, task)
                 await task.value
                 active = nil
             }
+            // One summary for the whole run, never an alert per song.
+            if runStopped {
+                lastError = T("YouTube тимчасово не віддає пісні. Завантаження призупинено, решту можна повторити пізніше.")
+            } else if runFailures > 0 {
+                lastError = T("Не вдалося завантажити пісень: {0}. Їх можна повторити в «Завантаженнях».", runFailures)
+            }
+            runSize = 0
+            runFailures = 0
+            runStopped = false
             draining = false
         }
     }
 
+    /// Left for the next launch, library change or network change.
+    private func dropAutomatic() {
+        for song in pending where automatic.contains(song.id) {
+            automatic.remove(song.id)
+            progress[song.id] = nil
+        }
+        pending.removeAll { progress[$0.id] == nil }
+    }
+
+    /// One attempt from the start: a new address may be of another size, so the `.part` file starts empty.
+    private func fetchBytes(_ song: Song, avoiding: String?,
+                        used: inout URL?) async throws -> (StreamResolver.Resolved, URL, Int) {
+        let source = try await StreamResolver.shared.stream(for: song.id, remember: false, lane: .bulk,
+                                                            avoiding: avoiding)
+        let url = source.url
+        used = url
+        let tmp = Self.file(for: song.id).appendingPathExtension("part")
+        try Data().write(to: tmp, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        let handle = try FileHandle(forWritingTo: tmp)
+        var closed = false
+        defer { if !closed { try? handle.close() } }
+        // In 2 MB pieces, like a player reading it (big single requests are slowed down by YouTube).
+        let chunk = 2_000_000
+        var offset = 0
+        var total: Int?
+        var validator: String?
+        repeat {
+            try Task.checkCancellation()
+            if automatic.contains(song.id), !WorkBudget.allowed(.bulk, .now, started: true) { throw CancellationError() }
+            var r = URLRequest(url: url)
+            for (k, v) in StreamResolver.mediaHeaders(for: url) { r.setValue(v, forHTTPHeaderField: k) }
+            r.setValue("bytes=\(offset)-\(offset + chunk - 1)", forHTTPHeaderField: "Range")
+            if let validator { r.setValue(validator, forHTTPHeaderField: "If-Range") }
+            let (data, http) = try await Net.response(r, for: .media)
+            try Task.checkCancellation()
+            let length = http.value(forHTTPHeaderField: "Content-Length")
+            let tag = http.value(forHTTPHeaderField: "ETag")
+            guard (length == nil && http.statusCode == 206) || length.flatMap(Int.init) == data.count,
+                  validator == nil || validator == tag,
+                  ["audio/mp4", "video/mp4", "application/octet-stream"].contains(http.mimeType ?? "") else {
+                throw URLError(.badServerResponse)
+            }
+            if offset == 0, let tag, !tag.hasPrefix("W/") { validator = tag }
+            total = try Self.checkedTotal(status: http.statusCode, range: http.value(forHTTPHeaderField: "Content-Range"),
+                                          count: data.count, offset: offset, previous: total)
+            try handle.write(contentsOf: data)
+            Diag.count("bytes.download", data.count)
+            offset += data.count
+            if let t = total, t > 0 { progress[song.id] = Double(offset) / Double(t) }
+        } while offset != total
+        try handle.close()
+        closed = true
+        try Task.checkCancellation()
+        guard let size = total, size == offset else { throw URLError(.badServerResponse) }
+        return (source, tmp, size)
+    }
+
     private func fetch(_ song: Song) async {
+        var used: URL?
+        var refreshed = false
         do {
             try Task.checkCancellation()
-            let source = try await StreamResolver.shared.stream(for: song.id, remember: false)
-            let url = source.url
-            let tmp = Self.file(for: song.id).appendingPathExtension("part")
-            try Data().write(to: tmp, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            let handle = try FileHandle(forWritingTo: tmp)
-            var closed = false
-            defer { if !closed { try? handle.close() } }
-            // In 2 MB pieces, like a player reading it (big single requests are slowed down by YouTube).
-            let chunk = 2_000_000
-            var offset = 0
-            var total: Int?
-            var validator: String?
-            repeat {
-                try Task.checkCancellation()
-                var r = URLRequest(url: url)
-                for (k, v) in StreamResolver.mediaHeaders(for: url) { r.setValue(v, forHTTPHeaderField: k) }
-                r.setValue("bytes=\(offset)-\(offset + chunk - 1)", forHTTPHeaderField: "Range")
-                if let validator { r.setValue(validator, forHTTPHeaderField: "If-Range") }
-                let (data, http) = try await Net.response(r, for: .media)
-                try Task.checkCancellation()
-                let length = http.value(forHTTPHeaderField: "Content-Length")
-                let tag = http.value(forHTTPHeaderField: "ETag")
-                guard (length == nil && http.statusCode == 206) || length.flatMap(Int.init) == data.count,
-                      validator == nil || validator == tag,
-                      ["audio/mp4", "video/mp4", "application/octet-stream"].contains(http.mimeType ?? "") else {
-                    throw URLError(.badServerResponse)
-                }
-                if offset == 0, let tag, !tag.hasPrefix("W/") { validator = tag }
-                total = try Self.checkedTotal(status: http.statusCode, range: http.value(forHTTPHeaderField: "Content-Range"),
-                                              count: data.count, offset: offset, previous: total)
-                try handle.write(contentsOf: data)
-                offset += data.count
-                if let t = total, t > 0 { progress[song.id] = Double(offset) / Double(t) }
-            } while offset != total
-            try handle.close()
-            closed = true
-            try Task.checkCancellation()
-            guard total == offset else { throw URLError(.badServerResponse) }
+            // A long run of kept-offline songs goes gently.
+            if automatic.contains(song.id) { try await Task.sleep(nanoseconds: 3_000_000_000) }
+            let result: (StreamResolver.Resolved, URL, Int)
+            do {
+                result = try await fetchBytes(song, avoiding: nil, used: &used)
+            } catch where StreamResolver.isForbidden(error) && !Task.isCancelled {
+                // A refused address: one fresh one, from the other client.
+                Diag.count("download.refresh403")
+                refreshed = true
+                await StreamResolver.shared.forget(song.id)
+                let refused = used.flatMap { StreamResolver.issuer(of: $0) }
+                result = try await fetchBytes(song, avoiding: refused, used: &used)
+            }
+            let (source, tmp, _) = result
+            LengthBook.shared.note(song.id, source.duration, .stated) // length-ok: YouTube states it
             var saved = song
-            if let seconds = source.duration, seconds < Double(Int.max) {
-                saved.duration = Int(seconds.rounded(.up))
+            if let seconds = LengthBook.shared.seconds(for: song) {
+                saved.duration = Int(seconds.rounded()) // length-ok: the catalogue of downloads follows the book
             }
             // Catalogue first: a crash after this line leaves an entry whose file is missing, which the next launch
             // drops (reconcile). The reverse order could leave audio that no screen lists or can delete.
@@ -180,23 +239,44 @@ final class Downloads: ObservableObject {
                 try? persist(previous)
                 throw error
             }
+            breaker.succeeded()
             progress[song.id] = nil
             if let thumb = song.thumbnail { _ = await ImageCache.shared.load(YTParser.resize(thumb, 544) ?? thumb) }
         } catch {
             try? FileManager.default.removeItem(at: Self.file(for: song.id).appendingPathExtension("part"))
-            if !Task.isCancelled, !PhonePolicy.offline {
+            if !Task.isCancelled, !PhonePolicy.offline, !(error is CancellationError) {
                 failedSongs.removeAll { $0.id == song.id }
                 failedSongs.append(song)
                 // Never a raw system word such as "cancelled".
                 let reason = (error as? URLError)?.code == .cancelled
                     ? T("Завантаження перервано. Спробуйте ще раз.") : error.userMessage
-                if !automatic.contains(song.id) {
-                    lastError = T("Не вдалося завантажити «{0}»: {1}", song.title, reason)
+                let forbidden = StreamResolver.isForbidden(error)
+                if forbidden, let used {
+                    Diag.log("media403", StreamResolver.mediaReport(used, lane: "bulk", refreshed: refreshed))
                 }
+                if runSize == 1 && !automatic.contains(song.id) {
+                    lastError = T("Не вдалося завантажити «{0}»: {1}", song.title, reason)
+                } else if !automatic.contains(song.id) {
+                    runFailures += 1
+                }
+                if breaker.failed(forbidden: forbidden) == .stop { stopRun(forbidden: forbidden) }
             }
         }
         automatic.remove(song.id)
         progress[song.id] = nil
+    }
+
+    /// Everything still waiting goes to the retry card; YouTube gets a rest (background lanes only).
+    private func stopRun(forbidden: Bool) {
+        for song in pending {
+            if !failedSongs.contains(where: { $0.id == song.id }) { failedSongs.append(song) }
+            progress[song.id] = nil
+            automatic.remove(song.id)
+        }
+        pending.removeAll()
+        breaker = DownloadBreaker()
+        runStopped = true
+        if forbidden { Task { await StreamResolver.shared.mediaRefused() } }
     }
 
     func cancel(_ id: String) {

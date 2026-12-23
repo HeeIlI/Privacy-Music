@@ -1,0 +1,49 @@
+import XCTest
+
+/// F33.4: one run through the moving parts, for CI to record on video. The reviewer watches it frame by frame.
+final class AnimationFilmTests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUpWithError() throws {
+        continueAfterFailure = true
+        app = XCUIApplication()
+        app.launchArguments += ["-phone.tasteComplete", "YES", "-phone.offline", "YES", "-ui_lang", "uk",
+                                "-uiTestPlayer", "-uiTestSeed", "-PMThermal", "fair"]
+        app.launch()
+    }
+
+    private func tap(_ element: XCUIElement) {
+        XCTAssertTrue(element.waitForExistence(timeout: 10))
+        element.tap()
+        Thread.sleep(forTimeInterval: 1)
+    }
+
+    func testFilm() {
+        // Tabs: taps and swipes.
+        for tab in ["tab.1", "tab.2", "tab.0"] { tap(app.buttons[tab].firstMatch) }
+        app.swipeLeft()
+        Thread.sleep(forTimeInterval: 1)
+        app.swipeRight()
+        Thread.sleep(forTimeInterval: 1)
+        // Mini player, the player, queue and lyrics there and back.
+        tap(app.staticTexts["Test tone"].firstMatch)
+        for name in ["Черга", "Черга", "Текст", "Текст"] { tap(app.buttons[name].firstMatch) }
+        tap(app.buttons["Закрити"].firstMatch)
+    }
+
+    /// F16-V: a Settings page pushed and popped, a switch, the choice menu opened and closed, search.
+    func testSettingsFilm() {
+        tap(app.buttons["tab.0"].firstMatch)
+        tap(app.navigationBars.buttons["Налаштування"].firstMatch)
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Відтворення")).firstMatch)
+        tap(app.switches.firstMatch)
+        tap(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "choice.")).firstMatch)
+        // A tap on the dimmed page beside the menu closes it.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.12)).tap()
+        Thread.sleep(forTimeInterval: 1)
+        tap(app.navigationBars.buttons.element(boundBy: 0))
+        tap(app.textFields["settings.search"].firstMatch)
+        app.typeText("таймер")
+        Thread.sleep(forTimeInterval: 2)
+    }
+}

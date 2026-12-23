@@ -4,43 +4,48 @@ import PhotosUI
 import ImageIO
 
 struct PhonePalette: DynamicProperty {
-    @AppStorage("phone.theme") var theme = 2
     @AppStorage("phone.hue") var hue = 0.976
     @AppStorage("phone.ambient") var ambient = true
     @AppStorage("phone.compact") var compact = false
     @AppStorage("phone.dense") var dense = false
-    @AppStorage("phone.paper") var paper = 4
     @AppStorage("phone.monochrome") var mono = false
     @AppStorage("phone.scale") var scale = 0
     @AppStorage("phone.glass") var glass = true
     @AppStorage("phone.opacity") var opacity = 0.34
-    @AppStorage("phone.intensity") var intensity = 0.76
     @AppStorage("phone.gradient") var gradient = true
     @AppStorage("phone.blur") var blur = 10.0
+    /// The chosen theme; with `auto` it is the night one and `themeDayID` the day one (F12).
+    @AppStorage("phone.themeID") var themeID = "shovk"
+    @AppStorage("phone.themeDayID") var themeDayID = "perly"
+    @AppStorage("phone.themeAuto") var auto = false
+    @AppStorage("phone.themeSaturation") var saturation = 0.0
+    @AppStorage("phone.themeContrast") var contrastLevel = 0.0
     @Environment(\.colorScheme) private var scheme
 
-    var mode: ColorScheme? { theme == 1 ? .light : theme == 2 ? .dark : nil }
-    var dark: Bool { (mode ?? scheme) == .dark }
+    /// The theme on screen, with both sliders applied.
+    var current: PhoneTheme {
+        let chosen = auto && scheme == .light ? PhoneTheme.find(themeDayID) ?? .day : PhoneTheme.find(themeID) ?? .night
+        return chosen.tuned(saturation: saturation, contrast: contrastLevel)
+    }
+    /// nil follows the system: only when one theme is for the day and one for the night.
+    var mode: ColorScheme? { auto ? nil : current.dark ? .dark : .light }
+    var dark: Bool { current.dark }
     var ink: Color { Color(red: 0.073, green: 0.063, blue: 0.106) }
-    var bright: Color { mono ? .primary : Color(hue: hue, saturation: 0.73, brightness: 1) }
-    var glow: Color { Color(hue: (hue + 0.88).truncatingRemainder(dividingBy: 1), saturation: 0.78, brightness: 0.87) }
-    var tint: Color {
-        if mono { return dark ? .white : .black }
-        return Color(hue: hue, saturation: dark ? intensity : min(1, intensity + 0.16), brightness: dark ? 1 : (0.12...0.52).contains(hue) ? 0.43 : 0.73)
+    var tint: Color { Color(rgb: current.accent) }
+    var bright: Color { tint }
+    var glow: Color { tint.turned(-10) }
+    var base: Color { Color(rgb: current.bg) }
+
+    /// The theme's colour under system glass; `minimum` keeps text crisp on cards (F16-G).
+    func glassTint(minimum: Double) -> Color {
+        let theme = current
+        guard theme.dark else { return Color(rgb: theme.glass).opacity(minimum > 0 ? theme.glassAlpha : 0.25) }
+        func mix(_ shift: UInt32) -> Double {
+            let top = Double((theme.glass >> shift) & 255) / 255, bottom = Double((theme.bg >> shift) & 255) / 255
+            return top * theme.glassAlpha + bottom * (1 - theme.glassAlpha)
+        }
+        return Color(red: mix(16), green: mix(8), blue: mix(0)).opacity(max(opacity * 0.4, minimum))
     }
-    static let swatches = [0x000000, 0x141416, 0x091326, 0x0c201b, 0x1d0c15, 0x1b132d,
-        0x071f29, 0x23160e, 0x1e2334, 0x241429, 0x211e11, 0x141d23,
-        0x24121a, 0x10172e, 0x14251c, 0x281c1b, 0x161724, 0x131c20]
-    static let names = ["OLED","Graphite","Midnight","Forest","Wine","Violet",
-        "Lagoon","Cacao","Dusk","Orchid","Olive","Storm","Cherry","Iris","Moss","Clay","Ash","Fjord"]
-    func paperColor(_ n: Int) -> Color {
-        let v = Self.swatches.indices.contains(n) ? Self.swatches[n] : Self.swatches[4]
-        let f = dark ? 1.0 : 0.10
-        let w = dark ? 0.0 : 0.955
-        func c(_ b: Int) -> Double { min(1, w + f * Double(b & 255) / 255) }
-        return Color(red: c(v >> 16), green: c(v >> 8), blue: c(v))
-    }
-    var base: Color { paperColor(paper) }
 }
 
 @MainActor
@@ -94,7 +99,18 @@ struct PhoneBackdrop: View {
     @Environment(\.phoneLimited) private var limited
     @Environment(\.accessibilityReduceTransparency) private var solid
     var palette = PhonePalette()
+    /// The picture stands still on the screen while a page slides over it, so two pages side by side have no seam (F12).
     var body: some View {
+        Color.clear
+            .overlay {
+                layers.visualEffect { content, proxy in content.offset(x: -proxy.frame(in: .global).minX) }
+            }
+            .clipped()
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+    }
+
+    private var layers: some View {
         ZStack {
             palette.base
                 .task(id: palette.blur) { wallpaper.rebuild(radius: palette.blur) }
@@ -105,11 +121,28 @@ struct PhoneBackdrop: View {
                         .blur(radius: wallpaper.blurred == nil ? palette.blur : 0).opacity(palette.dark ? 0.35 : 0.10).clipped()
                 }
             }
-            if palette.paper != 0 && !solid && !limited && palette.gradient {
-                RadialGradient(colors: [palette.bright.opacity(palette.dark ? 0.12 : 0.07), .clear], center: .topTrailing,
-                               startRadius: 0, endRadius: 390)
+            if !solid && !limited && palette.gradient {
+                ThemeGlows(glows: palette.current.glows)
             }
-        }.ignoresSafeArea().allowsHitTesting(false)
+        }
+    }
+}
+
+/// The theme's soft lights: still pictures, drawn once per change.
+struct ThemeGlows: View {
+    let glows: [PhoneGlow]
+    var body: some View {
+        GeometryReader { geo in
+            ForEach(glows.indices, id: \.self) { i in
+                let glow = glows[i]
+                EllipticalGradient(colors: [Color(rgb: glow.color).opacity(glow.alpha), Color(rgb: glow.color).opacity(0)],
+                                   center: .center, startRadiusFraction: 0, endRadiusFraction: 0.35)
+                    .frame(width: geo.size.width * glow.rx * 2, height: geo.size.height * glow.ry * 2)
+                    .position(x: geo.size.width * glow.x, y: geo.size.height * glow.y)
+            }
+        }
+        .clipped()
+        .allowsHitTesting(false)
     }
 }
 
@@ -123,19 +156,39 @@ private struct PhoneGlass: ViewModifier {
     let radius: CGFloat
     /// Only for tappable controls: cards and rows stay static glass.
     var interactive = false
+    /// The theme colour under the glass, where rows scroll behind it and must not be read through (F1).
+    var backing = false
+    /// The least theme (dark) or white (light) tint under the glass, where text must stay crisp (F16-G).
+    var minTint = 0.0
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        if hot || solid || !palette.glass || contrast == .increased {
+        if backing {
+            surface(content, shape: shape).background(palette.base.opacity(0.55), in: shape)
+        } else {
+            surface(content, shape: shape)
+        }
+    }
+
+    @ViewBuilder private func surface(_ content: Content, shape: RoundedRectangle) -> some View {
+        if solid || contrast == .increased {
             content.background(PhoneCardFill(radius: radius))
+                .background(palette.base.opacity(0.96), in: shape)
+        } else if !palette.glass {
+            content.background(PhoneCardFill(radius: radius))
+        } else if hot {
+            // A warm phone gets the system's cheap blur, not a see-through film (F37).
+            content.background(palette.base.opacity(0.25), in: shape)
+                .background(.ultraThinMaterial, in: shape)
         } else if #available(iOS 26.0, *) {
-            let glass = palette.dark ? Glass.regular.tint(palette.base.opacity(palette.opacity * 0.4)) : Glass.regular
+            let glass = Glass.regular.tint(palette.glassTint(minimum: minTint))
             content.glassEffect(limited || reduceMotion || !interactive ? glass : glass.interactive(), in: shape)
         } else if palette.dark {
-            content.background(palette.base.opacity(palette.opacity), in: shape)
+            content.background(palette.base.opacity(max(palette.opacity, minTint)), in: shape)
                 .background(.thinMaterial, in: shape)
         } else {
-            content.background(.regularMaterial, in: shape)
+            content.background(Color.white.opacity(minTint > 0 ? 0.6 : 0), in: shape)
+                .background(.regularMaterial, in: shape)
         }
     }
 }
@@ -149,14 +202,20 @@ extension EnvironmentValues {
 }
 
 extension View {
-    func phoneGlass(radius: CGFloat, interactive: Bool = false) -> some View { modifier(PhoneGlass(radius: radius, interactive: interactive)) }
+    func phoneGlass(radius: CGFloat, interactive: Bool = false, backing: Bool = false, minTint: Double = 0) -> some View {
+        modifier(PhoneGlass(radius: radius, interactive: interactive, backing: backing, minTint: minTint))
+    }
 
     @ViewBuilder func phoneSurface() -> some View {
         if UIDevice.current.userInterfaceIdiom == .phone {
             if #available(iOS 26.0, *) {
                 scrollContentBackground(.hidden).background { PhoneBackdrop() }
+                    .listSectionSpacing(PD.section).phoneSoftEdges()
+                    // Appears only once rows reach under the bar (F7.2).
+                    .toolbarBackground(.regularMaterial, for: .navigationBar)
             } else {
                 scrollContentBackground(.hidden).background { PhoneBackdrop() }
+                    .listSectionSpacing(PD.section)
                     .toolbarBackground(.regularMaterial, for: .navigationBar)
                     .toolbarBackground(.visible, for: .navigationBar)
             }
@@ -170,66 +229,25 @@ struct PhoneSettings: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var photo: PhotosPickerItem?
     @State private var error: String?
-    @State private var position = 0.38
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 19) {
-                Text(T("Стиль інтерфейсу")).font(.headline)
+            VStack(alignment: .leading, spacing: PD.gap) {
+                ThemeStrip(dark: true)
+                ThemeStrip(dark: false)
+                tuning
+                switches
+                Text(T("Стиль інтерфейсу")).font(.headline).padding(.top, PD.tight)
                 if #available(iOS 26.0, *), palette.glass {
-                    GlassEffectContainer(spacing: 8) { styleOptions }
+                    GlassEffectContainer(spacing: PD.tight) { styleOptions }
                 } else { styleOptions }
-                VStack(spacing: 12) {
-                    HStack {
-                        RecordArt(seed: "Preview").frame(width: 48, height: 48)
-                        VStack(alignment: .leading) {
-                            Text(T("Назва пісні")).bold()
-                            Text("Privacy Music  ·  3:21").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Image(systemName: "play.circle.fill").font(.largeTitle).foregroundStyle(palette.tint)
-                    }
-                    Slider(value: $position).accessibilityLabel(T("Позиція"))
-                }.padding(16).phoneGlass(radius: palette.dense ? 12 : 25)
-                Picker(T("Тема"), selection: palette.$theme) {
-                    Text(T("Як у системі")).tag(0)
-                    Text(T("Світла")).tag(1)
-                    Text(T("Темна")).tag(2)
-                }.pickerStyle(.segmented)
-                presets
-                Text(T("Колір фону")).font(.headline)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 8) {
-                    ForEach(0..<PhonePalette.swatches.count, id: \.self) { n in
-                        swatch(palette.paperColor(n), selected: n == palette.paper, name: PhonePalette.names[n]) {
-                            palette.paper = n
-                        }
-                    }
-                }
-                Text(T("Акцентний колір")).font(.headline)
-                HStack(spacing: 6) {
-                    swatch(.primary, selected: palette.mono, name: T("Як у системі")) { palette.mono = true }
-                    ForEach([0.976, 0.065, 0.44, 0.59, 0.76], id: \.self) { hue in
-                        swatch(Color(hue: hue, saturation: 0.78, brightness: 0.98),
-                               selected: !palette.mono && abs(hue - palette.hue) < 0.002,
-                               name: T("Акцентний колір") + " " + String(Int(360 * hue)) + "°") {
-                            palette.hue = hue
-                            palette.mono = false
-                        }
-                    }
-                }
-                Slider(value: Binding(get: { palette.hue }, set: { palette.mono = false; palette.hue = $0 }))
-                    .tint(.clear).accessibilityLabel(T("Акцентний колір"))
-                    .background {
-                        Capsule().fill(LinearGradient(colors: (0...12).map {
-                            Color(hue: Double($0) / 12, saturation: 0.8, brightness: 0.96)
-                        }, startPoint: .leading, endPoint: .trailing)).frame(height: 8)
-                    }
                 extras
-            }.padding(18)
+            }.padding(PD.margin)
         }
         .phoneSurface()
-        .navigationTitle(T("Оформлення"))
-        .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: palette.dense)
+        .navigationTitle(T("Теми й кольори")).phonePageTitle()
+        .animation(reduceMotion ? nil : PM.quick, value: palette.dense)
+        .sensoryFeedback(.selection, trigger: palette.themeID + palette.themeDayID)
         .task(id: photo) {
             guard let photo else { return }
             do {
@@ -240,31 +258,45 @@ struct PhoneSettings: View {
         }
     }
 
-    private var presets: some View {
-        let presets: [(String, Int, Double)] = [("Північ", 2, 0.57), ("Інжир", 5, 0.79), ("Роса", 6, 0.48),
-            ("Теракота", 15, 0.055), ("Сакура", 12, 0.935), ("Кедр", 14, 0.29), ("Кварц", 8, 0.64), ("Мед", 7, 0.106)]
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 12) {
-                ForEach(presets, id: \.0) { name, paper, hue in
-                    let color = Color(hue: hue, saturation: 0.68, brightness: 0.95)
-                    Button {
-                        palette.mono = false
-                        palette.paper = paper
-                        palette.hue = hue
-                        palette.intensity = 0.68
-                    } label: {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Image(systemName: "waveform").font(.title2.bold())
-                            Text(name).font(.subheadline.bold())
-                        }.padding(14).frame(minWidth: 118, alignment: .leading)
-                        .foregroundStyle(.white)
-                        .background(LinearGradient(colors: [color, color.opacity(0.25), .black.opacity(0.45)],
-                            startPoint: .topTrailing, endPoint: .bottomLeading))
-                        .background(Color.black).clipShape(RoundedRectangle(cornerRadius: 20))
-                    }.buttonStyle(.plain)
-                }
+    private var tuning: some View {
+        VStack(alignment: .leading, spacing: PD.tight) {
+            slider(T("Насиченість"), palette.$saturation)
+            slider(T("Контраст"), palette.$contrastLevel)
+            Button(T("Як було")) {
+                withAnimation(reduceMotion ? nil : PM.standard) { palette.saturation = 0; palette.contrastLevel = 0 }
             }
+            .disabled(palette.saturation == 0 && palette.contrastLevel == 0)
+            .frame(minHeight: PD.hit)
         }
+        .padding(16)
+        .phoneGlass(radius: 16, minTint: 0.4)
+    }
+
+    private func slider(_ title: String, _ value: Binding<Double>) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.body)
+            Slider(value: value, in: -1...1, step: 0.1)
+                .tint(palette.tint)
+                // The middle mark is the theme as it was drawn.
+                .background { Capsule().fill(palette.secondaryText).frame(width: 2, height: 14) }
+                .accessibilityLabel(title)
+        }
+    }
+
+    private var switches: some View {
+        VStack(spacing: 0) {
+            PhoneToggleRow(title: T("Світла вдень, темна вночі"), isOn: Binding(get: { palette.auto }, set: { on in
+                // The day theme must be a light one and the night theme a dark one.
+                if on, let chosen = PhoneTheme.find(palette.themeID), !chosen.dark {
+                    palette.themeDayID = chosen.id
+                    palette.themeID = PhoneTheme.night.id
+                }
+                palette.auto = on
+            }))
+            PhoneDivider()
+            PhoneToggleRow(title: T("Колір плеєра від обкладинки"), isOn: palette.$ambient)
+        }
+        .phoneGlass(radius: 16, minTint: 0.4)
     }
 
     private var extras: some View {
@@ -272,16 +304,16 @@ struct PhoneSettings: View {
             HStack {
                 PhotosPicker(selection: $photo, matching: .images) {
                     Label(T("Вибрати зображення"), systemImage: "photo")
-                }.buttonStyle(.bordered)
+                }.buttonStyle(.pmSecondary)
                 Spacer()
-                if wallpaper.image != nil {
-                    Button(role: .destructive) { resetImage() } label: { Image(systemName: "trash") }
-                        .accessibilityLabel(T("Видалити"))
-                }
+                Button(role: .destructive) { resetImage() } label: { Image(systemName: "trash") }
+                    .accessibilityLabel(T("Видалити"))
+                    .phoneReveal(wallpaper.image != nil)
             }
             if let error { Text(error).font(.caption).foregroundStyle(.secondary) }
             if wallpaper.image != nil {
                 Text(T("Розмиття: {0}", Int(palette.blur))).font(.footnote)
+                    .contentTransition(.numericText()).animation(PM.quick, value: Int(palette.blur))
                 Slider(value: palette.$blur, in: 0...38)
                     .accessibilityLabel(T("Розмиття"))
             }
@@ -292,9 +324,6 @@ struct PhoneSettings: View {
                     .accessibilityLabel("Прозорість")
             }
             Toggle("Градієнт фону", isOn: palette.$gradient)
-            Text("Насиченість акценту").font(.headline)
-            Slider(value: palette.$intensity, in: 0.3...1).accessibilityLabel(T("Насиченість"))
-            Toggle(T("Фон з обкладинки"), isOn: palette.$ambient)
             Toggle(T("Компактний мініплеєр"), isOn: palette.$compact)
             Text(T("Розмір тексту")).font(.headline)
             Picker(T("Розмір тексту"), selection: palette.$scale) {
@@ -302,28 +331,25 @@ struct PhoneSettings: View {
                 Text(T("Як у системі")).tag(0)
                 Text("A+").tag(1)
             }.pickerStyle(.segmented)
-            if #available(iOS 26.0, *), palette.glass {
-                Button(T("Скинути оформлення"), action: resetStyle).buttonStyle(.glass)
-            } else {
-                Button(T("Скинути оформлення"), action: resetStyle).buttonStyle(.bordered)
-            }
-        }.padding(16).background(.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 22))
+            Button(T("Скинути оформлення"), action: resetStyle).buttonStyle(.pmSecondary)
+        }.padding(16).background(.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: PD.cardRadius))
     }
 
     private func resetStyle() {
-        palette.theme = 2
-        palette.hue = 0.976
         palette.mono = false
         palette.dense = false
-        palette.paper = 4
         palette.scale = 0
         palette.glass = true
         palette.ambient = true
         palette.compact = false
         palette.opacity = 0.34
-        palette.intensity = 0.76
         palette.gradient = true
         palette.blur = 10
+        palette.auto = false
+        palette.themeID = PhoneTheme.night.id
+        palette.themeDayID = PhoneTheme.day.id
+        palette.saturation = 0
+        palette.contrastLevel = 0
         resetImage()
     }
 
@@ -345,23 +371,97 @@ struct PhoneSettings: View {
                 Text(title).font(.subheadline.bold()).lineLimit(2).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity, minHeight: 75, alignment: .leading)
-            .padding(12).phoneGlass(radius: 18)
-            .overlay { RoundedRectangle(cornerRadius: 18).stroke(palette.dense == dense ? Color.primary : .clear, lineWidth: 2) }
+            .padding(12).phoneGlass(radius: PD.heroRadius)
+            .overlay { RoundedRectangle(cornerRadius: PD.heroRadius).stroke(palette.dense == dense ? Color.primary : .clear, lineWidth: 2) }
         }.buttonStyle(.plain).accessibilityAddTraits(palette.dense == dense ? .isSelected : [])
     }
+}
+/// One strip of themes that scrolls sideways; it opens on the chosen one.
+struct ThemeStrip: View {
+    let dark: Bool
+    var palette = PhonePalette()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var position: String?
 
-    private func swatch(_ color: Color, selected: Bool, name: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Circle().fill(color).overlay { Circle().strokeBorder(.secondary.opacity(0.5)) }
-                .padding(4).overlay {
-                    if selected {
-                        Circle().strokeBorder(.primary, lineWidth: 2)
-                        Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(.white).shadow(radius: 2)
+    init(dark: Bool) { self.dark = dark }
+
+    private var chosen: String {
+        if palette.auto { return dark ? palette.themeID : palette.themeDayID }
+        return palette.themeID
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PD.tight) {
+            Text(dark ? T("Темні") : T("Світлі")).font(.headline)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: PD.gap) {
+                    ForEach(PhoneTheme.all.filter { $0.dark == dark }) { theme in
+                        card(theme.tuned(saturation: palette.saturation, contrast: palette.contrastLevel))
                     }
-                }.frame(maxWidth: 52).aspectRatio(1, contentMode: .fit)
-        }.buttonStyle(.plain).accessibilityLabel(name).accessibilityAddTraits(selected ? .isSelected : [])
+                }
+                .scrollTargetLayout()
+                .padding(.vertical, 3)
+            }
+            .scrollTargetBehavior(.viewAligned)
+            .scrollPosition(id: $position)
+            .contentMargins(.horizontal, PD.margin, for: .scrollContent)
+            .padding(.horizontal, -PD.margin)
+        }
+        .onAppear { position = chosen }
+    }
+
+    private func card(_ theme: PhoneTheme) -> some View {
+        let selected = theme.id == chosen
+        let accent = Color(rgb: theme.accent), ink = Color(rgb: theme.text)
+        let plate = Color(rgb: theme.glass).opacity(theme.glassAlpha)
+        return Button {
+            withAnimation(reduceMotion ? nil : PM.standard) {
+                if palette.auto && !theme.dark { palette.themeDayID = theme.id } else { palette.themeID = theme.id }
+            }
+        } label: {
+            VStack(spacing: PD.tight) {
+                VStack(alignment: .leading, spacing: 8) { // optical: a small picture of Home
+                    Capsule().fill(ink).frame(width: 46, height: 7)
+                    ForEach(0..<2, id: \.self) { _ in
+                        HStack(spacing: 6) { // optical: two tiles
+                            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(plate).frame(height: 30)
+                            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(plate).frame(height: 30)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    HStack(spacing: 6) { // optical: the mini player
+                        Circle().fill(accent).frame(width: 16, height: 16)
+                        Capsule().fill(ink.opacity(0.7)).frame(height: 5)
+                    }
+                    .padding(6)
+                    .background(plate, in: Capsule())
+                }
+                .padding(10)
+                .frame(width: 112, height: 196)
+                .background {
+                    ZStack {
+                        Color(rgb: theme.bg)
+                        ThemeGlows(glows: theme.glows)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(selected ? accent : palette.cardStroke, lineWidth: selected ? 2.5 : 0.5)
+                }
+                .overlay(alignment: .topTrailing) {
+                    if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(accent).padding(8) }
+                }
+                Text(theme.name).font(.footnote.weight(.semibold)).lineLimit(2, reservesSpace: true)
+                    .multilineTextAlignment(.center).frame(width: 112)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(theme.name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
+
 /// A record cut from concentric grooves, with a different label for each local track.
 struct RecordArt: View {
     let seed: String
@@ -389,23 +489,24 @@ struct RecordArt: View {
 struct PhonePower: ViewModifier {
     @AppStorage("phone.eco") private var forced = false
     @State private var limited = PhonePolicy.energySaving
-    @State private var hot = ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
+    @State private var hot = PhonePolicy.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
     @Environment(\.accessibilityReduceMotion) private var reduced
     @EnvironmentObject private var player: PlayerController
 
     private func update() {
         limited = PhonePolicy.energySaving
-        hot = ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
+        hot = PhonePolicy.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
         player.powerChanged()
     }
 
+    /// Heat, battery, network and «Енергозбереження» never stop motion (F33): they only simplify the costly
+    /// layers. «Зменшення руху» keeps every change animated, as a short fade-like ease without springs.
+    static func adjust(_ transaction: inout Transaction, reduced: Bool) {
+        if reduced, transaction.animation != nil { transaction.animation = .easeOut(duration: 0.2) }
+    }
+
     func body(content: Content) -> some View {
-        content.transaction { t in
-            if forced || limited || reduced {
-                t.animation = nil
-                t.disablesAnimations = true
-            }
-        }
+        content.transaction { [reduced] t in Self.adjust(&t, reduced: reduced) }
         .environment(\.phoneLimited, limited || forced)
         .environment(\.phoneHot, hot)
         .onReceive(NotificationCenter.default.publisher(for: PhoneResources.changed)) { _ in update() }
@@ -413,6 +514,8 @@ struct PhonePower: ViewModifier {
             CoverMemory.clear()
             player.clearPreloading()
         }
+        // Decoded pictures are read again from disk; the app is smaller while it plays in the background.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in CoverMemory.clear() }
         .onChange(of: forced) { _, _ in update() }
         .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in update() }
         .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)) { _ in update() }

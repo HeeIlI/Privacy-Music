@@ -16,6 +16,16 @@ final class NavigationSmokeTests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
     }
 
+    /// A tab of the app's own bar, or of the system one (classic navigation, iOS 17).
+    private func tabButton(_ label: String) -> XCUIElement {
+        let index = ["Головна", "Медіатека", "Пошук"].firstIndex(of: label) ?? 0
+        let own = app.buttons["tab.\(index)"].firstMatch
+        if own.waitForExistence(timeout: 10) { return own }
+        let system = app.tabBars.buttons[label]
+        if !system.exists { print(app.debugDescription) }
+        return system
+    }
+
     private func shows(_ title: String) -> Bool {
         app.navigationBars[title].waitForExistence(timeout: 6) || app.navigationBars.staticTexts[title].exists
     }
@@ -36,21 +46,25 @@ final class NavigationSmokeTests: XCTestCase {
 
     /// Taps a row (scrolling once if it is below the fold), checks the title, keeps a screenshot, goes back.
     private func visit(_ row: String, title: String) {
-        let target = button(row)
+        var target = button(row)
         if !target.waitForExistence(timeout: 4) {
             app.swipeUp()
             _ = target.waitForExistence(timeout: 3)
         }
         XCTAssertTrue(target.exists, "Немає кнопки «\(row)»")
         guard target.exists else { return }
+        // Every tab is alive off screen: take the match that can be touched.
+        target = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row))
+            .allElementsBoundByIndex.first(where: { $0.isHittable }) ?? target
         target.tap()
-        XCTAssertTrue(shows(title), "Не відкрився екран «\(title)» після «\(row)»")
+        // Collection pages (F26) keep their name in the header, not in the bar, until scrolled.
+        XCTAssertTrue(shows(title) || app.staticTexts[title].firstMatch.exists, "Не відкрився екран «\(title)» після «\(row)»")
         snapshot(title)
         back()
     }
 
     private func openSettings() {
-        app.tabBars.buttons["Головна"].tap()
+        tabButton("Головна").tap()
         let gear = app.navigationBars.buttons["Налаштування"].firstMatch
         XCTAssertTrue(gear.waitForExistence(timeout: 10), "Немає кнопки налаштувань на Головній")
         gear.tap()
@@ -59,7 +73,7 @@ final class NavigationSmokeTests: XCTestCase {
 
     func testTabsOpen() {
         for tab in ["Головна", "Медіатека", "Пошук"] {
-            let item = app.tabBars.buttons[tab]
+            let item = tabButton(tab)
             XCTAssertTrue(item.waitForExistence(timeout: 10), "Немає вкладки «\(tab)»")
             item.tap()
             snapshot("Tab-" + tab)
@@ -68,24 +82,24 @@ final class NavigationSmokeTests: XCTestCase {
     }
 
     func testLibraryCategoriesOpen() {
-        app.tabBars.buttons["Медіатека"].tap()
+        tabButton("Медіатека").tap()
         for row in ["Плейлисти", "Вподобані", "Альбоми", "Виконавці", "Завантажено", "Історія", "На цьому пристрої"] {
             visit(row, title: row)
         }
-        visit("Черга", title: "Черга")
     }
 
     func testSettingsScreensOpen() {
         openSettings()
         snapshot("Налаштування")
-        visit("Кольори, фон і обкладинки", title: "Оформлення")
-        visit("Звук і переходи", title: "Звук і переходи")
-        visit("Офлайн-музика", title: "Офлайн-музика")
-        visit("Приватний режим увімкнено", title: "Приватність")
-        visit("Статистика", title: "Статистика")
-        visit("Синхронізація", title: "Синхронізація")
+        visit("Оформлення", title: "Оформлення")
+        visit("Відтворення", title: "Відтворення")
+        visit("Офлайн і дані", title: "Офлайн-музика")
+        visit("Приватність", title: "Приватність")
+        visit("Комп'ютер і копії", title: "Синхронізація")
+        let sound = button("Звук і якість")
+        if !sound.waitForExistence(timeout: 4) { app.swipeDown() }
+        sound.tap()
         let equalizer = button("Еквалайзер")
-        if !equalizer.waitForExistence(timeout: 4) { app.swipeDown() }
         XCTAssertTrue(equalizer.waitForExistence(timeout: 4), "Немає кнопки «Еквалайзер»")
         equalizer.tap()
         XCTAssertTrue(shows("Еквалайзер"), "Не відкрився еквалайзер")
@@ -93,27 +107,51 @@ final class NavigationSmokeTests: XCTestCase {
         app.buttons["Готово"].firstMatch.tap()
     }
 
+    func testStatisticsIsReachableFromAccount() {
+        tabButton("Головна").tap()
+        // The toolbar gives the label to the avatar inside the bar button, not to the button itself.
+        let account = app.navigationBars.descendants(matching: .any)["Акаунт"].firstMatch
+        XCTAssertTrue(account.waitForExistence(timeout: 10), "Немає аватара на Головній")
+        account.tap()
+        snapshot("Акаунт")
+        visit("Уся статистика", title: "Статистика")
+    }
+
     func testDiagnosticsIsReachable() {
         openSettings()
-        let sound = button("Звук і переходи")
-        XCTAssertTrue(sound.waitForExistence(timeout: 6))
-        sound.tap()
-        XCTAssertTrue(shows("Звук і переходи"))
-        // The row is the last one of a long form: scroll the form itself (not the middle of the screen, where a
-        // slider may take the drag) and look it up by its identifier.
+        let about = button("Про застосунок")
+        for _ in 0..<4 where !(about.exists && about.isHittable) { app.swipeUp() }
+        XCTAssertTrue(about.waitForExistence(timeout: 6), "Немає «Про застосунок»")
+        about.tap()
         let row = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label BEGINSWITH %@",
                                                    "settings.diagnostics", "Діагностика")).firstMatch
-        // The form of this screen (the Settings list below it in the stack is a collection view too).
-        let form = app.collectionViews.containing(NSPredicate(format: "label == %@", "Енергозбереження")).firstMatch
-        for _ in 0..<4 where !(row.exists && row.isHittable) {
-            if form.exists { form.swipeUp(velocity: .slow) } else { app.swipeUp() }
-            _ = row.waitForExistence(timeout: 3)
-        }
         XCTAssertTrue(row.waitForExistence(timeout: 5), "Немає кнопки «Діагностика»")
         guard row.exists else { return }
         row.tap()
         XCTAssertTrue(shows("Діагностика"), "Не відкрився екран «Діагностика»")
         snapshot("Діагностика")
         back()
+    }
+
+    func testSettingsSearchAndChoiceMenu() {
+        openSettings()
+        let field = app.textFields["settings.search"]
+        XCTAssertTrue(field.waitForExistence(timeout: 6), "Немає пошуку в налаштуваннях")
+        field.tap()
+        field.typeText("таймер")
+        let playback = button("Відтворення")
+        XCTAssertTrue(playback.waitForExistence(timeout: 4), "Пошук не знайшов «Відтворення»")
+        snapshot("F16V-search")
+        playback.tap()
+        let timer = app.buttons["choice.Таймер сну"]
+        for _ in 0..<3 where !(timer.exists && timer.isHittable) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(timer.waitForExistence(timeout: 4), "Немає вибору «Таймер сну»")
+        timer.tap()
+        let option = button("30 хв")
+        XCTAssertTrue(option.waitForExistence(timeout: 4), "Не відкрилося меню вибору")
+        snapshot("F16V-choice-open")
+        option.tap()
+        XCTAssertTrue(timer.waitForExistence(timeout: 4))
+        XCTAssertTrue(timer.label.contains("30 хв"), "Значення не збереглося: \(timer.label)")
     }
 }

@@ -1,6 +1,13 @@
 import Foundation
 import JavaScriptCore
 
+private final class Flag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
+    func set() { lock.lock(); value = true; lock.unlock() }
+}
+
 /// Finds a playable audio address (AAC in MP4, which AVPlayer plays) for a YouTube Music song.
 ///
 /// The same open method yt-dlp uses (the Android app uses NewPipe, the computer yt-dlp): YouTube's TV player answer,
@@ -74,12 +81,29 @@ actor StreamResolver {
     private func isBlocked(_ client: Client) -> Bool { (blocked[client.key] ?? .distantPast) > Date() }
     private func block(_ client: Client) { blocked[client.key] = Date().addingTimeInterval(30 * 60) }
     /// The order to ask in: clients that recently asked for a sign-in go last.
-    private func order() -> [Client] { Client.all.filter { !isBlocked($0) } + Client.all.filter { isBlocked($0) } }
+    private func order(avoiding: String? = nil) -> [Client] {
+        Self.order(Client.all, blocked: Set(Client.all.filter { isBlocked($0) }.map(\.name)), avoiding: avoiding)
+    }
+    /// `avoiding`: the name of the client whose address the media server refused; it goes last.
+    nonisolated static func order(_ clients: [Client], blocked: Set<String>, avoiding: String?) -> [Client] {
+        let base = clients.filter { !blocked.contains($0.name) } + clients.filter { blocked.contains($0.name) }
+        guard let avoiding else { return base }
+        return base.filter { $0.name != avoiding } + base.filter { $0.name == avoiding }
+    }
+    /// Media refused several songs in a row: background lanes (ahead, bulk) wait, a tap still goes.
+    func mediaRefused() { pacer.throttled(Date()) }
 
     func preparationAllowed() -> Bool { Client.all.contains { !isBlocked($0) } && PhonePolicy.canResolveAhead }
 
+    private var pacer = Pacer()
+    /// Songs YouTube refused: not asked about again for half an hour.
+    private var refused: [String: (failure: Failure, until: Date)] = [:]
+
     private var initialization = SingleFlight<(url: String, sts: Int, visitor: String?)>()
     private var cache: [String: Resolved] = [:]
+    /// Counts network moves; an address issued before the last one is checked before it is used again.
+    private var epoch = 0
+    private var issued: [String: Int] = [:]
     private var flights = SingleFlight<Resolved>()
     private var running: [String: (id: UUID, count: Int, urgent: Bool)] = [:]
     private var pendingCode: (url: String, text: String)?
@@ -92,14 +116,38 @@ actor StreamResolver {
         try await stream(for: videoId).url
     }
 
-    /// `remember: false` (bulk downloads) leaves the 40 kept addresses to playback: a long download run would
+    /// `remember: false` (bulk downloads) leaves the 120 kept addresses to playback: a long download run would
     /// otherwise push out the addresses prepared for the next songs of the queue.
-    func stream(for videoId: String, urgent: Bool = false, remember: Bool = true) async throws -> Resolved {
+    func stream(for videoId: String, urgent: Bool = false, remember: Bool = true, lane: Lane = .ahead,
+                avoiding: String? = nil) async throws -> Resolved {
         guard !PhonePolicy.offline else { throw URLError(.notConnectedToInternet) }
         let quality = UserDefaults.standard.string(forKey: "phone.quality") ?? "auto"
         let key = YTMusic.language + ":" + YTMusic.region + ":" + quality + ":" + videoId
         try Task.checkCancellation()
-        if let hit = cache[key], hit.expires > Date().addingTimeInterval(120) { return hit }
+        if let hit = cache[key], hit.expires > Date().addingTimeInterval(120) {
+            if issued[key, default: 0] == epoch { return hit }
+            let now = epoch
+            if await stillGood(hit.url) {
+                issued[key] = now
+                Diag.count("addresses.revalidated")
+                return hit
+            }
+            try Task.checkCancellation()
+            cache[key] = nil
+            Diag.count("addresses.refetched")
+        }
+        if let no = refused[videoId], no.until > Date() { throw no.failure }
+        if urgent {
+            pacer.tapped(Date())
+        } else {
+            guard let wait = pacer.reserve(lane, Date()) else {
+                Diag.count("budget.denied")
+                throw Failure(message: T("YouTube не віддав цю пісню."), kind: .rateLimited)
+            }
+            if wait > 0 { try await Task.sleep(nanoseconds: UInt64(wait * 1e9)) }
+            try Task.checkCancellation()
+            if let hit = cache[key], hit.expires > Date().addingTimeInterval(120) { return hit }
+        }
         // A tap never waits for a background preparation of the same song (it may be sitting out an ad window).
         let joined = running[key].map { urgent == false || $0.urgent } ?? false
         let generation = joined ? running[key]!.id : UUID()
@@ -110,8 +158,21 @@ actor StreamResolver {
                 if running[key]?.count == 0 { running.removeValue(forKey: key) }
             }
         }
-        var resolved = try await flights.run(key + generation.uuidString) {
-            try await self.resolve(videoId, quality: quality, urgent: urgent)
+        var resolved: Resolved
+        Diag.count(joined ? "resolve.joined" : urgent ? "resolve.tap" : "resolve.background")
+        do {
+            resolved = try await flights.run(key + generation.uuidString) {
+                try await self.resolve(videoId, quality: quality, urgent: urgent, avoiding: avoiding)
+            }
+        } catch {
+            note(error, for: videoId)
+            throw error
+        }
+        pacer.succeeded()
+        if !joined, let s = resolved.stages {
+            Diag.log("resolve", ["tag": Diag.tag(videoId), "client": s.client, "urgent": "\(urgent)",
+                                 "setup": "\(Int(s.setup * 1000))", "catalog": "\(Int(s.catalog * 1000))",
+                                 "wait": "\(Int(s.wait * 1000))", "window": "\(s.window)"])
         }
         try Task.checkCancellation()
         guard running[key]?.id == generation, !PhonePolicy.offline else { throw CancellationError() }
@@ -119,19 +180,32 @@ actor StreamResolver {
             resolved.joined = joined
             return resolved
         }
-        if cache[key] == nil, cache.count >= 40 {
+        if cache[key] == nil, cache.count >= 120 {
             cache = cache.filter { $0.value.expires > Date().addingTimeInterval(120) }
-            if cache.count >= 40, let oldest = cache.min(by: { $0.value.expires < $1.value.expires })?.key {
+            if cache.count >= 120, let oldest = cache.min(by: { $0.value.expires < $1.value.expires })?.key {
                 cache.removeValue(forKey: oldest)
             }
         }
         cache[key] = resolved
         cache[key]?.stages = nil
+        issued[key] = epoch
         resolved.joined = joined
         return resolved
     }
 
+    private func note(_ error: Error, for videoId: String) {
+        let kind = Self.kind(of: error)
+        if kind == .rateLimited || kind == .verificationRequired { pacer.throttled(Date()) }
+        guard let failure = error as? Failure,
+              [.authenticationRequired, .ageRestricted, .unavailable].contains(failure.kind) else { return }
+        if refused.count >= 500 { refused = refused.filter { $0.value.until > Date() } }
+        refused[videoId] = (failure, Date().addingTimeInterval(30 * 60))
+    }
+
+    func isRefused(_ videoId: String) -> Bool { (refused[videoId]?.until ?? .distantPast) > Date() }
+
     func forget(_ videoId: String) {
+        refused[videoId] = nil
         cache = cache.filter { !$0.key.hasSuffix(":" + videoId) }
         running = running.filter { !$0.key.hasSuffix(":" + videoId) }
     }
@@ -144,8 +218,21 @@ actor StreamResolver {
         return ["User-Agent": client.userAgent]
     }
 
-    /// Song addresses belong to the network they were issued on. After a move, ask again.
-    func dropAddresses() { cache.removeAll() }
+    /// Song addresses belong to the network they were issued on. After a move they are kept, and each is checked
+    /// with a two-byte request when it is next needed.
+    func networkMoved() { epoch += 1 }
+
+    func stillGood(_ url: URL) async -> Bool {
+        var request = URLRequest(url: url, timeoutInterval: 1)
+        request.setValue("bytes=0-1", forHTTPHeaderField: "Range")
+        for (field, value) in Self.mediaHeaders(for: url) { request.setValue(value, forHTTPHeaderField: field) }
+        do {
+            _ = try await Net.response(request, for: .media)
+            return true
+        } catch {
+            return false
+        }
+    }
 
     nonisolated static func accessReason(_ reason: String?) -> String {
         if let reason, ["Sign in to confirm you’re not a bot", "Sign in to confirm your age",
@@ -181,6 +268,25 @@ actor StreamResolver {
         }
     }
 
+    /// A media server refused the address (HTTP 403). Not assumed to mean "expired": the caller refreshes once.
+    nonisolated static func isForbidden(_ error: Error) -> Bool { (error as? Net.HTTPError)?.code == 403 }
+
+    private nonisolated static func queryValue(_ url: URL, _ name: String) -> String? {
+        URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == name }?.value
+    }
+
+    /// The client (`c=` in the address) that issued it, e.g. "TVHTML5".
+    nonisolated static func issuer(of url: URL) -> String? { queryValue(url, "c") }
+
+    /// What a refused media address says about itself, without the song and without the IP (only its family).
+    nonisolated static func mediaReport(_ url: URL, lane: String, refreshed: Bool, now: Date = Date()) -> [String: String] {
+        let expire = queryValue(url, "expire").flatMap(Double.init)
+        return ["client": issuer(of: url) ?? "?", "itag": queryValue(url, "itag") ?? "?",
+                "ipv": queryValue(url, "ip")?.contains(":") == true ? "6" : "4",
+                "ttl": expire.map { "\(Int($0 - now.timeIntervalSince1970))" } ?? "?",
+                "net": PhoneResources.shared.unmetered ? "wifi" : "cell", "lane": lane, "refreshed": "\(refreshed)"]
+    }
+
     /// The kind of any error a load can end with (resolver, network layer, task cancellation).
     static func kind(of error: Error) -> ErrorKind {
         if error is CancellationError { return .cancelled }
@@ -205,6 +311,8 @@ actor StreamResolver {
 
     func clear() async {
         blocked.removeAll()
+        refused.removeAll()
+        pacer = Pacer()
         let active = flights, setup = initialization
         flights = SingleFlight()
         initialization = SingleFlight()
@@ -322,6 +430,7 @@ actor StreamResolver {
             info = (player.url, player.sts, player.visitor)
         }
         let sent = ProcessInfo.processInfo.systemUptime
+        Diag.count("player." + client.key)
         var context: JSONObj = ["clientName": client.name, "clientVersion": client.version, "userAgent": client.userAgent,
                                 "hl": YTMusic.language, "gl": YTMusic.region]
         for (key, value) in client.device { context[key] = value }
@@ -349,20 +458,35 @@ actor StreamResolver {
                       received: received, wait: Self.adWait(json))
     }
 
-    /// AAC in MP4 (AVPlayer has no Opus/WebM): itag 140, else the best other MP4 audio; "low"/"high" pick the ends.
+    /// AAC in MP4 (AVPlayer has no Opus/WebM). "auto" is AAC-LC itag 140, "high" the largest AAC-LC, "low" the
+    /// smallest of all (HE-AAC itag 139). AVPlayer measures every one of them at twice the song, so the length comes only from approxDurationMs
+    /// (FIX-lengths).
+    /// The length YouTube states for the chosen format: the only trusted length of a song (FIX-lengths).
+    nonisolated static func statedLength(format: JSONObj, answer: JSONObj) -> Double? {
+        let millis = format.s("approxDurationMs").flatMap(Double.init) ?? (format["approxDurationMs"] as? NSNumber)?.doubleValue
+        let seconds = millis.map { $0 / 1000 } ?? answer.o("videoDetails")?.s("lengthSeconds").flatMap(Double.init)
+        return seconds.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+    }
+
     nonisolated static func audioFormat(_ answer: JSONObj, quality: String) -> JSONObj? {
         let formats = answer.o("streamingData")?.a("adaptiveFormats") ?? []
         let aac = formats.filter { ($0.s("mimeType") ?? "").hasPrefix("audio/mp4") }
         let ranked = aac.sorted { (($0["bitrate"] as? Int) ?? 0) < (($1["bitrate"] as? Int) ?? 0) }
-        let standard = aac.first { ($0["itag"] as? Int) == 140 } ?? ranked.last
-        return quality == "low" ? ranked.first : (quality == "high" ? ranked.last : standard)
+        let lc = ranked.filter { ($0.s("mimeType") ?? "").contains("mp4a.40.2") }
+        let pool = lc.isEmpty ? ranked : lc
+        switch quality {
+        case "low": return ranked.first // HE-AAC (itag 139) is fine: the length comes from approxDurationMs
+        case "high": return pool.last
+        default: return pool.first { ($0["itag"] as? Int) == 140 } ?? pool.last
+        }
     }
 
     /// Background preparation asks one client after another (waiting costs nothing there). A tap asks the first client
     /// and, after `hedge` seconds or at once if it fails, the second one too, and keeps the answer that plays soonest.
-    private func best(_ videoId: String, quality: String, urgent: Bool) async throws -> Answer {
-        let clients = order()
-        if !urgent {
+    private func best(_ videoId: String, quality: String, urgent: Bool, avoiding: String?) async throws -> Answer {
+        let clients = order(avoiding: avoiding)
+        // After a refused address the other client is asked first and alone: no race with the refused one.
+        if !urgent || avoiding != nil {
             var last: Error = Failure(message: T("YouTube не віддав цю пісню."))
             for client in clients {
                 do { return try await ask(client, videoId, quality: quality) }
@@ -370,12 +494,21 @@ actor StreamResolver {
             }
             throw last
         }
-        let hedge: UInt64 = 600_000_000
+        let hedge: UInt64 = 350_000_000
         return try await withThrowingTaskGroup(of: Answer?.self) { group in
             var failures: [Error] = []
-            group.addTask { try await self.ask(clients[0], videoId, quality: quality) }
+            // The second client starts after the hedge, or at once when the first one has already failed.
+            let firstFailed = Flag()
             group.addTask {
-                try await Task.sleep(nanoseconds: hedge)
+                do { return try await self.ask(clients[0], videoId, quality: quality) }
+                catch { firstFailed.set(); throw error }
+            }
+            group.addTask {
+                var waited: UInt64 = 0
+                while waited < hedge && !firstFailed.isSet {
+                    try await Task.sleep(nanoseconds: 50_000_000)
+                    waited += 50_000_000
+                }
                 return try await self.ask(clients[1], videoId, quality: quality)
             }
             var held: Answer?
@@ -400,9 +533,10 @@ actor StreamResolver {
         }
     }
 
-    private func resolve(_ videoId: String, quality: String, urgent: Bool) async throws -> Resolved {
+    private func resolve(_ videoId: String, quality: String, urgent: Bool,
+                         avoiding: String?) async throws -> Resolved {
         try Task.checkCancellation()
-        let answer = try await best(videoId, quality: quality, urgent: urgent)
+        let answer = try await best(videoId, quality: quality, urgent: urgent, avoiding: avoiding)
         try Task.checkCancellation()
         let received = answer.received
         guard let format = Self.audioFormat(answer.json, quality: quality) else {
@@ -462,9 +596,7 @@ actor StreamResolver {
         let expire = address.firstMatch(#"[?&]expire=(\d+)"#).flatMap(Double.init).map { Date(timeIntervalSince1970: $0) } ?? Date().addingTimeInterval(5 * 3600)
         // Keep the selected audio representation's timebase alongside its URL, including
         // prefetched items. Some fragmented AAC containers report twice this length on iOS.
-        let millis = format.s("approxDurationMs").flatMap(Double.init) ?? (format["approxDurationMs"] as? NSNumber)?.doubleValue
-        let seconds = millis.map { $0 / 1000 } ?? answer.json.o("videoDetails")?.s("lengthSeconds").flatMap(Double.init)
-        let duration = seconds.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        let duration = Self.statedLength(format: format, answer: answer.json)
         let artist = answer.json.o("videoDetails")?.s("author")?.replacingOccurrences(of: " - Topic", with: "")
         let stages = ResolverStages(setup: answer.setup, catalog: answer.catalog, processing: solvedAt - received,
                                     wait: ProcessInfo.processInfo.systemUptime - solvedAt,

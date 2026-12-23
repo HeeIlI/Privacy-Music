@@ -24,6 +24,9 @@ struct PhoneTastePicker: View {
         return palette.dense ? 76 : 86
     }
 
+    /// Every circle is the same size, whatever the name under it takes (AR6).
+    private var diameter: CGFloat { type.isAccessibilitySize ? 120 : palette.dense ? 68 : 84 }
+
     private struct PortraitRequest: Equatable {
         let artist: TasteArtist
         let active: Bool
@@ -33,9 +36,10 @@ struct PhoneTastePicker: View {
 
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var displayed: [TasteArtist] {
-        if term.isEmpty { return offered }
-        let local = offered.filter { $0.name.localizedCaseInsensitiveContains(term) }
-        return TasteArtist.unique(local + results)
+        let all = term.isEmpty ? offered
+            : TasteArtist.unique(offered.filter { $0.name.localizedCaseInsensitiveContains(term) } + results)
+        // The content filter hides suggestions; what is already chosen stays visible so it can be unchosen.
+        return all.filter { artist in choices.contains { $0.matches(artist) } || !RussianFilter.shared.blocks(artist) }
     }
 
     var body: some View {
@@ -57,7 +61,7 @@ struct PhoneTastePicker: View {
                 }
             }
             .padding(.horizontal, 14).frame(minHeight: 46)
-            .phoneGlass(radius: 23).padding(.horizontal, 18)
+            .phoneGlass(radius: PD.cardRadius).padding(.horizontal, 18)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -68,12 +72,12 @@ struct PhoneTastePicker: View {
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }
                     } else if searching {
-                        ProgressView().frame(maxWidth: .infinity)
+                        PhoneLoading(rows: 3)
                     } else if displayed.isEmpty {
                         if failed {
                             Text(T("Не вдалося завантажити")).foregroundStyle(.secondary)
                         } else {
-                            ContentUnavailableView.search(text: term)
+                            PhoneEmptyState(T("Нічого не знайдено"), symbol: "magnifyingglass", message: term)
                         }
                     }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: cellWidth), spacing: 10)], spacing: 12) {
@@ -82,7 +86,7 @@ struct PhoneTastePicker: View {
                                 .transition(.scale(scale: 0.86).combined(with: .opacity))
                         }
                     }
-                    if !taste.hidden.isEmpty && term.isEmpty {
+                    if (!taste.hidden.isEmpty || !taste.hiddenCards.isEmpty) && term.isEmpty {
                         DisclosureGroup(isExpanded: $showHidden) {
                             ForEach(taste.hidden) { song in
                                 Button {
@@ -99,10 +103,22 @@ struct PhoneTastePicker: View {
                                 .accessibilityLabel(T("Прибрати «Не цікавить»") + ", " + song.title)
                                 .accessibilityAddTraits(restoring.contains(song.id) ? .isSelected : [])
                             }
+                            // Albums, playlists and artists hidden from a card come back at once.
+                            ForEach(taste.hiddenCards) { card in
+                                Button { taste.restoreItem(card.id) } label: {
+                                    HStack {
+                                        Text(card.title).lineLimit(1)
+                                        Spacer()
+                                        Image(systemName: "arrow.uturn.backward.circle")
+                                    }
+                                    .frame(minHeight: PD.hit)
+                                }
+                                .accessibilityLabel(T("Прибрати «Не цікавить»") + ", " + card.title)
+                            }
                         } label: {
                             Label(T("Не цікавить"), systemImage: "hand.thumbsdown")
                         }
-                        .padding().phoneGlass(radius: 16)
+                        .padding(PD.gap).phoneGlass(radius: PD.heroRadius)
                     }
                 }.padding(.horizontal, 16).padding(.vertical, 6)
             }
@@ -124,7 +140,7 @@ struct PhoneTastePicker: View {
                                     insert(TasteArtist.neighbours(of: new))
                                 } label: {
                                     Label(option.name, systemImage: "plus").font(.subheadline.bold()).frame(minHeight: 44)
-                                }.padding(.horizontal, 10).phoneGlass(radius: 22)
+                                }.padding(.horizontal, 10).phoneGlass(radius: PD.cardRadius)
                             }
                         }.padding(.horizontal)
                     }.fixedSize(horizontal: false, vertical: true)
@@ -134,11 +150,11 @@ struct PhoneTastePicker: View {
                 Text(T("Вибрано: {0}", choices.count)).font(.subheadline.bold())
                 Spacer()
                 Button(T("Готово")) { finish(save: true) }
-                    .font(.headline).buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                    .controlSize(.large).disabled(choices.isEmpty && !complete)
+                    .font(.headline).buttonStyle(.pmPrimary)
+                    .disabled(choices.isEmpty && !complete)
             }
             .padding(.horizontal, 16).padding(.vertical, 6)
-            .phoneGlass(radius: 28).padding(.horizontal, 12).padding(.bottom, 4)
+            .phoneGlass(radius: PD.cardRadius).padding(.horizontal, 12).padding(.bottom, 4)
         }
         .background {
             LinearGradient(colors: [palette.glow.opacity(0.19), .clear], startPoint: .topLeading, endPoint: .center)
@@ -181,7 +197,7 @@ struct PhoneTastePicker: View {
         } label: {
             VStack(spacing: 5) {
                 TastePortrait(artist: artist)
-                    .frame(maxWidth: type.isAccessibilitySize ? 118 : 100)
+                    .frame(width: diameter, height: diameter)
                     .overlay { if picked { Circle().stroke(palette.tint, lineWidth: 3) } }
                     .overlay(alignment: .bottomTrailing) {
                         if picked {
@@ -191,13 +207,13 @@ struct PhoneTastePicker: View {
                         }
                     }
                     .padding(2)
-                Text(artist.name).font(.footnote.weight(.semibold)).lineLimit(type.isAccessibilitySize ? nil : 2)
+                Text(artist.shownName).font(.footnote.weight(.semibold)).lineLimit(2, reservesSpace: true)
                     .multilineTextAlignment(.center)
             }
         }
         .buttonStyle(.plain)
         .contentShape(Rectangle())
-        .accessibilityLabel(artist.name)
+        .accessibilityLabel(artist.shownName)
         .accessibilityAddTraits(picked ? .isSelected : [])
         .task(id: PortraitRequest(artist: artist, active: phase != .background && !hot, offline: offline)) {
             guard phase != .background, !hot, artist.thumbnail == nil else { return }
@@ -215,9 +231,9 @@ struct PhoneTastePicker: View {
     }
 
     private func update(_ artist: TasteArtist) {
-        if let i = offered.firstIndex(where: { $0.id == artist.id }) { offered[i] = offered[i].enriched(with: artist) }
-        if let i = choices.firstIndex(where: { $0.id == artist.id }) { choices[i] = choices[i].enriched(with: artist) }
-        if let i = results.firstIndex(where: { $0.id == artist.id }) { results[i] = results[i].enriched(with: artist) }
+        if let i = offered.firstIndex(where: { $0.matches(artist) }) { offered[i] = offered[i].enriched(with: artist) }
+        if let i = choices.firstIndex(where: { $0.matches(artist) }) { choices[i] = choices[i].enriched(with: artist) }
+        if let i = results.firstIndex(where: { $0.matches(artist) }) { results[i] = results[i].enriched(with: artist) }
     }
 
     private func insert(_ artists: [TasteArtist]) {
@@ -250,6 +266,8 @@ struct PhoneTastePicker: View {
 struct TastePortrait: View {
     let artist: TasteArtist
     var palette = PhonePalette()
+    /// Looked up for circles that came without a picture, so initials are only a stopgap (F9).
+    @State private var looked: String?
 
     var body: some View {
         let offset = artist.id.utf8.reduce(0) { ($0 + Int($1)) % 14 }
@@ -259,11 +277,27 @@ struct TastePortrait: View {
             .overlay {
                 Text(artist.name.split(separator: " ").prefix(2).map { String($0.prefix(1)) }.joined())
                     .font(.title3.bold()).foregroundStyle(.white)
-                if let thumbnail = artist.thumbnail {
+                // A photo seen before is there on the first frame, also without a network (F38).
+                if let thumbnail = artist.thumbnail ?? looked ?? ArtistPortraits.shared.url(for: artist.id) {
                     RemoteImage(url: YTParser.resize(thumbnail, 280), round: true)
+                        .task(id: thumbnail) {
+                            ArtistPortraits.shared.set(thumbnail, for: artist.id)
+                            await ImageCache.shared.pin(YTParser.resize(thumbnail, 280) ?? thumbnail)
+                        }
                 }
             }
             .aspectRatio(1, contentMode: .fit).contentShape(Circle())
             .accessibilityHidden(true)
+            .task(id: artist.id) {
+                looked = nil
+                guard artist.thumbnail == nil, ArtistPortraits.shared.url(for: artist.id) == nil else { return }
+                // A failed search is not final: ask again after a moment, not only on the next visit.
+                for pause in [0, 2, 10, 60] {
+                    try? await Task.sleep(for: .seconds(pause))
+                    guard !Task.isCancelled else { return }
+                    looked = await PortraitLookup.shared.lookup(artist)?.thumbnail
+                    if looked != nil { return }
+                }
+            }
     }
 }

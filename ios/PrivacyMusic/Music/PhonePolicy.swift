@@ -1,6 +1,38 @@
 import Foundation
 import Network
 
+/// Decides when the phone has really moved to another network. Interfaces come and go beside the main one
+/// (Wi‑Fi Assist, a Bluetooth headset), and each of those used to throw away every prepared song (F3).
+struct NetworkMove {
+    static let settle: TimeInterval = 5
+    static let gap: TimeInterval = 60
+    private(set) var current = ""
+    private var pending: (route: String, since: Date)?
+    private var lastMove = Date.distantPast
+
+    /// True when the main interface differs from the settled one: look again after `settle`.
+    mutating func seen(_ route: String, now: Date) -> Bool {
+        guard !route.isEmpty else { return false }
+        if current.isEmpty { current = route }
+        guard route != current else { pending = nil; return false }
+        if pending?.route != route { pending = (route, now) }
+        return true
+    }
+
+    /// nil: nothing to report. 0: report the move now. More: ask again after that many seconds.
+    mutating func due(now: Date) -> TimeInterval? {
+        guard let pending else { return nil }
+        let early = Self.settle - now.timeIntervalSince(pending.since)
+        if early > 0.01 { return early }
+        let wait = Self.gap - now.timeIntervalSince(lastMove)
+        if wait > 0.01 { return wait }
+        current = pending.route
+        lastMove = now
+        self.pending = nil
+        return 0
+    }
+}
+
 /// A single monitor for the process. The playback actor and the image cache
 /// only read a small locked snapshot. No network identifiers are collected.
 final class PhoneResources: @unchecked Sendable {
@@ -14,11 +46,15 @@ final class PhoneResources: @unchecked Sendable {
     private var background = false
     private var expensive = false
     private var route = ""
-    private var lastRoute = ""
+    private var move = NetworkMove()
+    private var checking = false
+    private let queue = DispatchQueue(label: "music.path", qos: .utility)
     var limited: Bool { lock.withLock { constrained || background } }
     var inactive: Bool { lock.withLock { background } }
     /// Low Data Mode or no network. The app being in the background is not a reason to stop preparing music.
     var constrainedNetwork: Bool { lock.withLock { constrained } }
+    /// Some interface carries traffic. False only without a network.
+    var online: Bool { lock.withLock { !route.isEmpty } }
     /// Wi‑Fi or wired, not Low Data Mode and not a mobile hotspot: whole songs may be saved ahead.
     var unmetered: Bool { lock.withLock { !constrained && !expensive && !route.isEmpty } }
 
@@ -27,36 +63,46 @@ final class PhoneResources: @unchecked Sendable {
             self?.update(constrained: path.isConstrained || path.status == .unsatisfied,
                          expensive: path.isExpensive, route: Self.route(path))
         }
-        paths.start(queue: DispatchQueue(label: "music.path", qos: .utility))
+        paths.start(queue: queue)
     }
 
-    /// Which kinds of interface carry traffic, e.g. "wifi" or "cellular"; empty without a network.
+    /// The interface that carries the traffic, e.g. "wifi" or "cellular"; empty without a network.
     static func route(_ path: NWPath) -> String {
         guard path.status == .satisfied else { return "" }
         let kinds: [NWInterface.InterfaceType] = [.wifi, .cellular, .wiredEthernet]
-        return kinds.filter { path.usesInterfaceType($0) }.map { "\($0)" }.joined(separator: "+")
+        let main = path.availableInterfaces.first { kinds.contains($0.type) && path.usesInterfaceType($0.type) }
+        return main.map { "\($0.type)" } ?? "other"
     }
 
     func update(constrained: Bool? = nil, background: Bool? = nil, expensive: Bool? = nil, route: String? = nil) {
-        let (changed, moved) = lock.withLock { () -> (Bool, Bool) in
+        let (changed, check) = lock.withLock { () -> (Bool, Bool) in
             let old = (self.constrained, self.background)
             if let constrained { self.constrained = constrained }
             if let background { self.background = background }
             if let expensive { self.expensive = expensive }
-            var moved = false
+            var check = false
             if let route {
                 self.route = route
-                if !route.isEmpty {
-                    moved = !self.lastRoute.isEmpty && self.lastRoute != route
-                    self.lastRoute = route
-                }
+                if move.seen(route, now: Date()), !checking { checking = true; check = true }
             }
-            return (old != (self.constrained, self.background), moved)
+            return (old != (self.constrained, self.background), check)
         }
         if changed {
             DispatchQueue.main.async { NotificationCenter.default.post(name: Self.changed, object: nil) }
         }
-        if moved {
+        if check { checkMove(after: NetworkMove.settle) }
+    }
+
+    private func checkMove(after delay: TimeInterval) {
+        queue.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            let due = self.lock.withLock { () -> TimeInterval? in
+                let due = self.move.due(now: Date())
+                if (due ?? 0) == 0 { self.checking = false }
+                return due
+            }
+            guard let due else { return }
+            if due > 0 { self.checkMove(after: due); return }
             DispatchQueue.main.async { NotificationCenter.default.post(name: Self.networkChanged, object: nil) }
         }
     }
@@ -68,13 +114,25 @@ enum PhonePolicy {
         forced || low || state != .nominal
     }
 
+    /// `-PMThermal fair|serious` pretends the phone is warm, for tests (debug builds only).
+    static var thermalState: ProcessInfo.ThermalState {
+        #if DEBUG
+        switch UserDefaults.standard.string(forKey: "PMThermal") {
+        case "fair": return .fair
+        case "serious": return .serious
+        default: break
+        }
+        #endif
+        return ProcessInfo.processInfo.thermalState
+    }
+
     static var energySaving: Bool {
         let process = ProcessInfo.processInfo
-        return PhoneResources.shared.limited || limited(state: process.thermalState, forced: UserDefaults.standard.bool(forKey: "phone.eco"),
+        return PhoneResources.shared.limited || limited(state: thermalState, forced: UserDefaults.standard.bool(forKey: "phone.eco"),
                        low: process.isLowPowerModeEnabled)
     }
     static var deferExtras: Bool {
-        let state = ProcessInfo.processInfo.thermalState
+        let state = thermalState
         return PhoneResources.shared.inactive || state == .serious || state == .critical
     }
     /// A few KB (one JSON request and a solved address): removes the wait before the next song.

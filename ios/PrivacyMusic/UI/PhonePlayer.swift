@@ -1,15 +1,16 @@
+import AVFoundation
 import SwiftUI
 
 /// The panels replace only the artwork. The scrubber and transport remain usable on every tab.
 struct PhonePlayer: View {
     private enum Panel: Hashable { case queue, lyrics, related, about }
+    @State private var externalOutput = Self.hasExternalOutput
     private enum Sheet: Identifiable {
-        case actions(Track), credit(PlayerCredit), devices
+        case actions(Track), credit(PlayerCredit)
         var id: String {
             switch self {
             case .actions(let track): return track.id
             case .credit(let target): return target.id
-            case .devices: return "devices"
             }
         }
     }
@@ -20,8 +21,14 @@ struct PhonePlayer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var solid
     @State private var panel: Panel?
+    @State private var queueEditing = false
+    /// The playing song has scrolled out of the queue: the heading offers the way back (F35.10).
+    @State private var awayFromCurrent = false
+    @State private var jumpToCurrent = 0
+    @State private var relatedRefresh = 0
     @State private var sheet: Sheet?
     @Environment(\.phoneLimited) private var limited
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var artworkImage: UIImage?
     private struct Preview: Identifiable {
         let id = UUID()
@@ -31,56 +38,57 @@ struct PhonePlayer: View {
     @State private var preview: Preview?
     @State private var lyricOffset = 0
     private var lyricKey: String? { player.current.map { $0.videoId ?? $0.id } }
-    @State private var dragX: CGFloat = 0
-    @Environment(\.dynamicTypeSize) private var textSize
+    /// The one cover that travels between the large place and the small one (F5+). The two places only report
+    /// where they are and stay empty while it flies.
+    @State private var largeSlot = CGRect.zero
+    @State private var smallSlot = CGRect.zero
+    @State private var flying = false
+    @State private var flightProgress: CGFloat = 0
+    @State private var flight = 0
+    @AppStorage(Customize.coverShapeKey) private var coverShape = "rounded"
+    /// The song the large picture (backdrop, zoom) belongs to.
+    @State private var artworkID: String?
     var palette = PhonePalette()
-    private var dense: Bool { palette.dense }
     @AppStorage("phone.offline") private var offline = false
+    @AppStorage(Customize.backgroundKey) private var playerBackground = "cover"
     private var remote: Bool { player.current?.isRemote == true }
     private var canSuggest: Bool { remote && !offline }
 
+    /// `startsWithQueue` is for the screenshot tests.
+    init(startsWithQueue: Bool = false) {
+        _panel = State(initialValue: startsWithQueue ? .queue : nil)
+    }
+
     var body: some View {
-        GeometryReader { proxy in
-            VStack(spacing: 0) {
-                header.contentShape(Rectangle()).simultaneousGesture(closeSwipe)
-                if let track = player.current, let panel {
-                    panelContents(panel, track: track)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .padding(.horizontal, 16)
-                } else {
-                    artwork(side: coverSide(proxy.size)).padding(.top, 8)
-                    Spacer(minLength: 12)
-                    if let track = player.current { title(track).padding(.horizontal, PD.margin + 4) }
+        PlayerColumnLayout(panel: panel != nil) {
+            header.contentShape(Rectangle()).simultaneousGesture(closeSwipe).modifier(PlayerChrome(shown: panel == nil))
+            media
+            ZStack {
+                if let track = player.current {
+                    title(track).id(track.id).transition(.phoneFade)
                 }
-                PhonePlayerTimeline(clock: player.clock)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, PD.margin + 4)
-                    .id(player.current?.id)
-                transport.padding(.horizontal, PD.margin + 4)
-                if panel == nil && showsVolume(proxy.size) {
-                    Spacer(minLength: 8)
-                    PhoneVolumeRow().padding(.horizontal, PD.margin + 4)
-                }
-                Spacer(minLength: panel == nil ? 8 : 4).frame(maxHeight: panel == nil ? 28 : 8)
-                tabs.padding(.horizontal, 12).padding(.bottom, 6)
             }
-            .buttonStyle(.plain)
-            .background { backdrop }
+            .animation(PM.quick, value: player.current?.id)
+            .modifier(PlayerChrome(shown: panel == nil))
+            PhonePlayerTimeline(clock: player.clock)
+                .fixedSize(horizontal: false, vertical: true)
+                .id(player.current?.id)
+            transport
+            tabs
         }
+        .buttonStyle(.plain)
+        .overlay(alignment: .topLeading) { flyingCover }
+        .coordinateSpace(name: "player")
+        .background { backdrop }
         .preferredColorScheme(palette.mode)
         .task(id: player.current?.id) {
-            artworkImage = nil
             guard let track = player.current else { return }
-            // Show the small cover already in memory until the large one is read.
-            artworkImage = CoverMemory.hit(track.thumbnail)
-            var path = track.coverURL
-            if path == nil, !PhonePolicy.offline, let thumbnail = track.thumbnail {
-                path = await ImageCache.shared.load(thumbnail)
-            }
-            guard !Task.isCancelled, let path,
-                  let image = await CoverMemory.picture("art:" + path.path, local: path, side: 1080),
-                  !Task.isCancelled else { return }
-            artworkImage = image
+            // No empty frame between songs: the old picture stays until the next one is read.
+            if let small = CoverMemory.hit(track.thumbnail) { artworkImage = small; artworkID = track.id }
+            let image = await PlayerCoverPage.load(track)
+            guard !Task.isCancelled else { return }
+            if image != nil || artworkID != track.id { artworkImage = image }
+            artworkID = track.id
         }
         .onChange(of: lyricOffset) { _, value in
             if let key = lyricKey { LyricOffsets.save(value, for: key) }
@@ -104,22 +112,8 @@ struct PhonePlayer: View {
                     sheet = nil
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { show(.about) }
                 })
-            case .credit(let target): PlayerCreditPage(credit: target)
-            case .devices:
-                NavigationStack {
-                    DevicesView()
-                        .phoneSurface()
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .topBarLeading) {
-                                PhoneAudioRoutePicker().frame(width: 44, height: 44)
-                                    .accessibilityLabel(T("Пристрій виводу звуку"))
-                            }
-                            ToolbarItem(placement: .topBarTrailing) { SheetCloseButton { sheet = nil } }
-                        }
-                }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                .phoneSheet()
+            case .credit(let target): PlayerCreditPage(credit: target).phoneSheet()
             }
         }
         .sheet(item: Binding(get: { sheet == nil ? music.addToPlaylist : nil },
@@ -132,7 +126,12 @@ struct PhonePlayer: View {
         GeometryReader { proxy in
             ZStack {
                 palette.base
-                if palette.ambient && !solid && !limited, let image = artworkImage {
+                if playerBackground == "gradient" && !solid && !limited {
+                    LinearGradient(colors: [palette.bright.opacity(palette.dark ? 0.35 : 0.22), palette.base],
+                                   startPoint: .top, endPoint: .bottom)
+                }
+                if playerBackground == "cover" && palette.ambient && !solid && !limited, let image = artworkImage {
+                    ZStack {
                     let side = max(proxy.size.width, proxy.size.height)
                     Image(uiImage: image).resizable().scaledToFill()
                         .frame(width: 96, height: 96)
@@ -142,22 +141,15 @@ struct PhonePlayer: View {
                         .opacity(palette.dark ? 0.65 : 0.37)
                         .frame(width: proxy.size.width, height: proxy.size.height)
                         .clipped()
+                    }
+                    .id(ObjectIdentifier(image)).transition(.phoneFade)
                     LinearGradient(colors: [palette.base.opacity(0.25), palette.base.opacity(0.1), palette.base.opacity(0.95)],
                                    startPoint: .top, endPoint: .bottom)
                 }
             }
         }
+        .animation(PM.standard, value: artworkImage.map { ObjectIdentifier($0) })
         .ignoresSafeArea().allowsHitTesting(false)
-    }
-
-    /// Volume only where it fits without squeezing the artwork.
-    private func showsVolume(_ size: CGSize) -> Bool { size.height > 700 && !textSize.isAccessibilitySize && !dense }
-
-    /// The artwork takes what the controls leave: full width on tall phones, smaller on SE and with large text.
-    private func coverSide(_ size: CGSize) -> CGFloat {
-        let controls: CGFloat = textSize.isAccessibilitySize ? 380 : 290
-        let reserved = 56 + controls + (showsVolume(size) ? 52 : 0)
-        return max(120, min(size.width - 2 * (PD.margin + 4), size.height - reserved))
     }
 
     /// With the zoom transition (iOS 18+, Reduce Motion off) the full-screen player follows a swipe down by itself.
@@ -175,182 +167,311 @@ struct PhonePlayer: View {
         }
     }
 
-    @ViewBuilder private var header: some View {
-        if let track = player.current, panel != nil {
-            HStack(spacing: 4) {
-                PhonePlayerHeading(track: track, showCover: { show(nil) }, open: { sheet = .credit($0) })
-                if let song = MusicLibrary.song(from: track) {
-                    PhonePlayerRating(song: song, negative: false).frame(width: 44, height: 44)
-                }
+    private var header: some View {
+        ZStack {
+            Capsule().fill(Color.secondary.opacity(0.5)).frame(width: 36, height: 5).accessibilityHidden(true)
+            HStack {
+                Button { dismiss() } label: { icon("chevron.down").opticalWidth(glyph("chevron.down", 20)) }
+                    .accessibilityLabel(T("Закрити"))
+                Spacer()
                 more
-            }.padding(.leading, 16).padding(.trailing, 8).padding(.top, 10).padding(.bottom, 6)
-        } else {
-            ZStack {
-                Capsule().fill(Color.secondary.opacity(0.5)).frame(width: 36, height: 5).accessibilityHidden(true)
-                HStack {
-                    Button { dismiss() } label: { icon("chevron.down") }.accessibilityLabel(T("Закрити"))
-                    Spacer()
-                    more
+            }
+        }.frame(height: PD.hit)
+    }
+
+    /// The cover carousel, and over it the open panel with its small heading. The carousel stays built while a
+    /// panel is open, so on the way back it does not scroll in from the first page.
+    private var media: some View {
+        ZStack {
+            GeometryReader { proxy in
+                artwork(side: max(0, min(proxy.size.height, proxy.size.width - 2 * PD.playerMargin)))
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("player")) } action: { frame in
+                        guard panel == nil else { return }
+                        let side = max(0, min(frame.height, frame.width - 2 * PD.playerMargin))
+                        largeSlot = CGRect(x: frame.midX - side / 2, y: frame.midY - side / 2, width: side, height: side)
+                    }
+            }
+            .opacity(panel == nil && !flying ? 1 : 0)
+            .animation(reduceMotion ? .easeOut(duration: 0.2) : nil, value: panel == nil)
+            .animation(nil, value: flying)
+            .allowsHitTesting(panel == nil)
+            .accessibilityHidden(panel != nil)
+            if let track = player.current, let panel {
+                VStack(spacing: PD.tight) {
+                    heading(track)
+                    if panel == .queue || panel == .related { queueBar }
+                    ZStack {
+                        if panel == .queue || panel == .related {
+                            // Both lists stay built while either is open: the switch has no empty frame (F33.5).
+                            PhonePlayerQueue(editing: $queueEditing, away: $awayFromCurrent, jump: jumpToCurrent)
+                                .modifier(PanelSide(shown: panel == .queue, offset: -24, still: reduceMotion))
+                            if canSuggest || panel == .related {
+                                PhonePlayerRelated(track: track, refresh: relatedRefresh).id(track.id)
+                                    .padding(.horizontal, PD.playerMargin)
+                                    .modifier(PanelSide(shown: panel == .related, offset: 24, still: reduceMotion))
+                            }
+                        } else {
+                            panelContents(panel, track: track)
+                                .padding(.horizontal, PD.playerMargin)
+                                .id(panel).transition(.opacity)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .animation(PM.quick, value: panel)
                 }
-            }.frame(height: 48).padding(.horizontal, 8)
+                .transition(reduceMotion ? .phoneFade : .asymmetric(
+                    insertion: .opacity.animation(PM.headingIn),
+                    removal: .opacity.animation(.easeOut(duration: 0.15).speed(PM.rate))))
+            }
         }
     }
 
-    @ViewBuilder private func cover(_ side: CGFloat) -> some View {
-        if let image = artworkImage {
-            Image(uiImage: image).resizable().scaledToFill()
-                .frame(width: side, height: side)
-                .clipShape(RoundedRectangle(cornerRadius: PD.heroRadius, style: .continuous))
+    @ViewBuilder private var flyingCover: some View {
+        if flying, let track = player.current, largeSlot.width > 0 {
+            let scale: CGFloat = player.isPlaying ? 1 : 0.86
+            let large = largeSlot.insetBy(dx: largeSlot.width * (1 - scale) / 2, dy: largeSlot.height * (1 - scale) / 2)
+            let small = smallSlot.width > 0 ? smallSlot
+                : CGRect(x: PD.playerMargin, y: PlayerColumn.top + (PD.sheetRow - PD.rowArt) / 2,
+                         width: PD.rowArt, height: PD.rowArt)
+            PlayerFlyingCover(progress: flightProgress, large: large, small: small,
+                              largeRadius: coverShape == "square" ? 0 : PD.heroRadius, track: track,
+                              image: artworkID == track.id ? artworkImage : CoverMemory.hit(track.thumbnail))
+                .allowsHitTesting(false)
                 .accessibilityHidden(true)
-        } else {
-            CoverView(track: nil, size: side)
         }
     }
 
-    private func artwork(side: CGFloat) -> some View {
-        Button {
-            if let image = artworkImage, let track = player.current {
-                preview = Preview(title: track.displayTitle, image: image)
+    private func heading(_ track: Track) -> some View {
+        HStack(spacing: PD.gap) {
+            PhonePlayerHeading(track: track, showCover: { show(nil) }, coverHidden: flying,
+                               coverFrame: { smallSlot = $0 }, open: { sheet = .credit($0) })
+            if panel == .queue {
+                Button { jumpToCurrent += 1 } label: { Image(systemName: "scope") }
+                    .buttonStyle(.pmIcon).accessibilityLabel(T("До поточної"))
+                    .phoneReveal(awayFromCurrent && !queueEditing)
             }
-        } label: {
-            cover(side)
-                .id(player.current?.id).transition(.opacity.combined(with: .scale(scale: 0.96)))
-                .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: player.current?.id)
-                .scaleEffect(player.isPlaying || reduceMotion ? 1 : 0.86)
-                .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.75), value: player.isPlaying)
-                .offset(x: dragX)
-                .shadow(color: .black.opacity(0.26), radius: 18, y: 12)
-                .contentShape(Rectangle())
+            if let song = MusicLibrary.song(from: track) {
+                PhonePlayerRating(song: song, negative: false).opticalWidth(glyph("heart", 22))
+            }
+            more
         }
-        .accessibilityLabel(phoneText("Збільшити обкладинку", "Zoom artwork"))
-        .accessibilityHidden(artworkImage == nil)
-        .simultaneousGesture(DragGesture(minimumDistance: 24)
-            .onChanged { drag in
-                guard !reduceMotion, abs(drag.translation.width) > abs(drag.translation.height) else { return }
-                dragX = drag.translation.width * 0.55
+        .padding(.horizontal, PD.playerMargin)
+        .contentShape(Rectangle())
+        // A swipe down on the heading brings the cover back.
+        .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
+            let delta = drag.translation
+            if delta.height > 40, delta.height > abs(delta.width) * 1.5 { show(nil) }
+        })
+    }
+
+    private func zoom() {
+        if let image = artworkImage, let track = player.current, artworkID == track.id {
+            preview = Preview(title: track.displayTitle, image: image)
+        }
+    }
+
+    @ViewBuilder private func artwork(side: CGFloat) -> some View {
+        if reduceMotion {
+            // No carousel: a swipe past 50 points changes the song with a fade.
+            Button { zoom() } label: {
+                ZStack {
+                    if let track = player.current {
+                        PlayerCoverPage(track: track, side: side).id(track.id).transition(.phoneFade)
+                    }
+                }
+                .animation(PM.quick, value: player.current?.id)
+                .contentShape(Rectangle())
             }
-            .onEnded { drag in
+            .accessibilityLabel(phoneText("Збільшити обкладинку", "Zoom artwork"))
+            .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
                 let delta = drag.translation
                 if abs(delta.width) > abs(delta.height), abs(delta.width) > 50 {
-                    if delta.width < 0 { player.next() } else { player.previous() }
-                } else if !swipeClosesItself, delta.height > 90, delta.height > abs(delta.width) * 1.5 {
+                    if delta.width < 0 { player.next() } else { player.previousTrack() }
+                } else if delta.height > 90, delta.height > abs(delta.width) * 1.5 {
                     dismiss()
                 }
-                withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.82)) { dragX = 0 }
             })
-        .frame(maxWidth: .infinity)
+        } else {
+            PlayerCoverCarousel(side: side, active: panel == nil, tap: { zoom() })
+                .simultaneousGesture(closeSwipe)
+        }
     }
 
     private func title(_ track: Track) -> some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(track.displayTitle).font(.title2.bold()).lineLimit(1)
-                PhonePlayerByline(track: track, album: remote ? track.album : nil) { sheet = .credit($0) }
+        HStack(spacing: PD.gap) {
+            VStack(alignment: .leading, spacing: 2) { // optical: title and artist read as one block
+                Text(track.displayTitle).font(.title2.bold()).lineLimit(textSize.isAccessibilitySize ? 2 : 1)
+                PhonePlayerByline(track: track, album: remote && track.album != track.displayTitle ? track.album : nil,
+                                  tight: true) { sheet = .credit($0) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let song = MusicLibrary.song(from: track) {
-                PhonePlayerRating(song: song, negative: false).frame(width: 44, height: 44)
+                PhonePlayerRating(song: song, negative: false).opticalWidth(glyph("heart", 22))
             }
         }
+    }
+
+    /// «Черга / Схожі» and the queue's menu. It does not fade with the lists under it, so there is only ever one.
+    private var queueBar: some View {
+        HStack(spacing: PD.gap) {
+            if queueEditing {
+                Text(T("Змінити порядок")).font(.headline)
+                Spacer(minLength: 0)
+                Button(T("Готово")) { withAnimation(PM.standard) { queueEditing = false } }
+                    .font(.subheadline)
+                    .buttonStyle(PMCapsule(prominent: true, small: true))
+            } else {
+                if canSuggest {
+                    Picker("", selection: Binding(get: { panel ?? .queue }, set: { show($0) })) {
+                        Text(T("Черга")).tag(Panel.queue)
+                        Text(T("Схожі")).tag(Panel.related)
+                    }.pickerStyle(.segmented)
+                } else {
+                    Spacer(minLength: 0)
+                }
+                // One "•••" only, in the heading (F35.9): here stands the action of the open list.
+                if panel == .related {
+                    Button { relatedRefresh += 1 } label: { Image(systemName: "arrow.clockwise") }
+                        .buttonStyle(.pmIcon).accessibilityLabel(T("Оновити"))
+                } else {
+                    Button { withAnimation(PM.standard) { queueEditing = true } } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .buttonStyle(.pmIcon).accessibilityLabel(T("Змінити порядок"))
+                }
+            }
+        }
+        .frame(minHeight: PD.hit)
+        .padding(.horizontal, PD.playerMargin)
     }
 
     @ViewBuilder private func panelContents(_ panel: Panel, track: Track) -> some View {
         switch panel {
-        case .queue, .related:
-            VStack(spacing: PD.tight) {
-                if canSuggest {
-                    Picker("", selection: Binding(get: { self.panel ?? .queue }, set: { show($0) })) {
-                        Text(T("Черга")).tag(Panel.queue)
-                        Text(T("Схожі")).tag(Panel.related)
-                    }.pickerStyle(.segmented)
-                }
-                if panel == .related { PhonePlayerRelated(track: track).id(track.id) }
-                else { PhonePlayerQueue() }
-            }
+        case .queue, .related: EmptyView() // built above, side by side
         case .lyrics: PhonePlayerLyrics(clock: player.clock, tenths: $lyricOffset, track: track).id(track.id)
         case .about: PhonePlayerInfo(track: track, open: { sheet = .credit($0) }).id(track.id)
         }
     }
 
+    /// Shuffle, previous, play, next, repeat on five equal columns; the bottom row's three circles stand under
+    /// the first, third and fifth of them (variant A, chosen by the owner).
+    private func column<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        content().frame(maxWidth: .infinity)
+    }
+
     private var transport: some View {
-        let big = panel == nil
-        return HStack(spacing: 0) {
-            shuffle.frame(maxWidth: .infinity)
-            Button { player.previous() } label: { icon("backward.fill", size: big ? 30 : 24) }
-                .accessibilityLabel(T("Попередня")).frame(maxWidth: .infinity)
-            PlayPauseButton(size: big ? 30 : 22, ring: false)
-                .foregroundStyle(palette.base).tint(palette.base)
-                .background(Color.primary, in: Circle())
-                .overlay {
-                    if player.isBuffering {
-                        BufferingRing(lineWidth: 2.5).foregroundStyle(palette.tint).padding(-6).accessibilityHidden(true)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-            Button { player.next() } label: { icon("forward.fill", size: big ? 30 : 24) }
-                .disabled(!player.hasNext).accessibilityLabel(T("Наступна")).frame(maxWidth: .infinity)
-            repeatButton.frame(maxWidth: .infinity)
+        HStack(spacing: 0) {
+            column { shuffle }
+            column {
+                Button { player.previous() } label: { skip("backward.fill") }
+                    .accessibilityLabel(T("Попередня"))
+            }
+            column {
+                PlayPauseButton(size: 34)
+                    .foregroundStyle(palette.base).tint(palette.base)
+                    .frame(width: 76, height: 76)
+                    .background(Color.primary, in: Circle())
+            }
+            column {
+                Button { player.next() } label: { skip("forward.fill") }
+                    .disabled(!player.canAdvance).accessibilityLabel(T("Наступна"))
+            }
+            column { repeatButton }
         }
     }
 
-    /// Bottom row as in Apple Music: lyrics, devices and queue (suggestions live inside the queue).
-    @ViewBuilder private var tabs: some View {
-        let row = HStack(spacing: 0) {
-            bottomButton(.lyrics, T("Текст"), "quote.bubble").frame(maxWidth: .infinity)
-            Button { sheet = .devices } label: { bottomIcon("laptopcomputer.and.iphone", active: false) }
-                .accessibilityLabel(T("Пристрої поруч")).frame(maxWidth: .infinity)
-            bottomButton(.queue, T("Черга"), "list.bullet").frame(maxWidth: .infinity)
+    private func skip(_ symbol: String) -> some View {
+        Image(systemName: symbol).font(.system(size: 34, weight: .medium))
+            .frame(width: 64, height: 64).contentShape(Rectangle())
+    }
+
+    private static var hasExternalOutput: Bool {
+        AVAudioSession.sharedInstance().currentRoute.outputs
+            .contains { [.airPlay, .carAudio, .HDMI].contains($0.portType) }
+    }
+
+    /// Bottom row as in Apple Music: lyrics, sound output and queue (suggestions live inside the queue).
+    private var tabs: some View {
+        HStack(spacing: 0) {
+            column { bottomButton(.lyrics, T("Текст"), "quote.bubble") }
+            column { Color.clear.frame(height: 1) }
+            column {
+                // Our glyph under the system picker, which opens the output list. The computer link is in "•••".
+                // Headphones do not tint it: only a speaker, a car or a screen does.
+                bottomIcon("airplay.audio", tint: externalOutput ? palette.tint : Color.primary)
+                    .accessibilityHidden(true)
+                    .overlay {
+                        PhoneAudioRoutePicker(tint: .clear, activeTint: .clear)
+                            .frame(width: 48, height: 48)
+                            .accessibilityLabel("AirPlay")
+                    }
+            }
+            column { Color.clear.frame(height: 1) }
+            column { bottomButton(.queue, T("Черга"), "list.bullet") }
         }
-        if #available(iOS 26.0, *), palette.glass, !solid {
-            GlassEffectContainer(spacing: 16) { row }
-        } else { row }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)
+            .receive(on: DispatchQueue.main)) { _ in externalOutput = Self.hasExternalOutput }
     }
 
     private func bottomButton(_ target: Panel, _ label: String, _ symbol: String) -> some View {
         let active = panel == target || (target == .queue && panel == .related)
-        return Button { show(active ? nil : target) } label: { bottomIcon(symbol, active: active) }
-            .accessibilityLabel(label)
-            .accessibilityAddTraits(active ? .isSelected : [])
+        return Button { show(active ? nil : target) } label: {
+            bottomIcon(symbol, tint: active ? palette.base : Color.primary, active: active)
+        }
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
-    @ViewBuilder private func bottomIcon(_ symbol: String, active: Bool) -> some View {
-        let base = Image(systemName: symbol).font(.system(size: 19, weight: .semibold))
-            .frame(width: 48, height: 48).contentShape(Circle())
-        if active {
-            if #available(iOS 26.0, *), palette.glass, !solid {
-                base.glassEffect(.regular.tint(palette.tint.opacity(0.35)).interactive(), in: Circle())
-            } else {
-                base.background(Color.primary.opacity(0.14), in: Circle())
+    /// Three equal solid circles; the open panel's one is filled with the text colour.
+    private func bottomIcon(_ symbol: String, tint: Color, active: Bool = false) -> some View {
+        Image(systemName: symbol).font(.system(size: 22, weight: .semibold)).foregroundStyle(tint)
+            .frame(width: 48, height: 48)
+            .background {
+                if active {
+                    Circle().fill(Color.primary)
+                } else {
+                    ZStack { Circle().fill(palette.base); Circle().fill(palette.card) }
+                }
             }
-        } else { base }
-    }
-
-    private var devices: some View {
-        Button { sheet = .devices } label: { icon("laptopcomputer.and.iphone") }
-            .accessibilityLabel(T("Пристрої поруч"))
+            .contentShape(Circle())
+            .animation(PM.quick, value: active)
     }
 
     private var more: some View {
         Button { if let track = player.current { sheet = .actions(track) } } label: {
-            icon("ellipsis").rotationEffect(.degrees(dense ? 90 : 0))
+            icon("ellipsis").opticalWidth(glyph("ellipsis", 20))
         }.accessibilityLabel(T("Додатково"))
     }
 
     private var repeatButton: some View {
-        Button { player.cycleRepeat() } label: {
-            icon(player.repeatMode == .one ? "repeat.1" : "repeat")
+        let symbol = player.repeatMode == .one ? "repeat.1" : "repeat"
+        return Button { player.cycleRepeat() } label: {
+            icon(symbol, size: 24)
+                .contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(player.repeatMode == .off ? Color.primary : palette.tint)
-                .background(Color.primary.opacity(player.repeatMode == .off ? 0 : 0.15), in: Circle())
+                .background { mark(player.repeatMode != .off) }
+                .animation(PM.quick, value: player.repeatMode)
         }
         .accessibilityLabel(player.repeatMode == .one ? T("Повторювати цей трек") : player.repeatMode == .all ? T("Повторювати чергу / плейлист") : T("Повтор вимкнено"))
     }
 
     private var shuffle: some View {
         Button { player.toggleShuffle() } label: {
-            icon("shuffle").foregroundStyle(player.shuffled ? palette.tint : Color.primary)
-                .background(Color.primary.opacity(player.shuffled ? 0.15 : 0), in: Circle())
+            icon("shuffle", size: 24).foregroundStyle(player.shuffled ? palette.tint : Color.primary)
+                .background { mark(player.shuffled) }
+                .animation(PM.quick, value: player.shuffled)
         }.disabled(player.queue.count < 2)
         .accessibilityLabel(player.shuffled ? T("Перемішування увімкнено") : T("Перемішування вимкнено"))
+    }
+
+    /// The small round mark of a switched-on mode; it does not move the glyph.
+    private func mark(_ on: Bool) -> some View {
+        Circle().fill(Color.primary.opacity(on ? 0.15 : 0)).frame(width: 40, height: 40)
+    }
+
+    private func glyph(_ symbol: String, _ size: CGFloat) -> CGFloat {
+        PlayerGlyphs.width(symbol, size: size, weight: .medium)
     }
 
     private func icon(_ symbol: String, size: CGFloat = 20) -> some View {
@@ -359,25 +480,105 @@ struct PhonePlayer: View {
     }
 
     private func show(_ next: Panel?) {
-        withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { panel = next }
+        if next != .queue { queueEditing = false }
+        if reduceMotion { withAnimation(.easeOut(duration: 0.2)) { panel = next }; return }
+        let toSmall = next != nil
+        // Between two panels nothing flies.
+        guard (panel == nil) == toSmall else { withAnimation(PM.sheet) { panel = next }; return }
+        // A second tap in mid-air turns the cover round from where it is.
+        if !flying { flightProgress = toSmall ? 0 : 1; flying = true }
+        flight += 1
+        let token = flight
+        // One frame later, so both places are already empty when the cover starts to move.
+        DispatchQueue.main.async {
+            withAnimation(PM.sheet, completionCriteria: .logicallyComplete) {
+                panel = next
+                flightProgress = toSmall ? 1 : 0
+            } completion: {
+                if token == flight { flying = false }
+            }
+        }
+    }
+}
+
+/// One of the two lists that lie side by side: it fades and slides a little as the other takes its place.
+private struct PanelSide: ViewModifier {
+    let shown: Bool
+    let offset: CGFloat
+    let still: Bool
+    func body(content: Content) -> some View {
+        content.opacity(shown ? 1 : 0).offset(x: shown || still ? 0 : offset)
+            .allowsHitTesting(shown).accessibilityHidden(!shown)
+    }
+}
+
+/// The large title and the top bar: they appear only after the panel's own heading has gone.
+private struct PlayerChrome: ViewModifier {
+    let shown: Bool
+    func body(content: Content) -> some View {
+        content.opacity(shown ? 1 : 0).allowsHitTesting(shown).accessibilityHidden(!shown)
+            .animation(shown ? PM.headingIn : PM.headingOut, value: shown)
+    }
+}
+
+/// The cover between its two places: one picture whose frame, corners and shadow move together.
+private struct PlayerFlyingCover: View, Animatable {
+    var progress: CGFloat
+    let large: CGRect
+    let small: CGRect
+    let largeRadius: CGFloat
+    let track: Track
+    let image: UIImage?
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var body: some View {
+        let t = min(1, max(0, progress))
+        let side = large.width + (small.width - large.width) * t
+        let x = large.minX + (small.minX - large.minX) * t
+        let y = large.minY + (small.minY - large.minY) * t
+        let radius = largeRadius + (small.width * 0.12 - largeRadius) * t
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                CoverView(track: track, size: side, corner: 0)
+            }
+        }
+        .frame(width: side, height: side)
+        .clipShape(RoundedRectangle(cornerRadius: max(0, radius), style: .continuous))
+        .shadow(color: .black.opacity(0.26 * (1 - t)), radius: 18, y: 12)
+        .offset(x: x, y: y)
     }
 }
 
 private struct PhonePlayerByline: View {
     let track: Track
     var album: String? = nil
+    /// Under a title in a row, where the full 44 points would push the two lines apart.
+    var compact = false
+    /// Full touch area, but layout sees only the line of text (J11.3).
+    var tight = false
     let open: (PlayerCredit) -> Void
+
+    private var overlap: CGFloat {
+        tight ? min(0, (UIFont.preferredFont(forTextStyle: .subheadline).lineHeight - PD.hit) / 2) : 0
+    }
 
     var body: some View {
         if let target = PlayerCredit(.artist, track: track) {
             Button { open(target) } label: {
                 Text(album.map { track.displayArtist + " — " + $0 } ?? track.displayArtist)
-                    .font(.subheadline.weight(.medium)).lineLimit(1)
+                    .font(.subheadline.weight(compact ? .regular : .medium)).lineLimit(1)
                 .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: compact ? PD.hit / 2 : PD.hit, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .padding(.vertical, overlap)
             .accessibilityLabel(T("До виконавця: {0}", track.displayArtist))
             .accessibilityIdentifier("player.artist")
         } else {
@@ -389,76 +590,30 @@ private struct PhonePlayerByline: View {
 struct PhonePlayerHeading: View {
     let track: Track
     var showCover: (() -> Void)? = nil
+    /// The large cover is flying to or from this place, which stays empty meanwhile (F5+).
+    var coverHidden = false
+    var coverFrame: ((CGRect) -> Void)? = nil
     let open: (PlayerCredit) -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: PD.gap) {
             if let showCover {
-                Button(action: showCover) { CoverView(track: track, size: 44) }
-                    .accessibilityLabel(T("Зараз грає"))
-            } else { CoverView(track: track, size: 44) }
-            VStack(alignment: .leading, spacing: 0) {
+                Button(action: showCover) {
+                    CoverView(track: track, size: PD.rowArt)
+                        .opacity(coverHidden ? 0 : 1)
+                        .animation(nil, value: coverHidden)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("player")) } action: { coverFrame?($0) }
+                }
+                .accessibilityLabel(T("Зараз грає"))
+            } else { CoverView(track: track, size: PD.rowArt) }
+            VStack(alignment: .leading, spacing: 2) { // optical: two lines of one heading
                 if let showCover {
                     Button(action: showCover) { Text(track.displayTitle).lineLimit(1) }
                         .accessibilityHint(T("Зараз грає"))
                 } else { Text(track.displayTitle).lineLimit(1) }
-                PhonePlayerByline(track: track, open: open)
-            }.font(.subheadline.bold())
+                PhonePlayerByline(track: track, compact: true, open: open)
+            }.font(.headline)
             Spacer(minLength: 0)
-        }
-    }
-}
-
-private struct PhonePlayerTimeline: View {
-    @EnvironmentObject private var player: PlayerController
-    @GestureState private var scrub: Double? = nil
-    @ObservedObject var clock: PlaybackClock
-
-    var body: some View {
-        let duration = max(0, player.duration)
-        let position = min(duration, max(0, scrub ?? clock.position))
-        VStack(spacing: 0) {
-            GeometryReader { proxy in
-                let width = max(1, proxy.size.width)
-                let x = width * CGFloat(position / max(duration, 0.001))
-                ZStack(alignment: .leading) {
-                    Capsule().fill(.primary.opacity(0.22))
-                    Capsule().fill(.primary.opacity(0.32))
-                        .frame(width: width * CGFloat(min(1, clock.buffered / max(duration, 0.001))))
-                    Capsule().fill(.primary).frame(width: x)
-                    let diameter: CGFloat = scrub == nil ? 0 : 18
-                    Circle().fill(.primary).frame(width: diameter, height: diameter)
-                        .offset(x: min(width - diameter, max(0, x - diameter / 2)))
-                }
-                .frame(height: scrub == nil ? 4 : 8)
-                .offset(y: scrub == nil ? -2 : -4)
-                .animation(.smooth(duration: 0.2), value: scrub == nil)
-                .frame(width: width, height: 44)
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0)
-                    .updating($scrub) { drag, value, _ in
-                        value = Self.target(drag.location.x, width: width, duration: duration)
-                    }
-                    .onEnded { drag in
-                        if duration > 0 { player.seek(to: Self.target(drag.location.x, width: width, duration: duration)) }
-                    })
-            }.frame(height: 40)
-            HStack {
-                Text(formatTime(position))
-                Spacer()
-                Text("−" + formatTime(duration - position))
-            }.font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.72)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(T("Позиція"))
-        .accessibilityValue(formatTime(position) + " / " + formatTime(duration) + (player.isBuffering ? ", " + T("Буферизація…") : ""))
-        .accessibilityAdjustableAction { direction in
-            guard duration > 0 else { return }
-            player.seek(to: min(duration, max(0, position + (direction == .increment ? 10 : -10))))
-        }
-    }
-
-    private static func target(_ x: CGFloat, width: CGFloat, duration: Double) -> Double {
-        min(1, max(0, Double(x / width))) * duration
+        }.frame(minHeight: PD.sheetRow)
     }
 }

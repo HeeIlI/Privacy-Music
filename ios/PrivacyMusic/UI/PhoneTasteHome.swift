@@ -6,6 +6,7 @@ struct PhoneTasteHome: View {
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var player: PlayerController
     @ObservedObject private var taste = PhoneTaste.shared
+    @ObservedObject private var downloads = Downloads.shared
     @Environment(\.dynamicTypeSize) private var type
     @AppStorage("phone.offline") private var offline = false
     @AppStorage("phone.region") private var region = "global"
@@ -13,7 +14,9 @@ struct PhoneTasteHome: View {
     @Environment(\.phoneHot) private var hot
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var feed = HomeFeed.shared
-    @State private var selecting = false
+    @ObservedObject private var filter = RussianFilter.shared
+    @AppStorage(Customize.sectionsKey) private var sectionOrder = ""
+    @AppStorage(Customize.hiddenKey) private var hiddenSections = ""
     @State private var loading = false
     private struct Request: Equatable {
         let profile: String
@@ -24,6 +27,9 @@ struct PhoneTasteHome: View {
     }
     @State private var loaded: Request?
     @State private var retry = 0
+    @AppStorage(HomeTiles.key) private var savedTiles = ""
+    @AppStorage(HomeTiles.styleKey) private var sectionStyles = ""
+    @State private var editingHome = false
     @State private var history: [Song] = []
     @State private var frequent: [Song] = []
     var palette = PhonePalette()
@@ -35,48 +41,59 @@ struct PhoneTasteHome: View {
         let blocked = Set(taste.hidden.map(\.id))
         let request = Request(profile: taste.profileID, offline: offline,
                               region: region, artists: taste.artists, refresh: refresh + retry)
-        let recent = TasteMix.weave([history], excluding: blocked, limit: 12)
-        let repeatSongs = TasteMix.weave([frequent], excluding: blocked, limit: 12)
-        let liked = TasteMix.weave([music.liked], excluding: blocked, limit: 30)
-        let choices = feed.mixes
-        let picks = feed.picks.filter { !blocked.contains($0.id) }
-        let discoveries = feed.discoveries.filter { !blocked.contains($0.id) }
-        let related = TasteArtist.unique(choices.flatMap(\.related)).filter { a in !taste.artists.contains { $0.matches(a) } }
+        let recent = TasteMix.weave([filter.allowed(history)], excluding: blocked, limit: 12)
+        let repeatSongs = TasteMix.weave([filter.allowed(frequent)], excluding: blocked, limit: 12)
+        let liked = TasteMix.weave([filter.allowed(music.liked)], excluding: blocked, limit: 30)
+        let choices = feed.mixes.filter { !filter.blocks($0.artist) }
+        let picks = filter.allowed(feed.picks).filter { !blocked.contains($0.id) }
+        let discoveries = filter.allowed(feed.discoveries).filter { !blocked.contains($0.id) }
+        let related = TasteArtist.unique(choices.flatMap(\.related))
+            .filter { a in !taste.artists.contains { $0.matches(a) } && !filter.blocks(a) }
         let quickIDs = Set(picks.prefix(4).map(\.id))
         let displayRecent = recent.filter { !quickIDs.contains($0.id) }
         let displayLiked = liked.filter { !quickIDs.contains($0.id) }
         LazyVStack(alignment: .leading, spacing: palette.dense ? 14 : 18) {
-            if taste.artists.isEmpty {
-                Button { selecting = true } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: "person.2.fill").font(.headline)
-                        Text(T("Кого ви слухаєте?")).font(.subheadline.bold())
-                        Spacer(minLength: 0)
-                        Image(systemName: "plus.circle.fill").font(.title2).foregroundStyle(palette.tint)
-                    }.frame(minHeight: 44).padding(.horizontal, 14).padding(.vertical, 3).phoneGlass(radius: 22)
-                }.buttonStyle(.plain).padding(.horizontal)
-            }
-            if !taste.pins.isEmpty { songs(T("Закріплене"), taste.pins) }
-            if !picks.isEmpty {
-                featured(choices, picks: picks, repeats: repeatSongs, blocked: blocked)
-                if picks.count > 1 { quickPicks(picks) }
-            } else if loading {
-                ProgressView().frame(maxWidth: .infinity)
-            }
-            if !taste.artists.isEmpty {
-                artistRow(T("Ваші виконавці"), editable: true, taste.artists.map { artist in
-                    choices.first(where: { $0.id == artist.id })?.artist ?? artist
-                })
-                if !offline && !loading && choices.allSatisfy({ $0.songs.isEmpty }) {
-                    Button(T("Спробувати ще раз")) { retry += 1 }.padding(.horizontal)
+            // Order and visibility: Settings → Customization.
+            ForEach(HomeSection.visible(order: sectionOrder, hidden: hiddenSections), id: \.self) { section in
+                switch section {
+                case .quick: quickAccess
+                case .pins:
+                    if !taste.pins.isEmpty { songs(T("Закріплене"), taste.pins, .pins) }
+                case .mixes:
+                    if !picks.isEmpty {
+                        featured(choices, picks: picks, repeats: repeatSongs, blocked: blocked)
+                    } else if loading {
+                        PhoneLoading().transition(.phoneFade)
+                    }
+                    // The choice from the first launch is changed in Settings only; Home just offers a retry when it gave nothing.
+                    if !taste.artists.isEmpty && !offline && !loading && choices.allSatisfy({ $0.songs.isEmpty }) {
+                        Button(T("Спробувати ще раз")) { retry += 1 }.padding(.horizontal).transition(.phoneFade)
+                    }
+                case .picks:
+                    if picks.count > 1 { quickPicks(picks) }
+                case .discoveries:
+                    if !discoveries.isEmpty { songs(T("Схожі"), discoveries, .discoveries) }
+                case .related:
+                    if !related.isEmpty { artistRow(T("Подібні виконавці"), Array(related.prefix(12))) }
+                case .recent:
+                    if !displayRecent.isEmpty { songs(T("Нещодавно слухали"), displayRecent, .recent) }
+                case .liked:
+                    if !displayLiked.isEmpty { songs(T("Вподобані"), Array(displayLiked.prefix(12)), .liked) }
+                case .added:
+                    HomeTrackShelf(title: T("Нещодавно додані"),
+                                   tracks: Array(library.tracks.reversed().filter { !filter.blocks($0) }.prefix(8)))
                 }
             }
-            if !discoveries.isEmpty { songs(T("Схожі"), discoveries) }
-            if !related.isEmpty { artistRow(T("Подібні виконавці"), Array(related.prefix(12))) }
-            if !displayRecent.isEmpty { songs(T("Нещодавно слухали"), displayRecent) }
-            if !displayLiked.isEmpty { songs(T("Вподобані"), Array(displayLiked.prefix(12))) }
-            HomeTrackShelf(title: T("Нещодавно додані"), tracks: Array(library.tracks.reversed().prefix(8)))
+            Button { editingHome = true } label: {
+                Label(T("Змінити Головну"), systemImage: "pencil").font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: PD.hit)
+            }
+            .foregroundStyle(palette.tint)
         }
+        .fullScreenCover(isPresented: $editingHome) {
+            HomeEditor(automatic: automaticTiles).phoneSheet()
+        }
+        .animation(PM.standard, value: loading)
         .task(id: request) { await fetch(request) }
         .onChange(of: phase) { _, new in if new == .active && loaded == nil { retry += 1 } }
         .onAppear {
@@ -85,8 +102,9 @@ struct PhoneTasteHome: View {
             frequent = HomeRecommendations.frequentSongs(plays: music.plays, songs: music.songs, limit: 24)
             feed.recompute(inputs)
             feed.applyPending()
-            // The first quick picks are what a tap here plays: have their addresses (and the first one's sound) ready.
-            player.preheat(Array(feed.picks.prefix(4)))
+            // The first quick picks and the latest songs are what a tap here plays: have their addresses (and the first
+            // one's sound) ready.
+            player.preheat(Array(feed.picks.prefix(4)) + Array(history.prefix(2)))
         }
         .onChange(of: music.playsVersion, initial: true) { _, _ in
             // Rank only when the play log changes; comparing the log itself costs more than ranking.
@@ -94,31 +112,37 @@ struct PhoneTasteHome: View {
             frequent = HomeRecommendations.frequentSongs(plays: music.plays, songs: music.songs, limit: 24)
             feed.remember(inputs)
         }
-        .fullScreenCover(isPresented: $selecting) { PhoneTastePicker() }
     }
 
     private var inputs: HomeFeed.Inputs {
         HomeFeed.Inputs(artists: taste.artists, rotation: refresh + retry, history: history, frequent: frequent,
                         liked: music.liked, pins: taste.pins, hidden: Set(taste.hidden.map(\.id)),
-                        seededAt: taste.seededAt, plays: music.plays, songs: music.songs)
+                        likedAt: music.likedAt, plays: heardPlays.plays, songs: heardPlays.songs)
+    }
+
+    /// The statistics when they can be read, otherwise the local taste log (never both: plays would count twice).
+    private var heardPlays: (plays: [PlayRecord], songs: [String: Song]) {
+        music.statsUnavailable ? TasteLog.shared.history : (music.plays, music.songs)
     }
 
     /// The artists the mixes are made from: the most listened to, with the chosen ones as the base, and one new one.
     private func sources(_ seeds: [TasteArtist], round: Int) -> [TasteArtist] {
+        let heard = heardPlays
+        let signals = TasteSignals(seeds: seeds, plays: heard.plays, songs: heard.songs, liked: music.liked,
+                                   likedAt: music.likedAt, hidden: Set(taste.hidden.map(\.id)))
+        let aliases = TasteEngine.aliases(of: signals)
         var known: [String: TasteArtist] = [:]
-        for song in Array(music.songs.values) + music.liked {
-            guard let key = TasteEngine.key(of: song), let ref = song.artists.first else { continue }
+        for song in Array(heard.songs.values) + music.liked {
+            guard let key = TasteEngine.key(of: song, aliases: aliases), let ref = song.artists.first else { continue }
             if known[key]?.browseID == nil { known[key] = TasteArtist(name: ref.name, browseID: ref.id) }
         }
-        let weights = TasteEngine.weights(TasteSignals(seeds: seeds, seededAt: taste.seededAt, plays: music.plays,
-                                                       songs: music.songs, liked: music.liked,
-                                                       hidden: Set(taste.hidden.map(\.id))))
+        let weights = TasteEngine.weights(signals)
         return TasteEngine.sources(weights: weights, seeds: seeds, related: feed.mixes.flatMap(\.related),
-                                   round: round, known: known)
+                                   round: round, known: known).filter { !filter.blocks($0) }
     }
 
     /// Autoplay after a queue started here also continues from the leading artists.
-    private var tasteSeeds: [String] { feed.mixes.prefix(3).compactMap { $0.songs.first?.id } }
+    private var tasteSeeds: [String] { feed.mixes.prefix(3).compactMap { filter.allowed($0.songs).first?.id } }
 
     private func playHere(_ tracks: [Song], startAt index: Int, shuffled: Bool = false) {
         player.playSongs(tracks, startAt: index, shuffled: shuffled, tasteSeeds: tasteSeeds)
@@ -129,14 +153,10 @@ struct PhoneTasteHome: View {
         Button {
             withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { update() }
         } label: {
-            Label(T("Оновити добірки"), systemImage: "arrow.clockwise")
-                .font(.footnote.weight(.semibold))
-                .lineLimit(1)
-                .padding(.horizontal, 14).frame(minHeight: 34).phoneGlass(radius: 17, interactive: true)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+            Image(systemName: "arrow.clockwise")
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pmIcon)
+        .accessibilityLabel(T("Оновити добірки"))
         .transition(.opacity)
     }
 
@@ -146,35 +166,52 @@ struct PhoneTasteHome: View {
         feed.recompute(inputs, force: true)
     }
 
-    private func songs(_ title: String, _ tracks: [Song]) -> some View {
-        ShelfView(shelf: Shelf(title: title, items: tracks.map(Item.song), style: .carousel))
+    @ViewBuilder private func songs(_ title: String, _ tracks: [Song], _ section: HomeSection) -> some View {
+        if HomeTiles.listSections(sectionStyles).contains(section.rawValue) {
+            VStack(alignment: .leading, spacing: PD.gap) {
+                PhoneSectionHeader(title)
+                    .contextMenu { editButton }
+                VStack(spacing: palette.dense ? 6 : 10) {
+                    ForEach(Array(tracks.prefix(5).enumerated()), id: \.element.id) { index, song in
+                        Button { playHere(tracks, startAt: index) } label: { SongRow(song: song, marksDownload: true) }
+                            .buttonStyle(.plain)
+                            .accessibilityActions { SongMenu(song: song, flat: true) }
+                    }
+                }
+                .padding(.horizontal, PD.margin)
+            }
+        } else {
+            ShelfView(shelf: Shelf(title: title, items: tracks.map(Item.song), style: .carousel))
+        }
+    }
+
+    private var editButton: some View {
+        Button { editingHome = true } label: { Label(T("Змінити Головну"), systemImage: "pencil") }
     }
 
     @ViewBuilder private func featured(_ choices: [TasteMix], picks: [Song], repeats: [Song], blocked: Set<String>) -> some View {
         let otherMixes = choices.compactMap { choice -> TasteMix? in
-            let songs = choice.songs.filter { !blocked.contains($0.id) }
+            let songs = filter.allowed(choice.songs).filter { !blocked.contains($0.id) }
             guard !songs.isEmpty, songs != picks else { return nil }
             return TasteMix(artist: choice.artist, songs: songs, related: [])
         }
         let showRepeats = repeats.count > 1 && repeats != picks
         if otherMixes.isEmpty && !showRepeats {
             if feed.freshReady {
-                HStack { Spacer(minLength: 0); updateButton }.padding(.horizontal)
+                HStack { Spacer(minLength: 0); updateButton }.padding(.horizontal, PD.margin).transition(.phoneFade)
             }
             singleMix(picks)
         } else {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .center) {
-                    Text(T("Мікси для вас")).font(.headline.bold()).accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 8)
-                    if feed.freshReady { updateButton }
-                }.frame(minHeight: 44).padding(.horizontal)
+            VStack(alignment: .leading, spacing: PD.gap) {
+                PhoneSectionHeader(title: T("Мікси для вас")) {
+                    updateButton.phoneReveal(feed.freshReady)
+                }.frame(minHeight: PD.hit)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 12) {
-                        mixCard(T("Для вас"), picks, mosaic: true)
-                        ForEach(otherMixes) { mix in mixCard(mix.artist.name, mix.songs) }
+                        mixCard(T("Для вас"), picks)
+                        ForEach(otherMixes) { mix in mixCard(mix.artist.shownName, mix.songs) }
                         if showRepeats { mixCard(T("Часто слухаєте"), repeats) }
-                    }.padding(.horizontal)
+                    }.padding(.horizontal, PD.margin)
                 }
             }
         }
@@ -200,113 +237,227 @@ struct PhoneTasteHome: View {
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityHint(T("Відтворити"))
             if let song = tracks.first {
-                Menu { SongMenu(song: song) } label: {
+                Menu { SongMenu(song: song, flat: true) } label: {
                     Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 44, height: 44)
                 }.accessibilityLabel(T("Більше") + ", " + song.title)
             }
         }
-        .padding(.horizontal)
+        .padding(.horizontal, PD.margin)
     }
 
-    private func mixCard(_ title: String, _ tracks: [Song], mosaic: Bool = false) -> some View {
-        let width: CGFloat = type.isAccessibilitySize ? 184 : (palette.dense ? 122 : 144)
+    private func mixCard(_ title: String, _ tracks: [Song]) -> some View {
+        let width: CGFloat = type.isAccessibilitySize ? 190 : palette.dense ? 132 : 156
         return Button { playHere(tracks, startAt: 0) } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                ZStack(alignment: .bottomLeading) {
-                    if mosaic && tracks.count >= 4 {
-                        Grid(horizontalSpacing: 1, verticalSpacing: 1) {
-                            ForEach(0..<2, id: \.self) { row in
-                                GridRow {
-                                    ForEach(0..<2, id: \.self) { col in
-                                        RemoteImage(url: YTParser.resize(tracks[2 * row + col].thumbnail, 240))
-                                            .frame(width: width / 2, height: width / 2)
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        RemoteImage(url: YTParser.resize(tracks.first?.thumbnail, 420)).frame(width: width, height: width)
-                    }
-                    LinearGradient(colors: [.clear, palette.ink.opacity(0.05), .black.opacity(0.84)],
-                                   startPoint: .top, endPoint: .bottom)
-                    HStack(alignment: .bottom) {
-                        Image(systemName: "waveform").font(.title2.bold())
-                        Spacer()
-                        Image(systemName: "play.fill").font(.footnote)
-                            .foregroundStyle(.black).frame(width: 34, height: 34).background(.white, in: Circle())
-                    }.padding(12).foregroundStyle(.white)
-                }.frame(width: width, height: width).clipShape(RoundedRectangle(cornerRadius: palette.dense ? 10 : 18))
-                Text(title).font(.headline).lineLimit(type.isAccessibilitySize ? nil : 2)
-                Text(tracks.prefix(3).map(\.title).joined(separator: " • "))
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            VStack(alignment: .leading, spacing: PD.tight) {
+                RemoteImage(url: YTParser.resize(tracks.first?.thumbnail, 420))
+                    .frame(width: width, height: width)
+                    .clipShape(RoundedRectangle(cornerRadius: PD.heroRadius, style: .continuous))
+                Text(title).font(.headline).lineLimit(type.isAccessibilitySize ? nil : 1)
+                Text(mixSubtitle(tracks)).font(.caption).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
+                    .multilineTextAlignment(.leading)
             }.frame(width: width, alignment: .leading).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            ControlGroup {
+                Button { playHere(tracks, startAt: 0) } label: { Label(T("Слухати"), systemImage: "play") }
+                Button { playHere(tracks, startAt: 0, shuffled: true) } label: { Label(T("Перемішати"), systemImage: "shuffle") }
+                if let first = tracks.first {
+                    Button { player.playRadio(first) } label: { Label(T("Радіо"), systemImage: "dot.radiowaves.left.and.right") }
+                }
+            }
+        } preview: {
+            MenuPreview(artwork: tracks.first?.thumbnail, title: title, subtitle: mixSubtitle(tracks))
+        }
         .accessibilityLabel(T("Відтворити") + ", " + title)
     }
 
+    /// "Artist and N more" under a mix.
+    private func mixSubtitle(_ tracks: [Song]) -> String {
+        var names: [String] = []
+        for song in tracks {
+            if let name = song.artists.first?.name, !names.contains(name) { names.append(name) }
+        }
+        guard let first = names.first else { return "" }
+        return names.count > 1 ? T("{0} і ще {1}", first, names.count - 1) : first
+    }
+
+    /// No half-empty row (F7.10): an odd count takes the history tile too, or gives up the last playlist.
+    private var quickLists: ([UserPlaylist], Bool) {
+        var lists = Array(music.playlists.sorted { $0.modified > $1.modified }.prefix(4))
+        let odd = ((music.liked.isEmpty ? 0 : 1) + (downloads.songs.isEmpty ? 0 : 1) + lists.count) % 2 == 1
+        let showHistory = odd && !history.isEmpty
+        if odd, !showHistory, !lists.isEmpty { lists.removeLast() }
+        return (lists, showHistory)
+    }
+
+    /// What Home showed before anything was arranged: liked, downloads, the latest playlists, two in a row.
+    private var automaticTiles: [HomeTile] {
+        let quick = quickLists
+        var tiles: [HomeTile] = []
+        if !music.liked.isEmpty { tiles.append(HomeTile(kind: .liked)) }
+        if !downloads.songs.isEmpty { tiles.append(HomeTile(kind: .downloads)) }
+        tiles += quick.0.map { HomeTile(kind: .playlist, ref: $0.id, title: $0.name) }
+        if quick.1 { tiles.append(HomeTile(kind: .history)) }
+        return tiles
+    }
+
+    /// The person's tiles; a playlist that was deleted since is left out.
+    private var tiles: [HomeTile] {
+        guard let saved = HomeTiles.decode(savedTiles) else { return automaticTiles }
+        return saved.filter { tile in tile.kind != .playlist || music.playlists.contains { $0.id == tile.ref } }
+    }
+
+    @ViewBuilder private var quickAccess: some View {
+        let rows = HomeTiles.rows(tiles, columns: type.isAccessibilitySize ? 1 : 2)
+        if !rows.isEmpty {
+            VStack(spacing: PD.tight) {
+                ForEach(rows, id: \.first?.id) { row in
+                    HStack(spacing: PD.tight) {
+                        ForEach(row) { tile in
+                            tileLink(tile)
+                                .contextMenu {
+                                    editButton
+                                    Button {
+                                        savedTiles = HomeTiles.encode(tiles.filter { $0.id != tile.id })
+                                    } label: { Label(T("Відкріпити з головної"), systemImage: "pin.slash") }
+                                }
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, PD.margin)
+        }
+    }
+
+    @ViewBuilder private func tileLink(_ tile: HomeTile) -> some View {
+        switch tile.kind {
+        case .liked:
+            NavigationLink { LikedSongsView().phoneBack().phoneSurface() } label: {
+                quickTile(tile) { quickSymbol("heart.fill") }
+            }
+        case .downloads:
+            NavigationLink { DownloadsView().phoneBack().phoneSurface() } label: {
+                quickTile(tile) { quickSymbol("arrow.down.circle.fill") }
+            }
+        case .history:
+            NavigationLink { HistoryView().phoneBack().phoneSurface() } label: {
+                quickTile(tile) { quickSymbol("clock.fill") }
+            }
+        case .playlist:
+            NavigationLink { UserPlaylistView(id: tile.ref).phoneBack().phoneSurface() } label: {
+                quickTile(tile) {
+                    if let list = music.playlists.first(where: { $0.id == tile.ref }) { PlaylistCover(playlist: list) }
+                }
+            }
+        case .album:
+            NavigationLink { BrowsePageView(browseId: tile.ref).phoneBack().phoneSurface() } label: {
+                quickTile(tile) { RemoteImage(url: YTParser.resize(tile.thumbnail, 240)) }
+            }
+        case .artist:
+            NavigationLink {
+                BrowsePageView(browseId: tile.ref, expectedArtist: TasteArtist(name: tile.title, browseID: tile.ref))
+                    .phoneSurface().phoneBack()
+            } label: {
+                quickTile(tile) { TastePortrait(artist: TasteArtist(name: tile.title, browseID: tile.ref, thumbnail: tile.thumbnail)) }
+            }
+        case .mix:
+            Button {
+                if let mix = feed.mixes.first(where: { $0.id == tile.ref }) { playHere(mix.songs, startAt: 0) }
+            } label: {
+                quickTile(tile) { RemoteImage(url: YTParser.resize(tile.thumbnail, 240)) }
+            }
+        }
+    }
+
+    private func quickSymbol(_ symbol: String) -> some View {
+        Image(systemName: symbol).font(.title3).foregroundStyle(palette.onTint)
+            .frame(maxWidth: .infinity, maxHeight: .infinity).background(palette.tint)
+    }
+
+    /// The cover sits flush with the left edge; both tiles of a row are equally tall and the name is centred.
+    private func quickTile<Cover: View>(_ tile: HomeTile, @ViewBuilder cover: () -> Cover) -> some View {
+        let side: CGFloat = tile.large ? 88 : PD.trackRow
+        return HStack(spacing: PD.tight) {
+            cover().frame(width: side, height: side).clipped()
+            Text(HomeTileText.title(tile)).font(tile.large ? .headline : .footnote.weight(.semibold)).lineLimit(2)
+                .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+            if tile.large {
+                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                    .padding(.trailing, PD.gap).accessibilityHidden(true)
+            }
+        }
+        .frame(minHeight: side, maxHeight: .infinity)
+        .background(PhoneCardFill(radius: PD.heroRadius))
+        .clipShape(RoundedRectangle(cornerRadius: PD.heroRadius, style: .continuous))
+        .contentShape(Rectangle())
+    }
+
     private func quickPicks(_ tracks: [Song]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Text(T("Швидкий вибір")).font(.headline.bold())
-                Spacer()
+        VStack(alignment: .leading, spacing: PD.gap) {
+            PhoneSectionHeader(title: T("Швидкий вибір")) {
                 Button {
                     withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { feed.refreshPicks(inputs) }
                 } label: {
-                    Image(systemName: "arrow.clockwise").frame(width: 44, height: 44).phoneGlass(radius: 22)
-                }.accessibilityLabel(T("Оновити"))
+                    Image(systemName: "arrow.clockwise")
+                }.buttonStyle(.pmIcon).accessibilityLabel(T("Оновити"))
                 Button { playHere(tracks, startAt: 0, shuffled: true) } label: {
-                    Image(systemName: "shuffle").frame(width: 44, height: 44).phoneGlass(radius: 22)
-                }.accessibilityLabel(T("Перемішати"))
-            }.padding(.horizontal)
+                    Image(systemName: "shuffle")
+                }.buttonStyle(.pmIcon).accessibilityLabel(T("Перемішати"))
+            }
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: 18) {
+                LazyHStack(alignment: .top, spacing: 0) {
                     ForEach(Array(stride(from: 0, to: min(16, tracks.count), by: 4)), id: \.self) { start in
                         VStack(spacing: palette.dense ? 6 : 10) {
                             ForEach(start..<min(start + 4, tracks.count), id: \.self) { index in
                                 let song = tracks[index]
-                                HStack(spacing: 4) {
-                                    Button { playHere(tracks, startAt: index) } label: {
-                                        SongRow(song: song)
-                                    }.buttonStyle(.plain)
-                                    Menu { SongMenu(song: song) } label: {
-                                        Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 44, height: 44)
-                                    }.accessibilityLabel(T("Більше") + ", " + song.title)
+                                Button { playHere(tracks, startAt: index) } label: {
+                                    SongRow(song: song, marksDownload: true)
                                 }
+                                .buttonStyle(.plain)
+                                // The menu is the long press; VoiceOver gets the same entries as actions.
+                                .accessibilityActions { SongMenu(song: song, flat: true) }
                             }
-                        }.containerRelativeFrame(.horizontal) { length, _ in length * 0.89 }
+                        }
+                        .padding(.horizontal, PD.margin)
+                        .containerRelativeFrame(.horizontal)
                     }
-                }.scrollTargetLayout().padding(.horizontal)
-            }.scrollTargetBehavior(.viewAligned)
+                }.scrollTargetLayout()
+            }.scrollTargetBehavior(.paging)
         }
     }
 
-    private func artistRow(_ title: String, editable: Bool = false, _ artists: [TasteArtist]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(title).font(.headline.bold()).accessibilityAddTraits(.isHeader)
-                Spacer()
-                if editable {
-                    Button { selecting = true } label: {
-                        Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44)
-                    }.accessibilityLabel(T("Редагувати") + " · " + T("Ваші виконавці"))
-                }
-            }.padding(.horizontal)
+    private func artistRow(_ title: String, _ artists: [TasteArtist]) -> some View {
+        VStack(alignment: .leading, spacing: PD.gap) {
+            PhoneSectionHeader(title)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(artists) { artist in
                         NavigationLink(value: MusicRoute.performer(artist)) { portrait(artist) }
+                            .contextMenu {
+                                if let id = artist.browseID {
+                                    ItemMenu(item: .artist(ArtistItem(browseId: id, name: artist.name, subtitle: "",
+                                                                      thumbnail: artist.thumbnail)))
+                                }
+                            } preview: {
+                                MenuPreview(artwork: artist.thumbnail, round: true, title: artist.shownName)
+                            }
                     }
-                }.buttonStyle(.plain).padding(.horizontal)
+                }.buttonStyle(.plain).padding(.horizontal, PD.margin)
             }
         }
     }
 
     private func portrait(_ artist: TasteArtist) -> some View {
-        VStack {
-            TastePortrait(artist: artist)
-            Text(artist.name).font(.subheadline.bold()).lineLimit(2).multilineTextAlignment(.center)
-        }.frame(width: type.isAccessibilitySize ? 136 : (palette.dense ? 74 : 90))
+        let diameter: CGFloat = type.isAccessibilitySize ? 120 : palette.dense ? 68 : 84
+        return VStack {
+            TastePortrait(artist: artist).frame(width: diameter, height: diameter)
+            Text(artist.shownName).font(.subheadline.weight(.medium)).lineLimit(2, reservesSpace: true)
+                .multilineTextAlignment(.center).allowsTightening(true).minimumScaleFactor(0.9)
+        }.frame(width: diameter + 16)
             .contentShape(Rectangle())
     }
 

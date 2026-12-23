@@ -11,6 +11,28 @@ final class StreamResolverClientTests: XCTestCase {
         ["itag": itag, "bitrate": bitrate, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\""]
     }
 
+    private func he(_ itag: Int, _ bitrate: Int) -> JSONObj {
+        ["itag": itag, "bitrate": bitrate, "mimeType": "audio/mp4; codecs=\"mp4a.40.5\""]
+    }
+
+    func testHEAACIsForEconomyOrTheLastResort() throws {
+        let both = formats([he(139, 48_000), mp4(140, 128_000)])
+        XCTAssertEqual(try XCTUnwrap(StreamResolver.audioFormat(both, quality: "low"))["itag"] as? Int, 139)
+        for quality in ["auto", "high"] {
+            XCTAssertEqual(try XCTUnwrap(StreamResolver.audioFormat(both, quality: quality))["itag"] as? Int, 140, quality)
+        }
+        let only = formats([he(139, 48_000)])
+        XCTAssertEqual(try XCTUnwrap(StreamResolver.audioFormat(only, quality: "auto"))["itag"] as? Int, 139)
+    }
+
+    func testOnlyHEAACStillHasYouTubesLength() throws {
+        var format = he(139, 48_000)
+        format["approxDurationMs"] = "213159"
+        let answer = formats([format])
+        let picked = try XCTUnwrap(StreamResolver.audioFormat(answer, quality: "auto"))
+        XCTAssertEqual(try XCTUnwrap(StreamResolver.statedLength(format: picked, answer: answer)), 213.159, accuracy: 0.001)
+    }
+
     func testStandardPicksItag140() throws {
         let answer = formats([mp4(139, 48_000), mp4(140, 128_000), mp4(141, 256_000)])
         let picked = try XCTUnwrap(StreamResolver.audioFormat(answer, quality: "auto"))
@@ -18,8 +40,8 @@ final class StreamResolverClientTests: XCTestCase {
     }
 
     func testLowAndHighPickTheEnds() throws {
-        let answer = formats([mp4(139, 48_000), mp4(140, 128_000), mp4(141, 256_000)])
-        XCTAssertEqual(try XCTUnwrap(StreamResolver.audioFormat(answer, quality: "low"))["itag"] as? Int, 139)
+        let answer = formats([mp4(249, 48_000), mp4(140, 128_000), mp4(141, 256_000)])
+        XCTAssertEqual(try XCTUnwrap(StreamResolver.audioFormat(answer, quality: "low"))["itag"] as? Int, 249)
         XCTAssertEqual(try XCTUnwrap(StreamResolver.audioFormat(answer, quality: "high"))["itag"] as? Int, 141)
     }
 

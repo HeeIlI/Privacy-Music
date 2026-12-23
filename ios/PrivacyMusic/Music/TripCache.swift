@@ -43,8 +43,9 @@ final class TripCache: ObservableObject {
                     guard !PhonePolicy.offline else { throw CancellationError() }
                     message = T("Готово {0} з {1}", ready, ids.count)
                     if Downloads.localFile(id) == nil, Self.local(id) == nil, let file = Self.file(id) {
-                        let url = try await StreamResolver.shared.url(for: id)
-                        try await Self.fetch(url, to: file, cap: Self.limit)
+                        let source = try await StreamResolver.shared.stream(for: id, remember: false, lane: .bulk)
+                        try await Self.fetch(source.url, to: file, cap: Self.limit)
+                        LengthBook.shared.note(id, source.duration, .stated) // length-ok: YouTube states it
                     }
                     ready += 1
                 }
@@ -91,6 +92,7 @@ final class TripCache: ObservableObject {
             guard value <= room else { throw CocoaError(.fileWriteOutOfSpace) }
             total = value
             try handle.write(contentsOf: data)
+            Diag.count("bytes.cache", data.count)
             offset += data.count
         } while offset < total
         try Task.checkCancellation()

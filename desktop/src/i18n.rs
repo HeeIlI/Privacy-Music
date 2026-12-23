@@ -25,6 +25,9 @@ pub const LANGUAGES: &[(&str, &str)] = &[
     ("it", "Italiano"), ("pl", "Polski"), ("tr", "Türkçe"), ("zh", "中文"), ("ja", "日本語"),
 ];
 
+/// Strings only the computer has (the shared catalogue is the Android app's): source → language → translation.
+static EXTRA: Lazy<HashMap<String, HashMap<String, String>>> = Lazy::new(|| serde_json::from_str(include_str!("i18n-extra.json")).unwrap_or_default());
+
 static CURRENT: Lazy<RwLock<(String, HashMap<String, String>)>> = Lazy::new(|| RwLock::new((String::new(), HashMap::new())));
 
 pub fn system_lang() -> String {
@@ -46,7 +49,9 @@ pub fn current() -> String { CURRENT.read().0.clone() }
 
 pub fn t(source: &str, args: &[&str]) -> String {
     let cur = CURRENT.read();
-    let text = if cur.0 == "uk" { None } else { SOURCE.get(source).and_then(|id| cur.1.get(id)).cloned() };
+    let text = if cur.0 == "uk" { None } else {
+        SOURCE.get(source).and_then(|id| cur.1.get(id)).or_else(|| EXTRA.get(source).and_then(|m| m.get(&cur.0))).cloned()
+    };
     let mut out = text.unwrap_or_else(|| source.to_string());
     for (i, a) in args.iter().enumerate() { out = out.replace(&format!("{{{i}}}"), a); }
     out
@@ -57,4 +62,18 @@ pub fn t(source: &str, args: &[&str]) -> String {
 macro_rules! tr {
     ($s:expr) => { $crate::i18n::t($s, &[]) };
     ($s:expr, $($a:expr),+) => { $crate::i18n::t($s, &[$(&$a.to_string()),+]) };
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn extra_strings_cover_every_language() {
+        for (source, map) in super::EXTRA.iter() {
+            for (code, _) in super::LANGUAGES.iter().filter(|(c, _)| *c != "uk") {
+                let text = map.get(*code).unwrap_or_else(|| panic!("{source}: no {code}"));
+                assert_eq!(source.contains("{0}"), text.contains("{0}"), "{source}: {code}");
+            }
+        }
+        assert!(!super::EXTRA.is_empty());
+    }
 }

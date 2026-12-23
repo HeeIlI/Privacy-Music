@@ -1,6 +1,7 @@
 import AVFoundation
 import UIKit
 import Foundation
+import QuartzCore
 import SwiftUI // IndexSet-based move/remove used by the queue list
 
 @MainActor
@@ -40,8 +41,19 @@ final class PlayerController: ObservableObject {
     /// How late the sound is heard (headphones add to it). Read on route changes, not on every frame.
     private(set) var outputLatency = 0.0
     private func refreshLatency() {
-        let value = AVAudioSession.sharedInstance().outputLatency
+        let session = AVAudioSession.sharedInstance()
+        var value = session.outputLatency
+        // AirPlay buffers on top of its reported latency.
+        if session.currentRoute.outputs.first?.portType == .airPlay { value += session.ioBufferDuration }
         outputLatency = value.isFinite && value > 0 ? min(value, 1) : 0
+    }
+
+    private var lyricTime = LyricTime()
+    /// What is heard now, smooth between the clock's ticks.
+    func lyricPosition(host: Double = CACurrentMediaTime()) -> Double {
+        lyricTime.anchor(position: preciseTime, host: host,
+                         rate: player.timeControlStatus == .playing ? Double(player.rate) : 0)
+        return lyricTime.time(at: host) - outputLatency
     }
     /// The player's own time, finer than the clock's ticks.
     var preciseTime: Double {
@@ -63,7 +75,8 @@ final class PlayerController: ObservableObject {
     /// A short note for the user (for example, another version of the song is playing). Cleared after 3 s.
     @Published private(set) var notice: String?
     /// Songs for which an automatic alternative was already tried (at most three per session).
-    private var autoAlternatives = Set<String>()
+    /// Restricted songs skipped in a row, so a queue of them stops instead of spinning.
+    private var restrictedSkips = 0
 
     /// Repeat: off → the whole queue → this track (same order as on Android and the computer).
     enum RepeatMode: Int { case off, all, one }
@@ -71,6 +84,12 @@ final class PlayerController: ObservableObject {
 
     var current: Track? { queue.indices.contains(index) ? queue[index] : nil }
     var hasNext: Bool { index + 1 < queue.count || (wraps && !queue.isEmpty) }
+    /// Autoplay will bring more songs after the last one, so "next" stays active (BR3).
+    var autoplayEligible: Bool {
+        dependencies == nil && autoplayOn && repeatMode == .off && !PhonePolicy.offline && current?.videoId != nil
+    }
+    var canAdvance: Bool { hasNext || autoplayEligible }
+    private var waitingForMore = false
 
     /// What happens after the last song of the queue (Settings → Sound and transitions). The repeat button wins.
     enum QueueEnd: String { case similar, restart, stop }
@@ -100,7 +119,9 @@ final class PlayerController: ObservableObject {
     /// The controller the Live Activity buttons drive (see PlaybackIntentHandler).
     private(set) static weak var shared: PlayerController?
 
-    private var player = AVPlayer()
+    /// F30: a clip with a picture must not pause when the app leaves the screen.
+    private var player = AVPlayer() { didSet { player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible } }
+    private var startTask = UIBackgroundTaskIdentifier.invalid
     private let nowPlaying = NowPlaying()
     private let liveActivity = LiveActivity()
     private let library: LibraryStore
@@ -117,9 +138,44 @@ final class PlayerController: ObservableObject {
     private var startup: PlaybackDiagnostics?
     private var monitor: Task<Void, Never>?
     private var timing = PlaybackTiming()
-    private var sourceDuration: Double?
+    /// FIX-lengths: everything the player knows about the current song's length. `duration` is its `shown`.
+    struct PlayerLength: Equatable {
+        var truth: SongLength? = nil
+        var container: Double? = nil
+        var listed: Double? = nil
+        var isYouTube: Bool
+        /// The timeline, lock screen, Live Activity and lyrics use this.
+        var shown: Double {
+            if let truth { return container.map { min(truth.shown, $0) } ?? truth.shown }
+            if !isYouTube { return container ?? listed ?? 0 }
+            return listed ?? container ?? 0
+        }
+        /// True when the number came from YouTube (or the file is the user's own): safe to remember.
+        var verified: Bool { truth.map { $0.origin >= .catalogue } ?? !isYouTube }
+        /// Where the item must stop; nil = its natural end.
+        var end: Double? {
+            guard let real = truth?.shown, let container, container > real + 1 else { return nil }
+            return real
+        }
+        func overran(_ position: Double) -> Bool {
+            guard isYouTube, let real = truth?.shown, real >= 5 else { return false }
+            return position > real + 2
+        }
+    }
+    private var length = PlayerLength(isYouTube: false)
+    /// The id whose audio plays (a clip's album audio differs from the id in the queue).
+    private var playingID: String?
+    /// Where the true audio ends (the item stops there), and where digital silence at the end of a file starts.
+    private var hardEnd = CMTime.invalid
+    private var tailEnd: Double?
+    /// How many times the safety net had to move on from a song that kept running past its end.
+    private(set) var overruns = 0
     private var streaming = false
-    private var retried = false
+    private var recovery = StreamRecovery()
+    /// The client whose address last failed: the later quiet attempts ask the other one first.
+    private var failedClient: String?
+    /// A quiet attempt is waiting for its moment or for the network (F36).
+    private var recoveryTask: Task<Void, Never>?
     private var seekToken = UUID()
     // One muted, paused buffer shared by the queue and the visible suggestion.
     private struct Standby {
@@ -146,6 +202,9 @@ final class PlayerController: ObservableObject {
     }
     #endif
     private var tailTask: Task<Void, Never>?
+    /// The next song is scheduled on the host clock to start where this one ends.
+    private var stitching = false
+    private var stitchTask: Task<Void, Never>?
     private var prepareTask: Task<Void, Never>?
     private var preparingID: String?
     private var radioRequest = UUID()
@@ -161,6 +220,13 @@ final class PlayerController: ObservableObject {
         let downloadedFile: (String) -> URL?
         let stateFile: URL?
         let systemIntegration: Bool
+        /// Another version of a restricted song; nil finds none.
+        var alternative: (@Sendable (Track) async -> Song?)? = nil
+        /// The album audio id behind a clip; nil keeps the clip.
+        var audioVersion: (@Sendable (Track) async -> String?)? = nil
+        /// Tests: the container length AVFoundation would claim, and the length the resolver states.
+        var container: (@Sendable (AVPlayerItem) -> Double?)? = nil
+        var resolvedLength: Double? = nil
     }
     private let dependencies: Dependencies?
     private var integrated: Bool { dependencies?.systemIntegration ?? true }
@@ -183,6 +249,7 @@ final class PlayerController: ObservableObject {
     }
     var loadedItemURL: URL? { (player.currentItem?.asset as? AVURLAsset)?.url }
     var transportTime: Double { player.currentTime().seconds }
+    var itemEndTime: Double? { player.currentItem.map { $0.forwardPlaybackEndTime.seconds } }
     var transportIsRunning: Bool { player.rate > 0 }
     var pendingSeekTarget: Double? { pendingSeek }
     func shutdown() {
@@ -202,6 +269,7 @@ final class PlayerController: ObservableObject {
         self.dependencies = dependencies
         self.library = library
         player.allowsExternalPlayback = true
+        player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
         if !integrated { repeatMode = .off; restoreState(); return }
         configureSession()
         observePlayer()
@@ -229,14 +297,38 @@ final class PlayerController: ObservableObject {
                 return
             }
             // Headphones (wired or Bluetooth) went away: never continue on the speaker.
-            Task { @MainActor in self?.pause() }
+            Task { @MainActor in self?.pause(reason: "route") }
         })
         sessionObservers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
             guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
                   AVAudioSession.InterruptionType(rawValue: raw) == .began else { return }
             // The system already paused us. On .ended we deliberately do nothing: no auto-resume after calls/Siri.
-            Task { @MainActor in self?.pause() }
+            guard PlayerController.shouldPause(forInterruption: note.userInfo) else { return }
+            Task { @MainActor in self?.pause(reason: "interruption") }
         })
+    }
+
+    /// F30: "the app was suspended" arrives late and says nothing about the song now starting.
+    nonisolated static func shouldPause(forInterruption info: [AnyHashable: Any]?) -> Bool {
+        // 1 is AVAudioSession.InterruptionReason.appWasSuspended (the name is deprecated).
+        (info?[AVAudioSessionInterruptionReasonKey] as? UInt) != 1
+    }
+
+    /// F30: the session is active and the app is kept awake from the tap on, not only once the sound is ready:
+    /// locking the phone while the address is being looked up suspended the app and paused the song.
+    private func holdAwake() {
+        guard integrated else { return }
+        try? AVAudioSession.sharedInstance().setActive(true) // a failure is reported by startIfReady
+        guard startTask == .invalid else { return }
+        startTask = UIApplication.shared.beginBackgroundTask(withName: "start") { [weak self] in
+            MainActor.assumeIsolated { self?.letSleep() }
+        }
+    }
+
+    private func letSleep() {
+        guard startTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(startTask)
+        startTask = .invalid
     }
 
     private func startIfReady() {
@@ -297,9 +389,10 @@ final class PlayerController: ObservableObject {
                 guard !Task.isCancelled, let self, self.isPlaying, let track = self.current else { return }
                 let seconds = self.player.currentItem?.currentTime().seconds ?? self.position
                 let action = self.timing.check(now: ProcessInfo.processInfo.systemUptime, position: seconds,
-                                               resolving: self.resolving, retried: self.retried)
+                                               resolving: self.resolving, retried: self.recovery.exhausted)
                 switch action {
                 case .play:
+                    self.recovery.progressed(seconds)
                     self.refreshClock()
                 case .buffer:
                     if !self.isBuffering { self.isBuffering = true; self.publishState() }
@@ -312,44 +405,107 @@ final class PlayerController: ObservableObject {
     }
 
     private func streamFailure(_ track: Track, allowRetry: Bool = false) {
-        guard isPlaying, failure == nil else { return }
-        if streaming && !retried && allowRetry && !PhonePolicy.offline {
-            if integrated { PlaybackDiagnostics.shared.stallRetry() }
-            loadCurrent(autoplay: true, startAt: position, retry: true)
-        } else {
-            report(track, streaming ? T("Зв'язок із YouTube перервався.") : T("Файл пошкоджено або цей формат не підтримується."))
+        guard isPlaying, failure == nil, recoveryTask == nil else { return }
+        let status = player.currentItem?.errorLog()?.events.last?.errorStatusCode
+        if let url = (player.currentItem?.asset as? AVURLAsset)?.url, !url.isFileURL {
+            failedClient = StreamResolver.issuer(of: url)
+            if status == 403 {
+                Diag.log("media403", StreamResolver.mediaReport(url, lane: "play", refreshed: recovery.attempts > 0))
+            }
+        }
+        if streaming && allowRetry && !PhonePolicy.offline,
+           let attempt = recovery.next(now: ProcessInfo.processInfo.systemUptime, position: position) {
+            recover(attempt, status: status)
+            return
+        }
+        guard streaming else {
+            report(track, T("Файл пошкоджено або цей формат не підтримується."))
+            return
+        }
+        let cause = StreamRecovery.cause(online: dependencies != nil || PhoneResources.shared.online, status: status)
+        switch cause {
+        case .offline: report(track, T("Немає інтернету."))
+        case .refused: report(track, T("YouTube не віддав цю пісню."))
+        case .other: report(track, T("Зв'язок із YouTube перервався."))
+        }
+        // The queue goes on by itself; without a network every next song would fail the same way.
+        guard cause != .offline, hasNext, let shown = failure?.id else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            guard let self, self.failure?.id == shown else { return }
+            self.skipFailed()
+        }
+    }
+
+    private func recover(_ attempt: Int, status: Int?) {
+        if integrated { PlaybackDiagnostics.shared.stallRetry() }
+        Diag.log("recover", ["attempt": "\(attempt)", "status": "\(status ?? 0)",
+                             "online": "\(PhoneResources.shared.online)"])
+        isBuffering = true
+        publishState()
+        let generation = loadGeneration
+        let test = dependencies != nil
+        recoveryTask = Task { [weak self] in
+            let delay = test ? 0 : StreamRecovery.delay(attempt)
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            // Waiting for the network is not an attempt.
+            var waited = 0.0
+            while !test, !PhoneResources.shared.online, waited < 10, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+                waited += 0.5
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.recoveryTask = nil
+            guard self.isPlaying, self.loadGeneration == generation else { return }
+            self.loadCurrent(autoplay: true, startAt: self.position, retry: true, fresh: StreamRecovery.fresh(attempt),
+                             avoiding: StreamRecovery.otherClient(attempt) ? self.failedClient : nil)
         }
     }
 
     // Count media progress, never a seek jump or time spent waiting for the server.
-    private var listen: (videoId: String, record: Int?, heard: Int64)?
+    private var listen: (videoId: String, record: Int?, heard: Int64, song: Song?, at: Int64)?
 
     private func countListening(delta: Double) {
         guard isPlaying, !isBuffering, let track = current, !track.isBundled,
               !PhonePolicy.offline, MusicLibrary.shared.statsOn, delta > 0, delta < 3 else { return }
         let id = track.videoId ?? "local:" + track.id
         if let record = listen?.record, record != MusicLibrary.shared.activePlay { listen = nil }
-        if listen?.videoId != id { finishListening(); listen = (id, nil, 0) }
+        if listen?.videoId != id { finishListening(); listen = (id, nil, 0, nil, 0) }
         let before = listen!.heard
         listen!.heard += Int64((delta * 1000).rounded())
         if listen!.record == nil, listen!.heard >= 1000 {
             var song = MusicLibrary.song(from: track) ?? Song(id: id, title: track.title,
                 artists: [NameRef(name: track.displayArtist, id: nil)], album: track.album.map { NameRef(name: $0, id: nil) })
-            if duration > 0, duration < 604800 { song.duration = Int(duration.rounded()) }
+            // Statistics and taste keep only a length YouTube confirmed, never the player's guess of the moment.
+            song.duration = length.verified && duration > 0 && duration < 604800 ? Int(duration.rounded()) : nil // length-ok: verified only
             listen!.record = MusicLibrary.shared.startPlay(song)
+            if listen!.song == nil {
+                listen!.song = song
+                listen!.at = Int64(Date().timeIntervalSince1970 * 1000)
+                logTaste()
+            }
         }
-        if let r = listen!.record, before / 300_000 != listen!.heard / 300_000 {
-            MusicLibrary.shared.updatePlay(r, ms: listen!.heard, final: true)
+        if before / 300_000 != listen!.heard / 300_000 {
+            if let r = listen!.record { MusicLibrary.shared.updatePlay(r, ms: listen!.heard, final: true) }
+            logTaste()
         }
     }
 
+    /// The same listen in the local taste log, which also works while the statistics are locked.
+    private func logTaste() {
+        guard let l = listen, let song = l.song else { return }
+        TasteLog.shared.record(song, at: l.at, ms: l.heard)
+    }
+
     private func finishListening() {
+        logTaste()
         if let l = listen, let r = l.record { MusicLibrary.shared.updatePlay(r, ms: l.heard, final: true) }
         listen = nil
     }
 
     /// Called when the app leaves the screen: the open play is saved without waiting for the 5-minute mark.
     func flushListening() {
+        logTaste()
         if let l = listen, let r = l.record { MusicLibrary.shared.updatePlay(r, ms: l.heard, final: true) }
     }
 
@@ -367,8 +523,16 @@ final class PlayerController: ObservableObject {
             if let item = player.currentItem, item.preferredForwardBufferDuration < 30 { item.preferredForwardBufferDuration = 30 }
             if startup != nil { noteFirstProgress() }
             countListening(delta: seconds - position)
+            letSleep()
         }
         position = seconds
+        if isPlaying, length.overran(seconds) {
+            overruns += 1
+            Diag.log("overrun", ["tag": Diag.tag(current?.videoId), "position": "\(Int(seconds))",
+                                 "expected": "\(Int(length.truth?.shown ?? 0))"])
+            finishedCurrent()
+            return
+        }
         if isPlaying, Date().timeIntervalSince(lastSaved) > 15 { saveState() }
         if let range = player.currentItem?.loadedTimeRanges.last?.timeRangeValue {
             let end = range.end.seconds
@@ -378,7 +542,8 @@ final class PlayerController: ObservableObject {
 
     // MARK: Loading items
 
-    private func loadCurrent(autoplay: Bool, startAt: Double = 0, retry: Bool = false) {
+    private func loadCurrent(autoplay: Bool, startAt: Double = 0, retry: Bool = false, fresh: Bool = true,
+                             avoiding: String? = nil) {
         loadGeneration = UUID()
         started = false
         waitingForEQ = false
@@ -394,9 +559,14 @@ final class PlayerController: ObservableObject {
         stopFade()
         cancelTransition()
         tailTask?.cancel()
-        retried = retry
+        recoveryTask?.cancel()
+        recoveryTask = nil
+        if !retry { recovery = StreamRecovery() }
         streaming = false
-        sourceDuration = nil
+        playingID = nil
+        length = PlayerLength(isYouTube: false)
+        hardEnd = .invalid
+        tailEnd = nil
         loadToken = nil
         seekToken = UUID()
         pendingSeek = nil
@@ -412,7 +582,8 @@ final class PlayerController: ObservableObject {
         failure = nil
         position = startAt
         clock.buffered = 0
-        duration = current?.duration ?? 0
+        length = lengthOfCurrent()
+        duration = length.shown // length-apply
         guard autoplay, let track = current else {
             player.replaceCurrentItem(with: nil)
             saveState()
@@ -421,6 +592,7 @@ final class PlayerController: ObservableObject {
         }
         // Lock screen and Dynamic Island name the new song at once, not after its address is found.
         publishState()
+        if autoplay { holdAwake() }
         if integrated, autoplay, !retry, startAt == 0, !PhonePolicy.offline, PlaybackDiagnostics.shared.enabled {
             startup = .shared
             startup?.begin()
@@ -429,8 +601,9 @@ final class PlayerController: ObservableObject {
            let entry = standby, entry.id == id {
             // The next song is already buffered (from the network or from a saved file): use exactly that buffer.
             streaming = !entry.url.isFileURL
-            sourceDuration = entry.duration
-            if let seconds = entry.duration { duration = seconds }
+            LengthBook.shared.note(id, entry.duration, .stated) // length-ok: YouTube states it
+            length.truth = LengthBook.shared.trusted(id)
+            applyLength()
             attach(entry.url, track: track, autoplay: autoplay, startAt: startAt)
             return
         }
@@ -440,9 +613,6 @@ final class PlayerController: ObservableObject {
         }
         if dependencies == nil, let videoId = track.videoId, let file = OfflineAudio.file(videoId) {
             if file.path.hasPrefix(AheadCache.directory.path) { AheadCache.touch(file) }
-            // Offline metadata may predate precise stream lengths. Treat it as a hint only.
-            let saved = Downloads.shared.songs.first { $0.id == videoId }?.duration
-            if let saved, saved > 0 { duration = Double(saved) }
             attach(file, track: track, autoplay: autoplay, startAt: startAt)
             return
         }
@@ -473,12 +643,36 @@ final class PlayerController: ObservableObject {
             loadTask = Task { [weak self, dependencies] in
                 do {
                     try Task.checkCancellation()
-                    if retry { await StreamResolver.shared.forget(videoId) }
+                    if retry && fresh { await StreamResolver.shared.forget(videoId) }
+                    // An album row that is a music video plays the album's audio; the queue keeps its own id.
+                    var playID = videoId
+                    // While the pair is looked up, the clip's own address is fetched too: guests usually get no
+                    // pair, and the tap must not wait for two requests one after the other.
+                    var early: Task<StreamResolver.Resolved, Error>?
+                    if track.needsAudioVersion {
+                        if dependencies == nil, AudioVersions.shared.known(videoId) == nil {
+                            early = Task { try await StreamResolver.shared.stream(for: videoId, urgent: true, avoiding: avoiding) }
+                        }
+                        let audio: String?
+                        if let dependencies { audio = await dependencies.audioVersion?(track) }
+                        else { audio = await AudioVersions.shared.id(for: track) }
+                        if Task.isCancelled { early?.cancel() }
+                        try Task.checkCancellation()
+                        playID = audio ?? videoId
+                        Diag.log("version", ["tag": Diag.tag(videoId), "type": track.videoType ?? "unknown",
+                                             "action": playID == videoId ? "noPair" : "replaced"])
+                    }
                     let source: StreamResolver.Resolved
-                    if let dependencies {
-                        source = .init(url: try await dependencies.resolve(videoId), expires: .distantFuture, duration: nil)
+                    if let early, playID == videoId {
+                        source = try await withTaskCancellationHandler(operation: { try await early.value },
+                                                                       onCancel: { early.cancel() })
+                    } else if let dependencies {
+                        early?.cancel()
+                        source = .init(url: try await dependencies.resolve(playID), expires: .distantFuture,
+                                       duration: dependencies.resolvedLength)
                     } else {
-                        source = try await StreamResolver.shared.stream(for: videoId, urgent: true)
+                        early?.cancel()
+                        source = try await StreamResolver.shared.stream(for: playID, urgent: true, avoiding: avoiding)
                     }
                     guard let self else { return }
                     guard self.loadToken == token else { self.staleResultsIgnored += 1; return }
@@ -487,23 +681,41 @@ final class PlayerController: ObservableObject {
                     if track.artist?.isEmpty != false, let artist = source.artist, !artist.isEmpty,
                        self.current?.id == track.id {
                         self.queue[self.index].artist = artist
+                        if self.integrated { MusicLibrary.shared.fillArtist(id: videoId, name: artist) }
                     }
-                    self.sourceDuration = source.duration
-                    if let duration = source.duration { self.duration = duration }
+                    self.playingID = playID
+                    LengthBook.shared.note(playID, source.duration, .stated) // length-ok: YouTube states it
+                    if playID != videoId, LengthBook.shared.trusted(videoId) == nil {
+                        LengthBook.shared.note(videoId, source.duration, .stated) // length-ok: YouTube states it
+                    }
+                    self.length.truth = LengthBook.shared.trusted(playID)
+                    self.applyLength()
                     self.attach(source.url, track: track, autoplay: self.isPlaying, startAt: self.position)
                 } catch {
                     guard let self else { return }
                     guard self.loadToken == token else { self.staleResultsIgnored += 1; return }
                     self.resolving = false
-                    if StreamResolver.kind(of: error) == .cancelled { self.pause(); return }
-                    let login = (error as? StreamResolver.Failure)?.needsLogin == true
-                    // A sign-in request is not shown as an alert: another version of the same song is tried first.
-                    if login, self.dependencies == nil, track.videoId != nil, self.autoAlternatives.count < 3, !self.autoAlternatives.contains(track.id) {
-                        self.autoAlternatives.insert(track.id)
-                        self.tryAlternative(for: track)
+                    // A cancellation of ours changes the load token; this one is the system's: ask once more.
+                    if StreamResolver.kind(of: error) == .cancelled {
+                        if !retry, self.isPlaying { self.loadCurrent(autoplay: true, startAt: self.position, retry: true) }
+                        else { self.pause(reason: "resolveCancelled") }
                         return
                     }
+                    let login = (error as? StreamResolver.Failure)?.needsLogin == true
+                    // A lookup that fails while recovering counts as one of the quiet attempts.
+                    if !login, self.recovery.attempts > 0, self.isPlaying {
+                        self.streaming = true
+                        self.streamFailure(track, allowRetry: true)
+                        return
+                    }
+                    Diag.log("error", ["tag": Diag.tag(videoId), "kind": "\(StreamResolver.kind(of: error))", "retry": "\(retry)"])
+                    // A song behind a sign-in is never an alert: another version of it plays, or it is skipped.
+                    // A bot check is about the phone, not the song: it is shown once, without more requests.
                     if login { self.clearPreloading() }
+                    if login, StreamResolver.kind(of: error) != .verificationRequired {
+                        self.replaceRestricted(track)
+                        return
+                    }
                     self.report(track, error.localizedDescription, login: login)
                 }
             }
@@ -548,9 +760,13 @@ final class PlayerController: ObservableObject {
             item = buffered
             observePlayer()
         } else {
+            // A stitched song that could not be promoted must not keep playing next to the new item.
+            prepared?.player.pause()
             item = makeItem(url)
         }
         let promoted = player.currentItem === item
+        Diag.log("start", ["tag": Diag.tag(track.videoId), "source": promoted ? "standby" : url.isFileURL ? "file" : "network"]
+            .merging(Diag.title(track.title)) { old, _ in old })
         if fadeIn != nil && promoted { player.volume = 0 } else { player.volume = 1; fadeIn = nil }
         #if DEBUG
         usedPreparedAudio = promoted
@@ -584,7 +800,8 @@ final class PlayerController: ObservableObject {
         let center = NotificationCenter.default
         itemObservers.append(center.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.player.currentItem === item, self.isPlaying else { return }
+                // A scheduled stitch moves the queue on itself: the old song's end must not move it a second time.
+                guard let self, self.player.currentItem === item, self.isPlaying, !self.stitching else { return }
                 self.finishedCurrent(ObjectIdentifier(item), generation: generation)
             }
         })
@@ -632,7 +849,7 @@ final class PlayerController: ObservableObject {
     }
 
     func powerChanged() {
-        if !PhonePolicy.canBufferAhead { standby = nil }
+        if !PhonePolicy.canBufferAhead { cancelStitch(); standby = nil }
         if !PhonePolicy.canResolveAhead { cancelPreparation(); aheadTask?.cancel() }
         guard limitedPower != PhonePolicy.energySaving || observedBackground != PhoneResources.shared.inactive else { return }
         if !PhonePolicy.canBufferAhead {
@@ -646,11 +863,16 @@ final class PlayerController: ObservableObject {
         observePlayer()
     }
 
-    /// Wi‑Fi ↔ mobile: addresses from the old network may be refused. Forget them and prepare the next songs again.
+    /// A move to another network: old addresses may be refused. Nothing is thrown away unless it really is;
+    /// only the song already buffered for next is checked now.
     func networkChanged() {
-        if let entry = standby, !entry.url.isFileURL { standby = nil }
         Task { [weak self] in
-            await StreamResolver.shared.dropAddresses()
+            await StreamResolver.shared.networkMoved()
+            if let entry = self?.standby, !entry.url.isFileURL,
+               !(await StreamResolver.shared.stillGood(entry.url)) {
+                await StreamResolver.shared.forget(entry.id)
+                if let self, self.standby?.url == entry.url { self.cancelStitch(); self.standby = nil }
+            }
             guard let self, self.isPlaying, self.started, !self.resolving else { return }
             self.prepareNext()
         }
@@ -663,12 +885,31 @@ final class PlayerController: ObservableObject {
     }
 
     func clearPreloading() {
+        cancelStitch()
         cancelPreparation()
         standby = nil
     }
 
+    /// Asks ahead of time whether an album clip has an audio pair; without one it is prepared like any song.
+    private func learnAudioVersion(_ track: Track, delay: Double, queued: Bool) {
+        guard dependencies == nil, PhonePolicy.canResolveAhead, !externalRoute, track.needsAudioVersion,
+              let id = track.videoId, AudioVersions.shared.known(id) == nil else { return }
+        preparingID = id
+        prepareTask = Task(priority: .utility) { [weak self] in
+            guard await AudioVersions.shared.id(for: track) == id, !Task.isCancelled, let self,
+                  self.preparingID == id, self.isPlaying == queued else { return }
+            self.preparingID = nil
+            self.schedulePreparation(track, delay: delay, queued: queued)
+        }
+    }
+
     private func schedulePreparation(_ track: Track, delay: Double, queued: Bool) {
-        guard PhonePolicy.canResolveAhead, let id = track.videoId, !externalRoute else { clearPreloading(); return }
+        guard PhonePolicy.canResolveAhead, let id = track.videoId, !externalRoute,
+              !AudioVersions.shared.maySwap(track) else {
+            clearPreloading()
+            learnAudioVersion(track, delay: delay, queued: queued)
+            return
+        }
         if standby?.id == id { return }
         clearPreloading()
         preparingID = id
@@ -678,15 +919,36 @@ final class PlayerController: ObservableObject {
             if let file = OfflineAudio.file(id) {
                 // A saved song is buffered from the file: no network, and the crossfade can use it.
                 guard PhonePolicy.canBufferAhead else { return }
-                self.buffer(id, url: file, duration: nil)
+                self.buffer(id, url: file, duration: LengthBook.shared.trusted(id)?.seconds)
                 return
             }
-            guard await StreamResolver.shared.preparationAllowed(),
-                  let resolved = try? await StreamResolver.shared.stream(for: id),
-                  !Task.isCancelled, PhonePolicy.canResolveAhead, !self.externalRoute,
+            guard await StreamResolver.shared.preparationAllowed() else { return }
+            let resolved: StreamResolver.Resolved
+            do { resolved = try await StreamResolver.shared.stream(for: id, lane: queued ? .next : .ahead) }
+            catch {
+                // Find the other version while the current song still plays.
+                if (error as? StreamResolver.Failure)?.needsLogin == true, !Task.isCancelled, queued {
+                    await self.substituteNext(id: id)
+                }
+                return
+            }
+            guard !Task.isCancelled, PhonePolicy.canResolveAhead, !self.externalRoute,
                   self.isPlaying == queued, !self.resolving, PhonePolicy.canBufferAhead else { return }
-            self.buffer(id, url: resolved.url, duration: resolved.duration)
+            LengthBook.shared.note(id, resolved.duration, .stated) // length-ok: YouTube states it
+            self.buffer(id, url: resolved.url, duration: LengthBook.shared.trusted(id)?.seconds)
         }
+    }
+
+    /// The next song in the queue needs a sign-in: swap in its other version before its turn comes.
+    private func substituteNext(id: String) async {
+        let position = index + 1
+        guard queue.indices.contains(position), queue[position].videoId == id,
+              let found = await AlternativeFinder.shared.find(queue[position]),
+              queue.indices.contains(position), position == index + 1, queue[position].videoId == id else { return }
+        queue[position] = found.track
+        saveState()
+        preparingID = nil
+        schedulePreparation(found.track, delay: 0, queued: true)
     }
 
     private func buffer(_ id: String, url: URL, duration: Double?) {
@@ -696,6 +958,7 @@ final class PlayerController: ObservableObject {
         silent.isMuted = true
         silent.allowsExternalPlayback = false
         standby = Standby(id: id, url: url, duration: duration, player: silent)
+        if integrated { Equalizer.shared.prepare(item, song: id) }
         // Both statuses must be ready before preroll. A stale callback must never
         // target an already promoted player or a newer queue entry.
         standbyItemObservation = item.observe(\.status, options: [.initial, .new]) { [weak self, weak silent] _, _ in
@@ -717,7 +980,64 @@ final class PlayerController: ObservableObject {
         if candidate.status == .readyToPlay && item.status == .readyToPlay {
             standbyItemObservation = nil
             standbyPlayerObservation = nil
-            candidate.preroll(atRate: 1) { _ in }
+            candidate.preroll(atRate: 1) { [weak self] _ in
+                Task { @MainActor in self?.planStitch() }
+            }
+        }
+    }
+
+    /// Albums (and songs the fade does not fit) join with no gap: the buffered next song is started on the host
+    /// clock exactly where this one ends.
+    private func planStitch() {
+        guard isPlaying, started, !resolving, transitionPoint == nil, !stitching, pendingSeek == nil,
+              let item = player.currentItem, let current, index + 1 < queue.count else { return }
+        let next = queue[index + 1]
+        let length = tailEnd ?? duration
+        guard let nextID = next.videoId, let standby, standby.id == nextID,
+              standby.player.currentItem?.status == .readyToPlay, standby.player.status == .readyToPlay,
+              position < length - TransitionPlan.lead - 0.2,
+              TransitionPlan.kind(sameAlbum: current.album != nil && current.album == next.album,
+                                  fadeSeconds: UserDefaults.standard.double(forKey: "phone.transition"),
+                                  length: length, nextReady: true, externalRoute: externalRoute,
+                                  repeatOne: repeatMode == .one) == .stitch else { return }
+        let point = NSValue(time: CMTime(seconds: length - TransitionPlan.lead, preferredTimescale: 600))
+        transitionPoint = player.addBoundaryTimeObserver(forTimes: [point], queue: .main) { [weak self] in
+            Task { @MainActor in self?.stitch(item, next: next, nextID: nextID, length: length) }
+        }
+    }
+
+    private func stitch(_ item: AVPlayerItem, next: Track, nextID: String, length: Double) {
+        guard isPlaying, !externalRoute, player.currentItem === item, pendingSeek == nil, repeatMode != .one,
+              index + 1 < queue.count, queue[index + 1] == next, let standby, standby.id == nextID,
+              standby.player.currentItem?.status == .readyToPlay else { return }
+        cancelTransition()
+        let waiting = standby.player
+        let now = CMClockGetTime(CMClockGetHostTimeClock())
+        let host = TransitionPlan.stitchHostTime(nowHost: now, position: item.currentTime().seconds, length: length)
+        Diag.log("transition", ["tag": Diag.tag(nextID), "kind": "stitch"])
+        waiting.automaticallyWaitsToMinimizeStalling = false
+        waiting.isMuted = false
+        waiting.volume = 1
+        waiting.setRate(1, time: .invalid, atHostTime: host)
+        stitching = true
+        let generation = loadGeneration
+        let wait = max(0, CMTimeGetSeconds(CMTimeSubtract(host, now))) + 0.02
+        stitchTask = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: UInt64(wait * 1e9)) } catch { return }
+            guard let self, self.stitching else { return }
+            guard self.loadGeneration == generation, self.index + 1 < self.queue.count,
+                  self.queue[self.index + 1] == next else {
+                // The queue changed in the last moment: stop the waiting song and let the ordinary end move on
+                // (the old song's end was ignored while the stitch was pending).
+                self.cancelStitch()
+                if self.loadGeneration == generation { self.finishedCurrent() }
+                return
+            }
+            self.stitching = false
+            self.stitchTask = nil
+            self.index += 1
+            self.loadCurrent(autoplay: true)
+            self.player.automaticallyWaitsToMinimizeStalling = true
         }
     }
 
@@ -728,7 +1048,7 @@ final class PlayerController: ObservableObject {
         warmed = true
         let id = isPlaying ? nil : current?.videoId
         Task(priority: .utility) {
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            try? await Task.sleep(nanoseconds: 400_000_000)
             await StreamResolver.shared.warmUp()
             if let id, OfflineAudio.file(id) == nil,
                await StreamResolver.shared.preparationAllowed() {
@@ -755,19 +1075,22 @@ final class PlayerController: ObservableObject {
     /// Learns the addresses of the first four visible songs, one at a time (a few KB each, cached 5 h).
     private func learnAddresses(_ songs: [Song], after delay: Double = 0) {
         guard dependencies == nil, !PhonePolicy.energySaving else { return }
-        let ids = songs.filter { !$0.isVideo }.prefix(4).compactMap { $0.track.videoId }
+        let ids = songs.filter { !$0.isVideo }.prefix(isPlaying ? 2 : 4).compactMap { $0.track.videoId }
             .filter { OfflineAudio.file($0) == nil }
         guard !ids.isEmpty else { return }
-        Task(priority: .utility) {
+        visibleTask?.cancel()
+        visibleTask = Task(priority: .utility) {
             if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
             for id in ids {
-                guard !Task.isCancelled, await StreamResolver.shared.preparationAllowed() else { return }
+                guard !Task.isCancelled, WorkBudget.allowed(.ahead, .now),
+                      await StreamResolver.shared.preparationAllowed() else { return }
                 _ = try? await StreamResolver.shared.stream(for: id)
             }
         }
     }
 
     private var aheadTask: Task<Void, Never>?
+    private var visibleTask: Task<Void, Never>?
 
     /// Addresses for the next songs, one at a time, so a skip or the end of a song starts without the 5–7 s wait.
     /// Only addresses (a few KB each, cached for hours by StreamResolver); audio is buffered for one song only.
@@ -778,7 +1101,7 @@ final class PlayerController: ObservableObject {
             var i = index + step
             if i >= queue.count { guard wraps else { break }; i -= queue.count }
             guard queue.indices.contains(i), let id = queue[i].videoId, !ids.contains(id),
-                  OfflineAudio.file(id) == nil else { continue }
+                  !AudioVersions.shared.maySwap(queue[i]), OfflineAudio.file(id) == nil else { continue }
             ids.append(id)
         }
         return ids
@@ -787,12 +1110,17 @@ final class PlayerController: ObservableObject {
     private func resolveAhead() {
         aheadTask?.cancel()
         guard dependencies == nil, PhonePolicy.canResolveAhead, !queue.isEmpty else { return }
-        let ids = upcoming(3)
+        // The next song is always prepared; the one after it only when nothing argues for saving.
+        let ids = upcoming(WorkBudget.allowed(.ahead, .now) ? 2 : 1)
         guard !ids.isEmpty else { return }
-        aheadTask = Task(priority: .utility) {
-            for id in ids {
+        aheadTask = Task(priority: .utility) { [weak self] in
+            for (position, id) in ids.enumerated() {
                 guard !Task.isCancelled, await StreamResolver.shared.preparationAllowed() else { return }
-                _ = try? await StreamResolver.shared.stream(for: id)
+                do { _ = try await StreamResolver.shared.stream(for: id, lane: position == 0 ? .next : .ahead) }
+                catch {
+                    guard (error as? StreamResolver.Failure)?.needsLogin == true else { continue }
+                    await self?.substituteNext(id: id)
+                }
             }
         }
     }
@@ -811,6 +1139,7 @@ final class PlayerController: ObservableObject {
         AheadCache.shared.prefetch(upcoming(2))
         if let item = player.currentItem, item.status == .readyToPlay {
             if current?.isRemote == true { planStreamTransition(item) } else { planTransition(item) }
+            planStitch()
         }
         let next = repeatMode == .one ? current : (index + 1 < queue.count ? queue[index + 1] : (wraps ? queue.first : nil))
         guard let next else { clearPreloading(); return }
@@ -819,7 +1148,19 @@ final class PlayerController: ObservableObject {
         schedulePreparation(next, delay: delay, queued: true)
     }
 
+    /// Undoes a scheduled stitch: the waiting player is stopped and rewound.
+    private func cancelStitch() {
+        stitchTask?.cancel()
+        stitchTask = nil
+        guard stitching else { return }
+        stitching = false
+        standby?.player.pause()
+        standby?.player.automaticallyWaitsToMinimizeStalling = true
+        standby?.player.currentItem?.seek(to: .zero, completionHandler: nil)
+    }
+
     private func cancelTransition() {
+        cancelStitch()
         mixTask?.cancel()
         mixTask = nil
         if let transitionPoint { player.removeTimeObserver(transitionPoint) }
@@ -844,7 +1185,7 @@ final class PlayerController: ObservableObject {
               index + 1 < queue.count, let current, current.isRemote else { return }
         let next = queue[index + 1]
         guard let nextID = next.videoId, current.album == nil || current.album != next.album else { return }
-        let length = duration
+        let length = tailEnd ?? duration
         guard length > seconds + 5, position < length - seconds else { return }
         let point = NSValue(time: CMTime(seconds: length - seconds, preferredTimescale: 600))
         transitionPoint = player.addBoundaryTimeObserver(forTimes: [point], queue: .main) { [weak self] in
@@ -854,6 +1195,7 @@ final class PlayerController: ObservableObject {
                       let standby = self.standby, standby.id == nextID,
                       standby.player.currentItem?.status == .readyToPlay else { return }
                 self.cancelTransition()
+                Diag.log("transition", ["tag": Diag.tag(nextID), "kind": "crossfade", "seconds": "\(seconds)"])
                 let old = self.player
                 if let observer = self.timeObserver { old.removeTimeObserver(observer) }
                 self.controlObservation = nil
@@ -896,7 +1238,7 @@ final class PlayerController: ObservableObject {
               let url = (item.asset as? AVURLAsset)?.url, url.isFileURL else { return }
         let next = queue[index + 1]
         guard current.album == nil || current.album != next.album,
-              let target = next.fileURL ?? next.videoId.flatMap(OfflineAudio.file) else { return }
+              tailEnd == nil, let target = next.fileURL ?? next.videoId.flatMap(OfflineAudio.file) else { return }
         let length = duration
         mixTask = Task { [weak self] in
             let work = Task.detached(priority: .utility) { () -> Double? in
@@ -905,7 +1247,7 @@ final class PlayerController: ObservableObject {
             }
             let seconds = await withTaskCancellationHandler(operation: { await work.value }, onCancel: { work.cancel() })
             guard let self, let seconds, !Task.isCancelled, self.player.currentItem === item,
-                  abs(item.duration.seconds - length) < 0.15, self.position < length - seconds else { return }
+                  self.length.verified, abs(self.duration - length) < 0.15, self.position < length - seconds else { return }
             let point = NSValue(time: CMTime(seconds: length - seconds, preferredTimescale: 600))
             self.transitionPoint = self.player.addBoundaryTimeObserver(forTimes: [point], queue: .main) { [weak self] in
                 Task { @MainActor in
@@ -943,59 +1285,106 @@ final class PlayerController: ObservableObject {
         }
     }
 
+    /// F29: a saved file that goes on in silence to its end. The song ends where the sound does, also for the last
+    /// song of the queue and inside an album, and that length is remembered.
+    private func checkSilentEnd(_ item: AVPlayerItem, track: Track) {
+        guard UIDevice.current.userInterfaceIdiom == .phone, !PhonePolicy.deferExtras,
+              UserDefaults.standard.object(forKey: "phone.trimTail") as? Bool != false,
+              let url = (item.asset as? AVURLAsset)?.url, url.isFileURL, !track.isBundled else { return }
+        Task { [weak self] in
+            let scan = Task.detached(priority: .utility) { QuietTail.silentFrom(url: url) }
+            guard let end = await scan.value, let self, self.player.currentItem === item, end < self.duration else { return }
+            if let id = track.videoId, LengthBook.shared.noteSilence(id, from: end)?.audibleEnd == end {
+                self.length.truth = LengthBook.shared.trusted(id)
+            } else {
+                // No YouTube number to shorten: this play ends at the silence, nothing is remembered.
+                self.length.truth = SongLength(seconds: end, origin: .legacy)
+            }
+            Diag.log("length", ["tag": Diag.tag(track.videoId), "path": "file", "rule": "silence", "applied": "\(end)"])
+            self.tailTask?.cancel()
+            self.applyLength(item)
+            if self.position >= end, self.isPlaying { self.finishedCurrent() }
+        }
+    }
+
+    private func lengthOfCurrent() -> PlayerLength {
+        PlayerLength(truth: current?.videoId.flatMap { LengthBook.shared.trusted($0) },
+                     listed: current.flatMap { LengthBook.shared.seconds(for: $0) }, isYouTube: current?.videoId != nil)
+    }
+
+    /// FIX-lengths: the only writer of the current item's `duration` and end. Lock screen and Live Activity follow.
+    private func applyLength(_ item: AVPlayerItem? = nil) {
+        let shown = length.shown
+        if abs(duration - shown) > 0.01 { duration = shown } // length-apply
+        if let item = item ?? player.currentItem, let end = length.end {
+            let time = CMTime(seconds: end, preferredTimescale: 600)
+            hardEnd = time
+            if tailEnd.map({ $0 >= end }) ?? true { item.forwardPlaybackEndTime = time }
+        }
+        publishState()
+    }
+
+    /// FIX-lengths: a YouTube song with no number from YouTube yet (an old saved file, a restored queue): ask once.
+    /// Offline it keeps the container number, marked unverified: never saved, never counted as a length.
+    private func fetchStatedLength(_ track: Track, item: AVPlayerItem) {
+        guard let id = track.videoId, !PhonePolicy.offline, dependencies == nil else { return }
+        Task { [weak self] in
+            guard let found = try? await YTMusic.shared.songs(ids: [id]).first else { return }
+            LengthBook.shared.learn([found])
+            guard let self, self.player.currentItem === item else { return }
+            self.length.truth = LengthBook.shared.trusted(id)
+            self.applyLength(item)
+            if self.length.overran(self.position), self.isPlaying { self.finishedCurrent() }
+        }
+    }
+
     private func checkTail(_ item: AVPlayerItem, track: Track) {
         guard PhonePolicy.canMix, UIDevice.current.userInterfaceIdiom == .phone, hasNext, repeatMode != .one,
               UserDefaults.standard.object(forKey: "phone.trimTail") as? Bool != false,
               let url = (item.asset as? AVURLAsset)?.url, url.isFileURL, !track.isBundled else { return }
         let next = queue[index + 1 < queue.count ? index + 1 : 0]
-        if let album = track.album, album == next.album { return }
+        // Inside an album the silence is part of the record, unless the file itself is clearly inflated.
+        if let album = track.album, album == next.album {
+            guard let real = self.length.truth?.shown, let container = self.length.container, container > real + 1 else { return }
+        }
         let length = duration
         tailTask = Task { [weak self] in
             let scan = Task.detached(priority: .utility) { QuietTail.end(of: url, duration: length) }
             let end = await withTaskCancellationHandler(operation: { await scan.value }, onCancel: { scan.cancel() })
             guard let end, !Task.isCancelled, let self, self.player.currentItem === item,
                   self.duration > end, self.position < end, self.hasNext else { return }
+            // Move on to the next song at the start of the silence; the shown length stays the song's own.
             item.forwardPlaybackEndTime = CMTime(seconds: end, preferredTimescale: 600)
-            self.duration = end
-            self.publishState()
+            self.tailEnd = end
+            if self.started { self.prepareNext() }
         }
     }
 
     private func itemStatusChanged(_ item: AVPlayerItem, track: Track) {
         switch item.status {
         case .readyToPlay:
+            restrictedSkips = 0
             startup?.ready()
-            let seconds = item.duration.seconds
-            if track.isRemote, let limit = PlaybackTiming.remoteLimit(container: seconds, source: sourceDuration,
-                                                                        catalogue: duration) {
-                #if DEBUG
-                print("Adjusting native duration from \(seconds) to \(limit)")
-                #endif
-                duration = limit
-                item.forwardPlaybackEndTime = CMTime(seconds: limit, preferredTimescale: 600)
-            } else if seconds.isFinite && seconds > 0 {
-                duration = seconds
+            length.container = dependencies?.container?(item) ?? MediaLength.container(item)
+            if let id = track.videoId {
+                length.truth = LengthBook.shared.trusted(playingID ?? id) ?? LengthBook.shared.trusted(id)
+                // Always written, so that a report shows where a wrong length came from (F29).
+                Diag.log("length", ["tag": Diag.tag(id), "path": streaming ? "stream" : "file",
+                                    "container": "\(length.container ?? 0)", "truth": "\(length.truth?.seconds ?? 0)",
+                                    "origin": length.truth.map { "\($0.origin)" } ?? "none",
+                                    "listed": "\(length.listed ?? 0)", "shown": "\(length.shown)",
+                                    "end": "\(length.end ?? 0)", "verified": "\(length.verified)"])
             }
+            applyLength(item)
             if let target = pendingSeek {
                 // A previously persisted position may land in the old empty tail.
                 seek(to: duration > 0 && target >= duration ? 0 : target)
             }
-            publishState()
             startIfReady()
             guard integrated else { return }
             checkTail(item, track: track)
-            // Some containers continue long after their only audio track. Don't truncate
-            // genuine extended versions based on catalogue estimates or another track's clock.
-            Task { [weak self] in
-                guard let tracks = try? await item.asset.loadTracks(withMediaType: .audio), tracks.count == 1,
-                      let range = try? await tracks[0].load(.timeRange),
-                      let limit = PlaybackTiming.audioLimit(container: seconds, audioEnd: range.end.seconds),
-                      let self, self.player.currentItem === item, limit < self.duration else { return }
-                item.forwardPlaybackEndTime = range.end
-                self.duration = limit
-                if self.position >= limit, self.isPlaying { self.finishedCurrent() }
-                else { self.publishState() }
-            }
+            checkSilentEnd(item, track: track)
+            if track.videoId != nil, length.truth == nil { fetchStatedLength(track, item: item) }
         case .failed:
             streamFailure(track, allowRetry: true)
         default:
@@ -1004,7 +1393,7 @@ final class PlayerController: ObservableObject {
     }
 
     private func report(_ track: Track, _ message: String, login: Bool = false) {
-        pause()
+        pause(reason: "failure")
         player.replaceCurrentItem(with: nil)
         pendingSeek = nil
         failure = Failure(id: loadGeneration, track: track, message: message, needsLogin: login)
@@ -1034,10 +1423,12 @@ final class PlayerController: ObservableObject {
     func play(_ tracks: [Track], startAt start: Int) {
         guard tracks.indices.contains(start) else { return }
         radioRequest = UUID()
-        autoAlternatives.removeAll()
+        restrictedSkips = 0
         resetShuffle()
-        queue = tracks
-        index = start
+        // Hidden songs are left out of the queue, so no automatic step can reach them.
+        let kept = RussianFilter.shared.queue(tracks, keeping: start)
+        queue = kept.tracks
+        index = kept.start
         resetAutoplay()
         seedID = tracks[start].videoId
         loadCurrent(autoplay: true)
@@ -1054,7 +1445,8 @@ final class PlayerController: ObservableObject {
             defer { if self?.radioPending == pending { self?.radioPending = nil } }
             guard let more = try? await YTMusic.shared.radio(first) else { return }
             guard let self, self.radioRequest == token, self.current?.videoId == first, self.queue.count == 1 else { return }
-            self.queue += more.filter { $0.id != first && !$0.isVideo && !PhoneTaste.shared.isHidden($0.id) }.prefix(40).map(\.track)
+            self.queue += RussianFilter.shared.allowed(more)
+                .filter { $0.id != first && !$0.isVideo && !PhoneTaste.shared.isHidden($0.id) }.prefix(40).map(\.track)
             self.saveState()
             self.publishState()
             self.prepareNext()
@@ -1087,7 +1479,8 @@ final class PlayerController: ObservableObject {
             guard let self, self.autoplayRun == run, !Task.isCancelled else { return }
             self.autoplayTask = nil
             let known = Set(self.queue.compactMap(\.videoId))
-            let fresh = more.filter { !$0.isVideo && !known.contains($0.id) && !PhoneTaste.shared.isHidden($0.id) }.prefix(25)
+            let fresh = RussianFilter.shared.allowed(more)
+                .filter { !$0.isVideo && !known.contains($0.id) && !PhoneTaste.shared.isHidden($0.id) }.prefix(25)
             guard !fresh.isEmpty else { return }
             let before = self.queue.count
             if self.autoplayFrom == nil { self.autoplayFrom = before }
@@ -1102,11 +1495,12 @@ final class PlayerController: ObservableObject {
 
     /// A long playlist started from its first page: appends the rest once it is loaded, without restarting the song.
     func continueQueue(with full: [Song], after shown: [Song]) {
-        let shownIDs = shown.map(\.id)
+        // The queue was built without hidden songs (except the tapped one), so the page is compared the same way.
+        let shownIDs = shown.filter { $0.id == seedID || !RussianFilter.shared.blocks($0) }.map(\.id)
         guard !shuffled, index < shownIDs.count, queue.count >= shownIDs.count,
               Array(queue.prefix(shownIDs.count).compactMap(\.videoId)) == shownIDs else { return }
-        let known = Set(shownIDs)
-        let rest = full.filter { !$0.isVideo && !known.contains($0.id) }.map(\.track)
+        let known = Set(shown.map(\.id))
+        let rest = RussianFilter.shared.allowed(full).filter { !$0.isVideo && !known.contains($0.id) }.map(\.track)
         guard !rest.isEmpty else { return }
         queue.insert(contentsOf: rest, at: shownIDs.count)
         if let from = autoplayFrom { autoplayFrom = from + rest.count }
@@ -1118,9 +1512,22 @@ final class PlayerController: ObservableObject {
     func playSongs(_ songs: [Song], startAt start: Int, shuffled: Bool = false, tasteSeeds: [String] = []) {
         var tracks = songs.map(\.track)
         var startIndex = start
-        if shuffled { tracks.shuffle(); startIndex = 0 }
+        if shuffled { tracks = RussianFilter.shared.allowed(songs).map(\.track).shuffled(); startIndex = 0 }
         play(tracks, startAt: startIndex)
         self.tasteSeeds = tasteSeeds
+    }
+
+    /// The "Play" button of a whole list: starts with the first song the filter allows.
+    func playAll(_ songs: [Song], shuffled: Bool = false, tasteSeeds: [String] = []) {
+        let allowed = RussianFilter.shared.allowed(songs)
+        if allowed.isEmpty, !songs.isEmpty { showNotice(T("Усі пісні тут приховані фільтром.")); return }
+        playSongs(allowed, startAt: 0, shuffled: shuffled, tasteSeeds: tasteSeeds)
+    }
+
+    /// After a filter change: the hidden songs that were still to come leave the queue.
+    func applyContentFilter() {
+        let upcoming = queue.indices.filter { $0 > index && RussianFilter.shared.blocks(queue[$0]) }
+        if !upcoming.isEmpty { remove(at: IndexSet(upcoming)) }
     }
 
     func togglePlayPause() {
@@ -1134,13 +1541,21 @@ final class PlayerController: ObservableObject {
             return
         }
         isPlaying = true
+        holdAwake()
         monitorProgress()
         startIfReady()
         refreshClock()
         publishState()
     }
 
-    func pause() {
+    func pause() { pause(reason: "user") }
+
+    /// The reason goes into the diagnostics report, so that an unexpected pause can be explained.
+    func pause(reason: String) {
+        if isPlaying {
+            Diag.log("pause", ["reason": reason, "started": "\(started)", "resolving": "\(resolving)"])
+        }
+        letSleep()
         started = false
         radioTask?.cancel()
         radioRequest = UUID()
@@ -1159,6 +1574,7 @@ final class PlayerController: ObservableObject {
         if let seconds = player.currentItem?.currentTime().seconds, seconds.isFinite, pendingSeek == nil {
             position = max(0, seconds)
         }
+        logTaste()
         if let entry = listen, let r = entry.record {
             MusicLibrary.shared.updatePlay(r, ms: entry.heard, final: true)
         }
@@ -1169,10 +1585,44 @@ final class PlayerController: ObservableObject {
     }
 
     func next() {
-        guard hasNext else { return }
+        guard hasNext else { advanceAfterAutoplay(); return }
+        Diag.log("skip", ["by": "user", "tag": Diag.tag(current?.videoId)])
         let wasPlaying = isPlaying
         index = index + 1 < queue.count ? index + 1 : 0
         loadCurrent(autoplay: wasPlaying)
+    }
+
+    /// "Next" on the last song while the similar ones are still loading: waits for them (at most 6 s).
+    private func advanceAfterAutoplay() {
+        guard autoplayEligible, !waitingForMore else { return }
+        extendIfNeeded()
+        let generation = loadGeneration
+        waitingForMore = true
+        Task { [weak self] in
+            for _ in 0..<60 {
+                guard let self, self.autoplayTask != nil || self.radioPending != nil else { break }
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+            guard let self else { return }
+            self.waitingForMore = false
+            guard self.loadGeneration == generation else { return }
+            if self.hasNext { self.next() } else { self.showNotice(T("Схожих пісень не знайдено.")) }
+        }
+    }
+
+    /// The previous song itself, without the "more than 3 s in: start over" rule of the button (cover swipe).
+    func previousTrack() {
+        if index > 0 { show(index - 1) }
+        else if repeatMode == .all, queue.count > 1 { show(queue.count - 1) }
+    }
+
+    /// Moves to another song of the queue and keeps playing or staying paused.
+    func show(_ i: Int) {
+        guard queue.indices.contains(i), i != index else { return }
+        let wasPlaying = isPlaying
+        index = i
+        loadCurrent(autoplay: wasPlaying)
+        if isPlaying { resolveAhead() }
     }
 
     func cycleRepeat() {
@@ -1206,6 +1656,11 @@ final class PlayerController: ObservableObject {
         player.pause()
         cancelTransition()
         seekToken = token
+        // Seeking into the silent tail plays it: the early stop would otherwise swallow the seek.
+        if let end = tailEnd, target >= end {
+            tailEnd = nil
+            player.currentItem?.forwardPlaybackEndTime = hardEnd
+        }
         if let item = player.currentItem, item.status == .readyToPlay {
             monitorProgress()
             player.seek(to: CMTime(seconds: target, preferredTimescale: 600),
@@ -1255,7 +1710,7 @@ final class PlayerController: ObservableObject {
         sleepTask = Task { [weak self] in
             while !Task.isCancelled {
                 let remaining = end.timeIntervalSinceNow
-                if remaining <= 0 { self?.sleepMinutes = 0; self?.pause(); return }
+                if remaining <= 0 { self?.sleepMinutes = 0; self?.pause(reason: "sleepTimer"); return }
                 self?.sleepMinutes = Int(ceil(remaining / 60))
                 do { try await Task.sleep(nanoseconds: UInt64(min(60, remaining) * 1e9)) } catch { return }
             }
@@ -1308,7 +1763,8 @@ final class PlayerController: ObservableObject {
         queue = []
         index = 0
         position = 0
-        duration = 0
+        length = PlayerLength(isYouTube: false)
+        duration = 0 // length-apply
         failure = nil
         publishState()
     }
@@ -1316,24 +1772,38 @@ final class PlayerController: ObservableObject {
     func enterProfile() { restoreState(); publishState() }
 
     /// Looks for another YouTube version of a song that asked for a sign-in, and plays the first match.
-    private func tryAlternative(for track: Track) {
-        isBuffering = true
+    /// The current song needs a sign-in: play its other version, or move on with a quiet line about it.
+    private func replaceRestricted(_ track: Track) {
+        isBuffering = isPlaying
+        let generation = loadGeneration
+        let alternative = dependencies?.alternative
+        let isTest = dependencies != nil
         Task { [weak self] in
-            let query = [track.artist, track.title].compactMap { $0 }.joined(separator: " ")
-            let shelves = try? await YTMusic.shared.search(query)
-            let found = shelves?.flatMap(\.items).compactMap(\.song).first { song in
-                !song.isVideo && song.id != track.videoId
-                    && LRCLib.clean(song.title).lowercased() == LRCLib.clean(track.title).lowercased()
-                    && song.artists.contains { a in track.displayArtist.lowercased().contains(a.name.lowercased()) }
-            }
-            guard let self, self.current?.id == track.id else { return }
+            let found: Song?
+            if let alternative { found = await alternative(track) }
+            else { found = isTest ? nil : await AlternativeFinder.shared.find(track) }
+            guard let self, self.loadGeneration == generation, self.current?.id == track.id else { return }
+            Diag.log("substitute", ["tag": Diag.tag(track.videoId), "found": "\(found != nil)"])
             if let found {
                 self.playAlternative(found, for: track)
                 self.showNotice(T("Грає інша версія цієї пісні"))
             } else {
-                self.report(track, T("YouTube не віддав цю пісню."), login: true)
+                self.skipRestricted()
             }
         }
+    }
+
+    private func skipRestricted() {
+        showNotice(T("YouTube не віддав цю пісню."))
+        restrictedSkips += 1
+        guard isPlaying, hasNext, restrictedSkips < 5 else {
+            pause()
+            isBuffering = false
+            publishState()
+            return
+        }
+        index = index + 1 < queue.count ? index + 1 : 0
+        loadCurrent(autoplay: true)
     }
 
     /// A quiet line above the mini player for a few seconds.
@@ -1370,6 +1840,32 @@ final class PlayerController: ObservableObject {
         publishState()
     }
 
+    /// A whole album or playlist after the current song.
+    func playNext(_ all: [Track]) {
+        let tracks = RussianFilter.shared.queue(all, keeping: nil).tracks
+        guard !tracks.isEmpty else { return }
+        if queue.isEmpty { play(tracks, startAt: 0); return }
+        resetShuffle()
+        if let from = autoplayFrom, from > index { autoplayFrom = from + tracks.count }
+        queue.insert(contentsOf: tracks, at: index + 1)
+        prepareNext()
+        saveState()
+        publishState()
+    }
+
+    func enqueue(_ all: [Track]) {
+        let tracks = RussianFilter.shared.queue(all, keeping: nil).tracks
+        guard !tracks.isEmpty else { return }
+        if queue.isEmpty { play(tracks, startAt: 0); return }
+        resetShuffle()
+        let first = queue.count
+        queue.append(contentsOf: tracks)
+        if index + 1 == first { prepareNext() }
+        if isPlaying { resolveAhead() }
+        saveState()
+        publishState()
+    }
+
     func enqueue(_ track: Track) {
         if queue.isEmpty { queue = [track]; index = 0; loadCurrent(autoplay: false); return }
         resetShuffle()
@@ -1388,6 +1884,19 @@ final class PlayerController: ObservableObject {
         if let from = autoplayFrom { autoplayFrom = from - removable.filter { $0 < from }.count }
         queue.remove(atOffsets: IndexSet(removable))
         index -= before
+        prepareNext()
+        saveState()
+        publishState()
+    }
+
+    /// Puts back a song that was just swiped out of the queue.
+    func restore(_ track: Track, at position: Int) {
+        guard !queue.isEmpty else { return }
+        resetShuffle()
+        let place = min(max(0, position), queue.count)
+        queue.insert(track, at: place)
+        if place <= index { index += 1 }
+        if let from = autoplayFrom, place < from { autoplayFrom = from + 1 }
         prepareNext()
         saveState()
         publishState()
@@ -1439,9 +1948,9 @@ final class PlayerController: ObservableObject {
         guard integrated else { return }
         let advancing = isPlaying && !isBuffering && pendingSeek == nil && player.timeControlStatus == .playing
         nowPlaying.update(track: current, isPlaying: advancing, position: position, duration: duration,
-                          index: index, count: queue.count, hasNext: hasNext)
+                          index: index, count: queue.count, hasNext: canAdvance)
         if UIDevice.current.userInterfaceIdiom != .phone {
-            liveActivity.update(track: current, isPlaying: advancing, position: position, duration: duration, hasNext: hasNext)
+            liveActivity.update(track: current, isPlaying: advancing, position: position, duration: duration, hasNext: canAdvance)
         }
     }
 
@@ -1526,7 +2035,8 @@ final class PlayerController: ObservableObject {
         let sameTrack = state.trackIDs.indices.contains(state.index) && restored[newIndex].id == state.trackIDs[state.index]
         queue = restored
         index = newIndex
-        duration = current?.duration ?? 0
+        length = lengthOfCurrent()
+        duration = length.shown // length-apply
         position = sameTrack ? max(0, state.position) : 0
     }
 }

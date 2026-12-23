@@ -9,19 +9,35 @@ enum YTParser {
         return o.a("runs").map { ($0["text"] as? String) ?? "" }.joined()
     }
 
-    /// The largest thumbnail inside any thumbnail renderer shape.
+    /// The largest thumbnail inside any thumbnail renderer shape. Keys are walked in a fixed order: still pictures
+    /// first, animated ones only when there is nothing else.
     static func thumbnail(_ o: JSONObj?) -> String? {
-        func find(_ x: Any?) -> [JSONObj]? {
+        let order = ["musicThumbnailRenderer", "croppedSquareThumbnailRenderer", "backupRenderer", "thumbnail"]
+        func find(_ x: Any?, animated: Bool) -> [JSONObj]? {
             guard let obj = x as? JSONObj else { return nil }
             if let list = obj["thumbnails"] as? [Any] { return list.compactMap { $0 as? JSONObj } }
-            for (key, value) in obj where key != "thumbnailOverlay" && key != "overlay" {
-                if let found = find(value) { return found }
+            let keys = obj.keys
+                .filter { $0 != "thumbnailOverlay" && $0 != "overlay" && (animated || !$0.lowercased().contains("animated")) }
+                .sorted { (order.firstIndex(of: $0) ?? order.count, $0) < (order.firstIndex(of: $1) ?? order.count, $1) }
+            for key in keys {
+                if let found = find(obj[key], animated: animated) { return found }
             }
             return nil
         }
-        let best = find(o)?.max { (($0["width"] as? Int) ?? 0) < (($1["width"] as? Int) ?? 0) }
-        guard let url = best?.s("url"), url.hasPrefix("http") else { return nil }
-        return url
+        let list = find(o, animated: false) ?? find(o, animated: true)
+        let best = list?.max { (($0["width"] as? Int) ?? 0) < (($1["width"] as? Int) ?? 0) }
+        guard var url = best?.s("url") else { return nil }
+        if url.hasPrefix("//") { url = "https:" + url }
+        return url.hasPrefix("http") ? url : nil
+    }
+
+    /// The pictures to try for a video, best first: the 4:3 `hqdefault` has black bars baked in.
+    static func videoThumbnails(_ url: String) -> [String] {
+        guard let range = url.range(of: #"i\.ytimg\.com/vi(_webp)?/[^/?]+/"#, options: .regularExpression),
+              let id = url[range].split(separator: "/").last else { return [url] }
+        let base = "https://i.ytimg.com/vi/\(id)/"
+        let better = ["hq720.jpg", "maxresdefault.jpg", "sddefault.jpg"].map { base + $0 }
+        return better + [url]
     }
 
     /// A bigger copy from Google's image servers (same host, only a size suffix changes).
@@ -32,6 +48,17 @@ enum YTParser {
             return url.replacingCharacters(in: range, with: "=w\(size)-h\(size)-l90-rj")
         }
         return url.contains("=") ? url : url + "=w\(size)-h\(size)-l90-rj"
+    }
+
+    /// A wide picture cut by Google's smart crop (`-p`) instead of being letterboxed into a square.
+    static func resize(_ url: String?, width: Int, height: Int) -> String? {
+        guard let url else { return nil }
+        guard url.contains("googleusercontent.com") || url.contains("ggpht.com") else { return url }
+        let suffix = "=w\(width)-h\(height)-p-l90-rj"
+        if let range = url.range(of: #"=w\d+-h\d+.*$"#, options: .regularExpression) {
+            return url.replacingCharacters(in: range, with: suffix)
+        }
+        return url.contains("=") ? url : url + suffix
     }
 
     static func endpoint(_ o: JSONObj?) -> Endpoint? {
@@ -89,6 +116,12 @@ enum YTParser {
                 rest.append(joined)
             }
         }
+        // Some artists arrive as plain text, without a link: a song row (it has a length) still has its performer.
+        if m.artists.isEmpty, m.duration != nil, let first = rest.first,
+           first.rangeOfCharacter(from: .decimalDigits) == nil, !["Song", "Video", "Пісня", "Відео"].contains(first) {
+            m.artists = [NameRef(name: first, id: nil)]
+            rest.removeFirst()
+        }
         m.rest = rest.joined(separator: " • ")
         return m
     }
@@ -99,9 +132,8 @@ enum YTParser {
         return columns[i].o("musicResponsiveListItemFlexColumnRenderer", "text")?.a("runs") ?? []
     }
 
-    private static func isVideo(_ nav: JSONObj?) -> Bool {
-        guard let t = nav?.o("watchEndpoint", "watchEndpointMusicSupportedConfigs", "watchEndpointMusicConfig")?.s("musicVideoType") else { return false }
-        return t != "MUSIC_VIDEO_TYPE_ATV"
+    private static func videoType(_ nav: JSONObj?) -> String? {
+        nav?.o("watchEndpoint", "watchEndpointMusicSupportedConfigs", "watchEndpointMusicConfig")?.s("musicVideoType")
     }
 
     private static func overlayPlaylistId(_ item: JSONObj) -> String? {
@@ -116,7 +148,16 @@ enum YTParser {
         if let r = w["musicResponsiveListItemRenderer"] as? JSONObj { return responsive(r, search: search) }
         if let r = w["musicTwoRowItemRenderer"] as? JSONObj { return twoRow(r) }
         if let r = w["playlistPanelVideoRenderer"] as? JSONObj { return panel(r).map(Item.song) }
-        if let r = w.o("playlistPanelVideoWrapperRenderer", "primaryRenderer") { return item(r) }
+        if let wrapper = w["playlistPanelVideoWrapperRenderer"] as? JSONObj,
+           let primary = wrapper["primaryRenderer"] as? JSONObj {
+            let shown = item(primary)
+            // YouTube Music pairs a clip with its audio: take the audio.
+            if shown?.song?.videoType == AudioVersion.audioType { return shown }
+            let audio = wrapper.a("counterpart").lazy
+                .compactMap { entry in entry.o("counterpartRenderer").flatMap { item($0) }?.song }
+                .first { $0.videoType == AudioVersion.audioType }
+            return audio.map(Item.song) ?? shown
+        }
         return nil
     }
 
@@ -140,8 +181,14 @@ enum YTParser {
             }
             let m = meta(columns, dropLabel: search)
             let fixed = r.a("fixedColumns").map { text($0.o("musicResponsiveListItemFixedColumnRenderer", "text")) }
+            // Album rows have no link on the title: the type is on the play button or on the row.
+            let type = videoType(titleNav)
+                ?? videoType(r.o("overlay", "musicItemThumbnailOverlayRenderer", "content", "musicPlayButtonRenderer", "playNavigationEndpoint"))
+                ?? videoType(r["navigationEndpoint"] as? JSONObj)
             return .song(Song(id: videoId, title: title, artists: m.artists, album: m.album,
-                              duration: m.duration ?? fixed.compactMap { duration($0) }.first, thumbnail: thumb, isVideo: isVideo(titleNav), year: m.year.flatMap(Int.init)))
+                              duration: m.duration ?? fixed.compactMap { duration($0) }.first, thumbnail: thumb, // Only a link on the title marks a row as a video (as before): YouTube calls whole albums clips
+                              // to guests, and those songs must stay downloadable and in the picks.
+                              isVideo: AudioVersion.isClip(videoType(titleNav)), year: m.year.flatMap(Int.init), videoType: type))
         }
         var browse: (String, String?)?
         if case .browse(let id, _, let type)? = nav { browse = (id, type) }
@@ -169,7 +216,7 @@ enum YTParser {
         let navObj = r["navigationEndpoint"] as? JSONObj
         switch endpoint(navObj) {
         case .watch(let v, let pid, _)?:
-            if let v { return .song(Song(id: v, title: title, artists: m.artists, album: m.album, duration: m.duration, thumbnail: thumb, isVideo: isVideo(navObj), year: m.year.flatMap(Int.init))) }
+            if let v { return .song(Song(id: v, title: title, artists: m.artists, album: m.album, duration: m.duration, thumbnail: thumb, isVideo: AudioVersion.isClip(videoType(navObj)), year: m.year.flatMap(Int.init), videoType: videoType(navObj))) }
             guard let pid else { return nil }
             return .playlist(PlaylistItem(browseId: "VL" + pid, title: title, subtitle: subtitle, thumbnail: thumb, playlistId: pid))
         case .browse(let id, _, let type)?:
@@ -190,7 +237,8 @@ enum YTParser {
         let m = meta(r.o("longBylineText")?.a("runs") ?? [], dropLabel: false)
         return Song(id: id, title: text(r["title"] as? JSONObj), artists: m.artists, album: m.album,
                     duration: duration(text(r["lengthText"] as? JSONObj)), thumbnail: thumbnail(r["thumbnail"] as? JSONObj),
-                    isVideo: isVideo(r["navigationEndpoint"] as? JSONObj), year: m.year.flatMap(Int.init))
+                    isVideo: AudioVersion.isClip(videoType(r["navigationEndpoint"] as? JSONObj)),
+                    year: m.year.flatMap(Int.init), videoType: videoType(r["navigationEndpoint"] as? JSONObj))
     }
 
     // MARK: shelves
@@ -266,6 +314,12 @@ enum YTParser {
     // MARK: pages
 
     static func header(_ o: JSONObj?, browseId: String) -> PageHeader? {
+        var header = parsedHeader(o, browseId: browseId)
+        header?.browseId = browseId
+        return header
+    }
+
+    private static func parsedHeader(_ o: JSONObj?, browseId: String) -> PageHeader? {
         guard let o else { return nil }
         let kind: PageKind = browseId.hasPrefix("MPRE") ? .album
             : (browseId.hasPrefix("VL") || browseId.hasPrefix("PL") || browseId.hasPrefix("RD") || browseId.hasPrefix("OLAK")) ? .playlist

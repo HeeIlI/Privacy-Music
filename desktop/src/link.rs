@@ -10,11 +10,16 @@
 //!   secrecy; only the paired phone can derive them). Same primitives as the phone (Link.kt), no extra libraries there.
 //!
 //! What travels: what is playing (to show and control it), the queue on hand-off, and — if turned on — likes,
-//! playlists and saved albums/artists for library sync. Nothing else.
+//! playlists and saved albums/artists for library sync. A phone may also keep a copy of its own encrypted backup
+//! here (the key never leaves the phone). Nothing else.
+//!
+//! * QR pairing (iPhone): the screen shows this computer's key fingerprint and a one-time 128-bit token (5 minutes).
+//!   The phone checks the fingerprint before it says anything, then proves the token inside the encrypted channel;
+//!   both sides then skip the 6-digit code. A wrong or old token falls back to comparing codes.
 use crate::model::{Item, Ref, Song};
 use aes_gcm::{aead::{Aead, KeyInit}, Aes256Gcm, Nonce};
 use anyhow::{anyhow, bail, Result};
-use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+use base64::{engine::general_purpose::{STANDARD as B64, URL_SAFE_NO_PAD as B64URL}, Engine as _};
 use hmac::{Hmac, Mac};
 use once_cell::sync::Lazy;
 use p256::{ecdh::EphemeralSecret, PublicKey, SecretKey};
@@ -209,6 +214,7 @@ pub fn apply() {
     if on == !tasks.is_empty() { return }
     if !on {
         for t in tasks.drain(..) { t.abort() }
+        QR.lock().clear();
         for (_, tx) in SESSIONS.lock().drain() { let _ = tx.send(json!({"t": "bye"})); }
         REMOTES.lock().clear();
         VIEW.send_modify(|v| { v.running = false; v.pairing = Pairing::Idle });
@@ -258,16 +264,91 @@ async fn beacon() {
     }
 }
 
+// ---------- the one-time token shown as a QR code ----------
+const QR_LIFE_MS: i64 = 300_000;
+/// A shown code is replaced when less than this is left, so nobody scans one that is about to expire.
+const QR_RENEW_MS: i64 = 30_000;
+
+#[derive(Default)]
+struct QrToken(Option<([u8; 16], i64)>);
+impl QrToken {
+    /// The token to show: the current one while it has time left, else a new one.
+    fn issue(&mut self, now: i64) -> [u8; 16] {
+        if let Some((t, until)) = self.0 { if until - now > QR_RENEW_MS { return t } }
+        let t: [u8; 16] = rand::random();
+        self.0 = Some((t, now + QR_LIFE_MS));
+        t
+    }
+    fn active(&self, now: i64) -> bool { self.0.map_or(false, |(_, until)| until > now) }
+    /// True once, for the right token in time. A wrong guess leaves it standing (128 bits cannot be guessed).
+    fn take(&mut self, given: &str, now: i64) -> bool {
+        let Some((token, until)) = self.0 else { return false };
+        if until <= now { self.0 = None; return false }
+        let given = B64URL.decode(given).unwrap_or_default();
+        if !same(&token, &given) { return false }
+        self.0 = None;
+        true
+    }
+    fn clear(&mut self) { self.0 = None }
+}
+/// Constant-time equality (through HMAC verification).
+fn same(a: &[u8], b: &[u8]) -> bool {
+    let tag = |key: &[u8]| { let mut m = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("hmac key"); m.update(b"pm-qr"); m };
+    a.len() == b.len() && tag(b).verify_slice(&tag(a).finalize().into_bytes()).is_ok()
+}
+static QR: Lazy<Mutex<QrToken>> = Lazy::new(Default::default);
+
+fn qr_text(host: &str, spk: &[u8], token: &[u8]) -> String {
+    format!("pm1://pair?h={host}&p={TCP_PORT}&k={}&t={}", B64URL.encode(Sha256::digest(spk)), B64URL.encode(token))
+}
+/// What the pairing screen shows as a QR code (None without a network). Holds a secret: show it, never log it.
+pub fn qr_payload() -> Option<String> {
+    let host = local_address()?;
+    let token = QR.lock().issue(crate::db::now_ms());
+    Some(qr_text(&host, &sec1(&secret().public_key()), &token))
+}
+/// Is this the phone's proof for the code on our screen? Uses the token up.
+fn take_qr(v: &Value) -> bool { v["t"] == "qr" && QR.lock().take(v["v"].as_str().unwrap_or(""), crate::db::now_ms()) }
+
+// ---------- copies of a phone's own encrypted backup ----------
+const BACKUP_MAGIC: &[u8] = b"PMBACKUP1";
+const BACKUPS_KEPT: usize = 5;
+
+fn backup_dir() -> std::path::PathBuf { crate::settings::data_dir().join("phone-backups") }
+/// The phone's id comes from the network: only plain characters reach a file name.
+fn backup_prefix(id: &str) -> String { format!("{}-", id.chars().filter(|c| c.is_ascii_alphanumeric()).take(64).collect::<String>()) }
+fn backups_of(dir: &std::path::Path, id: &str) -> Vec<std::path::PathBuf> {
+    let prefix = backup_prefix(id);
+    let mut all: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).map_or(false, |n| n.starts_with(&prefix) && n.ends_with(".pmbackup")))
+        .collect();
+    all.sort(); // the time in the name has a fixed width: oldest first
+    all
+}
+/// Only encrypted backups are stored (this computer cannot read them); the newest few of each phone are kept.
+fn store_backup(dir: &std::path::Path, id: &str, bytes: &[u8], now: i64) -> Result<()> {
+    if !bytes.starts_with(BACKUP_MAGIC) { bail!("not an encrypted backup") }
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(format!("{}{now:015}.pmbackup", backup_prefix(id)));
+    std::fs::write(&path, bytes)?;
+    #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)); }
+    let all = backups_of(dir, id);
+    for old in all.iter().take(all.len().saturating_sub(BACKUPS_KEPT)) { let _ = std::fs::remove_file(old); }
+    Ok(())
+}
+fn latest_backup(dir: &std::path::Path, id: &str) -> Option<Vec<u8>> { std::fs::read(backups_of(dir, id).pop()?).ok() }
+
 // ---------- pairing (the UI drives these) ----------
 /// A phone may pair now: after "Connect a phone", and always while no phone is paired yet (the first pairing
 /// needs nothing but switching it on). Both screens still show a code that the user confirms on both devices.
-fn pairable() -> bool { *PAIR_UNTIL.lock() > crate::db::now_ms() || peers().is_empty() }
+fn pairable() -> bool { *PAIR_UNTIL.lock() > crate::db::now_ms() || QR.lock().active(crate::db::now_ms()) || peers().is_empty() }
 pub fn start_pairing() {
     *PAIR_UNTIL.lock() = crate::db::now_ms() + 180_000;
     VIEW.send_modify(|v| v.pairing = Pairing::Waiting);
 }
 pub fn cancel_pairing() {
     *PAIR_UNTIL.lock() = 0;
+    QR.lock().clear();
     if let Some(tx) = PAIR_DECISION.lock().take() { let _ = tx.send(false); }
     VIEW.send_modify(|v| v.pairing = Pairing::Idle);
 }
@@ -317,28 +398,52 @@ async fn run(stream: TcpStream, me: Hello, them: Hello, esk: EphemeralSecret, sk
     if pairing {
         let sas = hkdf(&th, &ikm, "pm-link-v1 sas", 4);
         let code = format!("{:06}", u32::from_be_bytes([sas[0], sas[1], sas[2], sas[3]]) % 1_000_000);
-        let (tx, rx) = oneshot::channel();
-        *PAIR_DECISION.lock() = Some(tx);
-        if std::env::var_os("PM_LINK_TEST").is_some() { println!("link pairing code {code}"); }
-        VIEW.send_modify(|v| v.pairing = Pairing::Confirm { code, name: them.name.clone() });
-        if std::env::var_os("PM_LINK_TEST").is_some() { confirm_pairing(true) }
-        // Wait for both: our user's answer and the phone's.
-        let mut mine = Box::pin(tokio::time::timeout(Duration::from_secs(120), rx));
+        // A phone that scanned the QR code proves it at once: give it a moment before showing a code to compare.
+        let mut early = None;
+        if QR.lock().active(crate::db::now_ms()) && tokio::time::timeout(Duration::from_secs(2), rd.peek(&mut [0u8; 1])).await.is_ok() {
+            let f = tokio::time::timeout(Duration::from_secs(10), read_frame(&mut rd)).await??;
+            early = Some(ch.open(&f)?);
+        }
         let mut theirs: Option<bool> = None;
         let mut ours: Option<bool> = None;
-        while ours.is_none() || theirs.is_none() {
-            tokio::select! {
-                r = &mut mine, if ours.is_none() => {
-                    let ok = matches!(r, Ok(Ok(true)));
-                    ours = Some(ok);
-                    write_frame(&mut wr, &ch.seal(&json!({"t": "pair", "ok": ok}))).await?;
-                    if !ok { break }
-                }
-                f = read_frame(&mut rd), if theirs.is_none() => {
-                    let v = ch.open(&f?)?;
-                    let ok = v["t"] == "pair" && v["ok"].as_bool() == Some(true);
-                    theirs = Some(ok);
-                    if !ok { break }
+        if early.as_ref().map_or(false, take_qr) {
+            write_frame(&mut wr, &ch.seal(&json!({"t": "pair", "ok": true}))).await?;
+            (ours, theirs) = (Some(true), Some(true));
+        }
+        if ours.is_none() {
+            let (tx, rx) = oneshot::channel();
+            *PAIR_DECISION.lock() = Some(tx);
+            if std::env::var_os("PM_LINK_TEST").is_some() { println!("link pairing code {code}"); }
+            VIEW.send_modify(|v| v.pairing = Pairing::Confirm { code, name: them.name.clone() });
+            if std::env::var_os("PM_LINK_TEST").is_some() { confirm_pairing(true) }
+            if let Some(v) = early {
+                if v["t"] == "qr" { write_frame(&mut wr, &ch.seal(&json!({"t": "qr", "ok": false}))).await?; }
+                else { theirs = Some(v["t"] == "pair" && v["ok"].as_bool() == Some(true)); }
+            }
+            // Wait for both: our user's answer and the phone's.
+            let mut mine = Box::pin(tokio::time::timeout(Duration::from_secs(120), rx));
+            while theirs != Some(false) && (ours.is_none() || theirs.is_none()) {
+                tokio::select! {
+                    r = &mut mine, if ours.is_none() => {
+                        let ok = matches!(r, Ok(Ok(true)));
+                        ours = Some(ok);
+                        write_frame(&mut wr, &ch.seal(&json!({"t": "pair", "ok": ok}))).await?;
+                        if !ok { break }
+                    }
+                    f = read_frame(&mut rd), if theirs.is_none() => {
+                        let v = ch.open(&f?)?;
+                        if v["t"] == "qr" {
+                            // The proof arrived late: accept it, or ask to compare codes.
+                            let ok = take_qr(&v);
+                            let answer = if ok { json!({"t": "pair", "ok": true}) } else { json!({"t": "qr", "ok": false}) };
+                            write_frame(&mut wr, &ch.seal(&answer)).await?;
+                            if ok { (ours, theirs) = (Some(true), Some(true)); }
+                            continue;
+                        }
+                        let ok = v["t"] == "pair" && v["ok"].as_bool() == Some(true);
+                        theirs = Some(ok);
+                        if !ok { break }
+                    }
                 }
             }
         }
@@ -348,6 +453,7 @@ async fn run(stream: TcpStream, me: Hello, them: Hello, esk: EphemeralSecret, sk
             return Ok(());
         }
         *PAIR_UNTIL.lock() = 0;
+        QR.lock().clear();
         {
             let mut i = IDENT.lock();
             i.peers.retain(|p| p.id != them.id);
@@ -414,10 +520,26 @@ fn pause_others(except: Option<&str>) {
 }
 
 fn handle(from: &str, v: Value) {
-    if std::env::var_os("PM_LINK_TEST").is_some() { println!("link recv {}", v); }
+    // The QR proof and backup bytes stay out of the test log.
+    if std::env::var_os("PM_LINK_TEST").is_some() && v["t"] != "qr" && v["t"] != "backup_put" { println!("link recv {}", v); }
     let settings = crate::settings::get();
     match v["t"].as_str().unwrap_or("") {
         "ping" | "pong" => {}
+        // A phone we already know scanned the code.
+        "qr" => if take_qr(&v) {
+            *PAIR_UNTIL.lock() = 0;
+            VIEW.send_modify(|x| x.pairing = Pairing::Done(peer_name(from)));
+        },
+        "backup_put" => {
+            let bytes = B64.decode(v["data"].as_str().unwrap_or("")).unwrap_or_default();
+            let ok = store_backup(&backup_dir(), from, &bytes, crate::db::now_ms()).is_ok();
+            send(from, json!({"t": "backup_saved", "ok": ok}));
+            if ok { crate::ui::toast_from_bg(crate::tr!("Копію з телефона «{0}» збережено на цьому комп'ютері", peer_name(from))); }
+        }
+        "backup_get" => {
+            let data = latest_backup(&backup_dir(), from).map(|b| B64.encode(b));
+            send(from, json!({"t": "backup", "data": data}));
+        }
         // The phone's (possibly new) name, sent only inside the encrypted channel.
         "info" => {
             let name: String = v["name"].as_str().unwrap_or("").chars().take(64).collect();
@@ -664,6 +786,46 @@ mod tests {
         assert_eq!(b.open(&m).unwrap()["t"], "ping");
         let mut bad = a.seal(&json!({"t": "x"})); bad[0] ^= 1;
         assert!(b.open(&bad).is_err());
+    }
+    #[test]
+    fn qr_token_is_used_once_and_expires() {
+        let mut q = QrToken::default();
+        let token = q.issue(1_000);
+        assert_eq!(q.issue(2_000), token, "the shown code stays while it has time left");
+        let good = B64URL.encode(token);
+        let mut other = token; other[0] ^= 1;
+        assert!(!q.take(&B64URL.encode(other), 2_000), "another token");
+        assert!(!q.take("", 2_000));
+        assert!(!q.take(&B64URL.encode(&token[..15]), 2_000), "a shortened token");
+        assert!(q.take(&good, 2_000), "a wrong guess does not spend the token");
+        assert!(!q.take(&good, 2_000), "used once");
+        assert!(!q.active(2_000));
+        let token = q.issue(10_000);
+        assert!(!q.take(&B64URL.encode(token), 10_000 + QR_LIFE_MS), "expired");
+        let token = q.issue(20_000);
+        assert_ne!(q.issue(20_000 + QR_LIFE_MS - QR_RENEW_MS), token, "a nearly expired code is replaced");
+        let token = q.issue(30_000_000);
+        q.clear();
+        assert!(!q.take(&B64URL.encode(token), 30_000_000), "cancelled");
+    }
+    #[test]
+    fn qr_text_has_fingerprint_and_token() {
+        let spk = [4u8; 65];
+        let text = qr_text("192.168.1.5", &spk, &[0xfbu8; 16]);
+        assert_eq!(text, format!("pm1://pair?h=192.168.1.5&p=47719&k={}&t=-_v7-_v7-_v7-_v7-_v7-w", B64URL.encode(Sha256::digest(spk))));
+    }
+    #[test]
+    fn phone_backups_are_kept_per_phone() {
+        let dir = std::env::temp_dir().join(format!("pm-link-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(latest_backup(&dir, "abc").is_none());
+        assert!(store_backup(&dir, "abc", b"plain json", 1).is_err(), "only encrypted backups");
+        for n in 0..7u8 { store_backup(&dir, "abc", &[BACKUP_MAGIC, &[n]].concat(), 100 + n as i64).unwrap(); }
+        store_backup(&dir, "../../x", &[BACKUP_MAGIC, b"x"].concat(), 500).unwrap();
+        assert_eq!(latest_backup(&dir, "abc").unwrap().last(), Some(&6));
+        assert_eq!(backups_of(&dir, "abc").len(), BACKUPS_KEPT);
+        assert!(backups_of(&dir, "x")[0].starts_with(&dir) && backups_of(&dir, "x")[0].parent() == Some(dir.as_path()));
+        let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
     fn wire_song_roundtrip() {

@@ -6,17 +6,18 @@ struct PhoneBackupView: View {
     @EnvironmentObject private var music: MusicLibrary
 
     var body: some View {
-        Form {
-            Section {
-                LabeledContent(T("Вподобані"), value: "\(music.liked.count)")
-                LabeledContent(T("Плейлисти"), value: "\(music.playlists.count)")
-            } footer: {
-                Text(phoneText("У копію входять лише вподобані пісні та плейлисти YouTube Music. Аудіофайли, власні обкладинки, історія й статистика залишаються на пристрої.", "Only liked songs and YouTube Music playlists are backed up. Audio files, custom artwork, history and statistics stay on your device."))
-            }.phoneRows()
+        PhonePage(title: T("Резервні копії")) {
+            PhoneCard {
+                PhoneRow(T("Що входить у копію")) {
+                    InfoTip(title: T("Що входить у копію"), text: phoneText("У копію входять лише вподобані пісні та плейлисти YouTube Music. Аудіофайли, власні обкладинки, історія й статистика залишаються на пристрої.", "Only liked songs and YouTube Music playlists are backed up. Audio files, custom artwork, history and statistics stay on your device."))
+                }
+                PhoneDivider()
+                PhoneRow(T("Вподобані"), value: "\(music.liked.count)")
+                PhoneDivider()
+                PhoneRow(T("Плейлисти"), value: "\(music.playlists.count)")
+            }
             BackupSections()
         }
-        .phoneSurface()
-        .navigationTitle(T("Резервні копії"))
     }
 }
 
@@ -26,42 +27,39 @@ struct BackupSections: View {
     @State private var snapshots: [LibrarySnapshots.Entry] = []
 
     var body: some View {
-        Group {
-            Section(T("Створити копію")) {
-                NavigationLink {
-                    BackupExportView(encrypted: true).phoneBack()
-                } label: {
-                    Label(phoneText("Експорт із ключем (.pmbackup)", "Export with key (.pmbackup)"), systemImage: "lock.doc")
+        VStack(alignment: .leading, spacing: 22) {
+            PhoneCard(title: T("Створити копію")) {
+                link(phoneText("Експорт із ключем (.pmbackup)", "Export with key (.pmbackup)"), "lock.doc") {
+                    BackupExportView(encrypted: true)
                 }
-                NavigationLink {
-                    BackupExportView(encrypted: false).phoneBack()
-                } label: {
-                    Label(phoneText("Експорт без шифрування (.json)", "Export unencrypted (.json)"), systemImage: "lock.open")
+                PhoneDivider(icon: true)
+                link(phoneText("Експорт без шифрування (.json)", "Export unencrypted (.json)"), "lock.open") {
+                    BackupExportView(encrypted: false)
                 }
-            }.phoneRows()
+            }
             .disabled(music.liked.isEmpty && music.playlists.isEmpty)
-            Section(phoneText("Імпорт медіатеки", "Import library")) {
-                NavigationLink {
-                    BackupImportView().phoneBack()
-                } label: {
-                    Label(T("Відновити з файлу"), systemImage: "arrow.down.doc")
-                }
-            }.phoneRows()
+            PhoneCard(title: phoneText("Імпорт медіатеки", "Import library")) {
+                link(T("Відновити з файлу"), "arrow.down.doc") { BackupImportView() }
+            }
             if !snapshots.isEmpty {
-                Section(T("Відновити копію")) {
+                PhoneCard(title: T("Відновити копію")) {
                     ForEach(snapshots) { snapshot in
-                        NavigationLink {
-                            BackupImportView(initialFile: snapshot.url).phoneBack()
-                        } label: {
-                            Label { Text(snapshot.date, format: .dateTime.day().month().year().hour().minute()) }
-                                icon: { Image(systemName: "clock.arrow.circlepath") }
+                        link(snapshot.date.formatted(.dateTime.day().month().year().hour().minute()), "clock.arrow.circlepath") {
+                            BackupImportView(initialFile: snapshot.url)
                         }
+                        PhoneDivider(icon: true)
                     }
-                }.phoneRows()
+                }
             }
         }
         // onAppear also runs when returning from export or import, so the list refreshes after a new copy or a restore.
         .onAppear { snapshots = LibrarySnapshots.list() }
+    }
+
+    private func link<Destination: View>(_ title: String, _ symbol: String,
+                                         @ViewBuilder destination: @escaping () -> Destination) -> some View {
+        NavigationLink { destination().phoneBack() } label: { PhoneRow(title, symbol: symbol, chevron: true) }
+            .buttonStyle(PhoneRowStyle())
     }
 }
 
@@ -81,11 +79,14 @@ struct BackupDocument: FileDocument {
     }
 }
 
-private struct BackupExportView: View {
+struct BackupExportView: View {
     @EnvironmentObject private var music: MusicLibrary
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     let encrypted: Bool
+    /// Hand the file to the paired computer instead of saving it through Files.
+    let toComputer: Bool
+    init(encrypted: Bool, toComputer: Bool = false) { self.encrypted = encrypted; self.toComputer = toComputer }
     @State private var key = Backup.recoveryKey()
     @State private var confirmed = false
     @State private var copied = false
@@ -123,7 +124,8 @@ private struct BackupExportView: View {
             Section {
                 Button { export() } label: {
                     HStack {
-                        Label(T("Зберегти резервну копію"), systemImage: "square.and.arrow.up")
+                        Label(toComputer ? T("Зберегти копію на ПК") : T("Зберегти резервну копію"),
+                              systemImage: toComputer ? "laptopcomputer.and.arrow.down" : "square.and.arrow.up")
                         Spacer()
                         if busy { ProgressView() } else { Text(encrypted ? ".pmbackup" : ".json").foregroundStyle(.secondary) }
                     }
@@ -162,8 +164,12 @@ private struct BackupExportView: View {
                 let data = try await Task.detached(priority: .userInitiated) {
                     try Backup.export(snapshot, protection: protection)
                 }.value
-                document = BackupDocument(data)
-                exporting = true
+                guard toComputer else {
+                    document = BackupDocument(data)
+                    exporting = true
+                    return
+                }
+                if await Link.shared.saveToComputer(data) { done = true } else { failed = true }
             } catch { failed = true }
         }
     }

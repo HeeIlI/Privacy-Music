@@ -55,14 +55,16 @@ final class PlayerControllerTests: XCTestCase {
 
     // MARK: helpers
 
-    private func makePlayer(stateFile: URL? = nil, downloaded: [String: URL] = [:]) -> PlayerController {
+    private func makePlayer(stateFile: URL? = nil, downloaded: [String: URL] = [:],
+                            audio: [String: String] = [:]) -> PlayerController {
         let resolver = resolver, prefetches = prefetches
         let deps = PlayerController.Dependencies(
             resolve: { try await resolver.resolve($0) },
             prefetch: { prefetches.add($0) },
             downloadedFile: { downloaded[$0] },
             stateFile: stateFile,
-            systemIntegration: false)
+            systemIntegration: false,
+            audioVersion: { track in track.videoId.flatMap { audio[$0] } })
         let player = PlayerController(library: LibraryStore(loadFromDisk: false), dependencies: deps)
         let dir = toneDirectory
         addTeardownBlock {
@@ -109,6 +111,24 @@ final class PlayerControllerTests: XCTestCase {
     /// A → B → C: only C may become the item, whatever order the answers arrive in.
     private func catalogueSong(_ id: String) -> Song { Song(id: id, title: id) }
 
+    func testAlbumClipPlaysTheAlbumAudioButKeepsItsOwnId() async throws {
+        var clip = song("CLIP")
+        clip.album = "Hurry Up Tomorrow"
+        clip.videoType = "MUSIC_VIDEO_TYPE_OMV"
+        let player = makePlayer(audio: ["CLIP": "AUDIO"])
+        player.play([clip], startAt: 0)
+        try await resolver.waitForRequests("AUDIO")
+        XCTAssertEqual(player.current?.videoId, "CLIP", "likes and history stay on the listed song")
+    }
+
+    func testVideoPickedByHandStaysAVideo() async throws {
+        var clip = song("CLIP")
+        clip.videoType = "MUSIC_VIDEO_TYPE_OMV"
+        let player = makePlayer(audio: ["CLIP": "AUDIO"])
+        player.play([clip], startAt: 0)
+        try await resolver.waitForRequests("CLIP")
+    }
+
     func testLongPlaylistGetsTheRestWithoutRestarting() throws {
         let player = makePlayer()
         let all = (0..<6).map { catalogueSong("s\($0)") }
@@ -132,6 +152,40 @@ final class PlayerControllerTests: XCTestCase {
         let player = makePlayer()
         player.playSongs((0..<1000).map { catalogueSong("t\($0)") }, startAt: 0)
         XCTAssertEqual(player.queue.count, 1000)
+    }
+
+    /// A song played from a saved file takes its length from what was measured when it was fetched.
+    private func restricted() -> Error { StreamResolver.Failure(message: "age", kind: .ageRestricted) }
+
+    /// A song behind a sign-in is skipped quietly: no alert, the next one starts, a line says why.
+    func testRestrictedSongWithoutAnotherVersionIsSkippedQuietly() async throws {
+        let player = makePlayer()
+        player.play([song("A"), song("B")], startAt: 0)
+        try await resolver.waitForRequests("A")
+        await resolver.complete("A", with: .failure(restricted()))
+        try await eventually("the next song") { player.index == 1 }
+        XCTAssertNil(player.failure)
+        XCTAssertNotNil(player.notice)
+    }
+
+    func testTitleAndArtistAndLengthPickTheOtherVersion() {
+        let track = Track(id: "yt:x", title: "Song", artist: "Artist", album: nil, duration: 200, fileName: "",
+                          hasCover: false, addedAt: Date(), videoId: "x")
+        let other = Song(id: "o", title: "Song", artists: [NameRef(name: "Other")], duration: 200)
+        let long = Song(id: "l", title: "Song", artists: [NameRef(name: "Artist")], duration: 260)
+        let video = Song(id: "v", title: "Song", artists: [NameRef(name: "Artist")], duration: 203, isVideo: true)
+        let audio = Song(id: "a", title: "Song (Remastered)", artists: [NameRef(name: "artist")], duration: 205)
+        XCTAssertEqual(AlternativeFinder.pick([other, long, video, audio], for: track)?.id, "a")
+        XCTAssertEqual(AlternativeFinder.pick([other, long, video], for: track)?.id, "v")
+        XCTAssertNil(AlternativeFinder.pick([other, long], for: track))
+    }
+
+    func testSavedFileUsesItsMeasuredLength() async throws {
+        let id = "savedLength"
+        LengthBook.shared.note(id, 2, .stated)
+        let player = makePlayer(downloaded: [id: try tone("saved")])
+        player.play([song(id)], startAt: 0)
+        try await eventually("the measured length") { player.phase == .ready && abs(player.duration - 2) < 0.01 }
     }
 
     func testOnlyLatestOfThreeLoadsBecomesCurrent() async throws {
@@ -434,6 +488,9 @@ final class PlayerControllerTests: XCTestCase {
         player.play([song("A")], startAt: 0)
         try await resolver.waitForRequests("A")
         await resolver.complete("A", with: .failure(URLError(.cancelled)))
+        // A cancellation by the system is asked again once (F30); the second one pauses quietly.
+        try await resolver.waitForRequests("A")
+        await resolver.complete("A", with: .failure(URLError(.cancelled)))
         try await eventually("resolve delivered") { player.phase != .resolving }
         XCTAssertNil(player.failure)
         XCTAssertFalse(player.isPlaying)
@@ -458,20 +515,21 @@ final class PlayerControllerTests: XCTestCase {
         player.pause()
     }
 
-    /// An address from another network fails once: exactly one fresh lookup follows, never a loop.
+    /// An address from another network fails once: a few fresh lookups follow, never a loop.
     func testFailedItemIsResolvedAgainOnce() async throws {
         let player = makePlayer()
         try FileManager.default.createDirectory(at: toneDirectory, withIntermediateDirectories: true)
         let broken = toneDirectory.appendingPathComponent("broken.m4a")
         try Data("not audio".utf8).write(to: broken)
         player.play([song("A")], startAt: 0)
-        try await resolver.waitForRequests("A")
-        await resolver.complete("A", with: .success(broken))
-        try await resolver.waitForRequests("A")
-        await resolver.complete("A", with: .success(broken))
+        // The first request and four quiet attempts (F36).
+        for _ in 0..<5 {
+            try await resolver.waitForRequests("A")
+            await resolver.complete("A", with: .success(broken))
+        }
         try await eventually("failure shown") { player.failure != nil }
         let calls = await resolver.calls
-        XCTAssertEqual(calls, ["A", "A"])
+        XCTAssertEqual(calls, Array(repeating: "A", count: 5))
     }
 }
 

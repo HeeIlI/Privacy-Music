@@ -1,14 +1,18 @@
 import AVKit
-import MediaPlayer
 import SwiftUI
 
 @available(iOS 26.0, *)
 struct PlayerAccessory: View {
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    var palette = PhonePalette()
     let open: () -> Void
 
     var body: some View {
         MiniPlayer(open: open, accessory: true, inline: placement == .inline)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Text under the glass must not compete with the song's name (same backing as the sheets).
+            .background { PhoneBacking().clipShape(Capsule()).opacity(reduceTransparency ? 0 : 1) }
     }
 }
 
@@ -18,6 +22,8 @@ struct MiniPlayer: View {
     let open: () -> Void
     var accessory = false
     var inline = false
+    /// In the app's own dock: a capsule of the tab bar's width in every style.
+    var docked = false
     var palette = PhonePalette()
     private var phone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
     private var compact: Bool { phone && (inline || palette.compact) }
@@ -25,6 +31,12 @@ struct MiniPlayer: View {
     var body: some View {
         if accessory {
             phoneContent.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        } else if docked {
+            phoneContent
+                .frame(minHeight: palette.dense ? 52 : 56)
+                .overlay(alignment: .bottom) { progress.padding(.horizontal, 16).padding(.bottom, 1).opacity(0.7) }
+                .phoneGlass(radius: 22, interactive: true)
+                .shadow(color: .black.opacity(0.14), radius: 10, y: 3)
         } else if phone {
             if palette.dense {
                 phoneContent
@@ -34,7 +46,7 @@ struct MiniPlayer: View {
             } else {
                 phoneContent
                     .overlay(alignment: .bottom) { progress.padding(.horizontal, 18).padding(.bottom, 1).opacity(0.7) }
-                    .phoneGlass(radius: 20)
+                    .phoneGlass(radius: PD.cardRadius)
                     .shadow(color: .black.opacity(0.14), radius: 10, y: 3)
                     .padding(.horizontal, 10).padding(.vertical, 5)
             }
@@ -60,17 +72,22 @@ struct MiniPlayer: View {
         MiniClock(clock: player.clock, duration: player.duration)
     }
 
+    private var titleText: some View {
+        Text(player.current?.displayTitle ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
+    }
+    private var artistText: some View {
+        Text(player.current?.displayArtist ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+    }
+
     private var content: some View {
         HStack(spacing: phone ? 1 : 8) {
             Button(action: open) {
                 HStack(spacing: inline ? 6 : 10) {
                     CoverView(track: player.current, size: accessory || compact ? 32 : 40)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(player.current?.displayTitle ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
-                        if !inline {
-                            Text(player.current?.displayArtist ?? "")
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        }
+                    // By the height there really is: the accessory placement can lag behind the tab bar.
+                    ViewThatFits(in: .vertical) {
+                        VStack(alignment: .leading, spacing: 2) { titleText; artistText } // optical: two-line label
+                        titleText
                     }
                     Spacer(minLength: 0)
                 }
@@ -84,53 +101,29 @@ struct MiniPlayer: View {
             }
             PlayPauseButton(size: 20)
             Button { player.next() } label: { Image(systemName: phone && palette.dense ? "forward.end.fill" : "forward.fill").font(.system(size: 18)).frame(width: 40, height: 40) }
-                .disabled(!player.hasNext)
+                .disabled(!player.canAdvance)
                 .accessibilityLabel(T("Наступна"))
         }
     }
 }
 
-/// Centered, so the transport row stays symmetric while waiting for data.
-struct BufferingRing: View {
-    var lineWidth: CGFloat = 2.5
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var spin = false
-    var body: some View {
-        if reduceMotion {
-            ProgressView()
-        } else {
-            Circle().trim(from: 0, to: 0.28)
-                .stroke(style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                .rotationEffect(.degrees(spin ? 360 : 0))
-                .animation(.linear(duration: 0.9).repeatForever(autoreverses: false), value: spin)
-                .onAppear { spin = true }
-        }
-    }
-}
-
-/// Play/pause with a ring while the player waits for data.
+/// Play/pause. It shows the person's intent at once; waiting for data is told quietly by the timeline (BR).
 struct PlayPauseButton: View {
     @EnvironmentObject private var player: PlayerController
     let size: CGFloat
-    var ring = true
 
     var body: some View {
         Button { player.togglePlayPause() } label: {
-            ZStack {
-                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: size))
-                    .opacity(player.isBuffering && ring ? 0.4 : 1)
-                if player.isBuffering && ring {
-                    BufferingRing(lineWidth: max(2, size / 11))
-                        .frame(width: size * 1.75, height: size * 1.75)
-                        .accessibilityHidden(true)
-                }
-            }
-            .frame(width: size * 2, height: size * 2)
-            .contentShape(Rectangle())
+            Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                .font(.system(size: size))
+                .contentTransition(.symbolEffect(.replace))
+                .animation(PM.quick, value: player.isPlaying)
+                .frame(width: size * 2, height: size * 2)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(player.isPlaying ? T("Пауза") : T("Відтворити"))
+        .accessibilityValue(player.isBuffering ? T("Буферизація…") : "")
     }
 }
 
@@ -154,9 +147,9 @@ struct NowPlayingView: View {
     private var tablet: some View {
         NavigationStack {
             tabletPlayer
-            .sheet(isPresented: $showQueue) { NavigationStack { QueueView() } }
-            .sheet(isPresented: $showLyrics) { if let t = player.current { LyricsSheet(track: t) } }
-            .sheet(isPresented: $showEq) { EqualizerSheet() }
+            .sheet(isPresented: $showQueue) { NavigationStack { QueueView() }.phoneSheet() }
+            .sheet(isPresented: $showLyrics) { if let t = player.current { LyricsSheet(track: t).phoneSheet() } }
+            .sheet(isPresented: $showEq) { EqualizerSheet().phoneSheet() }
             .sheet(item: $music.addToPlaylist) { pick in AddToPlaylistSheet(songs: pick.songs) }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -201,7 +194,7 @@ struct NowPlayingView: View {
                     .accessibilityLabel(T("Попередня"))
                 PlayPauseButton(size: 40)
                 Button { player.next() } label: { Image(systemName: "forward.fill").font(.system(size: 30)) }
-                    .disabled(!player.hasNext)
+                    .disabled(!player.canAdvance)
                     .accessibilityLabel(T("Наступна"))
             }
             HStack(spacing: 40) {
@@ -251,12 +244,47 @@ struct NowPlayingView: View {
     private var upperBound: Double { max(player.duration, 1) }
 }
 
+/// A whole menu row that opens the system's output list: our own drawing under an invisible picker.
+struct PhoneAudioRouteRow: View {
+    @State private var output = Self.current
+
+    private static var current: String {
+        AVAudioSession.sharedInstance().currentRoute.outputs.first?.portName ?? ""
+    }
+
+    var body: some View {
+        ZStack {
+            HStack(spacing: PD.tight) {
+                Image(systemName: "airplay.audio").font(.title3).frame(width: PD.hit)
+                VStack(alignment: .leading, spacing: 2) { // optical: two-line label
+                    Text(T("Пристрій виводу звуку")).fixedSize(horizontal: false, vertical: true)
+                    if !output.isEmpty { Text(output).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 4) // optical: the row keeps the menu rhythm
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            PhoneAudioRoutePicker(tint: .clear, activeTint: .clear)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityLabel(T("Пристрій виводу звуку"))
+                .accessibilityValue(output)
+        }
+        .frame(minHeight: PD.rowArt)
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)
+            .receive(on: DispatchQueue.main)) { _ in output = Self.current }
+    }
+}
+
 struct PhoneAudioRoutePicker: UIViewRepresentable {
+    var tint: UIColor = .label
+    var activeTint: UIColor = .systemBlue
+
     func makeUIView(context: Context) -> AVRoutePickerView {
         let picker = AVRoutePickerView()
         picker.prioritizesVideoDevices = false
-        picker.tintColor = .secondaryLabel
-        picker.activeTintColor = .systemBlue
+        picker.tintColor = tint
+        picker.activeTintColor = activeTint
         return picker
     }
 
@@ -270,8 +298,8 @@ struct QueueView: View {
     var body: some View {
         Group {
             if player.queue.isEmpty {
-                ContentUnavailableView(T("Черга порожня"), systemImage: "list.bullet",
-                                       description: Text(T("Торкніться пісні в медіатеці, щоб почати відтворення.")))
+                PhoneEmptyState(T("Черга порожня"), symbol: "list.bullet",
+                                message: T("Торкніться пісні в медіатеці, щоб почати відтворення."))
             } else {
                 List {
                     ForEach(Array(player.queue.enumerated()), id: \.offset) { i, track in
@@ -307,38 +335,5 @@ private struct MiniClock: View {
             Capsule().fill(.primary)
                 .frame(width: proxy.size.width * CGFloat(min(1, max(0, clock.position / max(1, duration)))))
         }.frame(height: 2).accessibilityHidden(true)
-    }
-}
-
-/// The system volume, as in Apple Music. MPVolumeView keeps the slider and the hardware buttons in step.
-struct PhoneVolumeSlider: UIViewRepresentable {
-    func makeUIView(context: Context) -> MPVolumeView {
-        let view = MPVolumeView(frame: .zero)
-        view.showsRouteButton = false // AirPlay lives in the devices sheet; deprecated but still hides the button
-        view.setVolumeThumbImage(Self.thumb, for: .normal)
-        for case let slider as UISlider in view.subviews {
-            slider.minimumTrackTintColor = .label
-            slider.maximumTrackTintColor = UIColor.label.withAlphaComponent(0.22)
-        }
-        return view
-    }
-
-    func updateUIView(_ uiView: MPVolumeView, context: Context) {}
-
-    private static let thumb: UIImage = UIGraphicsImageRenderer(size: CGSize(width: 14, height: 14)).image { _ in
-        UIColor.white.setFill()
-        UIBezierPath(ovalIn: CGRect(x: 0, y: 0, width: 14, height: 14)).fill()
-    }
-}
-
-struct PhoneVolumeRow: View {
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "speaker.fill").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
-            PhoneVolumeSlider().frame(height: 34)
-            Image(systemName: "speaker.wave.3.fill").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(T("Гучність"))
     }
 }

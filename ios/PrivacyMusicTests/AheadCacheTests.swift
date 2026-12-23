@@ -19,6 +19,28 @@ final class AheadCacheTests: XCTestCase {
         XCTAssertEqual(left, ["mid.m4a", "new.m4a", "x.m4a.part"])
     }
 
+    func testUnmeasuredSavedSongsAreDroppedOnce() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let suite = "ahead-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            try? FileManager.default.removeItem(at: dir)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let book = LengthBook(file: dir.appendingPathComponent("lengths-v2.json"))
+        book.note("measured111", 100, .stated)
+        for name in ["measured111", "unknown1111"] {
+            try Data([1]).write(to: dir.appendingPathComponent(name + ".m4a"))
+        }
+        AheadCache.dropUnmeasured(in: dir, book: book, defaults: defaults)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("measured111.m4a").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("unknown1111.m4a").path))
+        try Data([1]).write(to: dir.appendingPathComponent("unknown1111.m4a"))
+        AheadCache.dropUnmeasured(in: dir, book: book, defaults: defaults)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("unknown1111.m4a").path))
+    }
+
     func testOnlyVideoIDsGetAFile() {
         XCTAssertNil(AheadCache.file("../etc"))
         XCTAssertNil(AheadCache.file(""))

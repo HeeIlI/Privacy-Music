@@ -5,9 +5,11 @@ import Network
 /// "Devices nearby" for the iPhone: an end-to-end encrypted link to the user's own computer on the local network,
 /// the same protocol byte for byte as the Android app (net/LinkProtocol.kt) and the computer (desktop/src/link.rs):
 /// P-256 ECDH (ephemeral + paired static keys) → HKDF-SHA256 → AES-256-GCM, a 6-digit code on both screens while
-/// pairing. The iPhone connects by the computer's address (shown on the computer); no servers, nothing else leaves.
+/// pairing — or the QR code on the computer's screen (`LinkQR`) instead of comparing digits. The iPhone connects
+/// by the computer's address; no servers, nothing else leaves.
 /// It syncs likes, playlists, listening statistics and equalizer presets (each in the chosen direction), lets
-/// the music move between the devices, and lets the computer control playback here.
+/// the music move between the devices, lets the computer control playback here, and can keep an encrypted backup
+/// there.
 @MainActor
 final class Link: ObservableObject {
     static let shared = Link()
@@ -38,6 +40,9 @@ final class Link: ObservableObject {
     private var pendingSession: Session?
     private var timers: [Task<Void, Never>] = []
     private var failedAttempts = 0
+    private var backupSaved: CheckedContinuation<Bool, Never>?
+    private var backupFetched: CheckedContinuation<Data?, Never>?
+    private var backupTimeout: Task<Void, Never>?
 
     init() {
         do {
@@ -92,8 +97,56 @@ final class Link: ObservableObject {
         attempt = Task { await run(host: host, expect: nil) }
     }
 
+    /// Pairs with the computer whose screen shows this code: its key must match, the token replaces the digits.
+    func pair(qr: LinkQR) {
+        guard !PhonePolicy.offline else { return }
+        guard identityReadable else { status = .failed(T("Не з'єднано")); return }
+        if !enabled { enabled = true }
+        disconnect()
+        status = .connecting
+        attempt = Task { await run(host: qr.host, expect: nil, qr: qr) }
+    }
+
+    /// Hands the computer an encrypted backup file to keep. False when it did not confirm.
+    func saveToComputer(_ file: Data) async -> Bool {
+        guard let s = session, backupSaved == nil, backupFetched == nil else { return false }
+        return await withCheckedContinuation { c in
+            backupSaved = c
+            expireBackupRequest()
+            s.send(["t": "backup_put", "data": file.base64EncodedString()])
+        }
+    }
+
+    /// The newest backup this iPhone left on the computer, or nil.
+    func fetchFromComputer() async -> Data? {
+        guard let s = session, backupSaved == nil, backupFetched == nil else { return nil }
+        return await withCheckedContinuation { c in
+            backupFetched = c
+            expireBackupRequest()
+            s.send(["t": "backup_get"])
+        }
+    }
+
+    /// An older computer ignores these messages: do not wait for ever.
+    private func expireBackupRequest() {
+        backupTimeout?.cancel()
+        backupTimeout = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            self?.endBackupRequest()
+        }
+    }
+
+    private func endBackupRequest(saved: Bool = false, file: Data? = nil) {
+        backupTimeout?.cancel()
+        backupTimeout = nil
+        backupSaved?.resume(returning: saved)
+        backupSaved = nil
+        backupFetched?.resume(returning: file)
+        backupFetched = nil
+    }
+
     /// Finds the computer without typing its address: tries TCP 47719 on every address of this Wi‑Fi (/24),
-    /// 32 at a time with a 350 ms limit (about 3 s). Needs only the Local Network permission, no Apple entitlement.
+    /// 16 at a time with a 350 ms limit (about 6 s). Needs only the Local Network permission, no Apple entitlement.
     /// The saved addresses are tried first and alone when one of them answers.
     func discover() async -> [String] {
         guard !PhonePolicy.offline else { return [] }
@@ -141,6 +194,7 @@ final class Link: ObservableObject {
         remoteSong = nil
         remotePlaying = false
         session?.close(); session = nil
+        endBackupRequest()
         for t in timers { t.cancel() }
         timers = []
         if case .pairing = status { confirmPairing(false) }
@@ -175,7 +229,7 @@ final class Link: ObservableObject {
 
     // MARK: - one session
 
-    private func run(host: String, expect: Peer?) async {
+    private func run(host: String, expect: Peer?, qr: LinkQR? = nil) async {
         guard !PhonePolicy.offline, enabled, identityReadable, !Task.isCancelled else { return }
         let privateKey: P256.KeyAgreement.PrivateKey
         do {
@@ -187,24 +241,39 @@ final class Link: ObservableObject {
         }
         do {
             let s = try await Session.connect(host: host, myID: ident.id, myName: Self.deviceName, key: privateKey,
-                                              expect: expect.flatMap { Data(base64Encoded: $0.spk) })
+                                              expect: expect.flatMap { Data(base64Encoded: $0.spk) }, qr: qr)
             guard !Task.isCancelled else { s.close(); return }
             pendingSession = s
             defer {
                 if pendingSession === s { pendingSession = nil; s.close() }
             }
+            // What an already known computer says first after a scan; handled once the session is ours.
+            var early: JSONObj?
             if let code = s.code {
-                status = .pairing(code: code)
-                let mine = await withCheckedContinuation { pairDecision = $0 }
-                try Task.checkCancellation()
-                try await s.sendNow(["t": "pair", "ok": mine])
-                try Task.checkCancellation()
-                guard mine else { status = .failed(T("Під'єднання скасовано")); return }
                 var theirs: Bool?
-                while theirs == nil {
-                    let m = try await s.receive()
+                if let qr {
+                    // The key matched the screen's fingerprint: prove we saw that screen, inside the channel.
+                    try await s.sendNow(["t": "qr", "v": qr.token])
+                    let reply = try await s.receive()
                     try Task.checkCancellation()
-                    if m.s("t") == "pair" { theirs = (m["ok"] as? Bool) ?? false }
+                    switch reply.s("t") ?? "" {
+                    case "pair": theirs = (reply["ok"] as? Bool) ?? false
+                    case "qr": break // the code on screen had expired: compare the digits instead
+                    default: theirs = true; early = reply
+                    }
+                }
+                if theirs == nil {
+                    status = .pairing(code: code)
+                    let mine = await withCheckedContinuation { pairDecision = $0 }
+                    try Task.checkCancellation()
+                    try await s.sendNow(["t": "pair", "ok": mine])
+                    try Task.checkCancellation()
+                    guard mine else { status = .failed(T("Під'єднання скасовано")); return }
+                    while theirs == nil {
+                        let m = try await s.receive()
+                        try Task.checkCancellation()
+                        if m.s("t") == "pair" { theirs = (m["ok"] as? Bool) ?? false }
+                    }
                 }
                 guard theirs == true else { status = .failed(T("Комп'ютер не підтвердив під'єднання")); return }
                 let previous = peers
@@ -218,6 +287,7 @@ final class Link: ObservableObject {
             session = s
             status = .connected
             failedAttempts = 0
+            if let early { handle(early) }
             s.send(["t": "info", "name": Self.deviceName])
             s.send(stateMessage())
             s.send(SyncDirsIOS.message())
@@ -245,6 +315,7 @@ final class Link: ObservableObject {
         } catch {
             guard !Task.isCancelled else { return }
             session?.close(); session = nil
+            endBackupRequest()
             for t in timers { t.cancel() }
             timers = []
             if enabled || expect == nil {
@@ -325,6 +396,10 @@ final class Link: ObservableObject {
             lastSync = Date()
         case "dirs":
             if SyncDirsIOS.adopt(m) { syncNow() }
+        case "backup_saved":
+            endBackupRequest(saved: (m["ok"] as? Bool) ?? false)
+        case "backup":
+            endBackupRequest(file: m.s("data").flatMap { Data(base64Encoded: $0) })
         default:
             break
         }
@@ -403,7 +478,8 @@ final class Session: @unchecked Sendable {
 
     // MARK: connecting
 
-    static func connect(host: String, myID: String, myName: String, key: P256.KeyAgreement.PrivateKey, expect: Data?) async throws -> Session {
+    static func connect(host: String, myID: String, myName: String, key: P256.KeyAgreement.PrivateKey, expect: Data?,
+                        qr: LinkQR? = nil) async throws -> Session {
         let conn = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: 47719)!, using: .tcp)
         final class Once: @unchecked Sendable { var done = false }
         let once = Once()
@@ -434,6 +510,8 @@ final class Session: @unchecked Sendable {
                   let tepk = (them["epk"] as? String).flatMap({ Data(base64Encoded: $0) }),
                   let tn = (them["n"] as? String).flatMap({ Data(base64Encoded: $0) }), tn.count == 32 else { throw Failure(message: "bad hello") }
             if let expect, expect != tspk { throw Failure(message: T("Це інший комп'ютер. Під'єднайте його знову.")) }
+            // Before our hello or anything else: the computer must hold the key whose fingerprint was scanned.
+            if let qr, !qr.matches(spk: tspk) { throw Failure(message: T("Це не ваш комп'ютер")) }
             try await write(conn, mine)
             let t = proto + lp(Data(myID.utf8)) + lp(mySPK) + lp(myEPK) + lp(n) + lp(Data(tid.utf8)) + lp(tspk) + lp(tepk) + lp(tn)
             let th = Data(SHA256.hash(data: t))
@@ -519,7 +597,7 @@ final class Session: @unchecked Sendable {
 /// Which addresses of the local network accept a connection on the computer's port. Nothing is sent to them.
 enum LinkScan {
     static let port: UInt16 = 47719
-    static let parallel = 32
+    static let parallel = 16
     static let timeout = 0.35
 
     /// The other addresses of this /24 network.

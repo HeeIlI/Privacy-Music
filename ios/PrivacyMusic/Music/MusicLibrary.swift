@@ -77,6 +77,8 @@ final class MusicLibrary: ObservableObject {
     /// Bumped on every change (the link sends the library again when it changes).
     @Published private(set) var version = 0
     private let musicFile: URL
+    private static let writes = DispatchQueue(label: "music.library.writes", qos: .utility)
+    private var pendingSave: Task<Void, Never>?
     private let vault: StatsVault
     private(set) var activePlay: Int?
     private var statsFlush: Task<Void, Never>?
@@ -106,10 +108,56 @@ final class MusicLibrary: ObservableObject {
             statsFailure = "\(privateStep) · Keychain \(StatsVault.lastKeyStatus)"
         }
         likedIDs = Set(liked.map(\.id))
+        if LengthMigration.runOnce(downloads: Downloads.shared.songs) { TasteLog.shared.cleanLengths() }
         initialized = true
+        cleanStatsLengths()
+        applyLengths()
+        // Only the app's own library asks YouTube; a peer profile or a test directory does not.
+        if directory == PhoneProfile.currentDirectory {
+            LengthHealer.shared.heal(Array(songs.keys) + liked.map(\.id) + playlists.flatMap(\.songs).map(\.id))
+        }
         NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification,
                                                object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.retryStats() }
+        }
+    }
+
+    /// FIX-lengths: statistics kept the player's number of the moment. Cleaned once per library, when they can be read.
+    private func cleanStatsLengths(_ defaults: UserDefaults = .standard) {
+        let key = "lengths.migration.stats." + musicFile.deletingLastPathComponent().lastPathComponent
+        guard !statsUnavailable, defaults.integer(forKey: key) < LengthMigration.version else { return }
+        let cleaned = LengthMigration.cleaned(songs)
+        if cleaned != songs {
+            songs = cleaned
+            guard persistPrivateData() else { return }
+        }
+        defaults.set(LengthMigration.version, forKey: key)
+    }
+
+    /// FIX-lengths: every copy of a song's length follows the book. Cheap; saves only when something changed.
+    func applyLengths() {
+        let newLiked = LengthMigration.healed(liked)
+        let newLists = playlists.map { list -> UserPlaylist in
+            var list = list
+            list.songs = LengthMigration.healed(list.songs)
+            return list
+        }
+        if newLiked != liked || newLists != playlists {
+            liked = newLiked
+            playlists = newLists
+            save()
+        }
+        guard !statsUnavailable else { return }
+        let newSongs = songs.mapValues { song -> Song in
+            guard let known = LengthBook.shared.trusted(song.id) else { return song }
+            var song = song
+            song.duration = Int(known.shown.rounded()) // length-ok: the book's number
+            return song
+        }
+        if newSongs != songs {
+            songs = newSongs
+            version += 1
+            scheduleStatsSave()
         }
     }
 
@@ -176,12 +224,90 @@ final class MusicLibrary: ObservableObject {
     /// Something that syncs changed outside this store (equalizer presets).
     func touch() { version += 1 }
 
+    /// Completes saved songs that lack a performer. Not an edit by the person: dates and removals stay as they are.
+    func fillArtist(id: String, name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        var changed = false
+        func fill(_ song: inout Song) {
+            guard song.id == id, song.artists.isEmpty else { return }
+            song.artists = [NameRef(name: name, id: nil)]
+            changed = true
+        }
+        var newLiked = liked
+        for i in newLiked.indices { fill(&newLiked[i]) }
+        var newPlaylists = playlists
+        for p in newPlaylists.indices {
+            for i in newPlaylists[p].songs.indices { fill(&newPlaylists[p].songs[i]) }
+        }
+        if var song = songs[id] {
+            fill(&song)
+            songs[id] = song
+        }
+        guard changed else { return }
+        liked = newLiked
+        playlists = newPlaylists
+        save()
+    }
+
     func save() {
         version += 1
         persistLibrary()
     }
 
+    /// For removals in a list: the screen changes at once, the file is encoded and written off the main thread,
+    /// and a run of swipes makes one write (F27).
+    func saveSoon() {
+        version += 1
+        pendingSave?.cancel()
+        pendingSave = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled, let self else { return }
+            self.pendingSave = nil
+            self.writeInBackground()
+        }
+    }
+
+    /// Before the app leaves the screen: a waiting write happens now.
+    func flushPendingSave() {
+        guard pendingSave != nil else { return }
+        persistLibrary()
+    }
+
+    private func writeInBackground() {
+        guard canSaveLibrary else { return }
+        let state = Stored(liked: liked, likedAt: likedAt, playlists: playlists, tombs: tombs, statsOn: statsOn)
+        let file = musicFile
+        Self.writes.async {
+            do { try Storage.write(JSONEncoder().encode(state), to: file) }
+            catch {
+                let text = error.localizedDescription
+                Task { @MainActor [weak self] in self?.storageError = T("Не вдалося зберегти медіатеку: {0}", text) }
+            }
+        }
+    }
+
+    /// Takes a liked song out, to be saved soon; returns what undoing it needs.
+    func unlike(_ id: String) -> (song: Song, index: Int, likedAt: Int64?)? {
+        guard let index = liked.firstIndex(where: { $0.id == id }) else { return nil }
+        let removed = (song: liked[index], index: index, likedAt: likedAt[id])
+        liked.remove(at: index)
+        likedAt[id] = nil
+        tombs["like:" + id] = Self.now()
+        saveSoon()
+        return removed
+    }
+
+    func relike(_ song: Song, at index: Int, likedAt date: Int64?) {
+        guard !liked.contains(where: { $0.id == song.id }) else { return }
+        liked.insert(song, at: min(index, liked.count))
+        likedAt[song.id] = date ?? Self.now()
+        tombs["like:" + song.id] = nil
+        saveSoon()
+    }
+
     private func persistLibrary() {
+        pendingSave?.cancel(); pendingSave = nil
         do { try writeLibrary() }
         catch { storageError = T("Не вдалося зберегти медіатеку: {0}", error.localizedDescription) }
     }
@@ -189,7 +315,8 @@ final class MusicLibrary: ObservableObject {
     private func writeLibrary() throws {
         guard canSaveLibrary else { throw CocoaError(.fileWriteNoPermission) }
         let state = Stored(liked: liked, likedAt: likedAt, playlists: playlists, tombs: tombs, statsOn: statsOn)
-        try Storage.write(JSONEncoder().encode(state), to: musicFile)
+        let data = try JSONEncoder().encode(state)
+        try Self.writes.sync { try Storage.write(data, to: musicFile) }
     }
 
     // MARK: likes
@@ -209,7 +336,7 @@ final class MusicLibrary: ObservableObject {
     static func song(from track: Track) -> Song? {
         guard let id = track.videoId else { return nil }
         return Song(id: id, title: track.title, artists: track.artist.map { [NameRef(name: $0, id: track.artistID)] } ?? [],
-                    album: track.album.map { NameRef(name: $0, id: track.albumID) }, duration: track.duration.map { Int($0) }, thumbnail: track.thumbnail, year: track.year)
+                    album: track.album.map { NameRef(name: $0, id: track.albumID) }, duration: LengthBook.shared.seconds(for: track).map { Int($0.rounded()) }, thumbnail: track.thumbnail, year: track.year)
     }
 
     // MARK: playlists
@@ -226,7 +353,7 @@ final class MusicLibrary: ObservableObject {
 
     func playlist(_ id: String) -> UserPlaylist? { playlists.first { $0.id == id } }
 
-    func edit(_ id: String, _ change: (inout UserPlaylist) -> Void) {
+    func edit(_ id: String, soon: Bool = false, _ change: (inout UserPlaylist) -> Void) {
         guard let i = playlists.firstIndex(where: { $0.id == id }) else { return }
         var list = playlists[i]
         let previous = Set(list.songs.map(\.id))
@@ -234,7 +361,7 @@ final class MusicLibrary: ObservableObject {
         list.modified = Self.now()
         list.updateDates(previous: previous, now: list.modified)
         playlists[i] = list
-        save()
+        if soon { saveSoon() } else { save() }
     }
 
     func add(_ new: [Song], to id: String) {
@@ -312,6 +439,7 @@ final class MusicLibrary: ObservableObject {
         activePlay = nil
         plays = []
         songs = [:]
+        TasteLog.shared.clear()
         return true
     }
 
@@ -327,6 +455,8 @@ final class MusicLibrary: ObservableObject {
         activePlay = nil
         statsUnavailable = false
         statsFailure = nil
+        cleanStatsLengths()
+        applyLengths()
         return true
     }
 
@@ -360,6 +490,7 @@ final class MusicLibrary: ObservableObject {
     /// Removes every play of one song from history and statistics (Android: "Видалити з історії").
     @discardableResult
     func removeFromHistory(_ songID: String) -> Bool {
+        TasteLog.shared.remove(songID)
         guard plays.contains(where: { $0.song == songID }) else { return true }
         let previous = (plays, songs, activePlay)
         // The open play record is always the last one; drop the token if it belongs to this song.
@@ -393,7 +524,8 @@ final class MusicLibrary: ObservableObject {
     func replaceAll(liked: [Song], likedAt: [String: Int64], playlists: [UserPlaylist], tombs: [String: Int64]) throws {
         guard canSaveLibrary else { throw CocoaError(.fileWriteNoPermission) }
         let state = Stored(liked: liked, likedAt: likedAt, playlists: playlists, tombs: tombs, statsOn: statsOn)
-        try Storage.write(JSONEncoder().encode(state), to: musicFile)
+        let data = try JSONEncoder().encode(state)
+        try Self.writes.sync { try Storage.write(data, to: musicFile) }
         self.liked = liked; self.likedAt = likedAt; self.playlists = playlists; self.tombs = tombs
         touch()
     }
@@ -405,7 +537,11 @@ final class MusicLibrary: ObservableObject {
         let q = q.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
         let recent = searches.filter { $0.caseInsensitiveCompare(q) != .orderedSame }
-        persistPrivateData(queries: [q] + Array(recent.prefix(19)))
+        persistPrivateData(queries: [q] + Array(recent.prefix(7)))
+    }
+
+    func removeSearch(_ q: String) {
+        persistPrivateData(queries: searches.filter { $0 != q })
     }
 
     func clearSearches() {
@@ -519,8 +655,13 @@ extension MusicLibrary {
             state.tombs[key] = nil
         }
         // A full disk or unavailable file must leave both the UI and existing file unchanged.
-        try Storage.write(JSONEncoder().encode(state), to: musicFile)
+        let data = try JSONEncoder().encode(state)
+        try Self.writes.sync { try Storage.write(data, to: musicFile) }
         liked = state.liked; likedAt = state.likedAt; playlists = state.playlists; tombs = state.tombs
         version += 1
+        applyLengths()
+        if self === MusicLibrary.shared {
+            LengthHealer.shared.heal(backup.liked.map(\.id) + backup.playlists.flatMap(\.songs).map(\.id))
+        }
     }
 }
