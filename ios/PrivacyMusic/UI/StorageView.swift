@@ -44,7 +44,8 @@ struct StorageSection: View {
                 VStack(spacing: 0) {
                     ForEach(StorageCategory.allCases) { row($0) }
                 }
-                ZStack {
+                // Nothing to clear: no empty place for the button either (L2).
+                if done || selectedBytes > 0 { ZStack {
                     if done {
                         Text(T("Кеш очищено")).font(.headline).frame(minHeight: PD.action).transition(.phoneFade)
                     } else {
@@ -57,11 +58,10 @@ struct StorageSection: View {
                         }
                         .phoneAction(prominent: true)
                         .disabled(clearing || cache.busy)
-                        .phoneReveal(selectedBytes > 0)
                         .transition(.phoneFade)
                     }
                 }
-                .animation(PM.standard, value: done)
+                .animation(PM.standard, value: done) }
                 if let error { Text(error).font(.footnote) }
             }
             card {

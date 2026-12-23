@@ -9,9 +9,9 @@ final class AcceptanceFramesTests: XCTestCase {
         continueAfterFailure = true
     }
 
-    private func launch(_ size: String = "UICTContentSizeCategoryXL", extra: [String] = []) {
+    private func launch(_ size: String = "UICTContentSizeCategoryXL", offline: Bool = true, extra: [String] = []) {
         app = XCUIApplication()
-        app.launchArguments += ["-phone.tasteComplete", "YES", "-phone.offline", "YES", "-ui_lang", "uk",
+        app.launchArguments += ["-phone.tasteComplete", "YES", "-phone.offline", offline ? "YES" : "NO", "-ui_lang", "uk",
                                 "-uiTestPlayer", "-uiTestSeed", "-UIPreferredContentSizeCategoryName", size] + extra
         app.launch()
         XCTAssertTrue(app.buttons["tab.0"].firstMatch.waitForExistence(timeout: 20))
@@ -138,6 +138,63 @@ final class AcceptanceFramesTests: XCTestCase {
         pages("profile")
         for _ in 0..<5 { app.swipeDown(velocity: .fast) }
         if open("Редагувати") { snapshot("profile-edit") }
+    }
+
+    /// 0889/0895/0955/0962: the «і» sheet with larger text.
+    func testInfoSheet() {
+        launch()
+        let gear = app.navigationBars.buttons["Налаштування"].firstMatch
+        XCTAssertTrue(gear.waitForExistence(timeout: 10))
+        gear.tap()
+        guard open("Офлайн і дані") else { return }
+        let info = app.buttons["Детальніше, Кеш"].firstMatch
+        for _ in 0..<5 where !(info.exists && info.isHittable) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(info.waitForExistence(timeout: 3))
+        snapshot("XL-storage-card")
+        info.tap()
+        snapshot("InfoTip-xLarge")
+    }
+
+    /// 0972: the card of a song that could not play.
+    func testIssueCard() {
+        launch(extra: ["-uiTestIssue"])
+        XCTAssertTrue(app.staticTexts["Зв'язок із YouTube перервався."].firstMatch.waitForExistence(timeout: 10))
+        snapshot("F36-issue-card")
+    }
+
+    /// 0978: «До виконавця» for a song by two performers.
+    func testArtistChoice() {
+        launch(offline: false, extra: ["-uiTestDuet"])
+        let mini = app.staticTexts["Test tone"].firstMatch
+        XCTAssertTrue(mini.waitForExistence(timeout: 15))
+        mini.tap()
+        let more = app.buttons["Додатково"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 8))
+        more.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "До виконавця")).firstMatch
+        for _ in 0..<3 where !(row.exists && row.isHittable) { app.swipeUp() }
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        XCTAssertTrue(app.staticTexts["Billie Eilish"].firstMatch.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 3)
+        snapshot("F40-artist-choice-xLarge")
+    }
+
+    /// 0977: an album page. The one test here that needs YouTube.
+    func testAlbumPage() {
+        launch(offline: false)
+        app.buttons["tab.2"].firstMatch.tap()
+        let search = app.searchFields.firstMatch.exists ? app.searchFields.firstMatch : app.textFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText("Abbey Road Beatles\n")
+        let album = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@",
+                                                     "Abbey Road", "Альбом")).firstMatch
+        XCTAssertTrue(album.waitForExistence(timeout: 30), "пошук не показав альбом")
+        album.tap()
+        XCTAssertTrue(app.buttons["Відтворити"].firstMatch.waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 3)
+        pages("F39-album-xLarge")
     }
 
     func testPlayerPanels() {

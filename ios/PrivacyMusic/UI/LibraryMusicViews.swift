@@ -45,6 +45,8 @@ struct PlaylistsView: View {
                 if !likes.matches(query) && lists.isEmpty { PhoneEmptyState(T("Нічого не знайдено"), symbol: "magnifyingglass", message: query) }
             }.phoneRows()
         }
+        // The search field already stands clear of the buttons: the list's own top margin doubled the gap (L2).
+        .contentMargins(.top, PD.tight, for: .scrollContent)
         .navigationTitle(T("Плейлисти")).phonePageTitle()
         .scrollDismissesKeyboard(.interactively)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: phoneText("Плейлист, пісня або виконавець", "Playlist, song or artist"))

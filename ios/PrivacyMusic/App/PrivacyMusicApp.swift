@@ -33,6 +33,16 @@ struct PrivacyMusicApp: App {
             player.play([Track.testTone], startAt: 0)
             player.pause()
         }
+        if ProcessInfo.processInfo.arguments.contains("-uiTestIssue") { player.showTestIssue() }
+        // A song by two performers, so the choice between them can be photographed.
+        if ProcessInfo.processInfo.arguments.contains("-uiTestDuet") {
+            var duet = Track.testTone
+            duet.videoId = "dQw4w9WgXcQ"
+            duet.artist = "Adele, Billie Eilish"
+            duet.artists = [NameRef(name: "Adele"), NameRef(name: "Billie Eilish")]
+            player.play([duet], startAt: 0)
+            player.pause()
+        }
         if ProcessInfo.processInfo.arguments.contains("-uiTestSeed") { UITestSeed.fill(MusicLibrary.shared) }
         #endif
         _library = StateObject(wrappedValue: library)
