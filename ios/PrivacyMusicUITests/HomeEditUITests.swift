@@ -122,8 +122,11 @@ final class HomeEditUITests: XCTestCase {
         shown.press(forDuration: 1.2)
         app.buttons["Змінити Головну"].firstMatch.tap()
         XCTAssertTrue(element("home.edit.done").waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["tab.1"].firstMatch.isHittable)
         snapshot("HM-from-menu")
+        // A tap on another tab does nothing: leaving Home would have ended the mode.
+        app.buttons["tab.1"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(element("home.edit.done").isHittable)
         element("home.edit.done").tap()
         XCTAssertTrue(app.buttons["tab.1"].firstMatch.isHittable)
     }
