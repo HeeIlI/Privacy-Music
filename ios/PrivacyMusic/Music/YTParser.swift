@@ -286,7 +286,16 @@ enum YTParser {
             default:
                 main = nil
             }
-            let items = (main.map { [$0] } ?? []) + c.a("contents").compactMap { item($0, search: true) }
+            var contents = c.a("contents").compactMap { item($0, search: true) }
+            // An artist's card lists its songs without the artist's name (IMG_1028): they are that artist's.
+            if case .artist(let artist)? = main {
+                contents = contents.map { entry in
+                    guard case .song(var song) = entry, song.artists.isEmpty else { return entry }
+                    song.artists = [NameRef(name: artist.name, id: artist.browseId)]
+                    return .song(song)
+                }
+            }
+            let items = (main.map { [$0] } ?? []) + contents
             guard !items.isEmpty else { return nil }
             let header = text(c.o("header", "musicCardShelfHeaderBasicRenderer", "title"))
             return Shelf(title: header.isEmpty ? nil : header, items: items, style: .list, isTopResult: true)
