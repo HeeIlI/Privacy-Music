@@ -30,6 +30,7 @@ struct PrivacyMusicApp: App {
         #if PM_DIAGNOSTICS
         DiagSystem.shared.start()
         Diag.log("launch")
+        DiagSession.checkLastRun()
         #endif
         // The list of names is read once, off the main thread, not by the first row that asks (P12).
         Task.detached(priority: .userInitiated) { _ = RussianFilter.shared }
@@ -78,6 +79,9 @@ struct PrivacyMusicApp: App {
         }
         if ProcessInfo.processInfo.arguments.contains("-uiTestSeed") { UITestSeed.fill(MusicLibrary.shared) }
         #endif
+        #if PM_DIAGNOSTICS
+        DiagWatch.shared.attach(player)
+        #endif
         _library = StateObject(wrappedValue: library)
         _player = StateObject(wrappedValue: player)
     }
@@ -102,6 +106,7 @@ struct PrivacyMusicApp: App {
 
     private var appContent: some View {
         RootView()
+            .diagOffer()
             .environmentObject(library)
             .environmentObject(player)
             .environmentObject(profiles.library)
@@ -123,6 +128,9 @@ struct PrivacyMusicApp: App {
             #if PM_DIAGNOSTICS
             if phase == .active { DiagSystem.shared.foreground() }
             if phase == .background { DiagSystem.shared.background() }
+            Diag.log("action", ["app": phase == .active ? "active" : phase == .background ? "background" : "inactive"])
+            DiagSession.phaseChanged(active: phase == .active, background: phase == .background,
+                                     playing: player.isPlaying)
             #endif
             if phase == .active {
                 SnowSettings.applySeason()
