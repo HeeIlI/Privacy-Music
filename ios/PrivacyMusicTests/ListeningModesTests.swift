@@ -3,15 +3,15 @@ import XCTest
 
 /// F16-R: every new setting changes what the app does.
 final class ListeningModesTests: XCTestCase {
-    private var name = ""
+    private var suite = ""
     private var defaults: UserDefaults!
 
     override func setUp() {
-        name = "modes-" + UUID().uuidString
-        defaults = UserDefaults(suiteName: name)
+        suite = "modes-" + UUID().uuidString
+        defaults = UserDefaults(suiteName: suite)
     }
 
-    override func tearDown() { defaults.removePersistentDomain(forName: name) }
+    override func tearDown() { defaults.removePersistentDomain(forName: suite) }
 
     func testQualityFollowsTheNetwork() {
         defaults.set("high", forKey: "phone.quality")
