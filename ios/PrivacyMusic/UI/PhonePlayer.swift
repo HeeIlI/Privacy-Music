@@ -22,7 +22,6 @@ struct PhonePlayer: View {
     @Environment(\.accessibilityReduceTransparency) private var solid
     @State private var panel: Panel?
     @State private var queueEditing = false
-    /// The playing song has scrolled out of the queue: the heading offers the way back (F35.10).
     @State private var relatedRefresh = 0
     @State private var sheet: Sheet?
     @Environment(\.phoneLimited) private var limited
