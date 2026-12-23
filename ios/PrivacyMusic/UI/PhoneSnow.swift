@@ -120,7 +120,7 @@ extension EnvironmentValues {
 struct SnowLayer: View {
     var inPlayer = false
     var palette = PhonePalette()
-    @AppStorage(SnowSettings.enabledKey) private var enabled = true
+    @AppStorage(SnowSettings.enabledKey) private var enabled = false
     @AppStorage(SnowSettings.levelKey) private var level = SnowLevel.few.rawValue
     @AppStorage(SnowSettings.placeKey) private var place = "all"
     @AppStorage("phone.eco") private var eco = false

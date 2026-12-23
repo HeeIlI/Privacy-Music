@@ -9,7 +9,7 @@ struct CustomizeView: View {
     @AppStorage(Customize.lyricsSizeKey) private var lyricsSize = "m"
     @State private var icon: String?
     @State private var iconFailed = false
-    @AppStorage(SnowSettings.enabledKey) private var snow = true
+    @AppStorage(SnowSettings.enabledKey) private var snow = false
     @AppStorage(SnowSettings.levelKey) private var snowLevel = SnowLevel.few.rawValue
     @AppStorage(SnowSettings.placeKey) private var snowPlace = "all"
     @AppStorage(SnowSettings.touchedKey) private var snowTouched = false
