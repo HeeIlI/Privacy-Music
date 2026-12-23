@@ -156,7 +156,8 @@ final class Downloads: ObservableObject {
     private func fetchBytes(_ song: Song, avoiding: String?,
                         used: inout URL?) async throws -> (StreamResolver.Resolved, URL, Int) {
         let source = try await StreamResolver.shared.stream(for: song.id, remember: false, lane: .bulk,
-                                                            avoiding: avoiding)
+                                                            avoiding: avoiding,
+                                                            quality: StreamQuality.download(expensive: PhoneResources.shared.expensiveNetwork))
         let url = source.url
         used = url
         let tmp = Self.file(for: song.id).appendingPathExtension("part")
@@ -346,7 +347,7 @@ final class Downloads: ObservableObject {
         syncOffline(music)
     }
 
-    var allowedNetwork: Bool { !Self.wifiOnly || PhoneResources.shared.unmetered }
+    var allowedNetwork: Bool { (!Self.wifiOnly || PhoneResources.shared.unmetered) && !StreamQuality.saving }
 
     nonisolated static func freeBytes() -> Int64 {
         let values = try? URL(fileURLWithPath: NSHomeDirectory())

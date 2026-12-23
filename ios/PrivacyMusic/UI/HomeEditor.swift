@@ -211,8 +211,8 @@ struct ReorderGrid<Item: Identifiable, Cell: View>: View where Item.ID == String
             }
         }
         .coordinateSpace(.named("home.reorder"))
-        .sensoryFeedback(.selection, trigger: items.map(\.id))
-        .sensoryFeedback(.impact(weight: .medium), trigger: dragged) { _, new in new != nil }
+        .sensoryFeedback(.selection, trigger: items.map(\.id)) { _, _ in Haptics.on }
+        .sensoryFeedback(.impact(weight: .medium), trigger: dragged) { _, new in Haptics.on && new != nil }
     }
 
     private func handle(_ item: Item) -> some View {

@@ -54,6 +54,7 @@ final class PhoneLayoutTests: XCTestCase {
                                                        month: StatsView.calc(plays: music.plays, songs: music.songs, days: 30))), 393, 852),
             ("Sound", AnyView(NavigationStack { PlaybackOptions() }), 393, 852),
             ("SoundQuality", AnyView(NavigationStack { SoundOptions() }), 393, 852),
+            ("Licenses", AnyView(NavigationStack { LicensesView() }), 393, 852),
             ("LyricsSettings", AnyView(NavigationStack { LyricsOptions() }), 393, 852),
             ("Recommendations", AnyView(NavigationStack { RecommendationOptions() }), 393, 852),
             ("XLPrivacy", AnyView(NavigationStack { PrivacyOptions() }.dynamicTypeSize(.xLarge)), 393, 852),

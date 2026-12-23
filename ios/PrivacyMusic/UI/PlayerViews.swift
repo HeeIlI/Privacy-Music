@@ -25,6 +25,7 @@ struct MiniPlayer: View {
     /// In the app's own dock: a capsule of the tab bar's width in every style.
     var docked = false
     var palette = PhonePalette()
+    @AppStorage(PrivateSession.key) private var privateUntil = 0.0
     private var phone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
     private var compact: Bool { phone && (inline || palette.compact) }
 
@@ -90,6 +91,10 @@ struct MiniPlayer: View {
                         titleText
                     }
                     Spacer(minLength: 0)
+                    if PrivateSession.active(privateUntil) {
+                        Image(systemName: "eye.slash.fill").font(.caption).foregroundStyle(.secondary)
+                            .accessibilityLabel(T("Приватний сеанс"))
+                    }
                 }
                 .contentShape(Rectangle())
             }

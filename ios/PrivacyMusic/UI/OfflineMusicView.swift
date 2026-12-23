@@ -10,7 +10,8 @@ struct OfflineMusicView: View {
     @EnvironmentObject private var downloads: Downloads
     @ObservedObject private var cache = TripCache.shared
     @AppStorage("phone.offlineWifiOnly") private var wifiOnly = true
-    @AppStorage("phone.quality") private var quality = "auto"
+    @AppStorage(StreamQuality.downloadKey) private var quality = ""
+    @AppStorage(StreamQuality.saverKey) private var dataSaver = false
     var palette = PhonePalette()
 
     @State private var source = Source.playlists
@@ -319,14 +320,35 @@ struct OfflineMusicView: View {
         }
     }
 
+    private func captioned(_ title: String, _ subtitle: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) { // optical: name and explanation
+            Text(title)
+            Text(subtitle).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     private var settings: some View {
         card {
-            Toggle(T("Лише через Wi‑Fi"), isOn: $wifiOnly).frame(minHeight: PD.hit)
-                .onChange(of: wifiOnly) { _, _ in downloads.syncOffline(music) }
+            Toggle(T("Завантажувати вподобані"), isOn: Binding(
+                get: { downloads.offlinePlaylists.contains(Downloads.likedID) },
+                set: { downloads.setOffline(Downloads.likedID, $0, music: music) })).frame(minHeight: PD.hit)
+            // Songs tapped by hand are downloaded on any network; this is about the ones kept offline by themselves.
+            Toggle(isOn: Binding(get: { !wifiOnly }, set: { wifiOnly = !$0; downloads.syncOffline(music) })) {
+                captioned(T("Завантажувати через мобільну мережу"), T("Вимкнено: вподобані й плейлисти чекають на Wi‑Fi"))
+            }.frame(minHeight: PD.hit)
+            Toggle(isOn: $dataSaver) {
+                captioned(T("Економити мобільні дані"), T("У мобільній мережі: економна якість, малі обкладинки, без підготовки наперед"))
+            }.frame(minHeight: PD.hit)
+                .onChange(of: dataSaver) { _, _ in
+                    player.clearPreloading()
+                    downloads.syncOffline(music)
+                }
             HStack {
-                Text(T("Якість звуку"))
+                Text(T("Якість завантажень"))
                 Spacer(minLength: PD.gap)
-                PhoneChoice(title: T("Якість звуку"), selection: $quality,
+                PhoneChoice(title: T("Якість завантажень"), selection: Binding(
+                    get: { quality.isEmpty ? StreamQuality.value(StreamQuality.downloadKey) : quality },
+                    set: { quality = $0 }),
                             options: [PhoneOption("auto", T("Авто")), PhoneOption("high", T("Висока")),
                                       PhoneOption("low", T("Економна"))])
             }.frame(minHeight: PD.hit)

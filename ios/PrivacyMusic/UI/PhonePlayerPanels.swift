@@ -74,7 +74,7 @@ struct PhonePlayerQueue: View {
             player.remove(at: IndexSet(integer: index))
             removed = gone
         }
-        UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+        Haptics.impact(.rigid)
     }
 
     private var list: some View {

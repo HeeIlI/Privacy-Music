@@ -17,7 +17,7 @@ struct InfoTip: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(T("Детальніше") + ", " + title)
-        .sensoryFeedback(.selection, trigger: shown)
+        .sensoryFeedback(.selection, trigger: shown) { _, _ in Haptics.on }
         // With larger text a popover cuts the words off: a sheet as tall as they are.
         .popover(isPresented: presented(large: false), arrowEdge: .top) {
             ViewThatFits(in: .vertical) {

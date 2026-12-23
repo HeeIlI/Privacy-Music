@@ -352,6 +352,42 @@ struct PhonePlayerLyrics: View {
         if yes { attempt += 1 }
     }
 
+    /// Whether there is any text for the song: what «Відкривати текст автоматично» asks before opening the panel.
+    /// The answer stays in memory, so the panel does not ask the network again.
+    @MainActor static func exists(_ track: Track, player: PlayerController) async -> Bool {
+        if (try? await PhonePlayerLRC(trackID: track.id).load()) != nil { return true }
+        guard !PhonePolicy.offline, let listed = track.videoId else { return false }
+        let id = AudioVersions.shared.known(listed) ?? listed
+        return (try? await online(track, listed: listed, id: id, player: player)) != nil
+    }
+
+    /// Synced YouTube (same recording) → synced LRCLIB → plain YouTube → plain LRCLIB.
+    @MainActor private static func online(_ track: Track, listed: String, id: String,
+                                          player: PlayerController) async throws -> PhoneLyrics? {
+        // Opening and closing the panel must not ask for the same text again (F3).
+        let key = memoryKey(listed)
+        if let hit = memory[key] { return hit }
+        var youtube: PhoneLyrics?
+        var youtubeError: Error?
+        do { youtube = try await PhoneLyrics.load(id) } catch { youtubeError = error }
+        var result = youtube
+        if youtube?.estimated != false, LRCLib.enabled, !Task.isCancelled {
+            let length = player.duration > 0 ? player.duration : LengthBook.shared.seconds(for: track)
+            let found = await LRCLib.shared.lyrics(id: id, title: track.title, artist: track.displayArtist,
+                                                   album: track.album, duration: length)
+            if let found, !found.estimated || youtube == nil { result = found }
+        }
+        if result == nil, let youtubeError { throw youtubeError }
+        if !Task.isCancelled {
+            if memory.count >= 60 { memory.removeAll() }
+            memory[key] = result
+            Diag.log("lyrics", ["source": result?.source.isEmpty == false ? (result?.source == "LRCLIB" ? "lrclib" : "youtube") : "none",
+                                "timing": result.map { $0.hasWords ? "words" : $0.estimated ? "none" : "lines" } ?? "none",
+                                "mismatch": "\(result?.mismatch(duration: player.duration) == true)"])
+        }
+        return result
+    }
+
     @MainActor private func loadLyrics() async {
         loading = true
         failed = false
@@ -381,29 +417,8 @@ struct PhonePlayerLyrics: View {
             } else if !Task.isCancelled, !PhonePolicy.offline, let listed = track.videoId {
                 // The text of the recording that actually plays (an album clip is played as its audio).
                 let id = AudioVersions.shared.known(listed) ?? listed
-                // Opening and closing the panel must not ask for the same text again (F3).
-                let key = Self.memoryKey(listed)
-                if let hit = Self.memory[key] { lyrics = hit; return }
-                // Synced YouTube (same recording) → synced LRCLIB → plain YouTube → plain LRCLIB.
-                var youtube: PhoneLyrics?
-                var youtubeError: Error?
-                do { youtube = try await PhoneLyrics.load(id) } catch { youtubeError = error }
-                var result = youtube
-                if youtube?.estimated != false, LRCLib.enabled, !Task.isCancelled {
-                    let length = player.duration > 0 ? player.duration : LengthBook.shared.seconds(for: track)
-                    let found = await LRCLib.shared.lyrics(id: id, title: track.title, artist: track.displayArtist,
-                                                           album: track.album, duration: length)
-                    if let found, !found.estimated || youtube == nil { result = found }
-                }
-                if result == nil, let youtubeError { throw youtubeError }
-                if !Task.isCancelled {
-                    if Self.memory.count >= 60 { Self.memory.removeAll() }
-                    Self.memory[key] = result
-                    lyrics = result
-                    Diag.log("lyrics", ["source": result?.source.isEmpty == false ? (result?.source == "LRCLIB" ? "lrclib" : "youtube") : "none",
-                                        "timing": result.map { $0.hasWords ? "words" : $0.estimated ? "none" : "lines" } ?? "none",
-                                        "mismatch": "\(result?.mismatch(duration: player.duration) == true)"])
-                }
+                let result = try await Self.online(track, listed: listed, id: id, player: player)
+                if !Task.isCancelled { lyrics = result }
             }
         } catch { if !Task.isCancelled { failed = true } }
     }

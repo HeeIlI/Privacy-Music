@@ -119,9 +119,9 @@ actor StreamResolver {
     /// `remember: false` (bulk downloads) leaves the 120 kept addresses to playback: a long download run would
     /// otherwise push out the addresses prepared for the next songs of the queue.
     func stream(for videoId: String, urgent: Bool = false, remember: Bool = true, lane: Lane = .ahead,
-                avoiding: String? = nil) async throws -> Resolved {
+                avoiding: String? = nil, quality requested: String? = nil) async throws -> Resolved {
         guard !PhonePolicy.offline else { throw URLError(.notConnectedToInternet) }
-        let quality = UserDefaults.standard.string(forKey: "phone.quality") ?? "auto"
+        let quality = requested ?? StreamQuality.playback(expensive: PhoneResources.shared.expensiveNetwork)
         let key = YTMusic.language + ":" + YTMusic.region + ":" + quality + ":" + videoId
         try Task.checkCancellation()
         if let hit = cache[key], hit.expires > Date().addingTimeInterval(120) {
