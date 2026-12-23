@@ -102,6 +102,8 @@ struct PhonePager<Page: View, Accessory: View>: View {
             geometry.contentOffset.x / max(1, geometry.containerSize.width)
         } action: { _, value in
             progress.value = value
+            let nearest = min(max(0, Int(value.rounded())), items.count - 1)
+            if progress.under != nearest { progress.under = nearest }
             // A let-go capsule waits where it is until the pages reach it; no timer (F33.5).
             if horizontal == nil, let held = progress.drag, abs(value - held) < 0.01 { progress.drag = nil }
             let low = max(0, Int(value.rounded(.down))), high = max(0, Int(value.rounded(.up)))
@@ -243,6 +245,9 @@ struct PhonePager<Page: View, Accessory: View>: View {
 @Observable final class PagerProgress {
     /// Pages scrolled from the first one: 0 on the first tab, 1.5 halfway between the second and the third.
     var value: CGFloat = 0
+    /// The tab mostly on screen. Kept apart from `value`: the system bar reads only this, so it is not redrawn
+    /// on every frame of a swipe.
+    var under = 0
     /// Where a finger on the bar holds the highlight, in tabs.
     var drag: CGFloat?
     var lifted = false
@@ -337,8 +342,7 @@ private struct LensTabBar: View {
     let select: (Int) -> Void
 
     var body: some View {
-        let under = min(max(0, Int(progress.value.rounded())), items.count - 1)
-        SystemTabBar(selected: progress.swiping ? under : page, items: items, tint: tint, select: select)
+        SystemTabBar(selected: progress.swiping ? progress.under : page, items: items, tint: tint, select: select)
     }
 }
 
@@ -368,8 +372,12 @@ private struct SystemTabBar: UIViewRepresentable {
 
     func updateUIView(_ bar: UITabBar, context: Context) {
         context.coordinator.select = select
-        bar.tintColor = UIColor(tint)
-        for (index, item) in (bar.items ?? []).enumerated() where index < items.count { item.title = items[index].title }
+        // Only what changed: any write to a UITabBar lays it out again, glass and all.
+        let color = UIColor(tint)
+        if bar.tintColor != color { bar.tintColor = color }
+        for (index, item) in (bar.items ?? []).enumerated() where index < items.count && item.title != items[index].title {
+            item.title = items[index].title
+        }
         if let all = bar.items, all.indices.contains(selected), bar.selectedItem !== all[selected] {
             bar.selectedItem = all[selected]
         }
