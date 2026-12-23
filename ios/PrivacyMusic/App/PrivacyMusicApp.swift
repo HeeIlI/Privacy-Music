@@ -45,7 +45,7 @@ struct PrivacyMusicApp: App {
             player.pause()
         }
         // Two local songs, so the neighbours of a song can be reached without the network.
-        if ProcessInfo.processInfo.arguments.contains("-uiTestQueue") {
+        if ProcessInfo.processInfo.arguments.contains("-uiTestTones") {
             var second = Track.testTone
             second.id = "bundled:test-tone-2"
             second.title = "Second tone"

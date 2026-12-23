@@ -13,7 +13,7 @@ final class BasicsUITests: XCTestCase {
     private func launch(classic: Bool = false) {
         app = XCUIApplication()
         app.launchArguments += ["-phone.tasteComplete", "YES", "-phone.offline", "YES", "-ui_lang", "uk",
-                                "-phone.classicTabs", classic ? "YES" : "NO", "-uiTestQueue"]
+                                "-phone.classicTabs", classic ? "YES" : "NO", "-uiTestTones"]
         app.launch()
     }
 
