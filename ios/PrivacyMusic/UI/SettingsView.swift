@@ -130,7 +130,7 @@ struct SettingsView: View {
         case .language: LanguageList(language: $language)
         case .offline: OfflineMusicView()
         case .recommendations: RecommendationOptions()
-        case .computer: DevicesView(backups: true).phoneSurface()
+        case .computer: DevicesView(backups: true)
         case .privacy: PrivacyOptions()
         case .about: AboutOptions()
         }

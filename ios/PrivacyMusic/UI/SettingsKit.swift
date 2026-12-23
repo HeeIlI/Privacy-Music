@@ -150,16 +150,24 @@ struct PhoneGlyphShape: Shape {
 
 /// One tile for every icon: a soft wash of the theme's colour, never a different colour per row.
 struct PhoneGlyphTile: View {
-    let glyph: PhoneGlyph
+    var glyph: PhoneGlyph? = nil
+    /// An SF Symbol, for the actions that have no glyph of their own.
+    var symbol: String? = nil
     var palette = PhonePalette()
     @ScaledMetric(relativeTo: .body) private var side: CGFloat = 32
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         let size = min(side, 40)
-        PhoneGlyphShape(glyph: glyph)
-            .stroke(palette.tint, style: StrokeStyle(lineWidth: size / 32 * 18 / 24 * 1.75, lineCap: .round, lineJoin: .round))
-            .frame(width: size * 18 / 32, height: size * 18 / 32)
+        ZStack {
+            if let glyph {
+                PhoneGlyphShape(glyph: glyph)
+                    .stroke(palette.tint, style: StrokeStyle(lineWidth: size / 32 * 18 / 24 * 1.75, lineCap: .round, lineJoin: .round))
+                    .frame(width: size * 18 / 32, height: size * 18 / 32)
+            } else if let symbol {
+                Image(systemName: symbol).font(.system(size: size * 15 / 32, weight: .medium)).foregroundStyle(palette.tint)
+            }
+        }
             .frame(width: size, height: size)
             .background(LinearGradient(colors: [palette.tint.opacity(palette.dark ? 0.36 : 0.22),
                                                 palette.tint.opacity(palette.dark ? 0.14 : 0.08)],
@@ -173,16 +181,18 @@ struct PhoneGlyphTile: View {
 /// The one row of Settings: tile, title with an optional grey line, then a value, a control or a chevron.
 struct PhoneRow<Trailing: View>: View {
     private let glyph: PhoneGlyph?
+    private let symbol: String?
     private let title: String
     private let subtitle: String?
     private let value: String?
     private let chevron: Bool
     private let trailing: Trailing
 
-    init(_ title: String, glyph: PhoneGlyph? = nil, subtitle: String? = nil, value: String? = nil,
+    init(_ title: String, glyph: PhoneGlyph? = nil, symbol: String? = nil, subtitle: String? = nil, value: String? = nil,
          chevron: Bool = false, @ViewBuilder trailing: () -> Trailing) {
         self.title = title
         self.glyph = glyph
+        self.symbol = symbol
         self.subtitle = subtitle
         self.value = value
         self.chevron = chevron
@@ -191,7 +201,7 @@ struct PhoneRow<Trailing: View>: View {
 
     var body: some View {
         HStack(spacing: 14) { // optical: tile to text
-            if let glyph { PhoneGlyphTile(glyph: glyph) }
+            if glyph != nil || symbol != nil { PhoneGlyphTile(glyph: glyph, symbol: symbol) }
             VStack(alignment: .leading, spacing: 2) { // optical: title and its note
                 Text(title).font(.body).foregroundStyle(.primary)
                 if let subtitle {
@@ -218,8 +228,9 @@ struct PhoneRow<Trailing: View>: View {
 }
 
 extension PhoneRow where Trailing == EmptyView {
-    init(_ title: String, glyph: PhoneGlyph? = nil, subtitle: String? = nil, value: String? = nil, chevron: Bool = false) {
-        self.init(title, glyph: glyph, subtitle: subtitle, value: value, chevron: chevron) { EmptyView() }
+    init(_ title: String, glyph: PhoneGlyph? = nil, symbol: String? = nil, subtitle: String? = nil, value: String? = nil,
+         chevron: Bool = false) {
+        self.init(title, glyph: glyph, symbol: symbol, subtitle: subtitle, value: value, chevron: chevron) { EmptyView() }
     }
 }
 
@@ -330,6 +341,13 @@ struct PhoneChoice<Value: Hashable>: View {
     @EnvironmentObject private var state: PhoneChoiceState
     @State private var frame = CGRect.zero
 
+    init(title: String, selection: Binding<Value>, options: [PhoneOption<Value>], text: String? = nil) {
+        self.title = title
+        self._selection = selection
+        self.options = options
+        self.text = text
+    }
+
     private var value: String { text ?? options.first { $0.value == selection }?.title ?? "" }
     /// A long playlist name must not squeeze the row's title away.
     private var short: String { value.count > 18 ? String(value.prefix(17)) + "…" : value }
@@ -434,36 +452,17 @@ private struct PhoneChoiceMenu: View {
     }
 }
 
-/// A Settings screen: cards in one scroll, one glass container, and the choice menu above them.
-struct PhonePage<Content: View>: View {
-    private let title: String
-    private let content: () -> Content
+/// Gives the screen's `PhoneChoice` capsules their menu, drawn above everything on it.
+private struct PhoneChoiceHost: ViewModifier {
     @StateObject private var choice = PhoneChoiceState()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(title: String, @ViewBuilder content: @escaping () -> Content) {
-        self.title = title
-        self.content = content
-    }
-
-    var body: some View {
-        ScrollView {
-            stack.padding(.horizontal, 16).padding(.vertical, PD.gap)
-        }
-        .scrollDismissesKeyboard(.immediately)
-        .phoneSurface()
-        .coordinateSpace(.named(phoneChoiceSpace))
-        .overlay { menu }
-        .environmentObject(choice)
-        .navigationTitle(title).phonePageTitle()
-        .onDisappear { choice.open = nil }
-    }
-
-    @ViewBuilder private var stack: some View {
-        let cards = VStack(alignment: .leading, spacing: 22) { content() }
-        if #available(iOS 26.0, *) {
-            GlassEffectContainer(spacing: 0) { cards }
-        } else { cards }
+    func body(content: Content) -> some View {
+        content
+            .coordinateSpace(.named(phoneChoiceSpace))
+            .overlay { menu }
+            .environmentObject(choice)
+            .onDisappear { choice.open = nil }
     }
 
     private var menu: some View {
@@ -493,5 +492,52 @@ struct PhonePage<Content: View>: View {
 
     private func close() {
         withAnimation(PM.quick) { choice.open = nil }
+    }
+}
+
+extension View {
+    func phoneChoiceHost() -> some View { modifier(PhoneChoiceHost()) }
+}
+
+/// A Settings screen: cards in one scroll and one glass container.
+struct PhonePage<Content: View>: View {
+    private let title: String
+    private let content: () -> Content
+
+    init(title: String, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.content = content
+    }
+
+    var body: some View {
+        ScrollView {
+            stack.padding(.horizontal, 16).padding(.vertical, PD.gap)
+        }
+        .scrollDismissesKeyboard(.immediately)
+        .phoneSurface()
+        .phoneChoiceHost()
+        .navigationTitle(title).phonePageTitle()
+    }
+
+    @ViewBuilder private var stack: some View {
+        let cards = VStack(alignment: .leading, spacing: 22) { content() }
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 0) { cards }
+        } else { cards }
+    }
+}
+
+/// A button drawn as a row.
+struct PhoneButtonRow: View {
+    let title: String
+    let symbol: String
+    var busy = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            PhoneRow(title, symbol: symbol) { if busy { ProgressView() } }
+        }
+        .buttonStyle(PhoneRowStyle())
     }
 }

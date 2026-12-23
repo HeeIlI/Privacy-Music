@@ -37,39 +37,37 @@ struct ContentFilterView: View {
     var palette = PhonePalette()
 
     var body: some View {
-        Form {
-            Section {
-                Toggle(isOn: Binding(get: { filter.enabled }, set: { filter.enabled = $0 })) {
-                    HStack(spacing: 0) {
-                        Text(T("Без російської музики"))
-                        InfoTip(title: T("Без російської музики"),
-                                text: T("Мову визначає сам iPhone за назвою, альбомом і виконавцем. Помилки можливі: у меню пісні є «Дозволити» і «Приховати як російське»."),
-                                privacy: T("Налаштування й винятки лишаються тільки на цьому iPhone."))
-                    }
+        PhonePage(title: T("Вміст")) {
+            PhoneCard {
+                PhoneRow(T("Без російської музики")) {
+                    InfoTip(title: T("Без російської музики"),
+                            text: T("Мову визначає сам iPhone за назвою, альбомом і виконавцем. Помилки можливі: у меню пісні є «Дозволити» і «Приховати як російське»."),
+                            privacy: T("Налаштування й винятки лишаються тільки на цьому iPhone."))
+                    Toggle(T("Без російської музики"), isOn: Binding(get: { filter.enabled }, set: { filter.enabled = $0 }))
+                        .labelsHidden().tint(palette.tint)
                 }
                 if filter.enabled {
-                    Toggle(T("Пісні російською мовою"), isOn: Binding(get: { filter.languageOn }, set: { filter.languageOn = $0 }))
-                    Toggle(T("Виконавці з Росії"), isOn: Binding(get: { filter.artistsOn }, set: { filter.artistsOn = $0 }))
+                    PhoneDivider()
+                    PhoneToggleRow(title: T("Пісні російською мовою"),
+                                   isOn: Binding(get: { filter.languageOn }, set: { filter.languageOn = $0 }))
+                    PhoneDivider()
+                    PhoneToggleRow(title: T("Виконавці з Росії"),
+                                   isOn: Binding(get: { filter.artistsOn }, set: { filter.artistsOn = $0 }))
                 }
-            }.phoneRows()
+            }
             if !filter.rules.isEmpty {
-                Section(T("Винятки")) {
+                PhoneCard(title: T("Винятки")) {
                     ForEach(filter.rules) { rule in
-                        LabeledContent {
-                            Text(rule.hide ? T("Приховано") : T("Дозволено")).foregroundStyle(.secondary)
-                        } label: { Text(rule.title).lineLimit(2) }
-                    }
-                    .onDelete { offsets in
-                        let rules = filter.rules
-                        for i in offsets where rules.indices.contains(i) {
-                            filter.setRule(rules[i].key, title: rules[i].title, hide: nil)
+                        PhoneRow(rule.title, subtitle: rule.hide ? T("Приховано") : T("Дозволено")) {
+                            Button(T("Повернути")) { filter.setRule(rule.key, title: rule.title, hide: nil) }
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(palette.tint)
+                                .frame(minHeight: PD.hit)
                         }
+                        PhoneDivider()
                     }
-                }.phoneRows()
+                }
             }
         }
-        .phoneSurface()
-        .navigationTitle(T("Вміст")).phonePageTitle()
     }
 }
 

@@ -49,6 +49,7 @@ struct OfflineMusicView: View {
         }
         .contentMargins(.bottom, PD.section, for: .scrollContent)
         .phoneSurface()
+        .phoneChoiceHost()
         .navigationTitle(T("Офлайн-музика"))
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -322,12 +323,12 @@ struct OfflineMusicView: View {
         card {
             Toggle(T("Лише через Wi‑Fi"), isOn: $wifiOnly).frame(minHeight: PD.hit)
                 .onChange(of: wifiOnly) { _, _ in downloads.syncOffline(music) }
-            LabeledContent(T("Якість звуку")) {
-                Picker(T("Якість звуку"), selection: $quality) {
-                    Text(T("Авто")).tag("auto")
-                    Text(T("Висока")).tag("high")
-                    Text(T("Економна")).tag("low")
-                }.pickerStyle(.menu).labelsHidden()
+            HStack {
+                Text(T("Якість звуку"))
+                Spacer(minLength: PD.gap)
+                PhoneChoice(title: T("Якість звуку"), selection: $quality,
+                            options: [PhoneOption("auto", T("Авто")), PhoneOption("high", T("Висока")),
+                                      PhoneOption("low", T("Економна"))])
             }.frame(minHeight: PD.hit)
             NavigationLink { DownloadsView().phoneSurface().phoneBack() } label: {
                 LabeledContent(T("Завантажено"), value: "\(downloads.songs.count)").frame(minHeight: PD.hit)
