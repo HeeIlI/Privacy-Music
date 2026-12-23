@@ -385,74 +385,54 @@ private struct LensTabBar: View {
     }
 }
 
-private struct SystemTabBar: UIViewRepresentable {
+/// The bar of a system tab bar controller whose pages are empty: a lone UITabBar hugs its captions, the
+/// controller's bar takes the width the system gives the bar of «Класична навігація» (IMG_1017).
+private struct SystemTabBar: UIViewControllerRepresentable {
     let selected: Int
     let items: [(title: String, symbol: String)]
     let tint: Color
-    /// The system tab bar's height already holds the home indicator's area (49 + 34 pt), so the dock reaches the
-    /// screen's edge; standing above the safe area counted that room twice and the bar hung 55 pt up (IMG_0979).
     let inset: CGFloat
     let select: (Int) -> Void
 
-    final class Coordinator: NSObject, UITabBarDelegate {
+    final class Coordinator: NSObject, UITabBarControllerDelegate {
         var select: (Int) -> Void = { _ in }
-        func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) { select(item.tag) }
+        func tabBarController(_ controller: UITabBarController, didSelect viewController: UIViewController) {
+            select(viewController.tabBarItem.tag)
+        }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeUIView(context: Context) -> UITabBar {
-        let bar = WideTabBar()
-        bar.items = items.indices.map { index in
+    func makeUIViewController(context: Context) -> UITabBarController {
+        let controller = UITabBarController()
+        controller.viewControllers = items.indices.map { index in
+            let page = UIViewController()
+            page.view.backgroundColor = .clear
             let item = UITabBarItem(title: items[index].title, image: UIImage(systemName: items[index].symbol), tag: index)
             item.accessibilityIdentifier = "tab.\(index)"
-            return item
+            page.tabBarItem = item
+            return page
         }
-        bar.delegate = context.coordinator
-        return bar
+        controller.view.backgroundColor = .clear
+        controller.delegate = context.coordinator
+        return controller
     }
 
-    func updateUIView(_ bar: UITabBar, context: Context) {
+    func updateUIViewController(_ controller: UITabBarController, context: Context) {
         context.coordinator.select = select
-        // Only what changed: any write to a UITabBar lays it out again, glass and all.
         let color = UIColor(tint)
-        if bar.tintColor != color { bar.tintColor = color }
-        for (index, item) in (bar.items ?? []).enumerated() where index < items.count && item.title != items[index].title {
-            item.title = items[index].title
+        if controller.tabBar.tintColor != color { controller.tabBar.tintColor = color }
+        for (index, page) in (controller.viewControllers ?? []).enumerated()
+        where index < items.count && page.tabBarItem.title != items[index].title {
+            page.tabBarItem.title = items[index].title
         }
-        if let all = bar.items, all.indices.contains(selected), bar.selectedItem !== all[selected] {
-            bar.selectedItem = all[selected]
+        if controller.selectedIndex != selected, selected >= 0, selected < (controller.viewControllers?.count ?? 0) {
+            controller.selectedIndex = selected
         }
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITabBar, context: Context) -> CGSize? {
-        let width = proposal.width ?? 320
-        // One height in every state: the system's answer depends on whether the bar is in a window yet, and a
-        // changing one made the dock jump.
-        let system = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
-        return CGSize(width: width, height: inset > 0 ? 49 + inset : system)
-    }
-}
-
-/// The system bar alone hugs its captions and stood narrower than the mini player (IMG_1017): its three tabs
-/// share the width between the mini player's edges.
-private final class WideTabBar: UITabBar {
-    override func layoutSubviews() {
-        #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-PMTabFill") {
-            itemPositioning = .fill
-            super.layoutSubviews()
-            return
-        }
-        #endif
-        let count = CGFloat(items?.count ?? 0)
-        // The glass platter is the items, overlapping by 8 pt, inside 4 pt of rim.
-        let wide = count > 0 ? (bounds.width - 2 * PD.margin + 8) / count : 0
-        if wide > 0, itemPositioning != .centered || abs(itemWidth - wide) > 0.5 {
-            itemPositioning = .centered
-            itemWidth = wide
-        }
-        super.layoutSubviews()
+    func sizeThatFits(_ proposal: ProposedViewSize, uiViewController: UITabBarController, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? 320, height: 49 + inset)
     }
 }
 
