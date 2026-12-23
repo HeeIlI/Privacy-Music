@@ -68,7 +68,8 @@ struct DiagSummary {
     var verdict: String {
         if exits > 0 { return T("Найперше: застосунок несподівано закривався.") }
         if failures > 0 || stuck > 0 { return T("Найперше: пісні не запускалися.") }
-        if !hangs.isEmpty { return T("Найперше: застосунок зависав.") }
+        // Short stalls are counted below, but only a second or more is the first thing to fix.
+        if hangs.contains(where: { $0 >= 1000 }) { return T("Найперше: застосунок зависав.") }
         if stalls.count >= 3 { return T("Найперше: музика зупинялася на буферизацію.") }
         if let median, median > Self.slowStart { return T("Найперше: пісні стартують повільно.") }
         if hitches.count >= 3 { return T("Найперше: анімації смикаються.") }
