@@ -4,6 +4,7 @@ import SwiftUI
 @available(iOS 26.0, *)
 struct PlayerAccessory: View {
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+    var palette = PhonePalette()
     let open: () -> Void
 
     var body: some View {
@@ -11,6 +12,8 @@ struct PlayerAccessory: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         // No backing of our own: the system's accessory is already the bar's glass, and a material plus the theme
         // colour over it made a matte dark slab (IMG_0988). The list is faded under it by the scroll edge effect.
+        // Only the glass slider thickens it, and at 100 % there is nothing here.
+            .background { Capsule().fill(palette.base.opacity(0.8 * palette.opacity)) }
     }
 }
 
