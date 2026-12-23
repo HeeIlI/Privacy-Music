@@ -331,6 +331,35 @@ final class AcceptanceFramesTests: XCTestCase {
         }
     }
 
+    /// IMG_1026: the offset strip's buttons work and no touch falls through to a line under it.
+    func testLyricsOffsetStrip() {
+        launch(extra: ["-uiTestLyrics"])
+        app.staticTexts["Test tone"].firstMatch.tap()
+        let text = app.buttons["Текст"].firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 10))
+        text.tap()
+        let size = app.buttons["Точність підсвічування тексту"].firstMatch
+        XCTAssertTrue(size.waitForExistence(timeout: 10))
+        size.tap()
+        let item = app.buttons["Зсув тексту"].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        item.tap()
+        let earlier = app.buttons["Текст раніше"].firstMatch, later = app.buttons["Текст пізніше"].firstMatch
+        let value = app.buttons["Зсув тексту"].firstMatch
+        XCTAssertTrue(later.waitForExistence(timeout: 5))
+        let start = value.value as? String
+        later.tap()
+        later.tap()
+        XCTAssertNotEqual(value.value as? String, start, "«+» не спрацював")
+        snapshot("F47-offset")
+        earlier.tap()
+        // The top edge of the button, away from the glyph, counts too.
+        earlier.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+        XCTAssertEqual(value.value as? String, start, "«−» не спрацював")
+        let position = app.descendants(matching: .any)["player.timeline"].firstMatch.value as? String
+        XCTAssertEqual(position?.hasPrefix("0:00"), true, "дотик провалився в текст і перемотав пісню: \(position ?? "-")")
+    }
+
     func testPlayerPanels() {
         launch()
         let mini = app.staticTexts["Test tone"].firstMatch
