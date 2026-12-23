@@ -4,15 +4,13 @@ import SwiftUI
 @available(iOS 26.0, *)
 struct PlayerAccessory: View {
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    var palette = PhonePalette()
     let open: () -> Void
 
     var body: some View {
         MiniPlayer(open: open, accessory: true, inline: placement == .inline)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // Text under the glass must not compete with the song's name (same backing as the sheets).
-            .background { PhoneBacking().clipShape(Capsule()).opacity(reduceTransparency ? 0 : 1) }
+        // No backing of our own: the system's accessory is already the bar's glass, and a material plus the theme
+        // colour over it made a matte dark slab (IMG_0988). The list is faded under it by the scroll edge effect.
     }
 }
 
@@ -40,7 +38,7 @@ struct MiniPlayer: View {
             phoneContent
                 .frame(minHeight: palette.dense ? 52 : 56)
                 .overlay(alignment: .bottom) { progress.padding(.horizontal, 16).padding(.bottom, 1).opacity(0.7) }
-                .phoneGlass(radius: 22, interactive: true)
+                .modifier(DockGlass())
                 .shadow(color: .black.opacity(0.14), radius: 10, y: 3)
         } else if phone {
             if palette.dense {
@@ -143,6 +141,25 @@ struct MiniPlayer: View {
             Button { player.next() } label: { Image(systemName: phone && palette.dense ? "forward.end.fill" : "forward.fill").font(.system(size: 18)).frame(width: 40, height: 40) }
                 .disabled(!player.canAdvance)
                 .accessibilityLabel(T("Наступна"))
+        }
+    }
+}
+
+/// The docked mini player wears the tab bar's glass: the same capsule, clear, with no theme tint (IMG_0988).
+/// A warm phone, «Зменшити прозорість», more contrast, glass switched off and iOS 17–18 keep the app's own surface.
+private struct DockGlass: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.phoneLimited) private var limited
+    @Environment(\.phoneHot) private var hot
+    var palette = PhonePalette()
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *), palette.glass, !solid, contrast != .increased, !hot {
+            content.glassEffect(limited || reduceMotion ? Glass.regular : Glass.regular.interactive(), in: Capsule())
+        } else {
+            content.phoneGlass(radius: 28, interactive: true)
         }
     }
 }

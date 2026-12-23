@@ -52,9 +52,10 @@ struct PhonePager<Page: View, Accessory: View>: View {
             // What scrolls under the dock fades into the theme: page text was read through both glasses and ran
             // into the captions (F35.1, IMG_0979).
             .background(alignment: .top) {
+                // Light: the glass does the blurring. At 0.85–0.94 the mini player sat on a dark slab (IMG_0988).
                 LinearGradient(stops: [.init(color: palette.base.opacity(0), location: 0),
-                                       .init(color: palette.base.opacity(0.85), location: 0.35),
-                                       .init(color: palette.base.opacity(0.94), location: 1)],
+                                       .init(color: palette.base.opacity(0.4), location: 0.35),
+                                       .init(color: palette.base.opacity(0.7), location: 1)],
                                startPoint: .top, endPoint: .bottom)
                     .padding(.top, -40)
                     .ignoresSafeArea(edges: .bottom)

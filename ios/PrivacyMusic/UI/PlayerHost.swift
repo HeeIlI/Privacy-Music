@@ -129,7 +129,8 @@ private struct PlayerShape: Shape {
                            y: from.minY + (rect.minY - from.minY) * t,
                            width: from.width + (rect.width - from.width) * t,
                            height: from.height + (rect.height - from.height) * t)
-        let radius = 22 + 22 * t // the capsule's corner to the screen's
+        let start = from.height / 2
+        let radius = start + (44 - start) * t // the capsule's corner to the screen's
         return Path(roundedRect: frame, cornerRadius: radius, style: .continuous)
     }
 }
