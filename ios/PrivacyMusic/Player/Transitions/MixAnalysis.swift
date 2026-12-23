@@ -128,14 +128,13 @@ enum MixAnalysis {
         }
         let total = onset.reduce(0, +)
         guard total > 0.5 else { return none }
-        var best = 0, bestScore: Float = 0, scores: [Float] = []
+        var best = 0, bestScore: Float = 0
         for lag in 33...86 {
             var dot: Float = 0
             for i in lag..<onset.count { dot += onset[i] * onset[i - lag] }
             // Leaning towards 120 beats a minute, so that half and double speed lose.
             let octaves = Float(log2(Double(lag) / 50))
             let score = dot / Float(onset.count - lag) * exp(-0.5 * octaves * octaves)
-            scores.append(score)
             if score > bestScore { bestScore = score; best = lag }
         }
         guard best > 0 else { return none }

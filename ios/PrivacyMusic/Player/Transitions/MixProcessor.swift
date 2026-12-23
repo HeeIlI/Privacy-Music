@@ -81,7 +81,7 @@ final class MixProcessor: @unchecked Sendable {
         shelf.set(.lowShelf, value: target.bass, rate: rate)
 
         let gainStep = (target.gain - previous.gain) / Float(count)
-        let drySte = (target.dry - previous.dry) / Float(count)
+        let dryStep = (target.dry - previous.dry) / Float(count)
         var channelBase = 0
         for buffer in buffers {
             let width = max(1, Int(buffer.mNumberChannels))
@@ -89,8 +89,8 @@ final class MixProcessor: @unchecked Sendable {
             let available = Int(buffer.mDataByteSize) / MemoryLayout<Float>.size / width
             let samples = data.assumingMemoryBound(to: Float.self)
             for offset in 0..<count where start + offset < available {
-                let gain = previous.gain + gainStep * Float(offset + 1)
-                let dry = previous.dry + drySte * Float(offset + 1)
+                let gain = previous.gain + gainStep * Float(offset)
+                let dry = previous.dry + dryStep * Float(offset)
                 for c in 0..<width {
                     let channel = channelBase + c
                     guard channel < Self.channelLimit else { continue }

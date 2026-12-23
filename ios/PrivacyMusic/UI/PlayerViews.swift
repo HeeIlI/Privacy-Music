@@ -11,7 +11,7 @@ struct PlayerAccessory: View {
         MiniPlayer(open: open, accessory: true, inline: placement == .inline)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         // No backing of our own: the system's accessory is already the bar's glass, and a material plus the theme
-        // colour over it made a matte dark slab (IMG_0988). The list is faded under it by the scroll edge effect.
+        // colour over it made a matte dark slab (IMG_1018). The list is faded under it by the scroll edge effect.
         // Only the glass slider thickens it, and at 100 % there is nothing here.
             .background { Capsule().fill(palette.base.opacity(0.8 * palette.opacity)) }
     }
