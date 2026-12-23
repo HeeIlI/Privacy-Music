@@ -971,7 +971,7 @@ struct BrowsePageView: View {
                         }
                         ForEach(artistShelves(page.shelves)) { ShelfView(shelf: $0, showFiltered: showFiltered) }
                         if filteredCount > 0 { FilteredFooter(count: filteredCount, shown: $showFiltered) }
-                        artistAbout(header)
+                        ArtistAboutSection(header: header, localRank: localRank)
                     }
                     .padding(.bottom, PD.section)
                 } else if UIDevice.current.userInterfaceIdiom == .phone, let header = page.header {
@@ -1168,30 +1168,6 @@ struct BrowsePageView: View {
             .background(Color.primary.opacity(0.10), in: Circle())
             .contentShape(Circle())
             .animation(PM.quick, value: symbol)
-    }
-
-    /// «About» is the last thing on the page, without a card (AH3).
-    @ViewBuilder private func artistAbout(_ header: PageHeader) -> some View {
-        let text = header.description ?? ""
-        if !text.isEmpty || !header.subtitle.isEmpty || localRank != nil {
-            VStack(alignment: .leading, spacing: PD.tight) {
-                Text(T("Про виконавця")).font(.title3.bold()).accessibilityAddTraits(.isHeader)
-                if !text.isEmpty {
-                    Text(text).font(.subheadline).foregroundStyle(palette.secondaryText).lineLimit(expanded ? nil : 3)
-                    Button(expanded ? T("Згорнути") : T("Більше")) {
-                        withAnimation(reduceMotion ? nil : PM.standard) { expanded.toggle() }
-                    }
-                    .font(.subheadline.bold()).foregroundStyle(palette.tint).frame(minHeight: PD.hit)
-                    .contentTransition(.opacity)
-                }
-                if !header.subtitle.isEmpty { Text(header.subtitle).font(.footnote).foregroundStyle(palette.secondaryText) }
-                if let localRank {
-                    Text(T("Ваш топ") + " №\(localRank) · " + T("4 тижні")).font(.footnote).foregroundStyle(palette.secondaryText)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, PD.margin)
-        }
     }
 
     private enum ArtistShelfKind: CaseIterable {
