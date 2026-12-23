@@ -209,8 +209,28 @@ final class YouTubeMusicLiveTests: XCTestCase {
                 let container = (try? await asset.load(.duration))?.seconds ?? -1
                 let range = (try? await asset.loadTracks(withMediaType: .audio).first?.load(.timeRange))?.end.seconds ?? -1
                 let silent = QuietTail.silentFrom(url: file) ?? -1
+                let decoded = MediaLength.decodedSeconds(file) ?? -1
+                print("LENGTHPROBE \(query) itag=\(format["itag"] ?? "-") decoded=\(decoded)")
                 print("LENGTHPROBE \(query) itag=\(format["itag"] ?? "-") bytes=\(data.count) container=\(container) "
                       + "timeRange=\(range) silentFrom=\(silent)")
+            }
+            for quality in ["auto", "low", "high"] {
+                guard let chosen = StreamResolver.audioFormat(answer, quality: quality) else { continue }
+                await StreamResolver.shared.forget(song.id)
+                let previous = UserDefaults.standard.string(forKey: "phone.quality")
+                UserDefaults.standard.set(quality, forKey: "phone.quality")
+                defer { UserDefaults.standard.set(previous, forKey: "phone.quality") }
+                guard let resolved = try? await StreamResolver.shared.stream(for: song.id) else { continue }
+                var media = URLRequest(url: resolved.url)
+                for (k, v) in StreamResolver.mediaHeaders(for: resolved.url) { media.setValue(v, forHTTPHeaderField: k) }
+                media.setValue("bytes=0-6291455", forHTTPHeaderField: "Range")
+                guard let (data, _) = try? await Net.response(media, for: .media) else { continue }
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+                try data.write(to: file)
+                defer { try? FileManager.default.removeItem(at: file) }
+                let container = (try? await AVURLAsset(url: file).load(.duration))?.seconds ?? -1 // length-ok: probe
+                print("LENGTHPROBE \(query) quality=\(quality) itag=\(chosen["itag"] ?? "-") stated=\(resolved.duration ?? -1) "
+                      + "bytes=\(data.count) container=\(container) decoded=\(MediaLength.decodedSeconds(file) ?? -1)")
             }
         }
     }
