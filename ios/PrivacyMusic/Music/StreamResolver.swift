@@ -458,8 +458,8 @@ actor StreamResolver {
                       received: received, wait: Self.adWait(json))
     }
 
-    /// AAC in MP4 (AVPlayer has no Opus/WebM). "auto" is itag 140, "low" the smallest AAC-LC from 64 kbit/s, "high" the
-    /// largest. AVPlayer measures every one of them at twice the song, so the length comes only from approxDurationMs
+    /// AAC in MP4 (AVPlayer has no Opus/WebM). "auto" is AAC-LC itag 140, "high" the largest AAC-LC, "low" the
+    /// smallest of all (HE-AAC itag 139). AVPlayer measures every one of them at twice the song, so the length comes only from approxDurationMs
     /// (FIX-lengths).
     /// The length YouTube states for the chosen format: the only trusted length of a song (FIX-lengths).
     nonisolated static func statedLength(format: JSONObj, answer: JSONObj) -> Double? {
@@ -475,7 +475,7 @@ actor StreamResolver {
         let lc = ranked.filter { ($0.s("mimeType") ?? "").contains("mp4a.40.2") }
         let pool = lc.isEmpty ? ranked : lc
         switch quality {
-        case "low": return pool.first { (($0["bitrate"] as? Int) ?? 0) >= 64_000 } ?? pool.first
+        case "low": return ranked.first // HE-AAC (itag 139) is fine: the length comes from approxDurationMs
         case "high": return pool.last
         default: return pool.first { ($0["itag"] as? Int) == 140 } ?? pool.last
         }

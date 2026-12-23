@@ -271,6 +271,42 @@ final class YouTubeMusicLiveTests: XCTestCase {
         }
     }
 
+    /// FIX-lengths step 11: the economy format (HE-AAC) shows YouTube's length, seeks in real time and ends on time.
+    @MainActor
+    func testEconomyHEAACSeeksAndEndsOnTime() async throws {
+        try await online()
+        let previous = UserDefaults.standard.string(forKey: "phone.quality")
+        UserDefaults.standard.set("low", forKey: "phone.quality")
+        defer { UserDefaults.standard.set(previous, forKey: "phone.quality") }
+        let id = "dQw4w9WgXcQ"
+        await StreamResolver.shared.forget(id)
+        let source = try await StreamResolver.shared.stream(for: id)
+        let expected = try XCTUnwrap(source.duration)
+        XCTAssertTrue((200...225).contains(expected))
+        let player = try XCTUnwrap(PlayerController.shared)
+        player.clearPreloading()
+        defer { player.pause() }
+        player.playSongs([Song(id: id, title: "HE-AAC", duration: 213), Song(id: id, title: "next", duration: 213)], startAt: 0)
+        func wait(_ seconds: Int, _ what: String, _ condition: () -> Bool) async throws {
+            for _ in 0..<(seconds * 10) {
+                if condition() { return }
+                if let failure = player.failure { XCTFail(failure.message); throw URLError(.unknown) }
+                try await Task.sleep(nanoseconds: 100_000_000)
+            }
+            XCTFail("timed out: " + what)
+            throw URLError(.timedOut)
+        }
+        try await wait(60, "first sound") { player.isPlaying && !player.isBuffering && player.position > 0.5 }
+        XCTAssertEqual(player.duration, expected, accuracy: 1, "the length is YouTube's, not the doubled container")
+        player.seek(to: 100)
+        try await wait(30, "after the seek") { !player.isBuffering && player.position > 100.5 }
+        let start = player.position
+        try await Task.sleep(nanoseconds: 3_000_000_000)
+        XCTAssertEqual(player.position - start, 3, accuracy: 0.8, "the clock keeps real time after a seek")
+        player.seek(to: expected - 3)
+        try await wait(30, "the next song") { player.index == 1 }
+    }
+
     /// Exercise the native media stack as well as the HTTP client. Seek near each
     /// natural end so the test crosses three boundaries without playing full songs.
     @MainActor
