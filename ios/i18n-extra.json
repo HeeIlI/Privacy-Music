@@ -3406,5 +3406,41 @@
     "pt": "Qualidade e equalizador",
     "tr": "Kalite ve ekolayzır",
     "zh": "音质与均衡器"
+  },
+  "Отримано": {
+    "de": "Erhalten",
+    "en": "Earned",
+    "es": "Conseguido",
+    "fr": "Obtenu",
+    "it": "Ottenuto",
+    "ja": "獲得済み",
+    "pl": "Zdobyte",
+    "pt": "Conquistado",
+    "tr": "Kazanıldı",
+    "zh": "已获得"
+  },
+  "прослухано": {
+    "de": "abgespielt",
+    "en": "plays",
+    "es": "reproducciones",
+    "fr": "écoutes",
+    "it": "ascolti",
+    "ja": "再生",
+    "pl": "odtworzeń",
+    "pt": "reproduções",
+    "tr": "dinleme",
+    "zh": "次播放"
+  },
+  "хвилин за місяць": {
+    "de": "Minuten im Monat",
+    "en": "minutes this month",
+    "es": "minutos este mes",
+    "fr": "minutes ce mois-ci",
+    "it": "minuti questo mese",
+    "ja": "今月の分数",
+    "pl": "minut w miesiącu",
+    "pt": "minutos no mês",
+    "tr": "bu ay dakika",
+    "zh": "本月分钟"
   }
 }

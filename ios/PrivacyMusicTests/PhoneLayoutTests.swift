@@ -45,6 +45,7 @@ final class PhoneLayoutTests: XCTestCase {
             ("Appearance", AnyView(NavigationStack { PhoneSettings() }), 393, 852),
             ("Backup", AnyView(NavigationStack { PhoneBackupView() }), 393, 852),
             ("Profiles", AnyView(NavigationStack { ProfilesView() }), 393, 852),
+            ("XLProfiles", AnyView(NavigationStack { ProfilesView() }.dynamicTypeSize(.xLarge)), 393, 852),
             ("Account", AnyView(NavigationStack { AccountView() }), 393, 852),
             ("XLAccount", AnyView(NavigationStack { AccountView() }.dynamicTypeSize(.xLarge)), 393, 852),
             ("ProfileEditor", AnyView(ProfileEditor(card: ProfileCard(nick: String(repeating: "W", count: 24), bio: "Слухаю все")) {}), 393, 852),

@@ -14,60 +14,60 @@ struct ProfilesView: View {
     @State private var done = false
     @State private var confirm = false
 
-    private func avatar(_ id: String, size: CGFloat) -> some View {
-        ProfileAvatar(id: id, size: size)
-    }
-
     var body: some View {
-        Form {
-            Section {
+        PhonePage(title: T("Профілі")) {
+            PhoneCard {
                 ForEach(store.profiles) { profile in
-                    HStack {
-                        Button { store.select(profile.id, player: player) } label: {
-                            HStack {
-                                avatar(profile.id, size: 40)
-                                Text(profile.name).foregroundStyle(.primary)
-                                Spacer()
-                                if profile.id == store.active { Image(systemName: "checkmark") }
-                            }.contentShape(Rectangle())
-                        }.buttonStyle(.borderless)
-                        Button { naming = NameTarget(profile: profile.id, name: profile.name) } label: {
-                            Image(systemName: "pencil").frame(width: 44, height: 44)
-                        }.buttonStyle(.borderless).accessibilityLabel(T("Перейменувати"))
+                    Button { store.select(profile.id, player: player) } label: {
+                        HStack(spacing: PD.gap) {
+                            ProfileAvatar(id: profile.id, size: 40)
+                            Text(profile.name).foregroundStyle(.primary).lineLimit(1)
+                            Spacer(minLength: PD.tight)
+                            Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(palette.tint)
+                                .opacity(profile.id == store.active ? 1 : 0)
+                        }
+                        .padding(.horizontal, 16).frame(minHeight: 60).contentShape(Rectangle())
                     }
+                    .buttonStyle(PhoneRowStyle())
+                    .accessibilityAddTraits(profile.id == store.active ? .isSelected : [])
+                    .contextMenu {
+                        Button { naming = NameTarget(profile: profile.id, name: profile.name) } label: {
+                            Label(T("Перейменувати"), systemImage: "pencil")
+                        }
+                    }
+                    PhoneDivider(icon: true)
                 }
                 Button { naming = NameTarget(profile: nil, name: "") } label: {
-                    Label(T("Новий профіль"), systemImage: "person.badge.plus")
+                    HStack(spacing: PD.gap) {
+                        Image(systemName: "plus").font(.body.weight(.semibold)).foregroundStyle(palette.tint)
+                            .frame(width: 40, height: 40).background(palette.tint.opacity(0.16), in: Circle())
+                        Text(T("Новий профіль")).foregroundStyle(.primary)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 16).frame(minHeight: 60).contentShape(Rectangle())
                 }
-            }.phoneRows()
+                .buttonStyle(PhoneRowStyle())
+            }
             if store.profiles.count > 1 {
-                Section {
-                    Picker(T("Профілі"), selection: $other) {
-                        Text(T("Вибрати")).tag(Optional<PhoneProfile>.none)
-                        ForEach(store.profiles.filter { $0.id != store.active }) { profile in
-                            Text(profile.name).tag(Optional(profile))
-                        }
-                    }
-                    Toggle(T("Вподобані"), isOn: $likes)
-                    Toggle(T("Плейлисти"), isOn: $lists)
+                PhoneCard(title: T("Обмін між профілями на цьому пристрої")) {
+                    PhoneChoiceLine(title: T("Профілі"), selection: $other,
+                                    options: [PhoneOption(Optional<PhoneProfile>.none, T("Вибрати"))]
+                                        + store.profiles.filter { $0.id != store.active }.map { PhoneOption(Optional($0), $0.name) })
+                    PhoneDivider()
+                    PhoneToggleRow(title: T("Вподобані"), isOn: $likes)
+                    PhoneDivider()
+                    PhoneToggleRow(title: T("Плейлисти"), isOn: $lists)
                     if let other {
-                        Picker(T("Синхронізація"), selection: $direction) {
-                            Text(store.currentName + " → " + other.name).tag(0)
-                            Text(T("В обидва боки")).tag(1)
-                            Text(other.name + " → " + store.currentName).tag(2)
-                        }
-                        Button { confirm = true } label: {
-                            Label(T("Синхронізувати зараз"), systemImage: "arrow.triangle.2.circlepath")
-                        }.disabled(!likes && !lists)
+                        PhoneDivider()
+                        PhoneChoiceLine(title: T("Синхронізація"), selection: $direction,
+                                        options: [PhoneOption(0, store.currentName + " → " + other.name),
+                                                  PhoneOption(1, T("В обидва боки")),
+                                                  PhoneOption(2, other.name + " → " + store.currentName)])
+                        PhoneDivider()
+                        PhoneButtonRow(title: T("Синхронізувати зараз"), symbol: "arrow.triangle.2.circlepath") { confirm = true }
+                            .disabled(!likes && !lists)
                     }
-                } header: {
-                    HStack {
-                        Text(T("Обмін між профілями на цьому пристрої"))
-                        Spacer()
-                        InfoTip(title: T("Обмін між профілями на цьому пристрої"),
-                                text: T("Лише вибрані пісні й плейлисти доповнять інший профіль. Видалення, фото й історія не переносяться."))
-                    }
-                }.phoneRows()
+                }
             }
         }
         .onChange(of: store.active) { _, _ in other = nil; confirm = false }
@@ -81,11 +81,11 @@ struct ProfilesView: View {
                     direction == 2 ? other.name + " → " + store.currentName : store.currentName + " ↔ " + other.name)
             }
         }
-        .phoneSurface()
-        .navigationTitle(T("Профілі")).phonePageTitle()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                InfoTip(title: T("Профілі"), text: T("Файли й завантаження спільні. Історія окрема."))
+                InfoTip(title: T("Профілі"),
+                        text: T("Файли й завантаження спільні. Історія окрема.") + " "
+                            + T("Лише вибрані пісні й плейлисти доповнять інший профіль. Видалення, фото й історія не переносяться."))
             }
         }
         .sheet(item: $naming) { target in

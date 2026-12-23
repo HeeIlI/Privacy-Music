@@ -9,7 +9,14 @@ struct AccountView: View {
     @ObservedObject private var taste = PhoneTaste.shared
     @EnvironmentObject private var music: MusicLibrary
     @EnvironmentObject private var player: PlayerController
-    @ScaledMetric(relativeTo: .title3) private var tileHeight: CGFloat = 88
+    @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The banner has scrolled under the bar: the bar gets its backing and the nick.
+    @State private var collapsed = false
+    @State private var profiles = false
+    /// Achievements already celebrated on this profile.
+    @State private var fresh: Set<String> = []
+    @State private var shownBadges = false
     @State private var card = ProfileCard()
     @State private var banner: UIImage?
     @State private var revision = UUID()
@@ -29,20 +36,27 @@ struct AccountView: View {
             VStack(alignment: .leading, spacing: 0) {
                 head
                 identity.padding(.top, PD.gap)
+                actions.padding(.top, PD.gap)
                 content.padding(.top, PD.section)
             }
             .padding(.bottom, PD.section)
         }
         .ignoresSafeArea(.container, edges: .top)
         .phoneHeroEdges()
-        .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbarBackground(collapsed ? .visible : .hidden, for: .navigationBar)
         .phoneSurface()
-        .navigationTitle("")
+        .navigationTitle(collapsed ? nick : "")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: "\(store.active)|\(revision.uuidString)") { reload() }
         .task(id: "\(store.active)|\(music.plays.count)") { count() }
         .sheet(isPresented: $editing) {
             ProfileEditor(card: card) { revision = UUID() }.phoneSheet()
+        }
+        .sheet(isPresented: $profiles) {
+            NavigationStack { ProfilesView() }
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+                .phoneSheet()
         }
         .sheet(isPresented: $sharing) {
             ProfileShareSheet(card: card, banner: banner, month: month).phoneSheet()
@@ -73,39 +87,44 @@ struct AccountView: View {
         ZStack(alignment: .bottomLeading) {
             bannerView
                 .frame(maxWidth: .infinity)
-                .frame(height: 216)
+                .frame(height: 220)
                 .clipped()
                 .overlay(alignment: .bottom) {
-                    LinearGradient(colors: [.clear, palette.base], startPoint: .top, endPoint: .bottom).frame(height: 86)
+                    LinearGradient(colors: [.clear, palette.base], startPoint: .top, endPoint: .bottom).frame(height: 96)
                 }
                 .padding(.bottom, 48)
-            HStack(alignment: .bottom, spacing: PD.tight) {
+            Button { profiles = true } label: {
                 ProfileAvatar(id: store.active, size: 96, revision: revision)
                     .overlay { Circle().strokeBorder(palette.base, lineWidth: 3) }
-                Spacer(minLength: PD.tight)
-                // Side by side when they fit, one over the other with enlarged text: never a cut label.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: PD.tight) { editButton; shareButton }
-                    VStack(alignment: .trailing, spacing: PD.tight) { editButton; shareButton }
-                }
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(T("Профілі"))
             .padding(.horizontal, PD.margin)
         }
+        .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < 140 } action: { under in
+            withAnimation(PM.quick) { collapsed = under }
+        }
     }
 
-    private var editButton: some View {
-        Button { editing = true } label: {
-            Text(T("Редагувати")).font(.subheadline).lineLimit(1).fixedSize()
+    /// One row under the name: edit, and a round share button.
+    private var actions: some View {
+        HStack(spacing: PD.gap) {
+            Button { editing = true } label: {
+                Label(T("Редагувати профіль"), systemImage: "pencil")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 18)
+                    .frame(minHeight: PD.hit)
+                    .phoneGlass(radius: PD.hit / 2, interactive: true)
+            }
+            Button { sharing = true } label: {
+                Image(systemName: "square.and.arrow.up").font(.body.weight(.semibold))
+                    .frame(width: PD.hit, height: PD.hit)
+                    .phoneGlass(radius: PD.hit / 2, interactive: true)
+            }
+            .accessibilityLabel(T("Поділитися"))
         }
-        .buttonStyle(PMCapsule(prominent: false, small: true))
-    }
-
-    private var shareButton: some View {
-        Button { sharing = true } label: {
-            Text(T("Поділитися")).font(.subheadline).lineLimit(1).fixedSize()
-        }
-        .buttonStyle(PMCapsule(prominent: true, small: true))
+        .buttonStyle(.plain)
+        .padding(.horizontal, PD.margin)
     }
 
     @ViewBuilder private var bannerView: some View {
@@ -128,13 +147,15 @@ struct AccountView: View {
     }
 
     private var identity: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: nick).font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.7)
+        VStack(alignment: .leading, spacing: 4) { // optical: name, bio and facts
+            Text(verbatim: nick).font(.title.weight(.heavy)).lineLimit(1).minimumScaleFactor(0.7)
                 .foregroundStyle(palette.nickColor(card.color))
             if let bio = card.bio {
-                Text(verbatim: bio).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                Text(verbatim: bio).font(.body).lineLimit(3)
             }
-            Text(metaLine).font(.footnote).foregroundStyle(.secondary).padding(.top, 2)
+            if !metaLine.isEmpty {
+                Text(metaLine).font(.subheadline).foregroundStyle(palette.secondaryText)
+            }
         }
         .padding(.horizontal, PD.margin)
     }
@@ -143,9 +164,10 @@ struct AccountView: View {
         var parts: [String] = []
         if let since {
             let date = Date(timeIntervalSince1970: Double(since) / 1000)
-            // With the day, so that Ukrainian and Polish get the right case of the month.
-            let text = date.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: I18n.current)))
-            parts.append(T("Слухаєте з {0}", text))
+            // With the day, so that Ukrainian and Polish get the right case of the month; the year only when past.
+            var style = Date.FormatStyle.dateTime.day().month(.wide)
+            if !Calendar.current.isDate(date, equalTo: Date(), toGranularity: .year) { style = style.year() }
+            parts.append(T("Слухаєте з {0}", date.formatted(style.locale(Locale(identifier: I18n.current)))))
         }
         let hours = (all?.minutes ?? 0) / 60
         if hours > 0 { parts.append(T("{0} год музики", hours)) }
@@ -167,45 +189,43 @@ struct AccountView: View {
                 habits
                 achievements
             }
-            VStack(spacing: 0) {
-                NavigationLink { ProfilesView().phoneBack() } label: { row(T("Профілі"), "person.2.fill") }
-            }
-            .buttonStyle(.plain)
-            .background(PhoneCardFill(radius: PD.heroRadius))
         }
         .padding(.horizontal, PD.margin)
     }
 
-    private func row(_ title: String, _ symbol: String) -> some View {
-        HStack(spacing: PD.gap) {
-            Image(systemName: symbol).foregroundStyle(palette.tint).frame(width: 28)
-            Text(title)
-            Spacer()
-            Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, PD.gap + 4).frame(minHeight: PD.trackRow).contentShape(Rectangle())
-    }
-
+    /// One card, four equal columns; two by two only at the largest text.
     private var tiles: some View {
         let empty = (month?.streams ?? 0) == 0
-        let columns = [GridItem(.flexible(), spacing: PD.gap), GridItem(.flexible(), spacing: PD.gap)]
-        return LazyVGrid(columns: columns, spacing: PD.gap) {
-            tile(empty ? "—" : "\(month?.minutes ?? 0)", T("хвилин цього місяця"))
-            tile(empty ? "—" : "\(month?.streams ?? 0)", T("Прослуховувань"))
-            tile(empty ? "—" : "\(month?.streak ?? 0)", streakLabel(month?.streak ?? 0))
-            tile(empty ? "—" : "\(month?.artists.count ?? 0)", T("Виконавці"))
+        let items: [(String, String)] = [
+            (empty ? "—" : "\(month?.minutes ?? 0)", T("хвилин за місяць")),
+            (empty ? "—" : "\(month?.streams ?? 0)", T("прослухано")),
+            (empty ? "—" : "\(month?.streak ?? 0)", streakLabel(month?.streak ?? 0).lowercased()),
+            (empty ? "—" : "\(month?.artists.count ?? 0)", T("Виконавці").lowercased())
+        ]
+        let perRow = type.isAccessibilitySize ? 2 : 4
+        return VStack(spacing: PD.gap) {
+            ForEach(Array(stride(from: 0, to: items.count, by: perRow)), id: \.self) { start in
+                HStack(alignment: .top, spacing: 0) {
+                    ForEach(start..<min(start + perRow, items.count), id: \.self) { i in
+                        if i > start { palette.hairline.frame(width: 0.5) }
+                        figure(items[i].0, items[i].1)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
         }
+        .padding(.vertical, PD.gap + 2)
+        .phoneGlass(radius: 16, minTint: 0.4)
     }
 
-    private func tile(_ value: String, _ title: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(value).font(.title3.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
-            Text(title).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+    private func figure(_ value: String, _ title: String) -> some View {
+        VStack(spacing: 4) { // optical: number and its name
+            Text(value).font(.title3.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.6)
+            Text(title).font(.caption).foregroundStyle(palette.secondaryText)
+                .lineLimit(2, reservesSpace: true).minimumScaleFactor(0.8).multilineTextAlignment(.center)
         }
-        .padding(PD.gap + 2)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: tileHeight)
-        .background(PhoneCardFill(radius: 18))
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
     }
 
@@ -229,7 +249,8 @@ struct AccountView: View {
                         ForEach(artists.prefix(10), id: \.0) { artist in artistCircle(artist.0) }
                     }
                 }
-                .contentMargins(.horizontal, PD.margin, for: .scrollContent)
+                .contentMargins(.leading, PD.margin, for: .scrollContent)
+                .scrollClipDisabled()
                 .padding(.horizontal, -PD.margin)
             } else {
                 Text(T("Поки немає даних")).font(.footnote).foregroundStyle(.secondary)
@@ -250,7 +271,7 @@ struct AccountView: View {
             BrowsePageView(browseId: found.browseID ?? "", expectedArtist: found).phoneSurface().phoneBack()
         } label: {
             VStack(spacing: PD.tight - 2) {
-                TastePortrait(artist: found).frame(width: 84, height: 84)
+                TastePortrait(artist: artist(named: Self.lead(name))).frame(width: 84, height: 84)
                 Text(verbatim: found.shownName).font(.subheadline.weight(.medium)).lineLimit(2, reservesSpace: true)
                     .multilineTextAlignment(.center).allowsTightening(true).minimumScaleFactor(0.9)
             }
@@ -322,58 +343,123 @@ struct AccountView: View {
         return names.indices.contains(day) ? names[day] : ""
     }
 
+    /// The first artist of a duet, for the photo and the initials.
+    static func lead(_ name: String) -> String {
+        for separator in [" & ", ", ", " feat. ", " ft. "] {
+            if let range = name.range(of: separator) { return String(name[..<range.lowerBound]) }
+        }
+        return name
+    }
+
     private struct Achievement: Identifiable {
         let id: String
         let symbol: String
         let title: String
-        let earned: Bool
+        let value: Int
+        let goal: Int
+        var earned: Bool { value >= goal }
     }
 
-    private var earned: [Achievement] {
+    private var badges: [Achievement] {
         let streams = all?.streams ?? 0, hours = (all?.minutes ?? 0) / 60
         let streak = month?.streak ?? 0, artists = all?.artists.count ?? 0
         return [
-            Achievement(id: "p100", symbol: "play.circle.fill", title: T("{0} прослуховувань", 100), earned: streams >= 100),
-            Achievement(id: "p1000", symbol: "star.circle.fill", title: T("{0} прослуховувань", 1000), earned: streams >= 1000),
-            Achievement(id: "h10", symbol: "clock.fill", title: T("{0} год музики", 10), earned: hours >= 10),
-            Achievement(id: "h100", symbol: "hourglass.circle.fill", title: T("{0} год музики", 100), earned: hours >= 100),
-            Achievement(id: "d7", symbol: "flame.fill", title: streakSentence(7), earned: streak >= 7),
-            Achievement(id: "d30", symbol: "flame.circle.fill", title: streakSentence(30), earned: streak >= 30),
-            Achievement(id: "a50", symbol: "music.mic", title: T("{0} виконавців", 50), earned: artists >= 50),
+            Achievement(id: "p100", symbol: "play.circle.fill", title: T("{0} прослуховувань", 100), value: streams, goal: 100),
+            Achievement(id: "p1000", symbol: "star.circle.fill", title: T("{0} прослуховувань", 1000), value: streams, goal: 1000),
+            Achievement(id: "h10", symbol: "clock.fill", title: T("{0} год музики", 10), value: hours, goal: 10),
+            Achievement(id: "h100", symbol: "hourglass.circle.fill", title: T("{0} год музики", 100), value: hours, goal: 100),
+            Achievement(id: "d7", symbol: "flame.fill", title: streakSentence(7), value: streak, goal: 7),
+            Achievement(id: "d30", symbol: "flame.circle.fill", title: streakSentence(30), value: streak, goal: 30),
+            Achievement(id: "a50", symbol: "music.mic", title: T("{0} виконавців", 50), value: artists, goal: 50),
         ]
     }
 
     private func badgeTile(_ badge: Achievement) -> some View {
-        VStack(spacing: 4) {
-            Image(systemName: badge.symbol).font(.title2).foregroundStyle(palette.tint)
-            Text(badge.title).font(.caption2).lineLimit(3)
+        HStack(spacing: PD.gap) {
+            Image(systemName: badge.earned ? badge.symbol : "lock.fill")
+                .font(.system(size: badge.earned ? 24 : 18, weight: .semibold))
+                .foregroundStyle(badge.earned ? palette.tint : palette.secondaryText)
+                .symbolEffect(.bounce, value: fresh.contains(badge.id))
+                .frame(width: 44, height: 44)
+                .background(palette.tint.opacity(badge.earned ? 0.18 : 0.06), in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) { // optical: name and progress
+                Text(badge.title).font(.subheadline.weight(.semibold))
+                Text(badge.earned ? T("Отримано") : "\(badge.value) / \(badge.goal)")
+                    .font(.caption).foregroundStyle(palette.secondaryText)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .multilineTextAlignment(.center)
-        .padding(PD.tight)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(PD.gap)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(PhoneCardFill(radius: PD.heroRadius))
-        .opacity(badge.earned ? 1 : 0.35)
         .accessibilityElement(children: .combine)
     }
 
     private var achievements: some View {
-        VStack(alignment: .leading, spacing: PD.tight) {
+        let list = badges
+        return VStack(alignment: .leading, spacing: PD.tight) {
             sectionTitle(T("Досягнення"))
-            // Two equal columns; a last odd one takes the whole row (F8.6).
-            Grid(horizontalSpacing: PD.tight, verticalSpacing: PD.tight) {
-                let all = earned
-                ForEach(Array(stride(from: 0, to: all.count, by: 2)), id: \.self) { start in
-                    GridRow {
-                        if start + 1 < all.count {
-                            badgeTile(all[start])
-                            badgeTile(all[start + 1])
-                        } else {
-                            badgeTile(all[start]).gridCellColumns(2)
-                        }
-                    }
+            EqualRowGrid(columns: type.isAccessibilitySize ? 1 : 2, spacing: PD.tight) {
+                ForEach(Array(list.enumerated()), id: \.element.id) { index, badge in
+                    badgeTile(badge)
+                        .opacity(shownBadges ? 1 : 0)
+                        .scaleEffect(shownBadges || reduceMotion ? 1 : 0.96)
+                        .animation(PM.standard.delay(Double(min(index, 8)) * 0.03), value: shownBadges)
                 }
             }
-            .fixedSize(horizontal: false, vertical: true)
+        }
+        .onAppear { shownBadges = true }
+        .task(id: list.filter(\.earned).map(\.id)) { celebrate(list.filter(\.earned).map(\.id)) }
+        .sensoryFeedback(.success, trigger: fresh) { _, new in !new.isEmpty }
+    }
+
+    /// An achievement earned since the last visit bounces once.
+    private func celebrate(_ earned: [String]) {
+        guard all != nil else { return }
+        let key = "phone.achievements." + store.active
+        let seen = UserDefaults.standard.stringArray(forKey: key)
+        UserDefaults.standard.set(earned, forKey: key)
+        if let seen { fresh = Set(earned).subtracting(seen) }
+    }
+}
+
+/// Tiles in equal columns: the tiles of a row are as tall as its tallest, and a last odd one takes the whole row,
+/// so no text is cut and there are no holes (F17-A).
+struct EqualRowGrid: Layout {
+    var columns: Int
+    var spacing: CGFloat
+
+    /// The indices of each row.
+    static func rows(count: Int, columns: Int) -> [Range<Int>] {
+        stride(from: 0, to: count, by: max(1, columns)).map { $0..<min($0 + max(1, columns), count) }
+    }
+
+    private func frames(width: CGFloat, subviews: Subviews) -> [CGRect] {
+        var result: [CGRect] = []
+        var y: CGFloat = 0
+        for row in Self.rows(count: subviews.count, columns: columns) {
+            // A short last row shares the whole width.
+            let cell = (width - spacing * CGFloat(row.count - 1)) / CGFloat(row.count)
+            let height = row.map { subviews[$0].sizeThatFits(ProposedViewSize(width: cell, height: nil)).height }.max() ?? 0
+            for (position, _) in row.enumerated() {
+                result.append(CGRect(x: CGFloat(position) * (cell + spacing), y: y, width: cell, height: height))
+            }
+            y += height + spacing
+        }
+        return result
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions().width
+        return CGSize(width: width, height: frames(width: width, subviews: subviews).map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (subview, frame) in zip(subviews, frames(width: bounds.width, subviews: subviews)) {
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                          proposal: ProposedViewSize(frame.size))
         }
     }
 }
