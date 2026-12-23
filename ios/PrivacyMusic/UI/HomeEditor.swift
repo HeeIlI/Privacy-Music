@@ -5,7 +5,6 @@ struct HomeEditor: View {
     /// The automatic tiles, shown while nothing was arranged yet.
     let automatic: [HomeTile]
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var type
     @AppStorage(HomeTiles.key) private var raw = ""
     @AppStorage(HomeTiles.styleKey) private var styles = ""
     @AppStorage(Customize.sectionsKey) private var order = ""
@@ -58,10 +57,10 @@ struct HomeEditor: View {
     private var tileGrid: some View {
         VStack(alignment: .leading, spacing: PD.tight) {
             heading(T("Плитки"))
-            ReorderGrid(items: tiles, columns: type.isAccessibilitySize ? 1 : 2, move: { save($0) }) { tile, handle in
+            ReorderGrid(items: tiles, columns: 1, move: { save($0) }) { tile, handle in
                 HStack(spacing: 0) {
                     remove(tile.title) { save(tiles.filter { $0.id != tile.id }) }
-                    Text(HomeTileText.title(tile)).font(.footnote.weight(.semibold)).lineLimit(2)
+                    Text(HomeTileText.title(tile)).font(.body).lineLimit(2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button {
                         save(tiles.map { var t = $0; if t.id == tile.id { t.large.toggle() }; return t })
