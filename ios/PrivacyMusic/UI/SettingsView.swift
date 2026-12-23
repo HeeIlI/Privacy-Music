@@ -342,9 +342,12 @@ struct PlaybackOptions: View {
                     .buttonStyle(PhoneRowStyle())
                 PhoneDivider()
                 PhoneChoiceLine(title: T("Таймер сну"), selection: Binding(
-                    get: { player.sleepMinutes }, set: { player.setSleepTimer($0) }),
-                                options: [PhoneOption(0, T("Вимкнено"))] + [15, 30, 45, 60, 90].map { PhoneOption($0, T("{0} хв", $0)) },
-                                text: player.sleepMinutes > 0 ? T("{0} хв", player.sleepMinutes) : nil)
+                    get: { player.sleepAfterSong ? -1 : player.sleepMinutes },
+                    set: { if $0 < 0 { player.stopAfterSong() } else { player.setSleepTimer($0) } }),
+                                options: [PhoneOption(0, T("Вимкнено"))] + [15, 30, 45, 60, 90].map { PhoneOption($0, T("{0} хв", $0)) }
+                                    + [PhoneOption(-1, T("До кінця пісні"))],
+                                text: player.sleepAfterSong ? T("До кінця пісні")
+                                    : (player.sleepMinutes > 0 ? T("{0} хв", player.sleepMinutes) : nil))
             }
             PhoneCard(title: T("Заряд і трафік")) {
                 PhoneToggleRow(title: T("Швидкий старт"), subtitle: T("Наступна пісня готується заздалегідь"), isOn: $preheat)

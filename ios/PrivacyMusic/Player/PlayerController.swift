@@ -212,6 +212,8 @@ final class PlayerController: ObservableObject {
     private var order: [Int]?
     @Published private(set) var shuffled = false
     @Published private(set) var sleepMinutes = 0
+    /// The sleep timer's "until the end of the song": the next song is loaded and waits.
+    @Published private(set) var sleepAfterSong = false
     private var lastSaved = Date.distantPast
 
     struct Dependencies {
@@ -1137,7 +1139,7 @@ final class PlayerController: ObservableObject {
             return
         }
         AheadCache.shared.prefetch(upcoming(2))
-        if let item = player.currentItem, item.status == .readyToPlay {
+        if !sleepAfterSong, let item = player.currentItem, item.status == .readyToPlay {
             if current?.isRemote == true { planStreamTransition(item) } else { planTransition(item) }
             planStitch()
         }
@@ -1406,7 +1408,12 @@ final class PlayerController: ObservableObject {
 
     func finishedCurrent(_ id: ObjectIdentifier, generation: UUID) {
         guard generation == loadGeneration, loadedItemID == id, isPlaying, started, pendingSeek == nil else { return }
-        if repeatMode == .one {
+        if sleepAfterSong {
+            sleepAfterSong = false
+            if repeatMode != .one, hasNext { index = index + 1 < queue.count ? index + 1 : 0 }
+            pause(reason: "sleepTimer")
+            loadCurrent(autoplay: false)
+        } else if repeatMode == .one {
             loadCurrent(autoplay: true)
         } else if hasNext {
             index = index + 1 < queue.count ? index + 1 : 0
@@ -1702,8 +1709,19 @@ final class PlayerController: ObservableObject {
         }
     }
 
+    func stopAfterSong() {
+        setSleepTimer(0)
+        sleepAfterSong = true
+        // An early transition to the next song must not be planned any more.
+        prepareNext()
+    }
+
     func setSleepTimer(_ minutes: Int) {
         sleepTask?.cancel()
+        if sleepAfterSong {
+            sleepAfterSong = false
+            prepareNext()
+        }
         sleepMinutes = min(1440, max(0, minutes))
         guard sleepMinutes > 0 else { return }
         let end = Date().addingTimeInterval(Double(sleepMinutes) * 60)

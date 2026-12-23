@@ -3838,5 +3838,17 @@
     "pt": "Nuvem",
     "tr": "Bulut",
     "zh": "云朵"
+  },
+  "До кінця пісні": {
+    "de": "Bis zum Ende des Titels",
+    "en": "Until the song ends",
+    "es": "Hasta el final de la canción",
+    "fr": "Jusqu’à la fin du morceau",
+    "it": "Fino alla fine del brano",
+    "ja": "曲の終わりまで",
+    "pl": "Do końca utworu",
+    "pt": "Até ao fim da música",
+    "tr": "Şarkı bitene kadar",
+    "zh": "到歌曲结束"
   }
 }

@@ -59,8 +59,9 @@ struct PhoneSleepRow: View {
         VStack(alignment: .leading, spacing: 0) {
             Button { withAnimation(PM.standard) { open.toggle() } } label: {
                 HStack {
-                    PhoneActionRow(title: T("Таймер сну"), symbol: minutes > 0 ? "moon.fill" : "moon")
-                    Text(minutes > 0 ? T("{0} хв", minutes) : T("Вимк.")).foregroundStyle(.secondary).padding(.trailing, 10)
+                    PhoneActionRow(title: T("Таймер сну"), symbol: minutes > 0 || player.sleepAfterSong ? "moon.fill" : "moon")
+                    Text(player.sleepAfterSong ? T("До кінця пісні") : (minutes > 0 ? T("{0} хв", minutes) : T("Вимк.")))
+                        .foregroundStyle(.secondary).padding(.trailing, 10)
                 }
             }
             if open {
@@ -69,7 +70,11 @@ struct PhoneSleepRow: View {
                         ForEach([5, 10, 15, 30, 45, 60, 90], id: \.self) { value in
                             Button(T("{0} хв", value)) { choose(value) }.buttonStyle(.pmSecondary)
                         }
-                        if minutes > 0 { Button(T("Вимкнути таймер")) { choose(0) }.buttonStyle(.pmSecondary) }
+                        Button(T("До кінця пісні")) {
+                            player.stopAfterSong()
+                            withAnimation(PM.standard) { open = false }
+                        }.buttonStyle(.pmSecondary)
+                        if minutes > 0 || player.sleepAfterSong { Button(T("Вимкнути таймер")) { choose(0) }.buttonStyle(.pmSecondary) }
                     }
                     .padding(.horizontal, 10).padding(.bottom, PD.tight)
                 }
