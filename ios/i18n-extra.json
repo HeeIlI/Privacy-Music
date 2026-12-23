@@ -4414,5 +4414,7 @@
     "pt": "Não ouvida há {0} meses",
     "tr": "{0} aydır dinlenmedi",
     "zh": "{0} 个月未播放"
-  }
+  },
+  "Мікс переходів": {"de": "Übergangsmix", "en": "Transition mix", "es": "Mezcla de transiciones", "fr": "Mix des transitions", "it": "Mix delle transizioni", "ja": "トランジションミックス", "pl": "Miks przejść", "pt": "Mix de transições", "tr": "Geçiş miksi", "zh": "过渡混音"},
+  "Перехід малюється в самому звуці, і наступна пісня вступає точно вчасно. Його довжину задає плавний перехід.": {"de": "Der Übergang wird direkt im Klang gezeichnet, und der nächste Titel setzt genau rechtzeitig ein. Die Länge bestimmt „Weicher Übergang“.", "en": "The transition is drawn in the sound itself, and the next song comes in exactly on time. Its length is set by the crossfade slider.", "es": "La transición se dibuja en el propio sonido y la siguiente canción entra justo a tiempo. Su duración la marca la transición suave.", "fr": "La transition est dessinée dans le son lui-même et le morceau suivant entre pile à l'heure. Sa durée est celle du fondu enchaîné.", "it": "La transizione è disegnata nel suono stesso e il brano successivo entra al momento giusto. La durata è quella della dissolvenza.", "ja": "トランジションは音そのものに適用され、次の曲がぴったりのタイミングで始まります。長さはクロスフェードの設定に従います。", "pl": "Przejście powstaje w samym dźwięku, a następny utwór wchodzi dokładnie na czas. Jego długość ustawia płynne przejście.", "pt": "A transição é desenhada no próprio som e a próxima música entra na hora exata. A duração é a da transição suave.", "tr": "Geçiş doğrudan sesin içinde çizilir ve sıradaki şarkı tam zamanında girer. Süresini yumuşak geçiş ayarı belirler.", "zh": "过渡直接在声音中完成，下一首歌准时进入。时长由淡入淡出设置决定。"}
 }

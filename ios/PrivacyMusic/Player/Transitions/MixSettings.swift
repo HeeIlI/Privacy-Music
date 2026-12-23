@@ -1,0 +1,22 @@
+import Foundation
+
+/// «Мікс переходів». One switch: off, the player behaves exactly as without the mixer.
+enum MixSettings {
+    static let onKey = "phone.mix.on"
+    /// The boundary is planned this long before the overlap: the coming song is rewound and prerolled with its
+    /// curve already in place, then started on the host clock.
+    static let lead = 2.0
+
+    static var on: Bool { UserDefaults.standard.object(forKey: onKey) as? Bool ?? true }
+    /// The length of the overlap is the «Плавний перехід» slider; at zero there is nothing to mix.
+    static var seconds: Double { UserDefaults.standard.double(forKey: "phone.transition") }
+    static var active: Bool { on && seconds >= 0.5 }
+
+    /// How long two songs overlap; nil = they are joined or changed as without the mixer.
+    static func overlap(sameAlbum: Bool, gapless: Bool, seconds: Double, length: Double, position: Double,
+                        externalRoute: Bool, repeatOne: Bool, canMix: Bool) -> Double? {
+        guard canMix, !externalRoute, !repeatOne, !(sameAlbum && gapless), seconds >= 0.5,
+              length.isFinite, length > seconds + 5, position < length - seconds - lead - 0.2 else { return nil }
+        return seconds
+    }
+}

@@ -254,7 +254,7 @@ enum SettingsPage: CaseIterable {
     var items: [String] {
         switch self {
         case .sound: return [T("Якість у Wi‑Fi"), T("Якість у мобільній мережі"), T("Якість завантажень"), T("Еквалайзер")]
-        case .playback: return [T("Плавний перехід"), T("Без пауз в альбомах"), T("Скорочувати тишу в кінці файлів"), T("Коли черга закінчилась"),
+        case .playback: return [T("Плавний перехід"), T("Мікс переходів"), T("Без пауз в альбомах"), T("Скорочувати тишу в кінці файлів"), T("Коли черга закінчилась"),
                                 T("Сердечко зберігає в"), T("Таймер сну"), T("Швидкий старт"), T("Енергозбереження"),
                                 T("Менше повторів у перемішуванні"), T("Продовжувати з того місця"), T("Плавно стишувати в кінці"),
                                 T("Плеєр YouTube для онлайн-пісень")]
@@ -336,6 +336,7 @@ struct PlaybackOptions: View {
     @AppStorage("phone.trimTail") private var trimTail = true
     @AppStorage("phone.gapless") private var gapless = true
     @AppStorage("phone.transition") private var duration = 0.0
+    @AppStorage(MixSettings.onKey) private var mix = true
     @AppStorage("phone.eco") private var eco = false
     @AppStorage("phone.official") private var official = false
     @AppStorage(ShuffleSpread.key) private var spread = true
@@ -359,6 +360,10 @@ struct PlaybackOptions: View {
                     .tint(palette.tint)
                     .padding(.horizontal, 16).padding(.bottom, PD.gap)
                     .accessibilityLabel(T("Плавний перехід"))
+                PhoneDivider()
+                explained(T("Мікс переходів"),
+                          T("Перехід малюється в самому звуці, і наступна пісня вступає точно вчасно. Його довжину задає плавний перехід."),
+                          $mix)
                 PhoneDivider()
                 PhoneToggleRow(title: T("Без пауз в альбомах"), subtitle: T("Пісні одного альбому йдуть без плавного переходу"),
                                isOn: $gapless)
@@ -408,6 +413,7 @@ struct PlaybackOptions: View {
             }
         }
         .onChange(of: official) { _, _ in player.clearPreloading() }
+        .onChange(of: mix) { _, _ in player.mixChanged() }
         .onChange(of: resume) { _, enabled in if enabled { player.saveState() } else { player.forgetSavedState() } }
         .onChange(of: preheat) { _, enabled in if !enabled { player.clearPreloading() } }
         .onChange(of: queueEnd) { _, value in

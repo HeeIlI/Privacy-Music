@@ -83,7 +83,7 @@ final class DiagSystem: NSObject, MXMetricManagerSubscriber {
             "freeBytes=\(Downloads.freeBytes())",
             "aheadBytes=\(TripCache.bytes(AheadCache.directory)) tripBytes=\(TripCache.bytes(TripCache.directory))",
         ]
-        for key in ["phone.lrclib", "phone.transition", "phone.eco", "phone.offline", "phone.preheat", "phone.official"] {
+        for key in ["phone.lrclib", "phone.transition", "phone.mix.on", "phone.eco", "phone.offline", "phone.preheat", "phone.official"] {
             lines.append("\(key)=\(defaults.object(forKey: key).map { "\($0)" } ?? "default")")
         }
         // Counts by reason only: no titles, no names, not even whether an exception exists.
