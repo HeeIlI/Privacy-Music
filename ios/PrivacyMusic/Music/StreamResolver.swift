@@ -468,6 +468,25 @@ actor StreamResolver {
         return seconds.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
     }
 
+    /// How much louder than YouTube's reference a song is, in dB, where the answer says (0.7.3, N1).
+    nonisolated static func statedLoudness(format: JSONObj, answer: JSONObj) -> Double? {
+        let config = answer.o("playerConfig")?.o("audioConfig")
+        let value = (format["loudnessDb"] as? NSNumber) ?? (config?["loudnessDb"] as? NSNumber)
+        return value.map(\.doubleValue).flatMap { $0.isFinite ? $0 : nil }
+    }
+
+    #if DEBUG
+    /// Live checks only: each client's raw answer for one song.
+    func probeAnswers(_ videoId: String) async -> [(client: String, answer: JSONObj)] {
+        var result: [(client: String, answer: JSONObj)] = []
+        for client in order(avoiding: nil) {
+            guard let answer = try? await ask(client, videoId, quality: "auto") else { continue }
+            result.append((client.key, answer.json))
+        }
+        return result
+    }
+    #endif
+
     nonisolated static func audioFormat(_ answer: JSONObj, quality: String) -> JSONObj? {
         let formats = answer.o("streamingData")?.a("adaptiveFormats") ?? []
         let aac = formats.filter { ($0.s("mimeType") ?? "").hasPrefix("audio/mp4") }

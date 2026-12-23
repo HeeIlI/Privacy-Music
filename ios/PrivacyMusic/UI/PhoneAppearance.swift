@@ -120,6 +120,8 @@ struct PhoneBackdrop: View {
             .overlay {
                 layers.visualEffect { content, proxy in content.offset(x: -proxy.frame(in: .global).minX) }
             }
+            // Snow lies over the theme's colour and under everything else (S1).
+            .overlay { SnowLayer() }
             .clipped()
             .ignoresSafeArea()
             .allowsHitTesting(false)

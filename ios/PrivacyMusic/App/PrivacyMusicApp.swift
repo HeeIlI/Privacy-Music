@@ -19,6 +19,7 @@ struct PrivacyMusicApp: App {
         Storage.prepare()
         PhoneThemeMigration.run()
         AheadCache.dropUnmeasured()
+        SnowSettings.applySeason()
         #if PM_DIAGNOSTICS
         DiagSystem.shared.start()
         Diag.log("launch")
@@ -117,6 +118,7 @@ struct PrivacyMusicApp: App {
             if phase == .background { DiagSystem.shared.background() }
             #endif
             if phase == .active {
+                SnowSettings.applySeason()
                 MusicLibrary.shared.retryStats()
                 downloads.syncOffline(MusicLibrary.shared)
                 StorageCleaner.autoCleanIfDue(player: player)

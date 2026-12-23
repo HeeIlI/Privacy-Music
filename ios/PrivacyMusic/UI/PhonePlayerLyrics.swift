@@ -260,6 +260,7 @@ struct PhonePlayerLyrics: View {
     @State private var shown: Int?
     @State private var placed = false
     @State private var routeTenths = 0
+    @State private var translated: [Int: String] = [:]
     @Environment(\.scenePhase) private var scenePhase
     let clock: PlaybackClock
     @Binding var tenths: Int
@@ -291,6 +292,7 @@ struct PhonePlayerLyrics: View {
             if askLRCLib { lrclibQuestion.transition(.phoneFade) }
             if let lyrics {
                 lines(lyrics).id(imported).transition(.phoneFade)
+                    .modifier(LyricsTranslating(trackID: track.id, lines: lyrics.lines.map(\.text), translated: $translated))
             } else if loading {
                 PhoneLoading(rows: 5).frame(maxHeight: .infinity).transition(.phoneFade)
             } else if failed {
@@ -550,6 +552,7 @@ struct PhonePlayerLyrics: View {
                                 player.seek(to: max(0, song.time(i, duration: player.duration) + offset))
                                 follow = true
                             } label: {
+                                VStack(alignment: .leading, spacing: 4) { // optical: a line and its translation
                                 Group {
                                     if i == active && fills {
                                         ProgressiveLine(clock: clock, player: player, text: song.lines[i].text, offset: offset) {
@@ -564,13 +567,18 @@ struct PhonePlayerLyrics: View {
                                     .scaleEffect(i == active ? 1 : 0.97, anchor: .leading)
                                     .animation(reduceMotion ? nil : PM.sheet, value: active)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    .contentShape(Rectangle())
+                                    translation(i)
+                                }
+                                .contentShape(Rectangle())
                             }
                             .disabled(song.estimated && player.duration <= 0)
                             .id(i)
                         } else {
-                            Text(verbatim: song.lines[i].text).font(lyricFont)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                            VStack(alignment: .leading, spacing: 4) { // optical: a line and its translation
+                                Text(verbatim: song.lines[i].text).font(lyricFont)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                translation(i)
+                            }
                         }
                     }
                     if !song.source.isEmpty { Text(song.source).font(.caption).foregroundStyle(.secondary) }
@@ -621,6 +629,15 @@ struct PhonePlayerLyrics: View {
                 }
                 .animation(PM.quick, value: follow)
             }
+        }
+    }
+
+    /// Never highlighted: only the original follows the song.
+    @ViewBuilder private func translation(_ index: Int) -> some View {
+        if let text = translated[index] {
+            Text(verbatim: text).font(.callout).foregroundStyle(palette.secondaryText)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

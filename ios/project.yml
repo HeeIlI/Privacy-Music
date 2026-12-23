@@ -45,6 +45,9 @@ targets:
     dependencies:
       # Embedded as PrivacyMusic.app/PlugIns/PrivacyMusicWidgets.appex.
       - target: PrivacyMusicWidgets
+      # Lyrics translation (iOS 18): weak, so that iOS 17 still starts.
+      - sdk: Translation.framework
+        weak: true
     preBuildScripts:
       - name: Sync i18n strings
         script: python3 "${SRCROOT}/scripts/sync_i18n.py"

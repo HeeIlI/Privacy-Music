@@ -113,6 +113,21 @@ final class YouTubeMusicLiveTests: XCTestCase {
         }
     }
 
+    /// 0.7.3 N1, step 0: does the player answer of our clients say how loud a song is? Built-in artists only.
+    func testLoudnessIsOffered() async throws {
+        try await online()
+        for name in TasteArtist.builtInNames.prefix(10) {
+            let shelves = try? await YTMusic.shared.search(name, params: "EgWKAQIIAWoMEA4QChADEAQQCRAF", language: "en")
+            guard let song = shelves?.flatMap(\.items).compactMap(\.song).first else { continue }
+            for probe in await StreamResolver.shared.probeAnswers(song.id) {
+                let format = StreamResolver.audioFormat(probe.answer, quality: "auto") ?? [:]
+                let config = probe.answer.o("playerConfig")?.o("audioConfig")
+                print("LOUDNESS \(probe.client) \(song.id) format=\(format["loudnessDb"] ?? "none") "
+                      + "config=\(config?["loudnessDb"] ?? "none") perceptual=\(config?["perceptualLoudnessDb"] ?? "none")")
+            }
+        }
+    }
+
     func testStreamAddressServesTheWholeFile() async throws {
         try await online()
         let started = Date()

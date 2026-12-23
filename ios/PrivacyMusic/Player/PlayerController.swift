@@ -226,6 +226,7 @@ final class PlayerController: ObservableObject {
     private var preparingID: String?
     private var radioRequest = UUID()
     private var sleepTask: Task<Void, Never>?
+    private var volumeReturn: Task<Void, Never>?
     private var order: [Int]?
     @Published private(set) var shuffled = false
     @Published private(set) var sleepMinutes = 0
@@ -588,6 +589,9 @@ final class PlayerController: ObservableObject {
             letSleep()
         }
         position = seconds
+        if sleepAfterSong, duration > 0, SleepFade.enabled {
+            setSleepScale(SleepFade.scale(remaining: duration - seconds, window: SleepFade.song))
+        }
         if isPlaying, length.overran(seconds) {
             overruns += 1
             Diag.log("overrun", ["tag": Diag.tag(current?.videoId), "position": "\(Int(seconds))",
@@ -832,7 +836,7 @@ final class PlayerController: ObservableObject {
         let promoted = player.currentItem === item
         Diag.log("start", ["tag": Diag.tag(track.videoId), "source": promoted ? "standby" : url.isFileURL ? "file" : "network"]
             .merging(Diag.title(track.title)) { old, _ in old })
-        if fadeIn != nil && promoted { player.volume = 0 } else { player.volume = 1; fadeIn = nil }
+        if fadeIn != nil && promoted { applyVolume(player, 0, track: track) } else { applyVolume(player, 1, track: track); fadeIn = nil }
         #if DEBUG
         usedPreparedAudio = promoted
         #endif
@@ -1083,7 +1087,7 @@ final class PlayerController: ObservableObject {
         Diag.log("transition", ["tag": Diag.tag(nextID), "kind": "stitch"])
         waiting.automaticallyWaitsToMinimizeStalling = false
         waiting.isMuted = false
-        waiting.volume = 1
+        applyVolume(waiting, 1, track: next)
         waiting.setRate(1, time: .invalid, atHostTime: host)
         stitching = true
         let generation = loadGeneration
@@ -1233,8 +1237,26 @@ final class PlayerController: ObservableObject {
         transitionPoint = nil
     }
 
+    /// The sleep timer's share of the volume; 1 outside its last seconds.
+    private var sleepScale: Float = 1
+    #if DEBUG
+    var outputVolume: Float { player.volume }
+    #endif
+
+    /// The one place a player's volume is set.
+    private func applyVolume(_ target: AVPlayer, _ volume: Float, track: Track?) {
+        target.volume = volume * sleepScale
+    }
+
+    private func setSleepScale(_ scale: Float) {
+        guard scale != sleepScale else { return }
+        sleepScale = scale
+        // A rising crossfade picks the new share up at its next step. (`fade` itself stays set after it ends.)
+        if fadeIn == nil { applyVolume(player, 1, track: current) }
+    }
+
     private func stopFade() {
-        player.volume = 1
+        applyVolume(player, 1, track: current)
         fadeIn = nil
         fade?.cancel()
         outgoing?.pause()
@@ -1264,6 +1286,7 @@ final class PlayerController: ObservableObject {
                 self.cancelTransition()
                 Diag.log("transition", ["tag": Diag.tag(nextID), "kind": "crossfade", "seconds": "\(seconds)"])
                 let old = self.player
+                let leaving = self.current
                 if let observer = self.timeObserver { old.removeTimeObserver(observer) }
                 self.controlObservation = nil
                 self.player = AVPlayer()
@@ -1274,7 +1297,7 @@ final class PlayerController: ObservableObject {
                 self.fadeIn = seconds
                 // A buffer attaches at once inside loadCurrent (volume 1, fadeIn was nil): start it silent here.
                 // Always: a prerolled player may already report .playing; the fade below raises it.
-                self.player.volume = 0
+                self.applyVolume(self.player, 0, track: self.current)
                 self.outgoing = old
                 self.fade = Task { [weak self] in
                     for _ in 0..<100 {
@@ -1287,8 +1310,10 @@ final class PlayerController: ObservableObject {
                     for step in 1...steps {
                         do { try await Task.sleep(nanoseconds: UInt64(seconds * 1e9 / Double(steps))) } catch { return }
                         let t = Double(step) / Double(steps)
-                        old.volume = Float(cos(t * .pi / 2))
-                        self?.player.volume = Float(sin(t * .pi / 2))
+                        if let self {
+                            self.applyVolume(old, Float(cos(t * .pi / 2)), track: leaving)
+                            self.applyVolume(self.player, Float(sin(t * .pi / 2)), track: self.current)
+                        }
                     }
                     old.pause()
                     self?.outgoing = nil
@@ -1326,6 +1351,7 @@ final class PlayerController: ObservableObject {
                           abs(item.currentTime().seconds - (length - seconds)) < 0.12 else { return }
                     self.cancelTransition()
                     let old = self.player
+                    let leaving = self.current
                     if let observer = self.timeObserver { old.removeTimeObserver(observer) }
                     self.controlObservation = nil
                     self.player = AVPlayer()
@@ -1342,7 +1368,7 @@ final class PlayerController: ObservableObject {
                         guard self?.player.timeControlStatus == .playing else { self?.stopFade(); return }
                         for step in 1...24 {
                             do { try await Task.sleep(nanoseconds: UInt64(seconds * 1e9 / 24)) } catch { return }
-                            old.volume = 1 - Float(step) / 24
+                            self?.applyVolume(old, 1 - Float(step) / 24, track: leaving)
                         }
                         old.pause()
                         self?.outgoing = nil
@@ -1488,6 +1514,7 @@ final class PlayerController: ObservableObject {
             sleepAfterSong = false
             if repeatMode != .one, hasNext { index = index + 1 < queue.count ? index + 1 : 0 }
             pause(reason: "sleepTimer")
+            sleepScale = 1
             loadCurrent(autoplay: false)
         } else if repeatMode == .one {
             loadCurrent(autoplay: true)
@@ -1595,9 +1622,18 @@ final class PlayerController: ObservableObject {
     func playSongs(_ songs: [Song], startAt start: Int, shuffled: Bool = false, tasteSeeds: [String] = []) {
         var tracks = songs.map(\.track)
         var startIndex = start
-        if shuffled { tracks = RussianFilter.shared.allowed(songs).map(\.track).shuffled(); startIndex = 0 }
+        if shuffled { tracks = shuffledTracks(RussianFilter.shared.allowed(songs).map(\.track)); startIndex = 0 }
         play(tracks, startAt: startIndex)
         self.tasteSeeds = tasteSeeds
+    }
+
+    private var recentPlays: [String] { MusicLibrary.shared.plays.suffix(30).map(\.song) }
+
+    private func shuffledTracks(_ tracks: [Track]) -> [Track] {
+        guard ShuffleSpread.enabled, !tracks.isEmpty else { return tracks.shuffled() }
+        let recent = recentPlays
+        let order = ShuffleSpread.order(tracks, first: ShuffleSpread.start(tracks, recent: recent), recent: recent)
+        return order.map { tracks[$0] }
     }
 
     /// The "Play" button of a whole list: starts with the first song the filter allows.
@@ -1798,6 +1834,7 @@ final class PlayerController: ObservableObject {
 
     func setSleepTimer(_ minutes: Int) {
         sleepTask?.cancel()
+        restoreSleepVolume()
         if sleepAfterSong {
             sleepAfterSong = false
             prepareNext()
@@ -1808,9 +1845,40 @@ final class PlayerController: ObservableObject {
         sleepTask = Task { [weak self] in
             while !Task.isCancelled {
                 let remaining = end.timeIntervalSinceNow
-                if remaining <= 0 { self?.sleepMinutes = 0; self?.pause(reason: "sleepTimer"); return }
-                self?.sleepMinutes = Int(ceil(remaining / 60))
-                do { try await Task.sleep(nanoseconds: UInt64(min(60, remaining) * 1e9)) } catch { return }
+                if self?.sleepStep(remaining: remaining) != false { return }
+                // Once a second through the fade, otherwise once a minute.
+                let lead = remaining - SleepFade.timer
+                let pause = lead > 0 ? min(60, lead) : min(1, remaining)
+                do { try await Task.sleep(nanoseconds: UInt64(pause * 1e9)) } catch { return }
+            }
+        }
+    }
+
+    /// One wake of the timer; true once it has ended.
+    @discardableResult
+    func sleepStep(remaining: Double) -> Bool {
+        if remaining <= 0 {
+            sleepMinutes = 0
+            pause(reason: "sleepTimer")
+            // The next Play is at full volume.
+            setSleepScale(1)
+            return true
+        }
+        sleepMinutes = Int(ceil(remaining / 60))
+        setSleepScale(SleepFade.enabled ? SleepFade.scale(remaining: remaining, window: SleepFade.timer) : 1)
+        return false
+    }
+
+    /// A timer called off in the middle of its fade: the volume comes back in 0.3 s.
+    private func restoreSleepVolume() {
+        volumeReturn?.cancel()
+        let from = sleepScale
+        guard from < 1 else { return }
+        guard isPlaying else { return setSleepScale(1) }
+        volumeReturn = Task { [weak self] in
+            for step in 1...6 {
+                do { try await Task.sleep(nanoseconds: 50_000_000) } catch { return }
+                self?.setSleepScale(from + (1 - from) * Float(step) / 6)
             }
         }
     }
@@ -1825,7 +1893,9 @@ final class PlayerController: ObservableObject {
             for (i, original) in order.enumerated() { queue[original] = old[i] }
             resetShuffle()
         } else {
-            let permutation = [index] + queue.indices.filter { $0 != index }.shuffled()
+            let permutation = ShuffleSpread.enabled && queue.indices.contains(index)
+                ? ShuffleSpread.order(queue, first: index, recent: recentPlays)
+                : [index] + queue.indices.filter { $0 != index }.shuffled()
             queue = permutation.map { old[$0] }
             order = permutation
             index = 0
@@ -2081,7 +2151,7 @@ final class PlayerController: ObservableObject {
 
     func saveState() {
         lastSaved = Date()
-        guard stateWritable, !privateQueue, !PhonePolicy.offline, let file = stateFile else { return }
+        guard Resume.enabled, stateWritable, !privateQueue, !PhonePolicy.offline, let file = stateFile else { return }
         let changed = queueDirty
         queueDirty = false
         if changed { revision = UUID() }
@@ -2114,6 +2184,8 @@ final class PlayerController: ObservableObject {
         stateWritable = true
         guard !PhonePolicy.offline, let file = stateFile else { return }
         writer.sync {}
+        // Switched off: nothing comes back, and nothing is left on disk.
+        guard Resume.enabled else { return forgetSavedState() }
         var state: SavedState
         do {
             guard let saved = try Storage.read(SavedState.self, from: file) else { return }
@@ -2142,5 +2214,34 @@ final class PlayerController: ObservableObject {
         length = lengthOfCurrent()
         duration = length.shown // length-apply
         position = sameTrack ? max(0, state.position) : 0
+        let point = Resume.point(index: index, count: queue.count, position: position, length: duration)
+        if point.index != index {
+            index = point.index
+            length = lengthOfCurrent()
+            duration = length.shown // length-apply
+        }
+        position = point.position
+    }
+
+    /// Removes the remembered queue and position from disk.
+    func forgetSavedState() {
+        guard let file = stateFile else { return }
+        writer.async {
+            try? FileManager.default.removeItem(at: file)
+            try? FileManager.default.removeItem(at: file.appendingPathExtension("position"))
+        }
+        queueDirty = true
+    }
+}
+
+/// «Continue where I left off» (0.7.3, N3).
+enum Resume {
+    static let key = "phone.resume"
+    static var enabled: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
+
+    /// A song that was within 5 s of its end is done: the next one from its start.
+    static func point(index: Int, count: Int, position: Double, length: Double) -> (index: Int, position: Double) {
+        guard length > 5, position > length - 5 else { return (index, position) }
+        return (index + 1 < count ? index + 1 : index, 0)
     }
 }
