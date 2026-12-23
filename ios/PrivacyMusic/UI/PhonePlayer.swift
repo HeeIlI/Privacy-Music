@@ -369,7 +369,7 @@ struct PhonePlayer: View {
                 .animation(PM.quick, value: player.current?.id)
                 .contentShape(Rectangle())
             }
-            .accessibilityLabel(phoneText("Збільшити обкладинку", "Zoom artwork"))
+            .accessibilityLabel(T("Збільшити обкладинку"))
             .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
                 let delta = drag.translation
                 if abs(delta.width) > abs(delta.height), abs(delta.width) > 50 {

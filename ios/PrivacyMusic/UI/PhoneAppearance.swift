@@ -341,11 +341,11 @@ struct PhoneSettings: View {
             }
             Toggle("Liquid Glass", isOn: palette.$glass)
             if palette.glass {
-                LabeledContent("Прозорість", value: "\(Int((1 - palette.opacity) * 100))%")
+                LabeledContent(T("Прозорість"), value: "\(Int((1 - palette.opacity) * 100))%")
                 Slider(value: Binding(get: { 1 - palette.opacity }, set: { palette.opacity = 1 - $0 }), in: 0...1)
-                    .accessibilityLabel("Прозорість")
+                    .accessibilityLabel(T("Прозорість"))
             }
-            Toggle("Градієнт фону", isOn: palette.$gradient)
+            Toggle(T("Градієнт фону"), isOn: palette.$gradient)
             Toggle(T("Компактний мініплеєр"), isOn: palette.$compact)
             Text(T("Розмір тексту")).font(.headline)
             Picker(T("Розмір тексту"), selection: palette.$scale) {

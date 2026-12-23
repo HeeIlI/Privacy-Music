@@ -393,12 +393,12 @@ struct PhonePlayerInfo: View {
                     if let album = track.album ?? credits?.album?.name {
                         field(T("Альбом"), album, link: PlayerCredit(.album, track: track, credits: credits))
                     }
-                    if let albumYear = albumYear ?? track.year.map({ String($0) }) { field(phoneText("Рік виходу альбому", "Album release year"), albumYear) }
+                    if let albumYear = albumYear ?? track.year.map({ String($0) }) { field(T("Рік виходу альбому"), albumYear) }
                     if let id = track.videoId {
                         if music.statsOn && !music.statsUnavailable {
                             let duration = (LengthBook.shared.seconds(for: track) ?? player.duration) * 1000
                             let count = music.playCount(id, durationMs: duration)
-                            field(phoneText("Кількість прослуховувань", "Play count"), count.formatted())
+                            field(T("Кількість прослуховувань"), count.formatted())
                         }
                         if downloads.isDownloaded(id) {
                             Label(T("Завантажено"), systemImage: "checkmark.circle")

@@ -231,8 +231,8 @@ private struct PlaybackFailureAlert: ViewModifier {
         let id = failure.track.videoId
         let youtube = !PhonePolicy.offline ? id.flatMap { PlaylistShare.isID($0) ? URL(string: "https://www.youtube.com/watch?v=" + $0) : nil } : nil
         let reason = !failure.needsLogin ? failure.message
-            : StreamResolver.ageCheck(failure.message) ? "YouTube просить підтвердити вік. Відкрийте пісню в YouTube."
-            : "YouTube просить увійти. Спробуйте вбудований плеєр або відкрийте оригінал."
+            : StreamResolver.ageCheck(failure.message) ? T("YouTube просить підтвердити вік. Відкрийте пісню в YouTube.")
+            : T("YouTube просить увійти. Спробуйте вбудований плеєр або відкрийте оригінал.")
         return PlaybackIssueCard(track: failure.track, reason: reason, canRetry: !failure.needsLogin, youtube: youtube,
                                  skip: { if player.loadGeneration == failure.id { player.skipFailed() } },
                                  retry: { if player.loadGeneration == failure.id { player.resume() } },

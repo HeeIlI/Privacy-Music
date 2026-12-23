@@ -71,7 +71,7 @@ struct ProfilesView: View {
             }
         }
         .onChange(of: store.active) { _, _ in other = nil; confirm = false }
-        .confirmationDialog("Додати відсутні пісні?", isPresented: $confirm, titleVisibility: .visible) {
+        .confirmationDialog(T("Додати відсутні пісні?"), isPresented: $confirm, titleVisibility: .visible) {
             if let other, other.id != store.active {
                 Button(T("Синхронізувати зараз")) { exchange(other) }
             }
@@ -89,13 +89,13 @@ struct ProfilesView: View {
             }
         }
         .sheet(item: $naming) { target in
-            NameSheet(title: "Нікнейм", confirm: T("Зберегти"), initial: target.name, placeholder: "Нікнейм", limit: 40) { name, _ in
+            NameSheet(title: T("Нікнейм"), confirm: T("Зберегти"), initial: target.name, placeholder: T("Нікнейм"), limit: 40) { name, _ in
                 store.saveName(name, id: target.profile)
                 other = nil
             }.phoneSheet()
         }
         .phoneToast(Binding(get: { done ? T("Готово") : nil }, set: { if $0 == nil { done = false } }), symbol: "checkmark.circle")
-        .alert("Помилка профілю", isPresented: Binding(get: { store.error != nil }, set: { _ in store.error = nil })) {
+        .alert(T("Помилка профілю"), isPresented: Binding(get: { store.error != nil }, set: { _ in store.error = nil })) {
             Button(T("Закрити")) {}
         } message: { Text(store.error ?? "") }
     }

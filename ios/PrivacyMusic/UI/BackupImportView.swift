@@ -41,7 +41,7 @@ struct BackupImportView: View {
                 }
                 if busy { PhoneLoading(rows: 2).transition(.phoneFade) }
             } footer: {
-                Text(phoneText("Виберіть .pmbackup або .json. Спочатку ви побачите вміст копії. Дані профілю зміняться лише після підтвердження.", "Choose a .pmbackup or .json file. Review the contents before confirming changes to this profile."))
+                Text(T("Виберіть .pmbackup або .json. Спочатку ви побачите вміст копії. Дані профілю зміняться лише після підтвердження."))
             }.phoneRows()
             .disabled(busy)
             if let error {
@@ -61,7 +61,7 @@ struct BackupImportView: View {
                         Button(T("Додати в медіатеку")) { restore(preview) }
                     }
                 } footer: {
-                    Text(phoneText("Додаються лише відсутні пісні та плейлисти. Ваші назви й порядок пісень збережуться. Історія й статистика не імпортуються.", "Only missing songs and playlists are added. Names and track order are preserved. History and statistics stay on this device."))
+                    Text(T("Додаються лише відсутні пісні та плейлисти. Ваші назви й порядок пісень збережуться. Історія й статистика не імпортуються."))
                 }.phoneRows()
                 if !preview.playlists.isEmpty {
                     Section(T("Плейлисти")) {
@@ -110,7 +110,7 @@ struct BackupImportView: View {
                     return try Data(contentsOf: url)
                 }.value
                 if url.lastPathComponent.lowercased().hasSuffix(".pmplaylist.json") && !data.starts(with: Backup.magic) {
-                    error = phoneText("Це окремий плейлист. Відкрийте «Плейлисти» → «Імпортувати плейлист».", "This is a single playlist. Open Playlists → Import playlist.")
+                    error = T("Це окремий плейлист. Відкрийте «Плейлисти» → «Імпортувати плейлист».")
                     return
                 }
                 fileData = data

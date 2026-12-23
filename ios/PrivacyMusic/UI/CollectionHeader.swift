@@ -185,7 +185,7 @@ struct CollectionSearchField: View {
     var body: some View {
         HStack(spacing: PD.tight) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField(phoneText("Пісня, виконавець або альбом", "Song, artist or album"), text: $text)
+            TextField(T("Пісня, виконавець або альбом"), text: $text)
                 .submitLabel(.search)
                 .autocorrectionDisabled()
             if !text.isEmpty {
@@ -223,7 +223,7 @@ extension View {
         if UIDevice.current.userInterfaceIdiom == .phone { self }
         else {
             searchable(text: text, placement: .navigationBarDrawer(displayMode: .always),
-                       prompt: phoneText("Пісня, виконавець або альбом", "Song, artist or album"))
+                       prompt: T("Пісня, виконавець або альбом"))
         }
     }
 }

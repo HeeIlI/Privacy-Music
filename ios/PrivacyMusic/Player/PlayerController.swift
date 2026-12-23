@@ -643,7 +643,7 @@ final class PlayerController: ObservableObject {
             if PhonePolicy.offline || !autoplay {
                 isBuffering = false
                 isPlaying = false
-                if autoplay { report(track, "У приватному режимі доступні тільки збережені пісні.") }
+                if autoplay { report(track, T("У приватному режимі доступні тільки збережені пісні.")) }
                 publishState()
                 return
             }
