@@ -292,7 +292,7 @@ struct EqualizerSheet: View {
             Text(title).font(.subheadline).padding(.horizontal, 12).padding(.vertical, 7)
                 .frame(minHeight: minimumHeight)
                 .background(selected ? Color.accentColor : Color.secondary.opacity(0.15), in: Capsule())
-                .foregroundStyle(selected ? PhonePalette().onTint : Color.primary)
+                .foregroundStyle(selected ? palette.onTint : Color.primary)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])

@@ -17,57 +17,71 @@ struct DevicesView: View {
     @EnvironmentObject private var music: MusicLibrary
     /// The one "Sync" screen of Settings also holds the backup copies.
     var backups = false
+    var palette = PhonePalette()
 
     var body: some View {
-        Form {
-            Section {
-                Toggle(T("Комп'ютер"), isOn: $link.enabled)
-                    .disabled(PhonePolicy.offline)
-            }.phoneRows()
+        PhonePage(title: backups ? T("Синхронізація") : T("Пристрої поруч")) {
+            PhoneCard {
+                PhoneRow(T("Комп'ютер"), glyph: .devices) {
+                    Toggle(T("Комп'ютер"), isOn: $link.enabled).labelsHidden().tint(palette.tint)
+                        .disabled(PhonePolicy.offline)
+                }
+            }
             if !link.enabled {
                 introSections
             } else {
                 statusSection
                 if let peer = link.peers.first {
-                    Section { LinkHero(peer: peer) }.phoneRows()
-                    Section(T("Комп'ютер")) {
-                        LabeledContent(peer.name, value: peer.host)
+                    PhoneCard { LinkHero(peer: peer).padding(.horizontal, 16) }
+                    PhoneCard(title: T("Комп'ютер")) {
+                        PhoneRow(peer.name, value: peer.host)
+                        PhoneDivider()
                         if link.status == .connected {
                             if player.current != nil {
-                                Button { link.playOnComputer() } label: { Label(T("Грати на комп'ютері"), systemImage: "laptopcomputer") }
+                                PhoneButtonRow(title: T("Грати на комп'ютері"), symbol: "laptopcomputer") { link.playOnComputer() }
+                                PhoneDivider(icon: true)
                             }
                             if link.remotePlaying {
-                                Button { link.listenHere() } label: { Label(T("Слухати тут"), systemImage: "iphone") }
+                                PhoneButtonRow(title: T("Слухати тут"), symbol: "iphone") { link.listenHere() }
+                                PhoneDivider(icon: true)
                             }
                         } else {
-                            Button(T("З'єднатися")) { link.connect() }
+                            PhoneButtonRow(title: T("З'єднатися"), symbol: "link") { link.connect() }
+                            PhoneDivider(icon: true)
                         }
-                        Button(T("Забути"), role: .destructive) { link.forget() }
-                    }.phoneRows()
+                        PhoneButtonRow(title: T("Забути"), symbol: "xmark") { link.forget() }
+                    }
                     if link.status == .connected { backupSection }
                 }
                 findSection
-                Section {
-                    Toggle(T("Синхронізація"), isOn: $link.syncOn)
-                    if link.syncOn {
-                        ForEach(rows.indices, id: \.self) { i in DirectionRow(cat: rows[i].0, title: rows[i].1, icon: rows[i].2) }
-                        Button { link.syncNow() } label: {
-                            Text(T("Синхронізувати")).font(.headline).frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.pmPrimary)
-                        .disabled(link.status != .connected)
-                        if let d = link.lastSync { Text(T("Останній обмін: {0}", d.formatted(date: .omitted, time: .shortened))).font(.footnote).foregroundStyle(.secondary) }
-                    }
-                } header: {
-                    HStack {
-                        Spacer()
+                PhoneCard {
+                    PhoneRow(T("Синхронізація"), symbol: "arrow.triangle.2.circlepath") {
                         InfoTip(title: T("Синхронізація"), text: T("Вибір однаковий на обох пристроях: змінили тут — зміниться й на комп'ютері. Файли, що є лише на телефоні, не передаються."))
+                        Toggle(T("Синхронізація"), isOn: $link.syncOn).labelsHidden().tint(palette.tint)
                     }
-                }.phoneRows()
+                    if link.syncOn {
+                        ForEach(rows.indices, id: \.self) { i in
+                            PhoneDivider()
+                            DirectionRow(cat: rows[i].0, title: rows[i].1, icon: rows[i].2)
+                                .padding(.horizontal, 16).padding(.vertical, PD.tight)
+                        }
+                        VStack(spacing: PD.tight) {
+                            Button { link.syncNow() } label: {
+                                Text(T("Синхронізувати")).font(.headline).frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.pmPrimary)
+                            .disabled(link.status != .connected)
+                            if let d = link.lastSync {
+                                Text(T("Останній обмін: {0}", d.formatted(date: .omitted, time: .shortened)))
+                                    .font(.footnote).foregroundStyle(palette.secondaryText)
+                            }
+                        }
+                        .padding(16)
+                    }
+                }
             }
             if backups { BackupSections() }
         }
-        .navigationTitle(backups ? T("Синхронізація") : T("Пристрої поруч")).phonePageTitle()
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 InfoTip(title: T("Пристрої поруч"), text: T("Зв'язок із вашим комп'ютером у тій самій мережі Wi‑Fi, із наскрізним шифруванням. Жодних серверів."))
@@ -81,40 +95,44 @@ struct DevicesView: View {
 
     /// While the link is off: what it gives, and the two ways to start.
     @ViewBuilder private var introSections: some View {
-        Section {
-            Label(T("Грати на комп'ютері"), systemImage: "laptopcomputer")
-            Label(T("Слухати тут"), systemImage: "iphone")
-            Label(T("Синхронізація"), systemImage: "arrow.triangle.2.circlepath")
-        } footer: {
-            Text(T("Зв'язок із вашим комп'ютером у тій самій мережі Wi‑Fi, із наскрізним шифруванням. Жодних серверів."))
-        }.phoneRows()
-        Section {
-            Button { link.enabled = true } label: { Label(T("Увімкнути"), systemImage: "power") }
+        PhoneCard {
+            PhoneRow(T("Грати на комп'ютері"), symbol: "laptopcomputer")
+            PhoneDivider(icon: true)
+            PhoneRow(T("Слухати тут"), symbol: "iphone")
+            PhoneDivider(icon: true)
+            PhoneRow(T("Синхронізація"), symbol: "arrow.triangle.2.circlepath")
+        }
+        note(T("Зв'язок із вашим комп'ютером у тій самій мережі Wi‑Fi, із наскрізним шифруванням. Жодних серверів."))
+        PhoneCard {
+            PhoneButtonRow(title: T("Увімкнути"), symbol: "power") { link.enabled = true }
+            PhoneDivider(icon: true)
             scanButton
-        }.phoneRows()
+        }
         .disabled(PhonePolicy.offline)
     }
 
+    private func note(_ text: String) -> some View {
+        Text(text).font(.footnote).foregroundStyle(palette.secondaryText)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 16).padding(.top, -14) // optical: the note belongs to the card above it
+    }
+
     private var scanButton: some View {
-        Button { scanning = true } label: { Label(T("Сканувати QR"), systemImage: "qrcode.viewfinder") }
+        PhoneButtonRow(title: T("Сканувати QR"), symbol: "qrcode.viewfinder") { scanning = true }
             .disabled(PhonePolicy.offline)
     }
 
     private var backupSection: some View {
-        Section {
+        PhoneCard {
             NavigationLink { BackupExportView(encrypted: true, toComputer: true).phoneBack() } label: {
-                Label(T("Зберегти копію на ПК"), systemImage: "laptopcomputer.and.arrow.down")
+                PhoneRow(T("Зберегти копію на ПК"), symbol: "laptopcomputer.and.arrow.down", chevron: true)
             }
+            .buttonStyle(PhoneRowStyle())
             .disabled(music.liked.isEmpty && music.playlists.isEmpty)
-            Button { restoreFromComputer() } label: {
-                HStack {
-                    Label(T("Відновити з ПК"), systemImage: "arrow.down.doc")
-                    Spacer()
-                    if fetching { ProgressView() }
-                }
-            }
-            .disabled(fetching)
-        }.phoneRows()
+            PhoneDivider(icon: true)
+            PhoneButtonRow(title: T("Відновити з ПК"), symbol: "arrow.down.doc", busy: fetching) { restoreFromComputer() }
+                .disabled(fetching)
+        }
     }
 
     /// The file is read by the usual restore screen: key, preview, then "add".
@@ -128,44 +146,51 @@ struct DevicesView: View {
         }
     }
 
-    private var findSection: some View {
-        Section {
+    @ViewBuilder private var findSection: some View {
+        PhoneCard {
             scanButton
-            Button {
-                searching = true
-                nothingFound = false
-                found = []
-                search = Task {
-                    let hosts = await link.discover()
-                    guard !Task.isCancelled else { return }
-                    searching = false
-                    found = hosts
-                    nothingFound = hosts.isEmpty
-                    if hosts.count == 1, link.status != .connected { link.open(host: hosts[0]) }
-                }
-            } label: {
-                HStack {
-                    Label(T("Знайти комп'ютер"), systemImage: "magnifyingglass")
-                    Spacer()
-                    if searching { ProgressView() }
-                }
-            }
-            .disabled(searching || PhonePolicy.offline)
+            PhoneDivider(icon: true)
+            PhoneButtonRow(title: T("Знайти комп'ютер"), symbol: "magnifyingglass", busy: searching) { find() }
+                .disabled(searching || PhonePolicy.offline)
             if found.count > 1 {
                 ForEach(found, id: \.self) { host in
-                    Button { link.open(host: host) } label: { Label(host, systemImage: "laptopcomputer") }
+                    PhoneDivider(icon: true)
+                    PhoneButtonRow(title: host, symbol: "laptopcomputer") { link.open(host: host) }
                 }
             }
-            if nothingFound { Text(T("Не знайдено")).font(.footnote).foregroundStyle(.secondary) }
-            DisclosureGroup(T("Ввести адресу")) {
-                TextField(T("Адреса комп'ютера, напр. 192.168.1.20"), text: $address)
-                    .keyboardType(.numbersAndPunctuation).textInputAutocapitalization(.never).autocorrectionDisabled()
-                Button(link.peers.isEmpty ? T("Під'єднати комп'ютер") : T("Під'єднати інший комп'ютер")) { link.pair(host: address) }
-                    .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
+            if nothingFound {
+                PhoneDivider()
+                PhoneRow(T("Не знайдено"))
             }
-        } footer: {
-            Text(T("На комп'ютері в Privacy Music натисніть кнопку пристроїв біля гучності й увімкніть «Пристрої поруч» — там буде QR-код і адреса. iPhone попросить дозволу на доступ до локальної мережі."))
-        }.phoneRows()
+            PhoneDivider()
+            DisclosureGroup(T("Ввести адресу")) {
+                VStack(alignment: .leading, spacing: PD.gap) {
+                    TextField(T("Адреса комп'ютера, напр. 192.168.1.20"), text: $address)
+                        .keyboardType(.numbersAndPunctuation).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .frame(minHeight: PD.hit)
+                    Button(link.peers.isEmpty ? T("Під'єднати комп'ютер") : T("Під'єднати інший комп'ютер")) { link.pair(host: address) }
+                        .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .frame(minHeight: PD.hit)
+                }
+            }
+            .tint(palette.tint)
+            .padding(.horizontal, 16).frame(minHeight: 52)
+        }
+        note(T("На комп'ютері в Privacy Music натисніть кнопку пристроїв біля гучності й увімкніть «Пристрої поруч» — там буде QR-код і адреса. iPhone попросить дозволу на доступ до локальної мережі."))
+    }
+
+    private func find() {
+        searching = true
+        nothingFound = false
+        found = []
+        search = Task {
+            let hosts = await link.discover()
+            guard !Task.isCancelled else { return }
+            searching = false
+            found = hosts
+            nothingFound = hosts.isEmpty
+            if hosts.count == 1, link.status != .connected { link.open(host: hosts[0]) }
+        }
     }
 
     private var rows: [(String, String, String)] {
@@ -176,19 +201,28 @@ struct DevicesView: View {
     @ViewBuilder private var statusSection: some View {
         switch link.status {
         case .pairing(let code):
-            Section(T("Перевірте код")) {
-                Text(T("Перевірте, що на комп'ютері показано той самий код:"))
-                Text(verbatim: String(code.prefix(3)) + " " + String(code.suffix(3))).font(.system(size: 40, weight: .heavy, design: .rounded)).frame(maxWidth: .infinity)
-                Text(T("Якщо коди відрізняються, хтось у мережі намагається втрутитися — скасуйте.")).font(.footnote).foregroundStyle(.secondary)
-                Button(T("Код збігається")) { link.confirmPairing(true) }
-                Button(T("Скасувати"), role: .cancel) { link.confirmPairing(false) }
-            }.phoneRows()
+            PhoneCard(title: T("Перевірте код")) {
+                VStack(spacing: PD.gap) {
+                    Text(T("Перевірте, що на комп'ютері показано той самий код:"))
+                    Text(verbatim: String(code.prefix(3)) + " " + String(code.suffix(3))).font(.system(size: 40, weight: .heavy, design: .rounded))
+                    Text(T("Якщо коди відрізняються, хтось у мережі намагається втрутитися — скасуйте.")).font(.footnote).foregroundStyle(palette.secondaryText)
+                    Button(T("Код збігається")) { link.confirmPairing(true) }.buttonStyle(.pmPrimary)
+                    Button(T("Скасувати"), role: .cancel) { link.confirmPairing(false) }.frame(minHeight: PD.hit)
+                }
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(16)
+            }
         case .connecting:
-            Section { HStack { ProgressView(); Text(T("З'єднання…")).padding(.leading, 8) } }.phoneRows()
+            PhoneCard { PhoneRow(T("З'єднання…")) { ProgressView() } }
         case .connected:
-            Section { Label(T("З'єднано"), systemImage: "checkmark.circle.fill").foregroundStyle(.green) }.phoneRows()
+            PhoneCard {
+                PhoneRow(T("З'єднано")) {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityHidden(true)
+                }
+            }
         case .failed(let msg):
-            Section { Text(msg).foregroundStyle(.secondary) }.phoneRows()
+            PhoneCard { PhoneRow(msg) }
         case .off:
             EmptyView()
         }

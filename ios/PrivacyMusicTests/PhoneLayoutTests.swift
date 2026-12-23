@@ -8,7 +8,7 @@ final class PhoneLayoutTests: XCTestCase {
         let library = LibraryStore()
         let player = try XCTUnwrap(PlayerController.shared)
         let defaults = UserDefaults.standard
-        let keys = ["phone.theme", "phone.dense", "phone.tasteComplete", RussianFilter.enabledKey]
+        let keys = ["phone.themeID", "phone.themeAuto", "phone.dense", "phone.tasteComplete", RussianFilter.enabledKey]
         let original = keys.map { defaults.object(forKey: $0) }
         defer { for (key, value) in zip(keys, original) { defaults.set(value, forKey: key) } }
         defaults.set(true, forKey: "phone.tasteComplete")
@@ -38,19 +38,26 @@ final class PhoneLayoutTests: XCTestCase {
             ("Stats", AnyView(NavigationStack { StatsView() }), 393, 852),
             ("Customize", AnyView(NavigationStack { CustomizeView() }), 393, 852),
             ("XLCustomize", AnyView(NavigationStack { CustomizeView() }.dynamicTypeSize(.xLarge)), 393, 852),
-            ("HomeSections", AnyView(NavigationStack { HomeSectionsView() }), 393, 852),
+            ("HomeEditor", AnyView(HomeEditor(automatic: [HomeTile(kind: .liked), HomeTile(kind: .history),
+                HomeTile(kind: .playlist, ref: weekend.id, title: "Weekend")])), 393, 852),
             ("Content", AnyView(NavigationStack { ContentFilterView() }), 393, 852),
             ("XLContent", AnyView(NavigationStack { ContentFilterView() }.dynamicTypeSize(.xLarge)), 393, 852),
             ("Taste", AnyView(PhoneTastePicker()), 393, 852),
             ("Appearance", AnyView(NavigationStack { PhoneSettings() }), 393, 852),
             ("Backup", AnyView(NavigationStack { PhoneBackupView() }), 393, 852),
             ("Profiles", AnyView(NavigationStack { ProfilesView() }), 393, 852),
+            ("XLProfiles", AnyView(NavigationStack { ProfilesView() }.dynamicTypeSize(.xLarge)), 393, 852),
             ("Account", AnyView(NavigationStack { AccountView() }), 393, 852),
             ("XLAccount", AnyView(NavigationStack { AccountView() }.dynamicTypeSize(.xLarge)), 393, 852),
             ("ProfileEditor", AnyView(ProfileEditor(card: ProfileCard(nick: String(repeating: "W", count: 24), bio: "Слухаю все")) {}), 393, 852),
             ("ShareProfile", AnyView(ProfileShareSheet(card: ProfileCard(), banner: nil,
                                                        month: StatsView.calc(plays: music.plays, songs: music.songs, days: 30))), 393, 852),
             ("Sound", AnyView(NavigationStack { PlaybackOptions() }), 393, 852),
+            ("SoundQuality", AnyView(NavigationStack { SoundOptions() }), 393, 852),
+            ("LyricsSettings", AnyView(NavigationStack { LyricsOptions() }), 393, 852),
+            ("Recommendations", AnyView(NavigationStack { RecommendationOptions() }), 393, 852),
+            ("XLPrivacy", AnyView(NavigationStack { PrivacyOptions() }.dynamicTypeSize(.xLarge)), 393, 852),
+            ("About", AnyView(NavigationStack { AboutOptions() }), 393, 852),
             ("Privacy", AnyView(NavigationStack { PrivacyOptions() }), 393, 852),
             ("Cache", AnyView(NavigationStack { OfflineMusicView() }), 393, 852),
             ("TripPicker", AnyView(NavigationStack { TripPicker(songs: [song.track], chosen: .constant([song.track.id])) }), 393, 852),
@@ -119,7 +126,7 @@ final class PhoneLayoutTests: XCTestCase {
                 player.pause()
             }
             RussianFilter.shared.enabled = label.hasSuffix("Content")
-            defaults.set(dark ? 2 : 1, forKey: "phone.theme")
+            defaults.set(dark ? "shovk" : "perly", forKey: "phone.themeID")
             defaults.set(label == "Dense" || label == "Compact", forKey: "phone.dense")
             let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
             let window = UIWindow(windowScene: scene)

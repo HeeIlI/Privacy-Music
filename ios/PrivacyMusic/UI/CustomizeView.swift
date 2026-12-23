@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Settings → Appearance → Customization.
 struct CustomizeView: View {
-    @AppStorage(Customize.startTabKey) private var startTab = "home"
+    @AppStorage("phone.classicTabs") private var classicTabs = false
     @AppStorage(Customize.backgroundKey) private var background = "cover"
     @AppStorage(Customize.coverShapeKey) private var coverShape = "rounded"
     @AppStorage(Customize.lyricsSizeKey) private var lyricsSize = "m"
@@ -25,24 +25,28 @@ struct CustomizeView: View {
     }
 
     var body: some View {
-        Form {
-            Section {
-                NavigationLink { HomeSectionsView().phoneBack() } label: {
-                    SettingsLabel(T("Секції головної"), "rectangle.grid.1x2.fill", .indigo)
+        PhonePage(title: T("Оформлення")) {
+            PhoneCard {
+                PhoneLinkRow(title: T("Теми й кольори")) { PhoneSettings() }
+            }
+            PhoneCard(title: T("Плеєр")) {
+                PhoneChoiceLine(title: T("Фон плеєра"), selection: $background,
+                                options: [PhoneOption("cover", T("Обкладинка")), PhoneOption("gradient", T("Градієнт")),
+                                          PhoneOption("color", T("Колір теми"))])
+                PhoneDivider()
+                PhoneChoiceLine(title: T("Форма обкладинки"), selection: $coverShape,
+                                options: [PhoneOption("rounded", T("Заокруглена")), PhoneOption("square", T("Квадрат"))])
+                PhoneDivider()
+                PhoneChoiceLine(title: T("Розмір тексту пісні"), selection: $lyricsSize,
+                                options: [PhoneOption("s", T("Малий")), PhoneOption("m", T("Середній")), PhoneOption("l", T("Великий"))])
+            }
+            if #available(iOS 18.0, *), UIDevice.current.userInterfaceIdiom == .phone {
+                PhoneCard {
+                    PhoneToggleRow(title: T("Класична навігація"), isOn: $classicTabs)
                 }
-                PhoneChoiceRow(title: T("Стартова вкладка"), selection: $startTab,
-                               options: [("home", T("Головна")), ("library", T("Медіатека")), ("search", T("Пошук"))])
-            }.phoneRows()
-            Section(T("Плеєр")) {
-                PhoneChoiceRow(title: T("Фон плеєра"), selection: $background,
-                               options: [("cover", T("Обкладинка")), ("gradient", T("Градієнт")), ("color", T("Колір теми"))])
-                PhoneChoiceRow(title: T("Форма обкладинки"), selection: $coverShape,
-                               options: [("rounded", T("Заокруглена")), ("square", T("Квадрат"))])
-                PhoneChoiceRow(title: T("Розмір тексту пісні"), selection: $lyricsSize,
-                               options: [("s", T("Малий")), ("m", T("Середній")), ("l", T("Великий"))])
-            }.phoneRows()
+            }
             if UIApplication.shared.supportsAlternateIcons {
-                Section(T("Іконка застосунку")) {
+                PhoneCard(title: T("Іконка застосунку")) {
                     HStack(spacing: PD.gap) {
                         ForEach(icons) { item in
                             Button { choose(item.name) } label: {
@@ -62,12 +66,10 @@ struct CustomizeView: View {
                             .accessibilityAddTraits(icon == item.name ? .isSelected : [])
                         }
                     }
-                    .padding(.vertical, PD.tight)
-                }.phoneRows()
+                    .padding(PD.gap)
+                }
             }
         }
-        .phoneSurface()
-        .navigationTitle(T("Кастомізація")).phonePageTitle()
         .onAppear { icon = UIApplication.shared.alternateIconName }
         .alert(T("Не вдалося змінити іконку"), isPresented: $iconFailed) { Button(T("Готово")) {} }
     }
@@ -79,41 +81,5 @@ struct CustomizeView: View {
                 if error == nil { icon = name } else { iconFailed = true }
             }
         }
-    }
-}
-
-/// Order and visibility of the blocks of Home.
-struct HomeSectionsView: View {
-    @AppStorage(Customize.sectionsKey) private var order = ""
-    @AppStorage(Customize.hiddenKey) private var hidden = ""
-
-    var body: some View {
-        List {
-            Section {
-                ForEach(HomeSection.order(order), id: \.self) { section in
-                    toggle(section.title, id: section.rawValue)
-                }
-                .onMove { from, to in
-                    var sections = HomeSection.order(order)
-                    sections.move(fromOffsets: from, toOffset: to)
-                    order = sections.map(\.rawValue).joined(separator: ",")
-                }
-            }.phoneRows()
-            Section {
-                toggle(T("Добірки YouTube Music"), id: HomeSection.youtube)
-            }.phoneRows()
-            Section {
-                Button(T("Повернути як було")) { order = ""; hidden = "" }
-                    .disabled(order.isEmpty && hidden.isEmpty)
-            }.phoneRows()
-        }
-        .environment(\.editMode, .constant(.active))
-        .phoneSurface()
-        .navigationTitle(T("Секції головної")).phonePageTitle()
-    }
-
-    private func toggle(_ title: String, id: String) -> some View {
-        Toggle(title, isOn: Binding(get: { !HomeSection.hidden(hidden).contains(id) },
-                                    set: { hidden = HomeSection.setting(id, shown: $0, in: hidden) }))
     }
 }

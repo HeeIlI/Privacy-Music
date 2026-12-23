@@ -27,6 +27,9 @@ struct PhoneTasteHome: View {
     }
     @State private var loaded: Request?
     @State private var retry = 0
+    @AppStorage(HomeTiles.key) private var savedTiles = ""
+    @AppStorage(HomeTiles.styleKey) private var sectionStyles = ""
+    @State private var editingHome = false
     @State private var history: [Song] = []
     @State private var frequent: [Song] = []
     var palette = PhonePalette()
@@ -55,7 +58,7 @@ struct PhoneTasteHome: View {
                 switch section {
                 case .quick: quickAccess
                 case .pins:
-                    if !taste.pins.isEmpty { songs(T("Закріплене"), taste.pins) }
+                    if !taste.pins.isEmpty { songs(T("Закріплене"), taste.pins, .pins) }
                 case .mixes:
                     if !picks.isEmpty {
                         featured(choices, picks: picks, repeats: repeatSongs, blocked: blocked)
@@ -69,18 +72,26 @@ struct PhoneTasteHome: View {
                 case .picks:
                     if picks.count > 1 { quickPicks(picks) }
                 case .discoveries:
-                    if !discoveries.isEmpty { songs(T("Схожі"), discoveries) }
+                    if !discoveries.isEmpty { songs(T("Схожі"), discoveries, .discoveries) }
                 case .related:
                     if !related.isEmpty { artistRow(T("Подібні виконавці"), Array(related.prefix(12))) }
                 case .recent:
-                    if !displayRecent.isEmpty { songs(T("Нещодавно слухали"), displayRecent) }
+                    if !displayRecent.isEmpty { songs(T("Нещодавно слухали"), displayRecent, .recent) }
                 case .liked:
-                    if !displayLiked.isEmpty { songs(T("Вподобані"), Array(displayLiked.prefix(12))) }
+                    if !displayLiked.isEmpty { songs(T("Вподобані"), Array(displayLiked.prefix(12)), .liked) }
                 case .added:
                     HomeTrackShelf(title: T("Нещодавно додані"),
                                    tracks: Array(library.tracks.reversed().filter { !filter.blocks($0) }.prefix(8)))
                 }
             }
+            Button { editingHome = true } label: {
+                Label(T("Змінити Головну"), systemImage: "pencil").font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: PD.hit)
+            }
+            .foregroundStyle(palette.tint)
+        }
+        .fullScreenCover(isPresented: $editingHome) {
+            HomeEditor(automatic: automaticTiles).phoneSheet()
         }
         .animation(PM.standard, value: loading)
         .animation(PM.standard, value: picks.isEmpty)
@@ -156,8 +167,27 @@ struct PhoneTasteHome: View {
         feed.recompute(inputs, force: true)
     }
 
-    private func songs(_ title: String, _ tracks: [Song]) -> some View {
-        ShelfView(shelf: Shelf(title: title, items: tracks.map(Item.song), style: .carousel))
+    @ViewBuilder private func songs(_ title: String, _ tracks: [Song], _ section: HomeSection) -> some View {
+        if HomeTiles.listSections(sectionStyles).contains(section.rawValue) {
+            VStack(alignment: .leading, spacing: PD.gap) {
+                PhoneSectionHeader(title)
+                    .contextMenu { editButton }
+                VStack(spacing: palette.dense ? 6 : 10) {
+                    ForEach(Array(tracks.prefix(5).enumerated()), id: \.element.id) { index, song in
+                        Button { playHere(tracks, startAt: index) } label: { SongRow(song: song, marksDownload: true) }
+                            .buttonStyle(.plain)
+                            .accessibilityActions { SongMenu(song: song, flat: true) }
+                    }
+                }
+                .padding(.horizontal, PD.margin)
+            }
+        } else {
+            ShelfView(shelf: Shelf(title: title, items: tracks.map(Item.song), style: .carousel))
+        }
+    }
+
+    private var editButton: some View {
+        Button { editingHome = true } label: { Label(T("Змінити Головну"), systemImage: "pencil") }
     }
 
     @ViewBuilder private func featured(_ choices: [TasteMix], picks: [Song], repeats: [Song], blocked: Set<String>) -> some View {
@@ -262,36 +292,84 @@ struct PhoneTasteHome: View {
         return (lists, showHistory)
     }
 
-    /// Liked, downloads and the latest playlists, two in a row (J1). Empty ones are not shown.
-    @ViewBuilder private var quickAccess: some View {
+    /// What Home showed before anything was arranged: liked, downloads, the latest playlists, two in a row.
+    private var automaticTiles: [HomeTile] {
         let quick = quickLists
-        let lists = quick.0, showHistory = quick.1
-        if !music.liked.isEmpty || !downloads.songs.isEmpty || !lists.isEmpty {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: PD.tight), count: type.isAccessibilitySize ? 1 : 2),
-                      spacing: PD.tight) {
-                if !music.liked.isEmpty {
-                    NavigationLink { LikedSongsView().phoneBack().phoneSurface() } label: {
-                        quickTile(T("Вподобані")) { quickSymbol("heart.fill") }
+        var tiles: [HomeTile] = []
+        if !music.liked.isEmpty { tiles.append(HomeTile(kind: .liked)) }
+        if !downloads.songs.isEmpty { tiles.append(HomeTile(kind: .downloads)) }
+        tiles += quick.0.map { HomeTile(kind: .playlist, ref: $0.id, title: $0.name) }
+        if quick.1 { tiles.append(HomeTile(kind: .history)) }
+        return tiles
+    }
+
+    /// The person's tiles; a playlist that was deleted since is left out.
+    private var tiles: [HomeTile] {
+        guard let saved = HomeTiles.decode(savedTiles) else { return automaticTiles }
+        return saved.filter { tile in tile.kind != .playlist || music.playlists.contains { $0.id == tile.ref } }
+    }
+
+    @ViewBuilder private var quickAccess: some View {
+        let rows = HomeTiles.rows(tiles, columns: type.isAccessibilitySize ? 1 : 2)
+        if !rows.isEmpty {
+            VStack(spacing: PD.tight) {
+                ForEach(rows, id: \.first?.id) { row in
+                    HStack(spacing: PD.tight) {
+                        ForEach(row) { tile in
+                            tileLink(tile)
+                                .contextMenu {
+                                    editButton
+                                    Button {
+                                        savedTiles = HomeTiles.encode(tiles.filter { $0.id != tile.id })
+                                    } label: { Label(T("Відкріпити з головної"), systemImage: "pin.slash") }
+                                }
+                        }
                     }
-                }
-                if !downloads.songs.isEmpty {
-                    NavigationLink { DownloadsView().phoneBack().phoneSurface() } label: {
-                        quickTile(T("Завантажено")) { quickSymbol("arrow.down.circle.fill") }
-                    }
-                }
-                ForEach(lists) { list in
-                    NavigationLink { UserPlaylistView(id: list.id).phoneBack().phoneSurface() } label: {
-                        quickTile(list.name) { PlaylistCover(playlist: list) }
-                    }
-                }
-                if showHistory {
-                    NavigationLink { HistoryView().phoneBack().phoneSurface() } label: {
-                        quickTile(T("Історія")) { quickSymbol("clock.fill") }
-                    }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .buttonStyle(.plain)
             .padding(.horizontal, PD.margin)
+        }
+    }
+
+    @ViewBuilder private func tileLink(_ tile: HomeTile) -> some View {
+        switch tile.kind {
+        case .liked:
+            NavigationLink { LikedSongsView().phoneBack().phoneSurface() } label: {
+                quickTile(tile) { quickSymbol("heart.fill") }
+            }
+        case .downloads:
+            NavigationLink { DownloadsView().phoneBack().phoneSurface() } label: {
+                quickTile(tile) { quickSymbol("arrow.down.circle.fill") }
+            }
+        case .history:
+            NavigationLink { HistoryView().phoneBack().phoneSurface() } label: {
+                quickTile(tile) { quickSymbol("clock.fill") }
+            }
+        case .playlist:
+            NavigationLink { UserPlaylistView(id: tile.ref).phoneBack().phoneSurface() } label: {
+                quickTile(tile) {
+                    if let list = music.playlists.first(where: { $0.id == tile.ref }) { PlaylistCover(playlist: list) }
+                }
+            }
+        case .album:
+            NavigationLink { BrowsePageView(browseId: tile.ref).phoneBack().phoneSurface() } label: {
+                quickTile(tile) { RemoteImage(url: YTParser.resize(tile.thumbnail, 240)) }
+            }
+        case .artist:
+            NavigationLink {
+                BrowsePageView(browseId: tile.ref, expectedArtist: TasteArtist(name: tile.title, browseID: tile.ref))
+                    .phoneSurface().phoneBack()
+            } label: {
+                quickTile(tile) { TastePortrait(artist: TasteArtist(name: tile.title, browseID: tile.ref, thumbnail: tile.thumbnail)) }
+            }
+        case .mix:
+            Button {
+                if let mix = feed.mixes.first(where: { $0.id == tile.ref }) { playHere(mix.songs, startAt: 0) }
+            } label: {
+                quickTile(tile) { RemoteImage(url: YTParser.resize(tile.thumbnail, 240)) }
+            }
         }
     }
 
@@ -300,13 +378,20 @@ struct PhoneTasteHome: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity).background(palette.tint)
     }
 
-    private func quickTile<Cover: View>(_ title: String, @ViewBuilder cover: () -> Cover) -> some View {
-        HStack(spacing: PD.tight) {
-            cover().frame(width: PD.trackRow, height: PD.trackRow).clipped()
-            Text(title).font(.footnote.weight(.semibold)).lineLimit(2)
+    /// The cover sits flush with the left edge; both tiles of a row are equally tall and the name is centred.
+    private func quickTile<Cover: View>(_ tile: HomeTile, @ViewBuilder cover: () -> Cover) -> some View {
+        let side: CGFloat = tile.large ? 88 : PD.trackRow
+        return HStack(spacing: PD.tight) {
+            cover().frame(width: side, height: side).clipped()
+            Text(HomeTileText.title(tile)).font(tile.large ? .headline : .footnote.weight(.semibold)).lineLimit(2)
+                .multilineTextAlignment(.leading)
             Spacer(minLength: 0)
+            if tile.large {
+                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                    .padding(.trailing, PD.gap).accessibilityHidden(true)
+            }
         }
-        .frame(minHeight: PD.trackRow)
+        .frame(minHeight: side, maxHeight: .infinity)
         .background(PhoneCardFill(radius: PD.heroRadius))
         .clipShape(RoundedRectangle(cornerRadius: PD.heroRadius, style: .continuous))
         .contentShape(Rectangle())

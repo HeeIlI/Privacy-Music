@@ -17,6 +17,7 @@ struct PrivacyMusicApp: App {
     init() {
         UserDefaults.standard.register(defaults: ["phone.transition": 3.0])
         Storage.prepare()
+        PhoneThemeMigration.run()
         AheadCache.dropUnmeasured()
         #if PM_DIAGNOSTICS
         DiagSystem.shared.start()

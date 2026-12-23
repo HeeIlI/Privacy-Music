@@ -30,4 +30,20 @@ final class AnimationFilmTests: XCTestCase {
         for name in ["Черга", "Черга", "Текст", "Текст"] { tap(app.buttons[name].firstMatch) }
         tap(app.buttons["Закрити"].firstMatch)
     }
+
+    /// F16-V: a Settings page pushed and popped, a switch, the choice menu opened and closed, search.
+    func testSettingsFilm() {
+        tap(app.buttons["tab.0"].firstMatch)
+        tap(app.navigationBars.buttons["Налаштування"].firstMatch)
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Відтворення")).firstMatch)
+        tap(app.switches.firstMatch)
+        tap(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "choice.")).firstMatch)
+        // A tap on the dimmed page beside the menu closes it.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.12)).tap()
+        Thread.sleep(forTimeInterval: 1)
+        tap(app.navigationBars.buttons.element(boundBy: 0))
+        tap(app.textFields["settings.search"].firstMatch)
+        app.typeText("таймер")
+        Thread.sleep(forTimeInterval: 2)
+    }
 }

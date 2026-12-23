@@ -30,7 +30,7 @@ enum PD {
 
 extension PhonePalette {
     /// Cards sit on the app's own backdrop instead of the system grey.
-    var card: Color { dark ? Color.white.opacity(0.075) : Color.white.opacity(0.82) }
+    var card: Color { Color(rgb: current.glass).opacity(current.glassAlpha) }
     var cardStroke: Color { dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06) }
     var hairline: Color { dark ? Color.white.opacity(0.10) : Color.black.opacity(0.08) }
 }
@@ -90,15 +90,9 @@ extension PhonePalette {
     static let backingOpacity = 0.80
     var backing: Color { base.opacity(Self.backingOpacity) }
     /// Secondary text on translucent surfaces: the system `.secondary` is too faint there.
-    var secondaryText: Color { Color.primary.opacity(0.72) }
-    /// Text on a tint fill: black or white, whichever contrasts more with this accent.
-    var onTint: Color {
-        var (r, g, b, a) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0))
-        guard UIColor(tint).getRed(&r, green: &g, blue: &b, alpha: &a) else { return .white }
-        func linear(_ v: CGFloat) -> CGFloat { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
-        let luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
-        return luminance > 0.18 ? .black : .white
-    }
+    var secondaryText: Color { Color(rgb: current.sub) }
+    /// Text on a tint fill.
+    var onTint: Color { Color(rgb: current.onAccent) }
 }
 
 extension View {
