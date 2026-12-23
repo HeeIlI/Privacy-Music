@@ -10,6 +10,7 @@ final class ArtistPortraitsTests: XCTestCase {
         store.set("https://b", for: "b")
         store.set("https://a", for: "a")
         store.set("https://c", for: "c")
+        store.flush()
         let reopened = ArtistPortraits(file: file, limit: 2)
         XCTAssertEqual(reopened.url(for: "a"), "https://a")
         XCTAssertEqual(reopened.url(for: "c"), "https://c")

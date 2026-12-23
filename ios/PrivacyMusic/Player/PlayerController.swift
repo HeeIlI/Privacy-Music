@@ -1298,6 +1298,9 @@ final class PlayerController: ObservableObject {
             guard let end = await scan.value, let self, self.player.currentItem === item, end < self.duration else { return }
             if let id = track.videoId, LengthBook.shared.noteSilence(id, from: end)?.audibleEnd == end {
                 self.length.truth = LengthBook.shared.trusted(id)
+            } else if track.videoId.flatMap({ LengthBook.shared.trusted($0) }) != nil {
+                // The silence is within a second of YouTube's own number: that number stays, with its transitions.
+                return
             } else {
                 // No YouTube number to shorten: this play ends at the silence, nothing is remembered.
                 self.length.truth = SongLength(seconds: end, origin: .legacy)
