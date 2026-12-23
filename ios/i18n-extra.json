@@ -4750,5 +4750,77 @@
     "pt": "Oculta artistas russos, mesmo com títulos em inglês",
     "tr": "İngilizce adlı olsa bile Rus sanatçıları gizler",
     "zh": "隐藏俄罗斯歌手，即使歌名是英文"
+  },
+  "Хвилин музики": {
+    "de": "Minuten Musik",
+    "en": "Minutes of music",
+    "es": "Minutos de música",
+    "fr": "Minutes de musique",
+    "it": "Minuti di musica",
+    "ja": "再生時間（分）",
+    "pl": "Minuty muzyki",
+    "pt": "Minutos de música",
+    "tr": "Müzik dakikası",
+    "zh": "音乐分钟数"
+  },
+  "Топ виконавець": {
+    "de": "Top-Künstler",
+    "en": "Top artist",
+    "es": "Artista principal",
+    "fr": "Artiste n°1",
+    "it": "Artista n. 1",
+    "ja": "トップアーティスト",
+    "pl": "Najczęstszy wykonawca",
+    "pt": "Artista nº 1",
+    "tr": "En çok dinlenen sanatçı",
+    "zh": "最常听歌手"
+  },
+  "Топ пісня": {
+    "de": "Top-Titel",
+    "en": "Top song",
+    "es": "Canción principal",
+    "fr": "Titre n°1",
+    "it": "Brano n. 1",
+    "ja": "トップソング",
+    "pl": "Najczęstszy utwór",
+    "pt": "Música nº 1",
+    "tr": "En çok dinlenen şarkı",
+    "zh": "最常听歌曲"
+  },
+  "Відкрити повний текст": {
+    "de": "Ganzen Text öffnen",
+    "en": "Open the full text",
+    "es": "Abrir el texto completo",
+    "fr": "Ouvrir le texte complet",
+    "it": "Apri il testo completo",
+    "ja": "全文を開く",
+    "pl": "Otwórz cały tekst",
+    "pt": "Abrir o texto completo",
+    "tr": "Metnin tamamını aç",
+    "zh": "打开全文"
+  },
+  "№{0} у вашому топі за 4 тижні": {
+    "de": "Nr. {0} in deinen Top der letzten 4 Wochen",
+    "en": "No. {0} in your top of the last 4 weeks",
+    "es": "N.º {0} en tu top de 4 semanas",
+    "fr": "N° {0} de votre top sur 4 semaines",
+    "it": "N. {0} nella tua classifica di 4 settimane",
+    "ja": "過去4週間のトップで{0}位",
+    "pl": "Nr {0} w twoim topie z 4 tygodni",
+    "pt": "Nº {0} no seu top de 4 semanas",
+    "tr": "Son 4 haftalık listende {0} numara",
+    "zh": "近 4 周榜单第 {0} 名"
+  },
+  "Скопіювати адресу": {
+    "de": "Adresse kopieren",
+    "en": "Copy address",
+    "es": "Copiar dirección",
+    "fr": "Copier l’adresse",
+    "it": "Copia indirizzo",
+    "ja": "アドレスをコピー",
+    "pl": "Kopiuj adres",
+    "pt": "Copiar endereço",
+    "tr": "Adresi kopyala",
+    "zh": "拷贝网址"
   }
 }
