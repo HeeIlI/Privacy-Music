@@ -426,13 +426,11 @@ struct LyricsOptions: View {
 
 struct HomeOptions: View {
     @AppStorage(Customize.startTabKey) private var startTab = "home"
-    @EnvironmentObject private var music: MusicLibrary
-    @State private var editing = false
 
     var body: some View {
         PhonePage(title: T("Головна")) {
             PhoneCard {
-                Button { editing = true } label: { PhoneRow(T("Змінити Головну"), chevron: true) }
+                Button { HomeEditRequest.shared.ask() } label: { PhoneRow(T("Змінити Головну"), chevron: true) }
                     .buttonStyle(PhoneRowStyle())
                 PhoneDivider()
                 PhoneChoiceLine(title: T("Стартова вкладка"), selection: $startTab,
@@ -440,20 +438,6 @@ struct HomeOptions: View {
                                           PhoneOption("search", T("Пошук"))])
             }
         }
-        .fullScreenCover(isPresented: $editing) {
-            HomeEditor(automatic: automatic).phoneSheet()
-        }
-    }
-
-    /// Stands in for Home's automatic tiles while nothing was arranged.
-    private var automatic: [HomeTile] {
-        var tiles: [HomeTile] = []
-        if !music.liked.isEmpty { tiles.append(HomeTile(kind: .liked)) }
-        if !Downloads.shared.songs.isEmpty { tiles.append(HomeTile(kind: .downloads)) }
-        tiles += music.playlists.sorted { $0.modified > $1.modified }.prefix(4).map {
-            HomeTile(kind: .playlist, ref: $0.id, title: $0.name)
-        }
-        return tiles
     }
 }
 

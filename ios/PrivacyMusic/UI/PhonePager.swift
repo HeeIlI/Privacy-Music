@@ -32,6 +32,8 @@ struct PhonePager<Page: View, Accessory: View>: View {
     /// never calls `onEnded`, and the capsule stayed between two tabs (F33, A4).
     @GestureState private var touching = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// While Home is arranged the tabs hold still and the dock steps back (HM2).
+    @ObservedObject var homeEdit = HomeEditRequest.shared
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -46,7 +48,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
                                select: tap)
                         // Under 100 % on the glass slider the theme gathers under the system's capsule, which the
                         // system itself cannot make denser. It stands where that capsule is drawn (62 pt high,
-                        // the mini player's width); the lens stays above it.
+                        // level with the mini player's edges); the lens stays above it.
                         .background(alignment: .top) {
                             Capsule().fill(palette.base.opacity(0.8 * palette.opacity))
                                 .frame(height: 62)
@@ -59,6 +61,8 @@ struct PhonePager<Page: View, Accessory: View>: View {
                 }
             }
             .padding(.horizontal, PD.margin)
+            .opacity(homeEdit.active ? 0.45 : 1)
+            .allowsHitTesting(!homeEdit.active)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("phone.dock")
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
@@ -83,6 +87,11 @@ struct PhonePager<Page: View, Accessory: View>: View {
             .ignoresSafeArea(.keyboard, edges: .bottom)
             // Down into the home indicator's area, where the system bar keeps its own room.
             .padding(.bottom, -sink)
+        }
+        // Settings asked for Home's edit mode: the pages pushed over the tabs go.
+        .onReceive(homeEdit.$count.dropFirst()) { _ in
+            for index in pushed { resets[index, default: 0] += 1 }
+            pushed = []
         }
     }
 
@@ -110,7 +119,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
         }
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $position)
-        .scrollDisabled(pushed.contains(page))
+        .scrollDisabled(pushed.contains(page) || homeEdit.active)
         .onScrollGeometryChange(for: CGFloat.self) { geometry in
             geometry.contentOffset.x / max(1, geometry.containerSize.width)
         } action: { _, value in
@@ -368,7 +377,8 @@ private struct LensTabBar: View {
     let select: (Int) -> Void
 
     var body: some View {
-        SystemTabBar(selected: progress.swiping ? progress.under : page, items: items, tint: tint, inset: inset, select: select)
+        SystemTabBar(selected: progress.swiping ? progress.under : page, items: items, tint: tint, inset: inset,
+                     select: select)
     }
 }
 
