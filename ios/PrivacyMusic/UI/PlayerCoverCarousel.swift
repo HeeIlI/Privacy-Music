@@ -91,7 +91,7 @@ struct PlayerCoverCarousel: View {
                 ForEach(pages) { page in
                     Button(action: tap) { cover(page) }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(phoneText("Збільшити обкладинку", "Zoom artwork"))
+                        .accessibilityLabel(T("Збільшити обкладинку"))
                         .accessibilityHidden(page.index != player.index)
                         .containerRelativeFrame(.horizontal)
                         .id(page.id)

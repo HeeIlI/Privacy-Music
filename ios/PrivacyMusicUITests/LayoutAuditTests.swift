@@ -109,6 +109,12 @@ final class LayoutAuditTests: XCTestCase {
                                 ("Офлайн і дані", "offline"), ("Приватність", "privacy"), ("Комп'ютер і копії", "sync")] {
                 open(row, as: name)
             }
+            let privacy = button("Приватність")
+            if privacy.waitForExistence(timeout: 4) {
+                privacy.tap()
+                open("Що бачать інші сервіси", as: "services")
+                back()
+            }
             back()
         }
         let mini = app.staticTexts["Test tone"].firstMatch

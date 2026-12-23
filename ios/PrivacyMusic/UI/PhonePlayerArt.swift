@@ -26,14 +26,14 @@ struct PhonePlayerArt: View {
                         saving = true
                         Task { await save(picture) }
                     } label: {
-                        Label(saved ? phoneText("Збережено у Фото", "Saved to Photos") : phoneText("Зберегти у Фото", "Save to Photos"),
+                        Label(saved ? T("Збережено у Фото") : T("Зберегти у Фото"),
                               systemImage: saved ? "checkmark" : "square.and.arrow.down")
                             .frame(minHeight: 44)
                     }
                     .disabled(saving || saved)
                     .contentTransition(.opacity)
                 } else if failed {
-                    LoadError(message: phoneText("Не вдалося завантажити обкладинку", "Could not load artwork")) { attempt += 1 }.transition(.phoneFade)
+                    LoadError(message: T("Не вдалося завантажити обкладинку")) { attempt += 1 }.transition(.phoneFade)
                 } else {
                     PhoneLoading(rows: 1).transition(.phoneFade)
                 }
@@ -44,13 +44,13 @@ struct PhonePlayerArt: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { SheetCloseButton { dismiss() } }
             }
-            .alert(phoneText("Не вдалося зберегти обкладинку", "Could not save artwork"), isPresented: $saveError) {
+            .alert(T("Не вдалося зберегти обкладинку"), isPresented: $saveError) {
                 if denied, let url = URL(string: UIApplication.openSettingsURLString) {
                     Button(T("Налаштування")) { UIApplication.shared.open(url) }
                 }
                 Button(T("Готово"), role: .cancel) {}
             } message: {
-                Text(denied ? phoneText("Дозвольте додавати зображення у Фото в налаштуваннях iPhone.", "Allow adding pictures in iPhone Settings.") : phoneText("Спробуйте ще раз.", "Try again."))
+                Text(denied ? T("Дозвольте додавати зображення у Фото в налаштуваннях iPhone.") : T("Спробуйте ще раз."))
             }
         }
         .preferredColorScheme(.dark)

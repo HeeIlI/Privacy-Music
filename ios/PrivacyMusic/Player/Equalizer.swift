@@ -29,6 +29,12 @@ final class Equalizer: ObservableObject {
     static let freqs = EqualizerFilter.frequencies
     static let flat = EqualizerFilter.flat
     /// Built-in presets; names are Ukrainian source strings shown through T(). Same values as the other apps.
+    /// The screens show `T(name)`; scripts/sync_i18n.py copies only literals, so the names are listed here too.
+    static var presetNames: [String] {
+        [T("Рівно"), T("Більше басів"), T("Менше басів"), T("Вокал"), T("Високі"), T("Рок"), T("Поп"),
+         T("Електронна"), T("Акустика"), T("Тихо вночі")]
+    }
+
     static let presets: [(String, [Float])] = [
         ("Рівно", flat),
         ("Більше басів", [6, 5, 4, 2, 0, 0, 0, 0, 0, 0]),
