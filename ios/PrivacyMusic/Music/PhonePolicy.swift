@@ -143,13 +143,13 @@ enum PhonePolicy {
         !offline && !UserDefaults.standard.bool(forKey: "phone.official")
             && UserDefaults.standard.object(forKey: "phone.preheat") as? Bool != false
             && !PhoneResources.shared.constrainedNetwork
-            && !StreamQuality.saving
     }
 
     /// About 10 s of the next song's audio (≈160 KB, fetched seconds earlier rather than extra).
     /// Low Power Mode does not stop it; only the app's own saving switch and serious heat do.
     static var canBufferAhead: Bool {
-        bufferAllowed(base: canResolveAhead, eco: UserDefaults.standard.bool(forKey: "phone.eco"),
+        // Data saving stops the audio fetched ahead; the next address (a few KB) is still prepared.
+        bufferAllowed(base: canResolveAhead && !StreamQuality.saving, eco: UserDefaults.standard.bool(forKey: "phone.eco"),
                       state: ProcessInfo.processInfo.thermalState)
     }
 
