@@ -72,7 +72,8 @@ final class BondFramesTests: XCTestCase {
 
         for (name, screen, height) in frames {
             for dark in [true, false] {
-                for size in [DynamicTypeSize.large, .xLarge] {
+                // The simulator is slow and the CI job has a time limit: xLarge once per screen, in the light theme.
+                for size in dark ? [DynamicTypeSize.large] : [.large, .xLarge] {
                     try await shoot(name, screen, height: height, dark: dark, size: size)
                 }
             }

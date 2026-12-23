@@ -307,9 +307,15 @@ struct AccountView: View {
                         }
                     }
                     .padding(.bottom, 8) // optical: the name clears the «№1»
-                Text(verbatim: found.shownName).font(.subheadline.weight(.semibold))
+                // Two lines are held at large text; a single word shrinks instead of breaking in the middle.
+                Text(verbatim: " ").font(.subheadline.weight(.semibold))
                     .lineLimit(large ? 2 : 1, reservesSpace: true)
-                    .multilineTextAlignment(.center).allowsTightening(true).minimumScaleFactor(0.9)
+                    .frame(maxWidth: .infinity)
+                    .overlay(alignment: .top) {
+                        Text(verbatim: found.shownName).font(.subheadline.weight(.semibold))
+                            .lineLimit(large && found.shownName.contains(" ") ? 2 : 1)
+                            .multilineTextAlignment(.center).allowsTightening(true).minimumScaleFactor(0.75)
+                    }
                 Text(below ?? " ").font(.caption).foregroundStyle(palette.secondaryText).lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
@@ -488,8 +494,8 @@ struct AccountView: View {
                         .overlay(alignment: .bottom) {
                             if index < list.count - 1 { palette.hairline.frame(height: 0.5).padding(.leading, 68) }
                         }
-                        .opacity(shownBadges ? 1 : 0)
-                        .animation(PM.standard.delay(Double(min(index, 8)) * 0.03), value: shownBadges)
+                        // Only the fade is animated: an animated layout made letters and rings drift apart.
+                        .animation(PM.standard.delay(Double(min(index, 8)) * 0.03)) { $0.opacity(shownBadges ? 1 : 0) }
                 }
             }
             .phoneGlass(radius: 20, minTint: 0.4)
