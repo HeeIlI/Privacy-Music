@@ -132,6 +132,8 @@ private struct DiagOfferBanner: ViewModifier {
         .buttonStyle(.plain)
         .padding(PD.gap + PD.tight / 2)
         .phoneGlass(radius: PD.cardRadius, backing: true)
+        // The offer lies over a screen's title and has to be read at any glass setting (frames of run 51448241924).
+        .background(palette.base.opacity(0.92), in: RoundedRectangle(cornerRadius: PD.cardRadius, style: .continuous))
         .shadow(color: .black.opacity(0.14), radius: 10, y: 3)
         .padding(.horizontal, PD.margin)
         .padding(.top, PD.tight)
