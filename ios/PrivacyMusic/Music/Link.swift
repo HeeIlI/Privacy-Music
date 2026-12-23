@@ -259,6 +259,8 @@ final class Link: ObservableObject {
                     switch reply.s("t") ?? "" {
                     case "pair": theirs = (reply["ok"] as? Bool) ?? false
                     case "qr": break // the code on screen had expired: compare the digits instead
+                    // Safe only because the computer's key already matched the QR's fingerprint: never move this
+                    // branch above that check.
                     default: theirs = true; early = reply
                     }
                 }

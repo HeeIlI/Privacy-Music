@@ -82,7 +82,9 @@ struct PlaylistsView: View {
                     Text(list.name).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
                     Text(T("Пісень: {0}", list.songs.count)).font(.caption).foregroundStyle(.secondary)
                     if list.modified > 0 {
-                        Text(Date(timeIntervalSince1970: Double(list.modified) / 1000), style: .date)
+                        Text(Date(timeIntervalSince1970: Double(list.modified) / 1000).formatted(
+                            Date.FormatStyle(date: .long, time: .omitted)
+                                .locale(Locale(identifier: I18n.current == "zh" ? "zh-Hans" : I18n.current))))
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                 }
