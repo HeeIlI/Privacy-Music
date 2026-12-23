@@ -4150,5 +4150,101 @@
     "pt": "Últimos 30 dias",
     "tr": "Son 30 gün",
     "zh": "近30天"
+  },
+  "Сніг": {
+    "de": "Schnee",
+    "en": "Snow",
+    "es": "Nieve",
+    "fr": "Neige",
+    "it": "Neve",
+    "ja": "雪",
+    "pl": "Śnieg",
+    "pt": "Neve",
+    "tr": "Kar",
+    "zh": "雪花"
+  },
+  "Інтенсивність": {
+    "de": "Stärke",
+    "en": "Intensity",
+    "es": "Intensidad",
+    "fr": "Intensité",
+    "it": "Intensità",
+    "ja": "量",
+    "pl": "Natężenie",
+    "pt": "Intensidade",
+    "tr": "Yoğunluk",
+    "zh": "强度"
+  },
+  "Мало": {
+    "de": "Wenig",
+    "en": "Light",
+    "es": "Poca",
+    "fr": "Légère",
+    "it": "Poca",
+    "ja": "少なめ",
+    "pl": "Mało",
+    "pt": "Pouca",
+    "tr": "Az",
+    "zh": "少"
+  },
+  "Середньо": {
+    "de": "Mittel",
+    "en": "Medium",
+    "es": "Media",
+    "fr": "Moyenne",
+    "it": "Media",
+    "ja": "ふつう",
+    "pl": "Średnio",
+    "pt": "Média",
+    "tr": "Orta",
+    "zh": "中"
+  },
+  "Де": {
+    "de": "Wo",
+    "en": "Where",
+    "es": "Dónde",
+    "fr": "Où",
+    "it": "Dove",
+    "ja": "表示場所",
+    "pl": "Gdzie",
+    "pt": "Onde",
+    "tr": "Nerede",
+    "zh": "位置"
+  },
+  "Усюди": {
+    "de": "Überall",
+    "en": "Everywhere",
+    "es": "En todas partes",
+    "fr": "Partout",
+    "it": "Ovunque",
+    "ja": "すべて",
+    "pl": "Wszędzie",
+    "pt": "Em todo o lado",
+    "tr": "Her yerde",
+    "zh": "所有页面"
+  },
+  "Лише плеєр": {
+    "de": "Nur Player",
+    "en": "Player only",
+    "es": "Solo el reproductor",
+    "fr": "Lecteur seul",
+    "it": "Solo nel player",
+    "ja": "プレーヤーのみ",
+    "pl": "Tylko odtwarzacz",
+    "pt": "Só o leitor",
+    "tr": "Yalnızca oynatıcı",
+    "zh": "仅播放器"
+  },
+  "Сніг малює система, він майже не витрачає батарею і сам зупиняється в режимі енергозбереження": {
+    "de": "Das System zeichnet den Schnee. Er braucht kaum Akku und pausiert im Stromsparmodus von selbst.",
+    "en": "The system draws the snow. It uses almost no battery and pauses by itself in Low Power Mode.",
+    "es": "El sistema dibuja la nieve. Casi no gasta batería y se detiene sola en modo de bajo consumo.",
+    "fr": "La neige est dessinée par le système. Elle consomme très peu et s’arrête d’elle-même en mode économie d’énergie.",
+    "it": "La neve è disegnata dal sistema. Consuma pochissimo e si ferma da sola in modalità risparmio energetico.",
+    "ja": "雪はシステムが描画します。バッテリーはほとんど使わず、低電力モードでは自動で止まります。",
+    "pl": "Śnieg rysuje system. Prawie nie zużywa baterii i sam zatrzymuje się w trybie niskiego zużycia energii.",
+    "pt": "A neve é desenhada pelo sistema. Quase não gasta bateria e para sozinha no modo de baixo consumo.",
+    "tr": "Karı sistem çizer. Pili neredeyse hiç harcamaz ve Düşük Güç Modunda kendiliğinden durur.",
+    "zh": "雪花由系统绘制，几乎不耗电，并会在低电量模式下自动暂停。"
   }
 }
