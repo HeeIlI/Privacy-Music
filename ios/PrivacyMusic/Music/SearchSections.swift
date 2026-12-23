@@ -6,6 +6,22 @@ struct MoodLink: Codable, Hashable, Identifiable {
     var browseId: String
     var params: String?
     var id: String { browseId + (params ?? "") }
+
+    /// YouTube leaves a name or two in English whatever language is asked for (IMG_1021).
+    var shownTitle: String { title == "Gaming" ? T("Ігри") : title }
+
+    /// The chips in two rows of about equal length, each in the order YouTube gave. A chip costs its letters and
+    /// some room for its own padding.
+    static func rows(_ links: [MoodLink]) -> [[MoodLink]] {
+        var rows: [[MoodLink]] = [[], []]
+        var lengths = [0, 0]
+        for link in links {
+            let row = lengths[1] < lengths[0] ? 1 : 0
+            rows[row].append(link)
+            lengths[row] += link.shownTitle.count + 4
+        }
+        return rows.filter { !$0.isEmpty }
+    }
 }
 
 extension YTParser {

@@ -14,7 +14,9 @@ final class AcceptanceFramesTests: XCTestCase {
         app.launchArguments += ["-phone.tasteComplete", "YES", "-phone.offline", offline ? "YES" : "NO", "-ui_lang", "uk",
                                 "-uiTestPlayer", "-uiTestSeed", "-UIPreferredContentSizeCategoryName", size] + extra
         app.launch()
-        XCTAssertTrue(app.buttons["tab.0"].firstMatch.waitForExistence(timeout: 20))
+        // Classic navigation is the system's own tab view: its buttons carry no identifiers of ours.
+        let tab = extra.contains("-phone.classicTabs") ? app.tabBars.buttons.firstMatch : app.buttons["tab.0"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 20))
     }
 
     private func button(_ label: String) -> XCUIElement {
@@ -45,16 +47,21 @@ final class AcceptanceFramesTests: XCTestCase {
     }
 
     private func open(_ row: String) -> Bool {
-        if !button(row).waitForExistence(timeout: 4) { app.swipeUp() }
         // The pager keeps the other tabs alive: a Home tile with the same name matches first but is off screen.
+        // The row is scrolled to until it can be touched above the dock.
         let matches = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row))
-        guard button(row).waitForExistence(timeout: 3),
-              let target = matches.allElementsBoundByIndex.first(where: { $0.isHittable }) else {
-            XCTFail("Немає кнопки «\(row)»")
-            return false
+        let dock = app.otherElements["phone.dock"].firstMatch
+        for _ in 0..<6 {
+            _ = matches.firstMatch.waitForExistence(timeout: 2)
+            let top = dock.exists ? dock.frame.minY : app.frame.maxY
+            if let target = matches.allElementsBoundByIndex.first(where: { $0.isHittable && $0.frame.maxY <= top }) {
+                target.tap()
+                return true
+            }
+            app.swipeUp(velocity: .slow)
         }
-        target.tap()
-        return true
+        XCTFail("Немає кнопки «\(row)»")
+        return false
     }
 
     /// F28: dragging along the tab bar turns the page once the finger is let go.
@@ -82,6 +89,7 @@ final class AcceptanceFramesTests: XCTestCase {
         check("запуск")
         snapshot("F41-dock-bottom")
         app.buttons["tab.1"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Медіатека"].waitForExistence(timeout: 8), "сторінка не перемкнулась")
         check("інша вкладка")
         app.buttons["tab.0"].firstMatch.tap()
         app.staticTexts["Test tone"].firstMatch.tap()
@@ -243,15 +251,30 @@ final class AcceptanceFramesTests: XCTestCase {
         }
     }
 
-    /// IMG_0981: the titles of the three tabs in the bar, unscrolled and scrolled, at the default text size
-    /// (the larger one is in testHomeLibraryAndSearch).
+    /// IMG_0981: the titles of the three tabs in the bar, unscrolled and scrolled, at the default and a larger
+    /// text size. "Медіатека" and "Пошук" stand at the same height.
     func testRootTitles() {
-        launch("UICTContentSizeCategoryL")
-        for (tab, name) in [(0, "home"), (1, "library"), (2, "search")] {
-            app.buttons["tab.\(tab)"].firstMatch.tap()
-            snapshot("F43-title-" + name)
-            app.swipeUp()
-            snapshot("F43-title-" + name + "-scrolled")
+        for (size, suffix) in [("UICTContentSizeCategoryL", ""), ("UICTContentSizeCategoryXL", "-xLarge")] {
+            launch(size)
+            var heights: [CGFloat] = []
+            for (tab, name, title) in [(0, "home", ""), (1, "library", "Медіатека"), (2, "search", "Пошук")] {
+                app.buttons["tab.\(tab)"].firstMatch.tap()
+                snapshot("F43-title-" + name + suffix)
+                if !title.isEmpty {
+                    let texts = app.navigationBars.staticTexts.matching(identifier: title).allElementsBoundByIndex
+                    if let text = texts.first(where: { $0.isHittable }) {
+                        heights.append(text.frame.midY)
+                    } else {
+                        XCTFail("Немає заголовка «\(title)»")
+                    }
+                }
+                app.swipeUp()
+                snapshot("F43-title-" + name + "-scrolled" + suffix)
+            }
+            if heights.count == 2 {
+                XCTAssertEqual(heights[0], heights[1], accuracy: 6, "Заголовки на різній висоті")
+            }
+            app.terminate()
         }
     }
 
@@ -283,6 +306,58 @@ final class AcceptanceFramesTests: XCTestCase {
         snapshot("F44-related-heading")
         app.segmentedControls.buttons["Черга"].firstMatch.tap()
         XCTAssertEqual(width(), opened, accuracy: 0.5, "Після повернення інша ширина")
+    }
+
+    /// IMG_1017, IMG_1018: our tab bar is as wide as the mini player; both navigations for the frames.
+    func testTabBarWidth() {
+        for (name, extra) in [("F46-bar", [String]()), ("F46-bar-fill", ["-PMTabFill"]),
+                              ("F46-bar-classic", ["-phone.classicTabs", "YES"])] {
+            launch(extra: extra)
+            let first = app.buttons["tab.0"].firstMatch.exists ? app.buttons["tab.0"].firstMatch
+                : app.tabBars.buttons.element(boundBy: 0)
+            let bar = app.tabBars.buttons.allElementsBoundByIndex.map(\.frame)
+            print("PMTAB \(name) screen=\(app.frame.width) buttons=\(bar) first=\(first.frame)")
+            snapshot(name)
+            app.swipeUp()
+            snapshot(name + "-scrolled")
+            if extra.isEmpty {
+                let last = app.buttons["tab.2"].firstMatch
+                XCTAssertEqual(first.frame.minX, app.frame.width - last.frame.maxX, accuracy: 1, "несиметрично")
+                XCTAssertLessThanOrEqual(first.frame.minX, 28, "панель вужча за міні-плеєр")
+                XCTAssertGreaterThanOrEqual(first.frame.minX, 18, "панель ширша за міні-плеєр")
+                XCTAssertEqual(first.frame.width, last.frame.width, accuracy: 1, "вкладки не рівні")
+            }
+            app.terminate()
+        }
+    }
+
+    /// IMG_1026: the offset strip's buttons work and no touch falls through to a line under it.
+    func testLyricsOffsetStrip() {
+        launch(extra: ["-uiTestLyrics"])
+        app.staticTexts["Test tone"].firstMatch.tap()
+        let text = app.buttons["Текст"].firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 10))
+        text.tap()
+        let size = app.buttons["Точність підсвічування тексту"].firstMatch
+        XCTAssertTrue(size.waitForExistence(timeout: 10))
+        size.tap()
+        let item = app.buttons["Зсув тексту"].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        item.tap()
+        let earlier = app.buttons["Текст раніше"].firstMatch, later = app.buttons["Текст пізніше"].firstMatch
+        let value = app.buttons["Зсув тексту"].firstMatch
+        XCTAssertTrue(later.waitForExistence(timeout: 5))
+        let start = value.value as? String
+        later.tap()
+        later.tap()
+        XCTAssertNotEqual(value.value as? String, start, "«+» не спрацював")
+        snapshot("F47-offset")
+        earlier.tap()
+        // The top edge of the button, away from the glyph, counts too.
+        earlier.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+        XCTAssertEqual(value.value as? String, start, "«−» не спрацював")
+        let position = app.descendants(matching: .any)["player.timeline"].firstMatch.value as? String
+        XCTAssertEqual(position?.hasPrefix("0:00"), true, "дотик провалився в текст і перемотав пісню: \(position ?? "-")")
     }
 
     func testPlayerPanels() {

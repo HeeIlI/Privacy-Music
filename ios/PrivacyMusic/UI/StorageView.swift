@@ -222,6 +222,8 @@ enum StorageCleaner {
             // Covers of songs kept for offline stay with them (N1).
             let kept = downloads.songs.map(\.thumbnail)
                 + player.queue.filter { $0.videoId.flatMap(TripCache.local) != nil }.map(\.thumbnail)
+                // Trip songs no longer in the queue are known by their ids only: the library has their covers.
+                + MusicLibrary.shared.songs.values.filter { TripCache.local($0.id) != nil }.map(\.thumbnail)
             keeping.formUnion(coverNames(kept.compactMap { $0 }))
             folders.keepsPinned = true
             folders.sparesNewerThan = Date().addingTimeInterval(-600)
@@ -246,7 +248,9 @@ enum StorageCleaner {
 
     /// The cache file names a picture can have, in the sizes the app asks for.
     private static func coverNames(_ urls: [String]) -> Set<String> {
-        let all = urls.flatMap { url in [url] + [120, 240, 400, 544].compactMap { YTParser.resize(url, $0) } }
+        let all = urls.flatMap { url in
+            [url] + [120, 240, 400, 544].compactMap { YTParser.resize(url, $0) } + YTParser.videoThumbnails(url)
+        }
         return Set((all + all.map(ImageCache.reduced)).map { ImageCache.file(for: $0).deletingPathExtension().lastPathComponent })
     }
 
