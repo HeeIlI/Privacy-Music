@@ -415,6 +415,7 @@ struct HomeView: View {
     @State private var shelves: [Shelf] = []
     @State private var error: String?
     @State private var loading = false
+    @ObservedObject var editing = HomeEditRequest.shared
     /// The YouTube Music shelves stay folded until asked for, so Home starts with what is yours.
     @State private var showMore = false
     @AppStorage(Customize.hiddenKey) private var hiddenSections = ""
@@ -455,7 +456,8 @@ struct HomeView: View {
             LazyVStack(alignment: .leading, spacing: palette.dense ? 20 : 28) {
                 PhoneTasteHome(refresh: refresh, openSearch: openSearch, openLibrary: openLibrary)
 
-                if !HomeSection.hidden(hiddenSections).contains(HomeSection.youtube), !shelves.isEmpty || loading || error != nil {
+                if !editing.active, !HomeSection.hidden(hiddenSections).contains(HomeSection.youtube),
+                   !shelves.isEmpty || loading || error != nil {
                     VStack(alignment: .leading, spacing: 16) {
                         PhoneSectionHeader(title: T("Добірки YouTube Music")) {
                             Button(showMore ? T("Сховати") : T("Показати")) {
@@ -476,6 +478,13 @@ struct HomeView: View {
             }
             .padding(.top, 4).padding(.bottom)
         }
+        // Edit mode (HM): its own bar stands where the greeting was, and the choice capsules get their menu.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if editing.active { HomeEditBar().transition(.opacity) }
+        }
+        .overlay(alignment: .bottom) { if editing.active { HomeEditUndoNote() } }
+        .phoneChoiceHost()
+        .toolbar(editing.active ? .hidden : .automatic, for: .navigationBar)
         // The greeting stands between the profile picture and the gear (IMG_0981).
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

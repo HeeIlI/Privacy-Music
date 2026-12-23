@@ -30,7 +30,8 @@ struct PhoneTasteHome: View {
     @State private var retry = 0
     @AppStorage(HomeTiles.key) private var savedTiles = ""
     @AppStorage(HomeTiles.styleKey) private var sectionStyles = ""
-    @State private var editingHome = false
+    @ObservedObject var edit = HomeEditSession.shared
+    @ObservedObject var editing = HomeEditRequest.shared
     @State private var history: [Song] = []
     @State private var frequent: [Song] = []
     var palette = PhonePalette()
@@ -54,45 +55,69 @@ struct PhoneTasteHome: View {
         let displayRecent = recent.filter { !quickIDs.contains($0.id) }
         let displayLiked = liked.filter { !quickIDs.contains($0.id) }
         LazyVStack(alignment: .leading, spacing: palette.dense ? 14 : 18) {
-            // Order and visibility: Settings → Customization.
-            ForEach(HomeSection.visible(order: sectionOrder, hidden: hiddenSections), id: \.self) { section in
-                switch section {
-                case .quick: quickAccess
-                case .pins:
-                    if !taste.pins.isEmpty { songs(T("Закріплене"), taste.pins, .pins) }
-                case .mixes:
-                    if !picks.isEmpty {
-                        featured(choices, picks: picks, repeats: repeatSongs, blocked: blocked)
-                    } else if loading {
-                        PhoneLoading().transition(.phoneFade)
+            if editing.active {
+                HomeEditContent(face: { tileFace($0) }, thumbs: { section in
+                    thumbs(section, picks: picks, choices: choices, discoveries: discoveries,
+                           related: related, recent: displayRecent, liked: displayLiked)
+                })
+            } else {
+                // Order and visibility: Settings → Customization.
+                ForEach(HomeSection.visible(order: sectionOrder, hidden: hiddenSections), id: \.self) { section in
+                    switch section {
+                    case .quick: quickAccess
+                    case .pins:
+                        if !taste.pins.isEmpty { songs(T("Закріплене"), taste.pins, .pins) }
+                    case .mixes:
+                        if !picks.isEmpty {
+                            featured(choices, picks: picks, repeats: repeatSongs, blocked: blocked)
+                        } else if loading {
+                            PhoneLoading().transition(.phoneFade)
+                        }
+                        // The choice from the first launch is changed in Settings only; Home just offers a retry when it gave nothing.
+                        if !taste.artists.isEmpty && !offline && !loading && choices.allSatisfy({ $0.songs.isEmpty }) {
+                            Button(T("Спробувати ще раз")) { retry += 1 }.padding(.horizontal).transition(.phoneFade)
+                        }
+                    case .picks:
+                        if picks.count > 1 { quickPicks(picks) }
+                    case .discoveries:
+                        if !discoveries.isEmpty { songs(T("Схожі"), discoveries, .discoveries) }
+                    case .related:
+                        if !related.isEmpty { artistRow(T("Подібні виконавці"), Array(related.prefix(12))) }
+                    case .recent:
+                        if !displayRecent.isEmpty { songs(T("Нещодавно слухали"), displayRecent, .recent) }
+                    case .liked:
+                        if !displayLiked.isEmpty { songs(T("Вподобані"), Array(displayLiked.prefix(12)), .liked) }
+                    case .added:
+                        HomeTrackShelf(title: T("Нещодавно додані"),
+                                       tracks: Array(library.tracks.reversed().filter { !filter.blocks($0) }.prefix(8)))
                     }
-                    // The choice from the first launch is changed in Settings only; Home just offers a retry when it gave nothing.
-                    if !taste.artists.isEmpty && !offline && !loading && choices.allSatisfy({ $0.songs.isEmpty }) {
-                        Button(T("Спробувати ще раз")) { retry += 1 }.padding(.horizontal).transition(.phoneFade)
-                    }
-                case .picks:
-                    if picks.count > 1 { quickPicks(picks) }
-                case .discoveries:
-                    if !discoveries.isEmpty { songs(T("Схожі"), discoveries, .discoveries) }
-                case .related:
-                    if !related.isEmpty { artistRow(T("Подібні виконавці"), Array(related.prefix(12))) }
-                case .recent:
-                    if !displayRecent.isEmpty { songs(T("Нещодавно слухали"), displayRecent, .recent) }
-                case .liked:
-                    if !displayLiked.isEmpty { songs(T("Вподобані"), Array(displayLiked.prefix(12)), .liked) }
-                case .added:
-                    HomeTrackShelf(title: T("Нещодавно додані"),
-                                   tracks: Array(library.tracks.reversed().filter { !filter.blocks($0) }.prefix(8)))
                 }
+                Button {
+                    edit.toTop = true
+                    beginEdit()
+                } label: {
+                    Label(T("Змінити Головну"), systemImage: "pencil").font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: PD.hit)
+                }
+                .foregroundStyle(palette.tint)
             }
-            Button { editingHome = true } label: {
-                Label(T("Змінити Головну"), systemImage: "pencil").font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: PD.hit)
-            }
-            .foregroundStyle(palette.tint)
         }
-        .fullScreenCover(isPresented: $editingHome) {
-            HomeEditor(automatic: automaticTiles).phoneSheet()
+        // A long press on an empty spot, as on the iPhone's home screen.
+        .background {
+            if !editing.active {
+                Color.clear.contentShape(Rectangle()).onLongPressGesture { beginEdit() }
+            }
+        }
+        .animation(PM.standard, value: editing.active)
+        .onChange(of: editing.count, initial: true) { _, _ in
+            if editing.take() { beginEdit() }
+        }
+        // Saved by the session; assigned here too, so that this storage does not show the old values.
+        .onChange(of: edit.written) { _, changes in
+            if let value = changes[HomeTiles.key] { savedTiles = value }
+            if let value = changes[HomeTiles.styleKey] { sectionStyles = value }
+            if let value = changes[Customize.sectionsKey] { sectionOrder = value }
+            if let value = changes[Customize.hiddenKey] { hiddenSections = value }
         }
         .animation(PM.standard, value: loading)
         .task(id: request) { await fetch(request) }
@@ -187,7 +212,29 @@ struct PhoneTasteHome: View {
     }
 
     private var editButton: some View {
-        Button { editingHome = true } label: { Label(T("Змінити Головну"), systemImage: "pencil") }
+        Button { beginEdit() } label: { Label(T("Змінити Головну"), systemImage: "pencil") }
+    }
+
+    private func beginEdit() {
+        withAnimation(PM.standard) { edit.begin(automaticTiles: automaticTiles) }
+    }
+
+    /// Four covers from what the section holds now, for its folded card.
+    private func thumbs(_ section: HomeSection, picks: [Song], choices: [TasteMix], discoveries: [Song],
+                        related: [TasteArtist], recent: [Song], liked: [Song]) -> [HomeThumb] {
+        func covers(_ songs: [Song]) -> [HomeThumb] { songs.prefix(4).map { HomeThumb(url: $0.thumbnail) } }
+        switch section {
+        case .quick: return []
+        case .pins: return covers(taste.pins)
+        case .mixes: return covers(([picks] + choices.map(\.songs)).compactMap(\.first))
+        case .picks: return covers(picks)
+        case .discoveries: return covers(discoveries)
+        case .related: return related.prefix(4).map { HomeThumb(url: $0.thumbnail, round: true) }
+        case .recent: return covers(recent)
+        case .liked: return covers(liked)
+        case .added:
+            return library.tracks.reversed().filter { !filter.blocks($0) }.prefix(4).map { HomeThumb(track: $0) }
+        }
     }
 
     @ViewBuilder private func featured(_ choices: [TasteMix], picks: [Song], repeats: [Song], blocked: Set<String>) -> some View {
@@ -336,39 +383,43 @@ struct PhoneTasteHome: View {
     @ViewBuilder private func tileLink(_ tile: HomeTile) -> some View {
         switch tile.kind {
         case .liked:
-            NavigationLink { LikedSongsView().phoneBack().phoneSurface() } label: {
-                quickTile(tile) { quickSymbol("heart.fill") }
-            }
+            NavigationLink { LikedSongsView().phoneBack().phoneSurface() } label: { tileFace(tile) }
         case .downloads:
-            NavigationLink { DownloadsView().phoneBack().phoneSurface() } label: {
-                quickTile(tile) { quickSymbol("arrow.down.circle.fill") }
-            }
+            NavigationLink { DownloadsView().phoneBack().phoneSurface() } label: { tileFace(tile) }
         case .history:
-            NavigationLink { HistoryView().phoneBack().phoneSurface() } label: {
-                quickTile(tile) { quickSymbol("clock.fill") }
-            }
+            NavigationLink { HistoryView().phoneBack().phoneSurface() } label: { tileFace(tile) }
         case .playlist:
-            NavigationLink { UserPlaylistView(id: tile.ref).phoneBack().phoneSurface() } label: {
-                quickTile(tile) {
-                    if let list = music.playlists.first(where: { $0.id == tile.ref }) { PlaylistCover(playlist: list) }
-                }
-            }
+            NavigationLink { UserPlaylistView(id: tile.ref).phoneBack().phoneSurface() } label: { tileFace(tile) }
         case .album:
-            NavigationLink { BrowsePageView(browseId: tile.ref).phoneBack().phoneSurface() } label: {
-                quickTile(tile) { RemoteImage(url: YTParser.resize(tile.thumbnail, 240)) }
-            }
+            NavigationLink { BrowsePageView(browseId: tile.ref).phoneBack().phoneSurface() } label: { tileFace(tile) }
         case .artist:
             NavigationLink {
                 BrowsePageView(browseId: tile.ref, expectedArtist: TasteArtist(name: tile.title, browseID: tile.ref))
                     .phoneSurface().phoneBack()
             } label: {
-                quickTile(tile) { TastePortrait(artist: TasteArtist(name: tile.title, browseID: tile.ref, thumbnail: tile.thumbnail)) }
+                tileFace(tile)
             }
         case .mix:
             Button {
                 if let mix = feed.mixes.first(where: { $0.id == tile.ref }) { playHere(mix.songs, startAt: 0) }
             } label: {
-                quickTile(tile) { RemoteImage(url: YTParser.resize(tile.thumbnail, 240)) }
+                tileFace(tile)
+            }
+        }
+    }
+
+    /// The tile as it looks; the edit mode draws the same one.
+    private func tileFace(_ tile: HomeTile) -> some View {
+        quickTile(tile) {
+            switch tile.kind {
+            case .liked: quickSymbol("heart.fill")
+            case .downloads: quickSymbol("arrow.down.circle.fill")
+            case .history: quickSymbol("clock.fill")
+            case .playlist:
+                if let list = music.playlists.first(where: { $0.id == tile.ref }) { PlaylistCover(playlist: list) }
+            case .album, .mix: RemoteImage(url: YTParser.resize(tile.thumbnail, 240))
+            case .artist:
+                TastePortrait(artist: TasteArtist(name: tile.title, browseID: tile.ref, thumbnail: tile.thumbnail))
             }
         }
     }

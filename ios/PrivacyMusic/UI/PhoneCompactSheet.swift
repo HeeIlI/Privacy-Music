@@ -5,6 +5,8 @@ import SwiftUI
 struct PhoneCompactSheet<Content: View>: View {
     let title: String
     var subtitle: String? = nil
+    /// A small picture before the title.
+    var icon: AnyView? = nil
     @ViewBuilder let content: () -> Content
     @Environment(\.dismiss) private var dismiss
     @State private var height: CGFloat = 220
@@ -13,6 +15,7 @@ struct PhoneCompactSheet<Content: View>: View {
         ScrollView {
             VStack(spacing: PD.gap) {
                 HStack(spacing: PD.gap) {
+                    if let icon { icon.accessibilityHidden(true) }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title).font(.title3.weight(.semibold)).lineLimit(2)
                             .accessibilityAddTraits(.isHeader)
