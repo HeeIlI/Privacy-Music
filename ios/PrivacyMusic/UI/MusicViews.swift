@@ -149,6 +149,7 @@ struct SongMenu: View {
     @EnvironmentObject private var music: MusicLibrary
     /// One plain list, for VoiceOver actions and the «…» button; the long press has a row of three on top.
     var flat = false
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
         if flat {
@@ -156,15 +157,31 @@ struct SongMenu: View {
             libraryActions
             moreActions
         } else {
-            ControlGroup { queueActions }
+            // With larger text three buttons in a row break their words: two stay, the radio moves under «Ще».
+            let large = type >= .xLarge
+            ControlGroup {
+                queueButtons
+                if !large { radioButton }
+            }
             libraryActions
-            Menu { moreActions } label: { Label(T("Ще"), systemImage: "ellipsis") }
+            Menu {
+                if large { radioButton }
+                moreActions
+            } label: { Label(T("Ще"), systemImage: "ellipsis") }
         }
     }
 
     @ViewBuilder private var queueActions: some View {
+        queueButtons
+        radioButton
+    }
+
+    @ViewBuilder private var queueButtons: some View {
         Button { player.playNext(song.track) } label: { Label(T("Наступною"), systemImage: "text.insert") }
         Button { player.enqueue(song.track) } label: { Label(T("У чергу"), systemImage: "text.append") }
+    }
+
+    private var radioButton: some View {
         Button { player.playRadio(song) } label: { Label(T("Радіо"), systemImage: "dot.radiowaves.left.and.right") }
     }
 
