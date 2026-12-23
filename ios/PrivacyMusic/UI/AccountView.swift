@@ -414,7 +414,7 @@ struct AccountView: View {
         }
         .onAppear { shownBadges = true }
         .task(id: list.filter(\.earned).map(\.id)) { celebrate(list.filter(\.earned).map(\.id)) }
-        .sensoryFeedback(.success, trigger: fresh) { _, new in !new.isEmpty }
+        .sensoryFeedback(.success, trigger: fresh) { _, new in Haptics.on && !new.isEmpty }
     }
 
     /// An achievement earned since the last visit bounces once.

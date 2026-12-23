@@ -469,7 +469,7 @@ final class PlayerController: ObservableObject {
 
     private func countListening(delta: Double) {
         guard isPlaying, !isBuffering, let track = current, !track.isBundled,
-              !PhonePolicy.offline, MusicLibrary.shared.statsOn, delta > 0, delta < 3 else { return }
+              !PhonePolicy.offline, !PrivateSession.isOn(), MusicLibrary.shared.statsOn, delta > 0, delta < 3 else { return }
         let id = track.videoId ?? "local:" + track.id
         if let record = listen?.record, record != MusicLibrary.shared.activePlay { listen = nil }
         if listen?.videoId != id { finishListening(); listen = (id, nil, 0, nil, 0) }
@@ -1001,7 +1001,7 @@ final class PlayerController: ObservableObject {
               TransitionPlan.kind(sameAlbum: current.album != nil && current.album == next.album,
                                   fadeSeconds: UserDefaults.standard.double(forKey: "phone.transition"),
                                   length: length, nextReady: true, externalRoute: externalRoute,
-                                  repeatOne: repeatMode == .one) == .stitch else { return }
+                                  repeatOne: repeatMode == .one, gapless: TransitionPlan.gapless) == .stitch else { return }
         let point = NSValue(time: CMTime(seconds: length - TransitionPlan.lead, preferredTimescale: 600))
         transitionPoint = player.addBoundaryTimeObserver(forTimes: [point], queue: .main) { [weak self] in
             Task { @MainActor in self?.stitch(item, next: next, nextID: nextID, length: length) }
@@ -1186,7 +1186,8 @@ final class PlayerController: ObservableObject {
         guard seconds >= 0.5, PhonePolicy.canBufferAhead, !externalRoute, isPlaying, repeatMode != .one,
               index + 1 < queue.count, let current, current.isRemote else { return }
         let next = queue[index + 1]
-        guard let nextID = next.videoId, current.album == nil || current.album != next.album else { return }
+        guard let nextID = next.videoId,
+              !TransitionPlan.gapless || current.album == nil || current.album != next.album else { return }
         let length = tailEnd ?? duration
         guard length > seconds + 5, position < length - seconds else { return }
         let point = NSValue(time: CMTime(seconds: length - seconds, preferredTimescale: 600))
@@ -1239,7 +1240,7 @@ final class PlayerController: ObservableObject {
               index + 1 < queue.count, let current, !current.isBundled,
               let url = (item.asset as? AVURLAsset)?.url, url.isFileURL else { return }
         let next = queue[index + 1]
-        guard current.album == nil || current.album != next.album,
+        guard !TransitionPlan.gapless || current.album == nil || current.album != next.album,
               tailEnd == nil, let target = next.fileURL ?? next.videoId.flatMap(OfflineAudio.file) else { return }
         let length = duration
         mixTask = Task { [weak self] in

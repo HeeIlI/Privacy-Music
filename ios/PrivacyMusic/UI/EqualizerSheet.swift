@@ -410,7 +410,7 @@ private struct EqualizerGraph: View {
             }
             .dynamicTypeSize(...DynamicTypeSize.large)
         }
-        .sensoryFeedback(.selection, trigger: zeroed)
+        .sensoryFeedback(.selection, trigger: zeroed) { _, _ in Haptics.on }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(T("Смуги еквалайзера"))
     }

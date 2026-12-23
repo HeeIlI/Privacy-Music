@@ -99,14 +99,14 @@ struct PhonePlayerTimeline: View {
                 guard duration > 0 else { return }
                 if drag == nil {
                     drag = Drag(start: clock.position, value: clock.position)
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    Haptics.impact(.light)
                 }
                 guard var next = drag else { return }
                 if abs(value.translation.width) > ScrubModel.slop { next.moved = true }
                 if next.moved {
                     next.value = ScrubModel.dragged(from: next.start, by: value.translation.width, width: width, duration: duration)
                     let edge = next.value <= 0 || next.value >= duration
-                    if edge && !next.atEdge { UIImpactFeedbackGenerator(style: .rigid).impactOccurred() }
+                    if edge && !next.atEdge { Haptics.impact(.rigid) }
                     next.atEdge = edge
                 }
                 drag = next

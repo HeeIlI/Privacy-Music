@@ -247,7 +247,7 @@ struct PhoneSettings: View {
         .phoneSurface()
         .navigationTitle(T("Теми й кольори")).phonePageTitle()
         .animation(reduceMotion ? nil : PM.quick, value: palette.dense)
-        .sensoryFeedback(.selection, trigger: palette.themeID + palette.themeDayID)
+        .sensoryFeedback(.selection, trigger: palette.themeID + palette.themeDayID) { _, _ in Haptics.on }
         .task(id: photo) {
             guard let photo else { return }
             do {

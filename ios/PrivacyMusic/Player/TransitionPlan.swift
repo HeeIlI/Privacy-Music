@@ -14,10 +14,13 @@ enum TransitionPlan {
     /// The boundary is planned this long before the end, so the next player can be scheduled ahead of time.
     static let lead = 0.3
 
+    /// «Без пауз в альбомах»: songs of one album join without a fade. Off, they fade like any others.
+    static var gapless: Bool { UserDefaults.standard.object(forKey: "phone.gapless") as? Bool ?? true }
+
     static func kind(sameAlbum: Bool, fadeSeconds: Double, length: Double, nextReady: Bool, externalRoute: Bool,
-                     repeatOne: Bool) -> TransitionKind {
+                     repeatOne: Bool, gapless: Bool = true) -> TransitionKind {
         guard nextReady, !externalRoute, !repeatOne, length.isFinite, length > 1 else { return .plain }
-        if !sameAlbum && fadeSeconds >= 0.5 && length > fadeSeconds + 5 { return .crossfade(fadeSeconds) }
+        if !(sameAlbum && gapless) && fadeSeconds >= 0.5 && length > fadeSeconds + 5 { return .crossfade(fadeSeconds) }
         return .stitch
     }
 

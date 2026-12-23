@@ -53,6 +53,8 @@ final class PhoneResources: @unchecked Sendable {
     var inactive: Bool { lock.withLock { background } }
     /// Low Data Mode or no network. The app being in the background is not a reason to stop preparing music.
     var constrainedNetwork: Bool { lock.withLock { constrained } }
+    /// Mobile data or a hotspot.
+    var expensiveNetwork: Bool { lock.withLock { expensive } }
     /// Some interface carries traffic. False only without a network.
     var online: Bool { lock.withLock { !route.isEmpty } }
     /// Wi‑Fi or wired, not Low Data Mode and not a mobile hotspot: whole songs may be saved ahead.
@@ -146,7 +148,8 @@ enum PhonePolicy {
     /// About 10 s of the next song's audio (≈160 KB, fetched seconds earlier rather than extra).
     /// Low Power Mode does not stop it; only the app's own saving switch and serious heat do.
     static var canBufferAhead: Bool {
-        bufferAllowed(base: canResolveAhead, eco: UserDefaults.standard.bool(forKey: "phone.eco"),
+        // Data saving stops the audio fetched ahead; the next address (a few KB) is still prepared.
+        bufferAllowed(base: canResolveAhead && !StreamQuality.saving, eco: UserDefaults.standard.bool(forKey: "phone.eco"),
                       state: ProcessInfo.processInfo.thermalState)
     }
 

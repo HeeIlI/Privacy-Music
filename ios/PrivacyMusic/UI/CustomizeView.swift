@@ -3,6 +3,7 @@ import SwiftUI
 /// Settings → Appearance → Customization.
 struct CustomizeView: View {
     @AppStorage("phone.classicTabs") private var classicTabs = false
+    @AppStorage(Haptics.key) private var haptics = true
     @AppStorage(Customize.backgroundKey) private var background = "cover"
     @AppStorage(Customize.coverShapeKey) private var coverShape = "rounded"
     @AppStorage(Customize.lyricsSizeKey) private var lyricsSize = "m"
@@ -44,6 +45,9 @@ struct CustomizeView: View {
                 PhoneCard {
                     PhoneToggleRow(title: T("Класична навігація"), isOn: $classicTabs)
                 }
+            }
+            PhoneCard {
+                PhoneToggleRow(title: T("Тактильний відгук"), isOn: $haptics)
             }
             if UIApplication.shared.supportsAlternateIcons {
                 PhoneCard(title: T("Іконка застосунку")) {

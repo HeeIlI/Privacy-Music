@@ -90,6 +90,13 @@ struct PhonePlayer: View {
             if image != nil || artworkID != track.id { artworkImage = image }
             artworkID = track.id
         }
+        .task {
+            // Once, as the player opens.
+            guard UserDefaults.standard.bool(forKey: "phone.lyrics.auto"), panel == nil, let track = player.current,
+                  await PhonePlayerLyrics.exists(track, player: player),
+                  !Task.isCancelled, panel == nil, player.current?.id == track.id else { return }
+            show(.lyrics)
+        }
         .onChange(of: lyricOffset) { _, value in
             if let key = lyricKey { LyricOffsets.save(value, for: key) }
         }

@@ -43,7 +43,8 @@ final class TripCache: ObservableObject {
                     guard !PhonePolicy.offline else { throw CancellationError() }
                     message = T("Готово {0} з {1}", ready, ids.count)
                     if Downloads.localFile(id) == nil, Self.local(id) == nil, let file = Self.file(id) {
-                        let source = try await StreamResolver.shared.stream(for: id, remember: false, lane: .bulk)
+                        let source = try await StreamResolver.shared.stream(for: id, remember: false, lane: .bulk,
+                                                                            quality: StreamQuality.download(expensive: PhoneResources.shared.expensiveNetwork))
                         try await Self.fetch(source.url, to: file, cap: Self.limit)
                         LengthBook.shared.note(id, source.duration, .stated) // length-ok: YouTube states it
                     }

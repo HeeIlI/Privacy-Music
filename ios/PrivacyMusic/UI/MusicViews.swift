@@ -1114,7 +1114,7 @@ struct BrowsePageView: View {
             } label: { circle(selected ? "checkmark" : "plus", on: selected) }
             .accessibilityLabel(selected ? T("Відписатися") : T("Підписатися"))
             .accessibilityAddTraits(selected ? .isSelected : [])
-            .sensoryFeedback(.impact(weight: .light), trigger: selected)
+            .sensoryFeedback(.impact(weight: .light), trigger: selected) { _, _ in Haptics.on }
             Spacer(minLength: 0)
         }
         .buttonStyle(.plain)
