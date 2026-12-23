@@ -75,8 +75,34 @@ struct PlayerCredit: Identifiable {
 }
 
 /// Present above the player so dismissal returns to the same panel and playback is untouched.
+extension PlayerCredit: Hashable {
+    static func == (a: PlayerCredit, b: PlayerCredit) -> Bool { a.id == b.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
+
+/// An album or artist asked for in the player opens as a page of the open tab, not as a sheet over the player
+/// (F39, bug 6). Only where there is nothing to choose first; the choice and local lists stay in a sheet.
+@MainActor
+final class PlayerRouter: ObservableObject {
+    static let shared = PlayerRouter()
+    @Published var credit: PlayerCredit?
+    /// Only the paging tabs take the page: not the tablet layout, not Classic navigation, not iOS 17.
+    private var available: Bool {
+        guard #available(iOS 18.0, *) else { return false }
+        return UIDevice.current.userInterfaceIdiom == .phone && !UserDefaults.standard.bool(forKey: "phone.classicTabs")
+    }
+
+    func takes(_ credit: PlayerCredit, offline: Bool) -> Bool {
+        available && !credit.useLocal(offline: offline)
+            && (credit.kind == .artist ? credit.refs.count <= 1 && ArtistCandidates.split(credit.name).count <= 1
+                                       : credit.channel != nil)
+    }
+}
+
 struct PlayerCreditPage: View {
     let credit: PlayerCredit
+    /// Inside a tab's own stack: no stack of its own and no close button.
+    var pushed = false
     @AppStorage("phone.offline") private var offline = false
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var library: LibraryStore
@@ -100,7 +126,7 @@ struct PlayerCreditPage: View {
     var body: some View {
         // The choice between several artists is a small sheet; a page is a whole one.
         Group {
-            if choosing { chooser } else { page }
+            if choosing { chooser } else if pushed { content } else { page }
         }
         .task(id: offline) {
             // A joined label is split only after the whole of it was not found (e.g. Tyler, The Creator).
@@ -127,7 +153,18 @@ struct PlayerCreditPage: View {
 
     private var page: some View {
         NavigationStack {
-            Group {
+            content
+                .phoneSurface()
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) { SheetCloseButton { dismiss() } }
+                }
+                .musicDestinations()
+        }
+    }
+
+    private var content: some View {
+        Group {
                 if credit.useLocal(offline: offline) {
                     localTracks
                 } else if !checked && needsCredit {
@@ -140,13 +177,6 @@ struct PlayerCreditPage: View {
                 } else {
                     localTracks
                 }
-            }
-            .phoneSurface()
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { SheetCloseButton { dismiss() } }
-            }
-            .musicDestinations()
         }
     }
 

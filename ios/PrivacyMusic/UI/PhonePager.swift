@@ -145,6 +145,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
                 .background(BarMargins(dock: barHeight > 0 ? barHeight + PD.gap : 0, active: page == index))
                 .phoneSurface()
                 .musicDestinations()
+                .modifier(CreditPush(active: page == index))
                 .onAppear { pushed.remove(index) }
                 .onDisappear { pushed.insert(index) }
         }
@@ -313,6 +314,20 @@ private struct PagerHighlight: View {
 
 /// The system's tab bar on its own, without a `TabView`, so that the pager stays under it.
 @available(iOS 26.0, *)
+/// The open tab takes the album or artist page the player asked for.
+private struct CreditPush: ViewModifier {
+    let active: Bool
+    @ObservedObject private var router = PlayerRouter.shared
+
+    func body(content: Content) -> some View {
+        content
+            .navigationDestination(item: Binding(get: { active ? router.credit : nil },
+                                                 set: { if active { router.credit = $0 } })) { credit in
+                PlayerCreditPage(credit: credit, pushed: true).phoneSurface().phoneBack()
+            }
+    }
+}
+
 /// The system bar's lens goes over to the next tab halfway through a swipe, not when the pages stop (F37). A tap
 /// moves the pages too, and there the chosen tab stays put.
 @available(iOS 26.0, *)

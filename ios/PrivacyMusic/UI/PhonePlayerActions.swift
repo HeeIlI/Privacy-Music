@@ -147,6 +147,8 @@ struct PhonePlayerActions: View {
     @State private var credit: PlayerCredit?
     let track: Track
     var palette = PhonePalette()
+    /// Takes an album or artist to the open tab; false = show it here as a sheet.
+    var route: (PlayerCredit) -> Bool = { _ in false }
     var showInfo: (() -> Void)? = nil
 
     private var song: Song? { MusicLibrary.song(from: track) }
@@ -169,12 +171,12 @@ struct PhonePlayerActions: View {
                     if album != nil || artist != nil {
                         actionCard {
                             if let album {
-                                Button { credit = album } label: {
+                                Button { open(album) } label: {
                                     PhoneActionRow(title: T("Перейти до альбому"), symbol: "opticaldisc")
                                 }
                             }
                             if let artist {
-                                Button { credit = artist } label: {
+                                Button { open(artist) } label: {
                                     PhoneActionRow(title: T("До виконавця: {0}", track.displayArtist), symbol: "person.fill")
                                 }
                             }
@@ -201,7 +203,7 @@ struct PhonePlayerActions: View {
                 .buttonStyle(.plain)
             }
             .safeAreaInset(edge: .top, spacing: 0) {
-                PhonePlayerHeading(track: track, open: { credit = $0 })
+                PhonePlayerHeading(track: track, open: { open($0) })
                     .padding(.horizontal, 20)
                     .padding(.top, 22).padding(.bottom, 10)
                     .background(palette.base)
@@ -218,6 +220,10 @@ struct PhonePlayerActions: View {
                              set: { if credit == nil { music.addToPlaylist = $0 } })) { pick in
             AddToPlaylistSheet(songs: pick.songs)
         }
+    }
+
+    private func open(_ target: PlayerCredit) {
+        if !route(target) { credit = target }
     }
 
     private var shortcuts: some View {

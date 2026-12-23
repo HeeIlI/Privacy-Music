@@ -108,7 +108,7 @@ struct PhonePlayer: View {
         .sheet(item: $sheet) { destination in
             switch destination {
             case .actions(let track):
-                PhonePlayerActions(track: track, showInfo: {
+                PhonePlayerActions(track: track, route: { openInTab($0) }, showInfo: {
                     sheet = nil
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { show(.about) }
                 })
@@ -157,6 +157,23 @@ struct PhonePlayer: View {
     private var swipeClosesItself: Bool {
         if #available(iOS 18.0, *) { return !reduceMotion }
         return false
+    }
+
+    /// Closes the player and shows the page in the open tab, when nothing has to be chosen first.
+    private func openInTab(_ credit: PlayerCredit) -> Bool {
+        guard PlayerRouter.shared.takes(credit, offline: offline) else { return false }
+        let covered = sheet != nil
+        sheet = nil
+        // A sheet has to be gone before the player under it can close.
+        DispatchQueue.main.asyncAfter(deadline: .now() + (covered ? 0.35 : 0)) {
+            dismiss()
+            PlayerRouter.shared.credit = credit
+        }
+        return true
+    }
+
+    private func openCredit(_ credit: PlayerCredit) {
+        if !openInTab(credit) { sheet = .credit(credit) }
     }
 
     private var closeSwipe: some Gesture {
@@ -245,7 +262,7 @@ struct PhonePlayer: View {
     private func heading(_ track: Track) -> some View {
         HStack(spacing: PD.gap) {
             PhonePlayerHeading(track: track, showCover: { show(nil) }, coverHidden: flying,
-                               coverFrame: { smallSlot = $0 }, open: { sheet = .credit($0) })
+                               coverFrame: { smallSlot = $0 }, open: { openCredit($0) })
             if panel == .queue {
                 Button { jumpToCurrent += 1 } label: { Image(systemName: "scope") }
                     .buttonStyle(.pmIcon).accessibilityLabel(T("До поточної"))
@@ -303,7 +320,7 @@ struct PhonePlayer: View {
             VStack(alignment: .leading, spacing: 2) { // optical: title and artist read as one block
                 Text(track.displayTitle).font(.title2.bold()).lineLimit(textSize.isAccessibilitySize ? 2 : 1)
                 PhonePlayerByline(track: track, album: remote && track.album != track.displayTitle ? track.album : nil,
-                                  tight: true) { sheet = .credit($0) }
+                                  tight: true) { openCredit($0) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let song = MusicLibrary.song(from: track) {
@@ -350,7 +367,7 @@ struct PhonePlayer: View {
         switch panel {
         case .queue, .related: EmptyView() // built above, side by side
         case .lyrics: PhonePlayerLyrics(clock: player.clock, tenths: $lyricOffset, track: track).id(track.id)
-        case .about: PhonePlayerInfo(track: track, open: { sheet = .credit($0) }).id(track.id)
+        case .about: PhonePlayerInfo(track: track, open: { openCredit($0) }).id(track.id)
         }
     }
 
