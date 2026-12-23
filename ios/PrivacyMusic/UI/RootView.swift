@@ -170,10 +170,16 @@ struct RootView: View {
             }
     }
 
+    private func turnTab(_ step: Int) {
+        let next = min(2, max(0, page.wrappedValue + step))
+        if next != page.wrappedValue { page.wrappedValue = next }
+    }
+
     private func tab<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         NavigationStack {
             // One registration per tab stack: Library pages open albums and artists too.
             content().phoneSurface(root: true).musicDestinations()
+                .background { if phone { TabSwipe(turn: turnTab) } }
         }
     }
 }

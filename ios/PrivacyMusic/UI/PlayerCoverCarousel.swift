@@ -44,7 +44,10 @@ struct PlayerCoverPage: View {
     static func load(_ track: Track) async -> UIImage? {
         var path = track.coverURL
         if path == nil, !PhonePolicy.offline, let thumbnail = track.thumbnail {
-            path = await ImageCache.shared.load(thumbnail)
+            // A clip's sharpest frame first: its plain address is small and soft on a large cover.
+            for address in YTParser.videoThumbnails(thumbnail) where path == nil && !Task.isCancelled {
+                path = await ImageCache.shared.load(address)
+            }
         }
         guard !Task.isCancelled, let path else { return nil }
         return await CoverMemory.picture("art:" + path.path, local: path, side: 1080)

@@ -51,9 +51,12 @@ final class BasicsUITests: XCTestCase {
     func testTabsByTapAndSwipe() {
         launch()
         tapTabs()
-        // Swiping between the pages exists in the app's own navigation only.
-        for (direction, index) in [(true, 1), (true, 2), (false, 1), (false, 0)] {
-            if direction { app.swipeLeft() } else { app.swipeRight() }
+        swipeTabs()
+    }
+
+    private func swipeTabs() {
+        for (left, index) in [(true, 1), (true, 2), (false, 1), (false, 0)] {
+            if left { app.swipeLeft() } else { app.swipeRight() }
             assertShows(index, "свайп")
         }
     }
@@ -61,6 +64,7 @@ final class BasicsUITests: XCTestCase {
     func testTabsClassicNavigation() {
         launch(classic: true)
         tapTabs()
+        swipeTabs()
     }
 
     private func tap(_ element: XCUIElement, line: UInt = #line) {
