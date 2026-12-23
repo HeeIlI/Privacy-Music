@@ -412,18 +412,27 @@ final class PlayerController: ObservableObject {
         }
     }
 
+    /// `started` only says that play was asked for. The song has really started when the player plays or its
+    /// time has moved on: a ready item can stand at 0:00 for ever.
+    nonisolated static func startConfirmed(playing: Bool, time: Double, from: Double) -> Bool {
+        playing || time > from + 0.5
+    }
+
     /// The progress monitor only watches streams. A saved file, a prepared buffer or an equalizer that never
     /// gets ready would otherwise leave the pause button at 0:00 with no sound until the app restarts:
     /// load the song once more quietly, then show the error card.
     private func watchStart(_ track: Track) {
         startWatch?.cancel()
         let generation = loadGeneration
+        let from = position
         // Streams have their own monitor (retry after 15 s): this one only catches what it misses.
         let wait = dependencies?.startTimeout ?? (streaming ? 30 : 10)
         startWatch = Task { [weak self] in
             do { try await Task.sleep(nanoseconds: UInt64(wait * 1e9)) } catch { return }
-            guard let self, !Task.isCancelled, self.loadGeneration == generation, self.isPlaying, !self.started,
-                  self.failure == nil, self.recoveryTask == nil, !self.resolving else { return }
+            guard let self, !Task.isCancelled, self.loadGeneration == generation, self.isPlaying,
+                  self.failure == nil, self.recoveryTask == nil, !self.resolving,
+                  !Self.startConfirmed(playing: self.player.timeControlStatus == .playing,
+                                       time: self.player.currentTime().seconds, from: from) else { return }
             Diag.log("stuckStart", ["tag": Diag.tag(track.videoId), "streaming": "\(self.streaming)",
                                     "eq": "\(self.waitingForEQ)", "seek": "\(self.pendingSeek != nil)",
                                     "item": "\(self.player.currentItem?.status.rawValue ?? -1)",
@@ -1599,6 +1608,8 @@ final class PlayerController: ObservableObject {
         holdAwake()
         monitorProgress()
         startIfReady()
+        // A pause took the watch down: a start that fails again must not hang either.
+        if let track = current { startRetried = false; watchStart(track) }
         refreshClock()
         publishState()
     }

@@ -468,6 +468,15 @@ final class PlayerControllerTests: XCTestCase {
         XCTAssertEqual(made, 2)
     }
 
+    /// Asking to play is not playing: only a running player or a moving time ends the watch on a start.
+    func testStartIsConfirmedByThePlayerOrTheClockOnly() {
+        XCTAssertFalse(PlayerController.startConfirmed(playing: false, time: 0, from: 0))
+        XCTAssertFalse(PlayerController.startConfirmed(playing: false, time: 90, from: 90))
+        XCTAssertFalse(PlayerController.startConfirmed(playing: false, time: .nan, from: 0))
+        XCTAssertTrue(PlayerController.startConfirmed(playing: true, time: 0, from: 0))
+        XCTAssertTrue(PlayerController.startConfirmed(playing: false, time: 2, from: 0))
+    }
+
     func testResumeAfterQueueEndCreatesNewOccurrence() async throws {
         let player = makePlayer(downloaded: ["A": try tone("A")])
         player.play([song("A")], startAt: 0)
