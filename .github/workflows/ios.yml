@@ -197,7 +197,7 @@ jobs:
           SAMPLER=$!
           ( while true; do
               sleep 5
-              { date '+%F %T %z'; ps -Ao %cpu=,comm= | sort -rn | head -6; } >> build/logs/cpu.txt
+              { date '+%F %T %z'; ps -Ao %cpu=,comm= | sort -rn | awk 'NR<=8' || true; } >> build/logs/cpu.txt
             done ) &
           CPU=$!
           trap 'kill $SAMPLER $CPU 2>/dev/null || true' EXIT
