@@ -153,4 +153,40 @@ final class LayoutAuditTests: XCTestCase {
         walk()
         report()
     }
+
+    /// AB6: the card opens the text, its margins hold, and a link hands its address to the system.
+    private func aboutArtist(textSize: String?) {
+        app = XCUIApplication()
+        app.launchArguments += ["-ui_lang", "uk", "-uiTestAbout"]
+        if let textSize { app.launchArguments += ["-UIPreferredContentSizeCategoryName", textSize] }
+        app.launch()
+        let card = app.buttons["artist.about"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 15))
+        audit("about")
+        card.tap()
+        let link = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Концерти")).firstMatch
+        XCTAssertTrue(app.buttons["Закрити"].firstMatch.waitForExistence(timeout: 5))
+        audit("about-window")
+        for _ in 0..<4 where !(link.exists && link.isHittable) { app.swipeUp() }
+        audit("about-window-end")
+        XCTAssertTrue(link.isHittable)
+        link.tap()
+        XCTAssertEqual(app.state, .runningForeground)
+        for _ in 0..<4 where !app.buttons["Закрити"].firstMatch.isHittable { app.swipeDown() }
+        app.buttons["Закрити"].firstMatch.tap()
+        let opened = app.staticTexts["uitest.opened"].firstMatch
+        XCTAssertTrue(opened.waitForExistence(timeout: 5))
+        XCTAssertEqual(opened.label, "https://shugar-concert.mssg.me/")
+    }
+
+    func testAboutArtist() {
+        aboutArtist(textSize: nil)
+        report()
+    }
+
+    func testAboutArtistWithLargerText() {
+        suffix = "-xl"
+        aboutArtist(textSize: "UICTContentSizeCategoryXL")
+        report()
+    }
 }

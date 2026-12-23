@@ -5,6 +5,8 @@ import UIKit
 struct ArtistAboutSection: View {
     let header: PageHeader
     let localRank: Int?
+    /// A picture that is already in hand (tests); otherwise the header's own is loaded.
+    var ready: UIImage? = nil
     var palette = PhonePalette()
     @Environment(\.dynamicTypeSize) private var type
     @State private var photo: UIImage?
@@ -22,6 +24,8 @@ struct ArtistAboutSection: View {
         return about
     }
 
+    private var shown: UIImage? { ready ?? photo }
+
     private var url: String? { YTParser.resize(header.thumbnail, 1000) }
 
     var body: some View {
@@ -36,7 +40,7 @@ struct ArtistAboutSection: View {
                     }
                 } else {
                     Button { open = true } label: {
-                        if missing && photo == nil { plain(about) } else { card(about) }
+                        if missing && shown == nil { plain(about) } else { card(about) }
                     }
                     .buttonStyle(ArtistAboutPress())
                     .accessibilityLabel(T("Про виконавця"))
@@ -48,7 +52,7 @@ struct ArtistAboutSection: View {
             .padding(.horizontal, PD.margin)
             .task(id: url) { await load() }
             .sheet(isPresented: $open) {
-                ArtistAboutSheet(header: header, about: about, localRank: localRank, photo: photo)
+                ArtistAboutSheet(header: header, about: about, localRank: localRank, photo: shown)
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
                     .phoneSheet()
@@ -76,7 +80,7 @@ struct ArtistAboutSection: View {
         .background {
             ZStack {
                 ink
-                if let photo {
+                if let photo = shown {
                     Color.clear.overlay(alignment: .top) { Image(uiImage: photo).resizable().scaledToFill() }.clipped()
                 }
                 LinearGradient(stops: [.init(color: ink.opacity(0), location: 0.3),
@@ -105,6 +109,7 @@ struct ArtistAboutSection: View {
     }
 
     @MainActor private func load() async {
+        guard ready == nil else { return }
         guard let url else { missing = true; return }
         let late = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 3_000_000_000)
@@ -220,11 +225,15 @@ struct ArtistAboutSheet: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .overlay(alignment: .topTrailing) {
-            SheetCloseButton { dismiss() }
-                .foregroundStyle(Color.primary)
-                .frame(width: 34, height: 34)
-                .phoneGlass(radius: 17)
-                .padding(14)
+            // The whole 34-pt circle is the button, not only the cross.
+            Button { dismiss() } label: {
+                Image(systemName: "xmark").font(.body.weight(.semibold)).foregroundStyle(Color.primary)
+                    .frame(width: 34, height: 34).contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(T("Закрити"))
+            .phoneGlass(radius: 17)
+            .padding(14)
         }
     }
 
