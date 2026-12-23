@@ -162,9 +162,30 @@ jobs:
             -destination "id=$UDID" \
             -derivedDataPath build/DerivedData-test \
             -only-testing:PrivacyMusicUITests \
+            -skip-testing:PrivacyMusicUITests/AnimationFilmTests \
             -resultBundlePath build/logs/ui-tests.xcresult \
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee build/logs/ui-test.log
+
+      - name: Animation film (simulator video)
+        if: ${{ !inputs.ipaOnly }}
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          UDID=$(grep -Eo '[A-F0-9-]{36}' build/logs/simulator.txt | head -1)
+          mkdir -p build/screens
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl io "$UDID" recordVideo --codec h264 --force build/screens/film.mp4 &
+          RECORDER=$!
+          xcodebuild test-without-building \
+            -project PrivacyMusic.xcodeproj -scheme PrivacyMusic \
+            -destination "id=$UDID" \
+            -derivedDataPath build/DerivedData-test \
+            -only-testing:PrivacyMusicUITests/AnimationFilmTests \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build/logs/film.log || true
+          kill -INT "$RECORDER"
+          wait "$RECORDER" || true
 
       - name: Export screenshots
         # PhoneLayoutTests and the UI smoke test attach screenshots; this turns them into plain PNG files.
