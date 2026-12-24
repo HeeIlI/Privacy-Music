@@ -76,7 +76,7 @@ extension YouTubeMusicLiveTests {
     }
 
     /// Milliseconds until the item is ready; nil after 60 s or a failure.
-    @MainActor private func untilReady(_ item: AVPlayerItem) async throws -> Int? {
+    @MainActor fileprivate func untilReady(_ item: AVPlayerItem) async throws -> Int? {
         let started = ProcessInfo.processInfo.systemUptime
         let player = AVPlayer(playerItem: item)
         player.isMuted = true
@@ -130,6 +130,35 @@ extension YouTubeMusicLiveTests {
             }
         }
         // A bot check answered to the runner slows the shared resolver's background lane: not for the next tests.
+        await StreamResolver.shared.clear()
+    }
+}
+
+/// Does the head of a real YouTube file open (PLAN-ios-073-instantstart step 9)? Prints INSTANTPROBE lines; a
+/// "format" error on a real file means the instant start never happens on the phone.
+extension YouTubeMusicLiveTests {
+    @MainActor func testInstantProbe() async throws {
+        do { _ = try await Net.data(URLRequest(url: URL(string: "https://music.youtube.com/")!)) }
+        catch { throw XCTSkip("no network: \(error.localizedDescription)") }
+        for query in ["Rick Astley Never Gonna Give You Up", "Queen We Will Rock You", "The Weeknd Blinding Lights",
+                      "Queen Bohemian Rhapsody", "Led Zeppelin Stairway to Heaven"] {
+            do {
+                guard let song = try await YTMusic.shared.search(query).flatMap(\.items).compactMap(\.song).first else {
+                    print("INSTANTPROBE \(query): not found"); continue
+                }
+                let source = try await StreamResolver.shared.stream(for: song.id, urgent: true)
+                let head = try await InstantFetch.head(source, id: song.id)
+                defer { try? FileManager.default.removeItem(at: head.dir) }
+                let seconds = try await AVURLAsset(url: head.file).load(.duration).seconds
+                let item = AVPlayerItem(url: head.file)
+                let ready = try await untilReady(item)
+                print("INSTANTPROBE \(query) headBytes=\(head.data.count) total=\(head.total) headMs=\(head.ms) "
+                      + "seconds=\(head.seconds) assetSeconds=\(seconds) readyMs=\(ready ?? -1) "
+                      + "indexEnd=\(source.indexEnd ?? -1) bitrate=\(source.bitrate ?? -1)")
+            } catch {
+                print("INSTANTPROBE \(query): \(error)")
+            }
+        }
         await StreamResolver.shared.clear()
     }
 }
