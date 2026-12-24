@@ -3,6 +3,7 @@ import SwiftUI
 /// The local library never enters the artist-catalogue fetch. Refreshing rotates the mix sources.
 struct PhoneTasteHome: View {
     @EnvironmentObject private var music: MusicLibrary
+    @ObservedObject private var log = PlayLog.shared // redraws when a song is added to the log
     @EnvironmentObject private var library: LibraryStore
     /// Actions only (P4): Home was rebuilt, every shelf recomputed, on each playback event.
     private var player: PlayerController? { PlayerController.shared }

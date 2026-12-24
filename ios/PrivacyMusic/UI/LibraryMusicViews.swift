@@ -687,6 +687,7 @@ private struct HistoryEntry: Identifiable {
 
 struct HistoryView: View {
     @EnvironmentObject private var music: MusicLibrary
+    @ObservedObject private var log = PlayLog.shared // redraws when a song is added to the log
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var library: LibraryStore
     @State private var confirm = false

@@ -4,6 +4,7 @@ import SwiftUI
 
 struct StatsView: View {
     @EnvironmentObject private var music: MusicLibrary
+    @ObservedObject private var log = PlayLog.shared // redraws when a song is added to the log
     @EnvironmentObject private var library: LibraryStore
     private var player: PlayerController { PlayerController.shared! } // no state read here: not observed
     @State private var days = 28

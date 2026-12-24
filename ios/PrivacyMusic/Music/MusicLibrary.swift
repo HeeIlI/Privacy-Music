@@ -27,6 +27,12 @@ struct PlayRecord: Codable, Hashable {
     var ms: Int64
 }
 
+/// Says that the play log grew or shrank, to the few screens that show it (Home, statistics, history).
+@MainActor final class PlayLog: ObservableObject {
+    static let shared = PlayLog()
+    @Published var version = 0
+}
+
 /// The YouTube Music side of the library: likes, own playlists, listening history and statistics, recent searches.
 /// Everything is kept only on this device (Application Support), never uploaded (sync with the user's own phone or
 /// computer goes over the local network, end-to-end encrypted, see Link.swift).
@@ -51,7 +57,16 @@ final class MusicLibrary: ObservableObject {
     }
     private var likedIDs = Set<String>()
     @Published private(set) var playlists: [UserPlaylist] = []
-    @Published private(set) var plays: [PlayRecord] = [] { didSet { playsVersion &+= 1 } }
+    /// Not published: every song start appends here, and all three tabs were evaluated again for it. The screens
+    /// that show the log watch `PlayLog`.
+    private(set) var plays: [PlayRecord] = [] {
+        didSet {
+            playsVersion &+= 1
+            // Only a longer or shorter log is news: the running song's time changes all along.
+            if plays.count != logged { logged = plays.count; PlayLog.shared.version &+= 1 }
+        }
+    }
+    private var logged = 0
     /// Changes whenever the play log changes. Cheap to compare, unlike the log itself (up to 20 000 records).
     private(set) var playsVersion = 0
     @Published private(set) var searches: [String] = []

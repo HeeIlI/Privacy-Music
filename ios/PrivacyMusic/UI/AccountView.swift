@@ -10,6 +10,7 @@ struct AccountView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var moment: ArtistBond?
     @EnvironmentObject private var music: MusicLibrary
+    @ObservedObject private var log = PlayLog.shared // redraws when a song is added to the log
     private var player: PlayerController { PlayerController.shared! } // no state read here: not observed
     @Environment(\.dynamicTypeSize) private var type
     /// The banner has scrolled under the bar: the bar gets its backing and the nick.
