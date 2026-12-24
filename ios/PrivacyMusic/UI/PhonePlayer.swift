@@ -85,7 +85,14 @@ struct PhonePlayer: View {
             .animation(PM.quick, value: player.current?.id)
             .modifier(PlayerChrome(shown: panel == nil))
             .modifier(PlayerReveal(start: 0.48))
-            PhonePlayerTimeline(clock: player.clock)
+            // A closed player is out of sight: its timeline must not follow the clock four times a second.
+            Group {
+                if closed {
+                    PhonePlayerStillTimeline(position: player.position, duration: player.duration)
+                } else {
+                    PhonePlayerTimeline(clock: player.clock)
+                }
+            }
                 .fixedSize(horizontal: false, vertical: true)
                 .id(player.current?.id)
                 .modifier(PlayerReveal(start: 0.51))
@@ -105,7 +112,8 @@ struct PhonePlayer: View {
         .preferredColorScheme(palette.mode)
         .onChange(of: closed) { _, now in
             // As the old cover did: the next opening starts on the artwork, and the panels' loads stop.
-            if now { panel = nil; queueEditing = false; sheet = nil }
+            // The lists go too: a hidden queue was counted again at every song and every change of the queue.
+            if now { panel = nil; queueEditing = false; sheet = nil; listsReady = false }
         }
         .task(id: closed ? nil : player.current?.id) {
             guard !closed, let track = player.current else { return }
@@ -185,7 +193,8 @@ struct PhonePlayer: View {
                                    startPoint: .top, endPoint: .bottom)
                 }
                 // Over the blurred cover, under the artwork and the controls (S1).
-                SnowLayer(inPlayer: true)
+                // The player's overlay does not know it is hidden (`snowSeen` stays true): no snow while closed.
+                if !closed { SnowLayer(inPlayer: true) }
             }
         }
         .animation(PM.standard, value: artworkImage.map { ObjectIdentifier($0) })
@@ -324,8 +333,8 @@ struct PhonePlayer: View {
                     removal: .opacity.animation(.easeOut(duration: 0.15).speed(PM.rate))))
             }
         }
-        .task(id: panel == nil) {
-            guard panel == nil else { return }
+        .task(id: [panel == nil, closed]) {
+            guard panel == nil, !closed else { return }
             try? await Task.sleep(for: .milliseconds(700))
             guard !Task.isCancelled else { return }
             // A fresh list each time, standing at the song that plays.

@@ -177,6 +177,13 @@ final class BasicsUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         XCTAssertTrue(app.buttons["Закрити"].firstMatch.isHittable, "Плеєр не відкрився повторно")
         assertCover("Second tone", "повторне відкриття")
+        // The timeline and the queue are built anew after a closing.
+        XCTAssertTrue(app.descendants(matching: .any)["player.timeline"].firstMatch.waitForExistence(timeout: 6), "Немає шкали часу")
+        Thread.sleep(forTimeInterval: 1) // the lists are built 0.7 s after the opening
+        tap(app.buttons["Черга"].firstMatch)
+        XCTAssertTrue(app.staticTexts["Second tone"].firstMatch.waitForExistence(timeout: 6), "Черга після повторного відкриття порожня")
+        frame("cover-черга після повторного відкриття")
+        tap(app.buttons["Черга"].firstMatch)
         tap(app.buttons["Закрити"].firstMatch)
     }
 

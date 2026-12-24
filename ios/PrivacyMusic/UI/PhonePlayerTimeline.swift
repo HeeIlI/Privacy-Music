@@ -36,6 +36,7 @@ struct PhonePlayerTimeline: View {
     static let quietWait: Duration = .seconds(2)
 
     var body: some View {
+        let _ = Diag.count("timeline.body")
         let duration = max(0, player.duration)
         let position = ScrubModel.clamp(drag?.value ?? clock.position, duration)
         VStack(spacing: 6) { // optical: the times belong to the bar
@@ -121,5 +122,25 @@ struct PhonePlayerTimeline: View {
                     player.seek(to: ScrubModel.tapped(value.location.x, width: width, duration: duration))
                 }
             }
+    }
+}
+
+/// What stands in a closed player: the same size as the timeline, and it observes nothing.
+struct PhonePlayerStillTimeline: View {
+    let position: Double
+    let duration: Double
+
+    var body: some View {
+        let length = max(0, duration)
+        let at = ScrubModel.clamp(position, length)
+        VStack(spacing: 6) {
+            Color.clear.frame(height: PD.hit).padding(.vertical, -(PD.hit - 6) / 2)
+            HStack {
+                Text(formatTime(at))
+                Spacer()
+                Text("−" + formatTime(length - at))
+            }.font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.72)
+        }
+        .accessibilityHidden(true)
     }
 }
