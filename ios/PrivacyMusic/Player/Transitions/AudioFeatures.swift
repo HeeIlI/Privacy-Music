@@ -20,10 +20,44 @@ struct AudioFeatures: Sendable {
     var band: [[Float]] = []
     var chroma: [[Float]] = []
     var fine: [Float] = []
+    /// K-weighted mean square of each hop, for the loudness.
+    var weighted: [Float] = []
+    /// Where the classifier heard a voice; nil when it did not run.
+    var voice: [VoiceWindow]?
 
     /// The time a frame's onset stands for: an attack is strongest late in the window.
     static func time(ofFrame n: Int) -> Double { (Double(n * hop) + 0.75 * Double(window)) / rate }
     static func frame(at time: Double) -> Int { Int(((time * rate - 0.75 * Double(window)) / Double(hop)).rounded()) }
+}
+
+struct Biquad: Sendable {
+    private var b0: Float, b1: Float, b2: Float, a1: Float, a2: Float
+    private var z1: Float = 0, z2: Float = 0
+
+    private init(_ b: (Double, Double, Double), _ a: (Double, Double, Double)) {
+        b0 = Float(b.0 / a.0); b1 = Float(b.1 / a.0); b2 = Float(b.2 / a.0)
+        a1 = Float(a.1 / a.0); a2 = Float(a.2 / a.0)
+    }
+
+    static func highShelf(frequency: Double, gain: Double, q: Double, rate: Double) -> Biquad {
+        let w = 2 * Double.pi * frequency / rate, c = cos(w), alpha = sin(w) / (2 * q)
+        let a = pow(10, gain / 40), root = 2 * a.squareRoot() * alpha
+        return Biquad((a * ((a + 1) + (a - 1) * c + root), -2 * a * ((a - 1) + (a + 1) * c),
+                       a * ((a + 1) + (a - 1) * c - root)),
+                      ((a + 1) - (a - 1) * c + root, 2 * ((a - 1) - (a + 1) * c), (a + 1) - (a - 1) * c - root))
+    }
+
+    static func highPass(frequency: Double, q: Double, rate: Double) -> Biquad {
+        let w = 2 * Double.pi * frequency / rate, c = cos(w), alpha = sin(w) / (2 * q)
+        return Biquad(((1 + c) / 2, -(1 + c), (1 + c) / 2), (1 + alpha, -2 * c, 1 - alpha))
+    }
+
+    mutating func process(_ x: Float) -> Float {
+        let y = b0 * x + z1
+        z1 = b1 * x - a1 * y + z2
+        z2 = b2 * x - a2 * y
+        return y
+    }
 }
 
 /// Turns samples into features as they come.
@@ -33,6 +67,11 @@ struct FeatureExtractor {
     private var total = 0
     private var previous = [Float](repeating: 0, count: AudioFeatures.window / 2)
     private var fineSum: Float = 0
+    /// BS.1770's two filters: the head's high shelf, then the low cut.
+    private var shelf = Biquad.highShelf(frequency: 1500, gain: 4, q: 0.7071, rate: AudioFeatures.rate)
+    private var cut = Biquad.highPass(frequency: 38, q: 0.5, rate: AudioFeatures.rate)
+    private var weightedSum: Float = 0
+    private var weightedFilled = 0
     private var fineFilled = 0
     private let setup = vDSP_create_fftsetup(10, FFTRadix(kFFTRadix2))
     private var window = [Float](repeating: 0, count: AudioFeatures.window)
@@ -45,6 +84,14 @@ struct FeatureExtractor {
     mutating func add(_ samples: [Float]) {
         total += samples.count
         for sample in samples {
+            let heard = cut.process(shelf.process(sample))
+            weightedSum += heard * heard
+            weightedFilled += 1
+            if weightedFilled == AudioFeatures.hop {
+                features.weighted.append(weightedSum / Float(weightedFilled))
+                weightedSum = 0
+                weightedFilled = 0
+            }
             fineSum += sample * sample
             fineFilled += 1
             if fineFilled == AudioFeatures.fineHop {
@@ -63,7 +110,7 @@ struct FeatureExtractor {
     }
 
     mutating func finish() -> AudioFeatures {
-        features.duration = Double(total) / AudioFeatures.rate
+        features.duration = Double(total) / AudioFeatures.rate // length-ok: counted samples
         if let setup { vDSP_destroy_fftsetup(setup) }
         return features
     }
@@ -160,6 +207,8 @@ extension AudioFeatures {
         reader.add(output)
         guard reader.startReading() else { return nil }
         var extractor = FeatureExtractor()
+        let voices = VocalFinder()
+        var heard: AVAudioFramePosition = 0
         while let buffer = output.copyNextSampleBuffer() {
             if Task.isCancelled { reader.cancelReading(); _ = extractor.finish(); return nil }
             guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
@@ -168,9 +217,14 @@ extension AudioFeatures {
             let status = samples.withUnsafeMutableBytes {
                 CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: $0.count, destination: $0.baseAddress!)
             }
-            if status == kCMBlockBufferNoErr { extractor.add(samples) }
+            if status == kCMBlockBufferNoErr {
+                extractor.add(samples)
+                voices?.add(samples, at: heard)
+                heard += AVAudioFramePosition(samples.count)
+            }
         }
-        let features = extractor.finish()
+        var features = extractor.finish()
+        features.voice = voices?.finish()
         return reader.status == .completed && !features.flux.isEmpty ? features : nil
     }
 }
