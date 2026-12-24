@@ -1,0 +1,20 @@
+import XCTest
+@testable import PrivacyMusic
+
+final class InstantFetchTests: XCTestCase {
+    func testPlanCoversTheRestWithoutGaps() {
+        let plan = InstantFetch.plan(total: 3_900_000, after: 34_000)
+        XCTAssertEqual(plan.first, 34_000...(34_000 + InstantFetch.firstStep - 1))
+        XCTAssertEqual(plan.last?.upperBound, 3_899_999)
+        for (a, b) in zip(plan, plan.dropFirst()) { XCTAssertEqual(a.upperBound + 1, b.lowerBound) }
+    }
+
+    func testContiguousStopsAtAGap() {
+        XCTAssertEqual(InstantFetch.contiguous([0...9, 20...29, 10...19]), 30)
+        XCTAssertEqual(InstantFetch.contiguous([0...9, 11...20]), 10)
+    }
+
+    func testHeadHoldsIndexAndTwoSeconds() {
+        XCTAssertEqual(InstantFetch.headBytes(indexEnd: 1311, bitrate: 130_000), 1312 + 32_500)
+    }
+}
