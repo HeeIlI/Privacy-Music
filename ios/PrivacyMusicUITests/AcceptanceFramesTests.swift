@@ -151,6 +151,16 @@ final class AcceptanceFramesTests: XCTestCase {
         pages("search")
     }
 
+    /// The redesigned Library at the default and a larger text size.
+    func testLibraryRedesign() {
+        for (size, tag) in [("UICTContentSizeCategoryL", "l"), ("UICTContentSizeCategoryXL", "xl")] {
+            launch(size)
+            app.tab(1).tap()
+            pages("library-redesign-" + tag)
+            app.terminate()
+        }
+    }
+
     func testCollections() {
         launch()
         app.tab(1).tap()

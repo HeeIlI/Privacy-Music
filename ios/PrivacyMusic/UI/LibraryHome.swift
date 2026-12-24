@@ -13,7 +13,6 @@ struct LibraryHome: View {
     @State private var downloaded: [Song] = [] // the publisher sends the current list at once
     @State private var artists: [LibraryArtists.Group] = []
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
-    var palette = PhonePalette()
     /// The «На цьому пристрої» page, built by the Library screen.
     let onDevice: AnyView
 
@@ -29,7 +28,8 @@ struct LibraryHome: View {
     private var recent: [Track] {
         var seen = Set<String>()
         var found: [Track] = []
-        for play in music.plays.reversed() where found.count < 12 {
+        for play in music.plays.reversed() {
+            if found.count == 12 { break }
             guard seen.insert(play.song).inserted, let song = music.songs[play.song],
                   let track = historyTrack(song, library: library) else { continue }
             found.append(track)
@@ -119,9 +119,9 @@ struct LibraryHome: View {
             LazyHStack(alignment: .top, spacing: 12) { content() }
                 .padding(.horizontal, PD.margin)
                 // Room for the card's shadow.
-                .padding(.bottom, 12)
+                .padding(.bottom, 16)
         }
-        .padding(.bottom, -12)
+        .padding(.bottom, -16)
     }
 
     private func history(_ tracks: [Track]) -> some View {
@@ -203,12 +203,12 @@ private struct LibraryChipLabel: View {
             } else {
                 Image(systemName: icon).font(.title3).foregroundStyle(palette.tint).frame(width: height, height: height)
             }
-            Text(title).font(.subheadline.weight(.bold)).lineLimit(1).minimumScaleFactor(0.75)
+            Text(title).font(.subheadline.weight(.bold)).lineLimit(2).minimumScaleFactor(0.85)
             Spacer(minLength: 0)
         }
         .padding(.trailing, 6)
         .frame(height: height)
-        .background(tone?.color(dark: palette.dark, lightness: 0.19) ?? palette.tint.opacity(0.16))
+        .background((tone ?? LibraryTone.cached(cover))?.color(dark: palette.dark, lightness: 0.19) ?? palette.tint.opacity(0.16))
         .clipShape(shape)
         .overlay { LibraryRim(radius: 13) }
         // One shadow from a plain shape, not from the pictures and text above it.
@@ -216,7 +216,11 @@ private struct LibraryChipLabel: View {
         .contentShape(shape)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .task(id: cover?.id) { tone = await LibraryTone.shared.tone(for: cover) }
+        .task(id: cover?.id) {
+            guard LibraryTone.cached(cover) == nil else { return }
+            let found = await LibraryTone.shared.tone(for: cover)
+            withAnimation(.easeOut(duration: 0.2)) { tone = found }
+        }
     }
 }
 
@@ -358,7 +362,7 @@ private struct LibraryArtistCard: View {
         .frame(minHeight: width * 1.1)
         .background {
             ZStack {
-                tone?.color(dark: palette.dark, lightness: 0.28) ?? palette.tint.opacity(0.2)
+                (tone ?? LibraryTone.cached(group.cover))?.color(dark: palette.dark, lightness: 0.28) ?? palette.tint.opacity(0.2)
                 LinearGradient(colors: [.clear, .black.opacity(palette.dark ? 0.35 : 0)], startPoint: .center, endPoint: .bottom)
             }
         }
@@ -368,7 +372,12 @@ private struct LibraryArtistCard: View {
         .contentShape(shape)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(group.name)
-        .task(id: group.cover?.id) { tone = await LibraryTone.shared.tone(for: group.cover) }
+        .accessibilityIdentifier("library.artist")
+        .task(id: group.cover?.id) {
+            guard LibraryTone.cached(group.cover) == nil else { return }
+            let found = await LibraryTone.shared.tone(for: group.cover)
+            withAnimation(.easeOut(duration: 0.2)) { tone = found }
+        }
     }
 }
 
@@ -391,15 +400,35 @@ actor LibraryTone {
         }
     }
 
-    private var known: [String: Tone] = [:]
+    /// Read in `body`, so a card that comes back into view is not repainted a frame later.
+    private nonisolated static let lock = NSLock()
+    private nonisolated(unsafe) static var known: [String: Tone] = [:]
+
+    private nonisolated static func key(_ track: Track?) -> String? {
+        guard let track else { return nil }
+        return track.thumbnail ?? (track.hasCover ? track.id : nil)
+    }
+
+    nonisolated static func cached(_ track: Track?) -> Tone? {
+        guard let key = key(track) else { return nil }
+        lock.lock()
+        defer { lock.unlock() }
+        return known[key]
+    }
+
+    private nonisolated static func keep(_ tone: Tone, _ key: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        known[key] = tone
+    }
 
     func tone(for track: Track?) async -> Tone? {
-        guard let track, let key = track.thumbnail ?? (track.hasCover ? track.id : nil) else { return nil }
-        if let tone = known[key] { return tone }
+        guard let track, let key = Self.key(track) else { return nil }
+        if let tone = Self.cached(track) { return tone }
         var file = track.coverURL
         if file == nil, let thumbnail = track.thumbnail { file = await ImageCache.shared.load(thumbnail) }
         guard let file, let tone = Self.read(file) else { return nil }
-        known[key] = tone
+        Self.keep(tone, key)
         return tone
     }
 
