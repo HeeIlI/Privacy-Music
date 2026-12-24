@@ -26,6 +26,8 @@ enum MixCurves2 {
             Float(max(0, min(1, (t - from) / max(1e-6, to - from))))
         }
         func lerp(_ x: Float, _ a: Float, _ b: Float) -> Float { a + (b - a) * x }
+        /// A touch more room in the middle of the plain overlap: B leads there, and two full records clipped.
+        func duck(_ x: Float) -> Float { 1 - 0.06 * sin(x * .pi) }
         /// Where the coming song is when the leaving one is at `t`.
         func coming(_ t: Double, from: Double) -> Double { shape.bEntry + (t - from) * shape.bRate / shape.aRate }
         /// Points on A's clock: an even grid plus the moments where a curve turns.
@@ -83,7 +85,7 @@ enum MixCurves2 {
             let filtered = shape.style == .filterDown
             let a = curve(start, end, corners: corners, lead: true) { t in
                 let x = ramp(t, start, end)
-                if !filtered { return MixParams(gain: MixCurves.level(x, rising: false)) }
+                if !filtered { return MixParams(gain: MixCurves.level(x, rising: false) * duck(x)) }
                 return MixParams(gain: 1 - ramp(t, max(start, end - bar), end),
                                  lowPass: 18000 * pow(300.0 / 18000, x), bass: -24 * ramp(t, swap, swap + beat))
             }
@@ -91,28 +93,32 @@ enum MixCurves2 {
                 let x = ramp(t, start, end)
                 let held: Float = filtered ? -24 : -12
                 // A little ahead of the fade-out, so that B is at half its level 3 s into the safe 8.
-                return MixParams(gain: MixCurves.level(min(1, x * 1.25), rising: true) * level,
+                return MixParams(gain: MixCurves.level(min(1, x * 1.25), rising: true) * level * (filtered ? 1 : duck(x)),
                                  bass: held * (1 - ramp(t, swap, swap + beat)))
             }
             return (MixAutomation(points: a), MixAutomation(points: incoming(b, from: start)))
 
         case .echo, .cut:
             let echoing = shape.style == .echo
+            // The repeats sit under the coming song, not on top of it.
+            let send: Float = 0.6
             let cut = echoing ? end - beat : end
             var a = [MixAutomation.Point(time: cut - 0.012, params: .neutral),
-                     MixAutomation.Point(time: cut - 0.002, params: MixParams(echo: 1))]
+                     MixAutomation.Point(time: cut - 0.002, params: MixParams(echo: send))]
             if echoing {
-                a += [.init(time: end - 0.002, params: MixParams(echo: 1, dry: 0)),
+                a += [.init(time: end - 0.002, params: MixParams(echo: send, dry: 0)),
                       .init(time: end, params: MixParams(echo: 0, dry: 0))]
             } else {
-                a = [.init(time: end - beat, params: .neutral), .init(time: end - beat + 0.01, params: MixParams(echo: 1)),
-                     .init(time: end, params: MixParams(echo: 1)), .init(time: end + 0.02, params: MixParams(echo: 0, dry: 0))]
+                a = [.init(time: end - beat, params: .neutral), .init(time: end - beat + 0.01, params: MixParams(echo: send)),
+                     .init(time: end, params: MixParams(echo: send)), .init(time: end + 0.02, params: MixParams(echo: 0, dry: 0))]
             }
             var out = MixAutomation(points: a)
             // ⅜ of a bar for slow songs, a beat otherwise.
             out.echoDelay = 60 / beat < 90 ? beat * 1.5 : beat
+            // B comes in a hair under its level and is there a bar later: the echo's tail is still sounding.
             let b = [MixAutomation.Point(time: end, params: MixParams(gain: 0)),
-                     MixAutomation.Point(time: end + 0.01, params: MixParams(gain: level))]
+                     MixAutomation.Point(time: end + 0.01, params: MixParams(gain: 0.92 * level)),
+                     MixAutomation.Point(time: end + bar, params: MixParams(gain: level))]
             return (out, MixAutomation(points: incoming(b, from: end)))
         }
     }

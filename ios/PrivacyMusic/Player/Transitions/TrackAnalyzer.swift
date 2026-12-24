@@ -12,7 +12,7 @@ enum TrackAnalyzer {
         let bars = makeBars(features: features, perBeat: perBeat, beats: beats, phase: downbeat.phase)
         let phrases = PhraseFinder.find(bars.map(\.vector))
         let plain = bars.map(\.bar)
-        let sections = SectionLabeler.label(bars: plain, chroma: bars.map(\.chroma), peaks: phrases.peaks)
+        let sections = SectionLabeler.label(bars: plain, chroma: bars.map(\.chroma), peaks: phrases.peaks, grid: phrases.starts)
         return TrackMap(duration: features.duration, firstSound: sound.first, lastSound: sound.last, // length-ok: the analysed sound
                         beats: beats, downbeatPhase: downbeat.phase, bpm: tempo.bpm,
                         beatConfidence: tempo.confidence, downbeatConfidence: downbeat.confidence,
@@ -229,9 +229,16 @@ enum PhraseFinder {
 }
 
 enum SectionLabeler {
-    static func label(bars: [TrackMap.Bar], chroma: [[Float]], peaks: [Int]) -> [TrackMap.Section] {
+    static func label(bars: [TrackMap.Bar], chroma: [[Float]], peaks: [Int], grid: [Int] = []) -> [TrackMap.Section] {
         guard !bars.isEmpty else { return [] }
-        let edges = Set([0] + peaks.filter { $0 > 0 && $0 < bars.count } + [bars.count]).sorted()
+        // A chorus that only gets louder over the same chords is no peak of the novelty: a step of 2 dB between
+        // four bars and the next four, on the phrase grid, is a boundary too.
+        func mean(_ range: Range<Int>) -> Float { range.reduce(0) { $0 + bars[$1].energy } / Float(range.count) }
+        let steps = grid.filter { line in
+            line >= 4 && line + 4 <= bars.count && abs(mean(line..<line + 4) - mean(line - 4..<line)) >= 2
+                && !peaks.contains { abs($0 - line) < 4 }
+        }
+        let edges = Set([0] + (peaks + steps).filter { $0 > 0 && $0 < bars.count } + [bars.count]).sorted()
         let ranges = zip(edges, edges.dropFirst()).map { $0..<$1 }
         let sorted = bars.map(\.energy).sorted()
         let median = sorted[sorted.count / 2]
