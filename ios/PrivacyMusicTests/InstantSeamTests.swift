@@ -5,6 +5,41 @@ import XCTest
 /// The join of the instant start: a player on the head of a file, a second one on the whole file, both switched at
 /// one host time (the steps of PlayerController.seamInstant).
 final class InstantSeamTests: XCTestCase {
+    /// YouTube's header states the whole song's length: a head must still end where its data does.
+    @MainActor
+    func testHeadEndsWhereItsDataDoes() async throws {
+        let url = try XCTUnwrap(Bundle(for: InstantSeamTests.self)
+            .url(forResource: "fmp4-sidx-40s", withExtension: "m4a", subdirectory: "Fixtures"))
+        let made = try XCTUnwrap(Mp4Prefix.make(Array([UInt8](try Data(contentsOf: url)).prefix(120_000))))
+        var bytes = made.bytes
+        // mvhd version 0: flags, created, modified, timescale (1000), then the duration: 200 s.
+        let header = try XCTUnwrap(Data(bytes).range(of: Data("mvhd".utf8)))
+        Mp4Prefix.put32(&bytes, header.upperBound + 16, 200_000)
+        let head = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+        try Data(bytes).write(to: head)
+        defer { try? FileManager.default.removeItem(at: head) }
+
+        let claimed = try await AVURLAsset(url: head).load(.duration).seconds
+        XCTAssertGreaterThan(claimed, 100)
+        let item = AVPlayerItem(url: head)
+        PlayerController.stop(item, atEndOfPrefix: made.seconds)
+        let ended = XCTNSNotificationExpectation(name: .AVPlayerItemDidPlayToEndTime, object: item)
+        let player = AVPlayer(playerItem: item)
+        player.automaticallyWaitsToMinimizeStalling = false
+        player.isMuted = true
+        defer { player.pause() }
+        for _ in 0..<250 where item.status != .readyToPlay { try await Task.sleep(nanoseconds: 20_000_000) }
+        let from = made.seconds - 1.5
+        _ = await player.seek(to: CMTime(seconds: from, preferredTimescale: 48_000),
+                              toleranceBefore: .zero, toleranceAfter: .zero)
+        player.play()
+        let result = await XCTWaiter().fulfillment(of: [ended], timeout: 8)
+        if result != .completed, player.currentTime().seconds < from + 0.2 {
+            throw XCTSkip("no audio clock on this simulator")
+        }
+        XCTAssertEqual(result, .completed, "stopped at \(player.currentTime().seconds)")
+    }
+
     func testJoinWaitsForFadesAndTransitions() {
         XCTAssertFalse(PlayerController.seamWaits(fading: false, fadingIn: false, stitching: false, planned: false))
         XCTAssertTrue(PlayerController.seamWaits(fading: true, fadingIn: false, stitching: false, planned: false))
