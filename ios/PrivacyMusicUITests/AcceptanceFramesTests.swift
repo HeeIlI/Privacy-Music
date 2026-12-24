@@ -241,6 +241,39 @@ final class AcceptanceFramesTests: XCTestCase {
         snapshot("F40-artist-choice-xLarge")
     }
 
+    /// IMG_1039 and IMG_1038: the song menu from the queue's rows down, and the icon sets with one chosen.
+    func testSongMenuAndIconFrames() {
+        for (size, tag) in [("UICTContentSizeCategoryL", "l"), ("UICTContentSizeCategoryXL", "xl")] {
+            launch(size, extra: ["-uiTestQueue"])
+            let mini = app.staticTexts["Bad Romance"].firstMatch
+            XCTAssertTrue(mini.waitForExistence(timeout: 15))
+            mini.tap()
+            let more = app.buttons["Додатково"].firstMatch
+            XCTAssertTrue(more.waitForExistence(timeout: 8))
+            more.tap()
+            let timer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Таймер сну")).firstMatch
+            for _ in 0..<4 where !(timer.exists && timer.isHittable) { app.swipeUp() }
+            snapshot("IMG1039-menu-\(tag)")
+            app.swipeUp()
+            snapshot("IMG1039-menu-end-\(tag)")
+            app.terminate()
+
+            launch(size)
+            app.tab(0).tap()
+            let gear = app.navigationBars.buttons["Налаштування"].firstMatch
+            XCTAssertTrue(gear.waitForExistence(timeout: 10))
+            gear.tap()
+            XCTAssertTrue(open("Оформлення"))
+            let vivid = app.buttons["icons.vivid"].firstMatch
+            for _ in 0..<5 where !(vivid.exists && vivid.isHittable) { app.swipeUp() }
+            snapshot("IMG1038-icons-\(tag)")
+            vivid.tap()
+            snapshot("IMG1038-icons-vivid-\(tag)")
+            app.buttons["icons.theme"].firstMatch.tap()
+            app.terminate()
+        }
+    }
+
     /// 0977: an album page. The one test here that needs YouTube.
     func testAlbumPage() {
         launch(offline: false)
