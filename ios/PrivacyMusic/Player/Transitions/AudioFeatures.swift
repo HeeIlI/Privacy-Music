@@ -65,7 +65,17 @@ struct FeatureExtractor {
     private var features = AudioFeatures()
     private var pending: [Float] = []
     private var total = 0
-    private var previous = [Float](repeating: 0, count: AudioFeatures.window / 2)
+    /// log(1 + 100 x) of the last frame's bins, so that it is not computed twice.
+    private var previousLog = [Float](repeating: 0, count: AudioFeatures.window / 2)
+    /// Work space, taken once.
+    private var windowed = [Float](repeating: 0, count: AudioFeatures.window)
+    private var real = [Float](repeating: 0, count: AudioFeatures.window / 2)
+    private var imaginary = [Float](repeating: 0, count: AudioFeatures.window / 2)
+    private var magnitude = [Float](repeating: 0, count: AudioFeatures.window / 2)
+    /// What each bin belongs to, worked out once: its octave band (-1: none) and whether it counts for flux and low.
+    private var bandIndex = [Int](repeating: -1, count: AudioFeatures.window / 2)
+    private var inFlux = [Bool](repeating: false, count: AudioFeatures.window / 2)
+    private var inLow = [Bool](repeating: false, count: AudioFeatures.window / 2)
     private var fineSum: Float = 0
     /// BS.1770's two filters: the head's high shelf, then the low cut.
     private var shelf = Biquad.highShelf(frequency: 1500, gain: 4, q: 0.7071, rate: AudioFeatures.rate)
@@ -78,6 +88,16 @@ struct FeatureExtractor {
 
     init() {
         vDSP_hann_window(&window, vDSP_Length(AudioFeatures.window), Int32(vDSP_HANN_DENORM))
+        let bin = AudioFeatures.rate / Double(AudioFeatures.window)
+        for k in 1..<AudioFeatures.window / 2 {
+            let frequency = Double(k) * bin
+            inFlux[k] = frequency >= 30 && frequency <= 5000
+            inLow[k] = frequency < 150
+            // Eight bands, evenly spaced by octaves from 40 Hz to the top.
+            if frequency >= 40 {
+                bandIndex[k] = min(7, Int(log2(frequency / 40) * 8 / log2(AudioFeatures.rate / 80)))
+            }
+        }
     }
 
     /// Mono samples at `AudioFeatures.rate`.
@@ -117,28 +137,14 @@ struct FeatureExtractor {
 
     private mutating func frame(from start: Int) {
         let size = AudioFeatures.window, half = size / 2
-        var windowed = [Float](repeating: 0, count: size)
         var energy: Float = 0
         for i in 0..<size {
             let sample = pending[start + i]
             energy += sample * sample
             windowed[i] = sample * window[i]
         }
-        var real = [Float](repeating: 0, count: half), imaginary = [Float](repeating: 0, count: half)
-        var magnitude = [Float](repeating: 0, count: half)
         guard let setup else { return }
-        real.withUnsafeMutableBufferPointer { r in
-            imaginary.withUnsafeMutableBufferPointer { i in
-                var split = DSPSplitComplex(realp: r.baseAddress!, imagp: i.baseAddress!)
-                windowed.withUnsafeBufferPointer { w in
-                    w.baseAddress!.withMemoryRebound(to: DSPComplex.self, capacity: half) {
-                        vDSP_ctoz($0, 2, &split, 1, vDSP_Length(half))
-                    }
-                }
-                vDSP_fft_zrip(setup, &split, 1, 10, FFTDirection(FFT_FORWARD))
-                vDSP_zvabs(&split, 1, &magnitude, 1, vDSP_Length(half))
-            }
-        }
+        transform(setup, half: half)
         // A full-scale sine reads about 1.
         let scale = 2 / Float(size)
         for k in 0..<half { magnitude[k] *= scale }
@@ -150,17 +156,14 @@ struct FeatureExtractor {
         var chroma = [Float](repeating: 0, count: 12)
         let wantsChroma = features.flux.count % AudioFeatures.chromaStep == 0
         for k in 1..<half {
-            let frequency = Double(k) * bin
             let size = magnitude[k]
-            if frequency >= 30 && frequency <= 5000 {
-                flux += max(0, log(1 + 100 * size) - log(1 + 100 * previous[k]))
+            if inFlux[k] {
+                let now = log(1 + 100 * size)
+                flux += max(0, now - previousLog[k])
+                previousLog[k] = now
             }
-            if frequency < 150 { low += size * size }
-            // Eight bands, evenly spaced by octaves from 40 Hz to the top.
-            if frequency >= 40 {
-                let band = min(7, Int(log2(frequency / 40) * 8 / log2(AudioFeatures.rate / 80)))
-                bands[band] += size * size
-            }
+            if inLow[k] { low += size * size }
+            if bandIndex[k] >= 0 { bands[bandIndex[k]] += size * size }
             // Peaks only, each at its own pitch: a bin is wider than a semitone's step down here, and every
             // bin counted gave neighbouring notes their share.
             if wantsChroma && k + 1 < half && size > magnitude[k - 1] && size >= magnitude[k + 1] {
@@ -174,12 +177,35 @@ struct FeatureExtractor {
                 }
             }
         }
-        previous = magnitude
         features.flux.append(flux)
         features.low.append(low.squareRoot())
         features.rms.append((energy / Float(size)).squareRoot())
         features.band.append(bands.map { log(1 + 100 * $0.squareRoot()) })
         if wantsChroma { features.chroma.append(chroma) }
+    }
+
+    /// The spectrum of `windowed` into `magnitude`. The buffers are lent out as locals: Swift does not let one
+    /// struct's arrays be borrowed inside each other.
+    private mutating func transform(_ setup: FFTSetup, half: Int) {
+        var r: [Float] = [], i: [Float] = [], m: [Float] = []
+        swap(&r, &real)
+        swap(&i, &imaginary)
+        swap(&m, &magnitude)
+        r.withUnsafeMutableBufferPointer { r in
+            i.withUnsafeMutableBufferPointer { i in
+                var split = DSPSplitComplex(realp: r.baseAddress!, imagp: i.baseAddress!)
+                windowed.withUnsafeBufferPointer { w in
+                    w.baseAddress!.withMemoryRebound(to: DSPComplex.self, capacity: half) {
+                        vDSP_ctoz($0, 2, &split, 1, vDSP_Length(half))
+                    }
+                }
+                vDSP_fft_zrip(setup, &split, 1, 10, FFTDirection(FFT_FORWARD))
+                vDSP_zvabs(&split, 1, &m, 1, vDSP_Length(half))
+            }
+        }
+        swap(&r, &real)
+        swap(&i, &imaginary)
+        swap(&m, &magnitude)
     }
 }
 
