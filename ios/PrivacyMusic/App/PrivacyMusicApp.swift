@@ -48,10 +48,23 @@ struct PrivacyMusicApp: App {
         }
         // Two local songs, so the neighbours of a song can be reached without the network.
         if ProcessInfo.processInfo.arguments.contains("-uiTestTones") {
+            // Covers of their own, red and blue, so a frame shows whose picture stands under a name.
+            var first = Track.testTone
             var second = Track.testTone
             second.id = "bundled:test-tone-2"
             second.title = "Second tone"
-            player.play([Track.testTone, second], startAt: 0)
+            first.hasCover = true
+            second.hasCover = true
+            try? FileManager.default.createDirectory(at: Storage.covers, withIntermediateDirectories: true)
+            for (track, colour) in [(first, UIColor.systemRed), (second, UIColor.systemBlue)] {
+                let size = CGSize(width: 400, height: 400)
+                let picture = UIGraphicsImageRenderer(size: size).jpegData(withCompressionQuality: 0.9) { context in
+                    colour.setFill()
+                    context.fill(CGRect(origin: .zero, size: size))
+                }
+                if let file = track.coverURL { try? picture.write(to: file) }
+            }
+            player.play([first, second], startAt: 0)
             player.pause()
         }
         if ProcessInfo.processInfo.arguments.contains("-uiTestIssue") { player.showTestIssue() }
