@@ -119,7 +119,7 @@ enum ColdFetch {
         return (range.lowerBound, data)
     }
 
-    private static func part(_ url: URL, _ range: ClosedRange<Int>, previous: Int?) async throws -> (Data, Int) {
+    static func part(_ url: URL, _ range: ClosedRange<Int>, previous: Int?) async throws -> (Data, Int) {
         var request = URLRequest(url: url, timeoutInterval: 8)
         for (k, v) in StreamResolver.mediaHeaders(for: url) { request.setValue(v, forHTTPHeaderField: k) }
         request.setValue("bytes=\(range.lowerBound)-\(range.upperBound)", forHTTPHeaderField: "Range")
