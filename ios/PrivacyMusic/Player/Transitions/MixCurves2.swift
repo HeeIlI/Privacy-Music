@@ -47,6 +47,8 @@ enum MixCurves2 {
         /// The coming song's curve, drawn on A's clock and moved to its own.
         func incoming(_ points: [MixAutomation.Point], from: Double) -> [MixAutomation.Point] {
             var moved = points.map { MixAutomation.Point(time: coming($0.time, from: from), params: $0.params) }
+            // Before its entry the coming song is untouched: the first point would otherwise be held, silent.
+            if let first = moved.first { moved.insert(.init(time: first.time - 0.002, params: .neutral), at: 0) }
             // Back to its own level over eight bars after the transition.
             if var last = moved.last, shape.bGainDb != 0 {
                 last = .init(time: last.time + 8 * bar * shape.bRate, params: .neutral)

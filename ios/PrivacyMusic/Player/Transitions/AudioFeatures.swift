@@ -217,6 +217,8 @@ extension AudioFeatures {
         var extractor = FeatureExtractor()
         let length = (try? await asset.load(.duration))?.seconds ?? 0 // length-ok: only picks what to listen to
         var voices = VocalEnds(seconds: length)
+        // The voice search is the dearest part: a phone that is already warm goes without it.
+        let listening = ProcessInfo.processInfo.thermalState == .nominal
         while let buffer = output.copyNextSampleBuffer() {
             if Task.isCancelled { reader.cancelReading(); _ = extractor.finish(); return nil }
             guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
@@ -227,11 +229,11 @@ extension AudioFeatures {
             }
             if status == kCMBlockBufferNoErr {
                 extractor.add(samples)
-                voices.add(samples)
+                if listening { voices.add(samples) }
             }
         }
         var features = extractor.finish()
-        features.voice = voices.finish()
+        features.voice = listening ? voices.finish() : nil
         return reader.status == .completed && !features.flux.isEmpty ? features : nil
     }
 }

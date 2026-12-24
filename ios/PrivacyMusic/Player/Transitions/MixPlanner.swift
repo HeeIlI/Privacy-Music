@@ -80,7 +80,8 @@ enum MixPlanner {
 
         // P3: never earlier than the end of the last chorus.
         let ends = a.barTimes.dropFirst() + [a.barTimes[a.barTimes.count - 1] + barLength]
-        let audible = ends.filter { $0 <= a.lastSound + 0.1 }
+        // The last beat of a hard ending may already be quiet: its bar still counts.
+        let audible = ends.filter { $0 <= a.lastSound + beat }
         let exitTo = audible.last ?? a.lastSound
         let exitFrom: Double
         if let chorus = a.sections.last(where: { $0.kind == .chorus }) {
@@ -90,6 +91,10 @@ enum MixPlanner {
         } else {
             exitFrom = a.bars[max(0, a.bars.count - 16)].start
         }
+        // P3 where the labels are unsure: a song with no tail that is loud to the end is left at its very end.
+        let levels = a.bars.map(\.energy)
+        let loudToTheEnd = !a.sections.contains { $0.kind == .outro }
+            && levels.suffix(4).reduce(0, +) / 4 >= levels.sorted()[levels.count / 2] - 1
 
         // P5: B comes in on its first downbeat that sounds.
         guard let entryBar = b.bars.firstIndex(where: { $0.start >= b.firstSound - 0.05 }) else {
@@ -121,7 +126,8 @@ enum MixPlanner {
         if difference > 0.06 { bars = min(bars, 4) }
         if !(a.vocalsKnown && b.vocalsKnown) { bars = min(bars, 8) }
         // It has to fit after the last chorus.
-        while bars >= 2 && exitTo - Double(bars) * barLength < exitFrom - 0.05 { bars /= 2 }
+        let floor = loudToTheEnd ? exitTo : exitFrom
+        while bars >= 2 && exitTo - Double(bars) * barLength < floor - 0.05 { bars /= 2 }
         // P8: two voices for one bar at most.
         while bars >= 2 && voicesTogether(a, b, aStart: exitTo - Double(bars) * barLength, entryBar: entryBar, bars: bars) > 1 {
             bars /= 2
@@ -148,7 +154,9 @@ enum MixPlanner {
             if style == .rise && recent.suffix(2).contains(.rise) { value = 0 }
             return value
         }
-        let style = forced ?? candidates.max(by: { score($0) < score($1) }) ?? .echo
+        var style = forced ?? candidates.max(by: { score($0) < score($1) }) ?? .echo
+        // A chosen style cannot lay two beats that will not be matched over each other.
+        if (style == .beatMix || style == .rise) && difference > 0.10 { style = overlaps ? .filterDown : .echo }
 
         switch style {
         case .cut: bars = 0
@@ -178,7 +186,7 @@ enum MixPlanner {
         }
         let bEntry = b.bars[bar].start
         let overlapping = style != .echo && style != .cut
-        let gain = max(-9, min(6, a.loudness - b.loudness))
+        let gain = max(-9, min(2, a.loudness - b.loudness))
         let swap = bars >= 2 ? aStart + Double(bars / 2) * barLength : nil
         let shape = MixShape(style: style, aStart: aStart, aEnd: aEnd, bEntry: bEntry, aRate: aRate, bRate: bRate,
                              beat: beat, swap: swap, bGainDb: gain)
@@ -213,7 +221,7 @@ enum MixPlanner {
         let bar = a.bpm > 0 ? 4 * 60 / a.bpm : 0
         let seconds = confidence >= 0.5 && confidence < 0.7 && bar > 0 ? 4 * bar : safeSeconds
         let aStart = max(0, aEnd - seconds)
-        let gain = max(-9, min(6, a.loudness - b.loudness))
+        let gain = max(-9, min(2, a.loudness - b.loudness))
         let shape = MixShape(style: .soft, aStart: aStart, aEnd: aEnd, bEntry: b.firstSound, aRate: 1, bRate: 1,
                              beat: bar > 0 ? bar / 4 : 0.5, swap: aStart + (aEnd - aStart) / 2, bGainDb: gain)
         let curves = MixCurves2.make(shape)

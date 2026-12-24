@@ -1210,22 +1210,12 @@ final class PlayerController: ObservableObject {
     private func scheduleMix(_ plan: MixPlan2, item: AVPlayerItem, next: Track, nextID: String) {
         if let transitionPoint { player.removeTimeObserver(transitionPoint) }
         let begin = max(0, plan.aStart - MixSettings.lead)
-        // Ten seconds before, the leaving song gets its audio tap, so that sound has gone through it by then.
-        let early = max(0, begin - 10)
-        if integrated, position >= early { askTap(item) }
-        let points = [early, begin].map { NSValue(time: CMTime(seconds: $0, preferredTimescale: 600)) }
-        transitionPoint = player.addBoundaryTimeObserver(forTimes: points, queue: .main) { [weak self] in
-            Task { @MainActor in
-                guard let self else { return }
-                if item.currentTime().seconds < begin - 1 { self.askTap(item) }
-                else { self.startMix(item, next: next, nextID: nextID, plan: plan) }
-            }
+        // No tap is put on a song already playing for this: that holds the sound for a moment. A song without one
+        // is joined without the overlap.
+        let point = NSValue(time: CMTime(seconds: begin, preferredTimescale: 600))
+        transitionPoint = player.addBoundaryTimeObserver(forTimes: [point], queue: .main) { [weak self] in
+            Task { @MainActor in self?.startMix(item, next: next, nextID: nextID, plan: plan) }
         }
-    }
-
-    private func askTap(_ item: AVPlayerItem) {
-        guard integrated, player.currentItem === item else { return }
-        Equalizer.shared.wantMix(item)
     }
 
     /// The saved audio of a song, when the phone has all of it.
@@ -2131,6 +2121,8 @@ final class PlayerController: ObservableObject {
         started = false
         player.pause()
         cancelTransition()
+        // A song that came in by a mix still carries its fade-in: scrubbing back must not play it silent.
+        if let item = player.currentItem { Equalizer.shared.tap(for: item)?.mix.arm(nil) }
         seekToken = token
         // Seeking into the silent tail plays it: the early stop would otherwise swallow the seek.
         if let end = tailEnd, target >= end {

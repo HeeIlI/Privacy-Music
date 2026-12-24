@@ -73,11 +73,6 @@ final class Equalizer: ObservableObject {
     /// that does nothing still keeps the processor busy for every block of the song.
     private let mixItems = NSHashTable<AVPlayerItem>.weakObjects()
 
-    func wantMix(_ item: AVPlayerItem) {
-        mixItems.add(item)
-        if item === boundItem { apply() }
-    }
-
     private let taps = NSMapTable<AVPlayerItem, EqualizerAudioTap>.weakToWeakObjects()
 
     /// The processor installed (or being installed) on an item.

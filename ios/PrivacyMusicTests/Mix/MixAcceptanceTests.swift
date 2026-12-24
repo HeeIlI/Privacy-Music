@@ -86,6 +86,16 @@ final class MixAcceptanceTests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(overlap, (plan.style == .rise ? 1 : 2) * barLength - 0.3, "M1 \(name)")
                 XCTAssertLessThanOrEqual(basses, 60 / pair.a.bpm + 0.1, "M5 \(name)")
             }
+            // M7: the last chorus is heard whole before anything goes over it or takes its place.
+            var bar = 0, chorusEnd = 0.0
+            for (part, count) in pair.a.parts {
+                bar += count
+                if part == .chorus { chorusEnd = Double(bar) * barLength }
+            }
+            if plan.reason != "safe" && chorusEnd > 0 {
+                let leaves = plan.style == .echo || plan.style == .cut ? plan.aEnd : plan.aStart
+                XCTAssertGreaterThanOrEqual(leaves, chorusEnd - 0.1, "M7 \(name)")
+            }
             XCTAssertLessThanOrEqual(dip, 10, "M2 \(name)")
             XCTAssertLessThanOrEqual(peak, -0.5, "M4 \(name)")
             // M6: on a true downbeat of each song.
