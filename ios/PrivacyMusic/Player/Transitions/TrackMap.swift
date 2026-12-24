@@ -3,7 +3,7 @@ import Foundation
 /// Everything the mix planner knows about one whole song. Times are seconds of the file.
 struct TrackMap: Codable, Sendable, Equatable {
     /// Bumped with every change of the analysis: older maps are computed again.
-    static let version = 3
+    static let version = 4
     var version = TrackMap.version
     var duration: Double
     /// The first and last moment louder than −50 dB (50 ms blocks).
@@ -25,6 +25,17 @@ struct TrackMap: Codable, Sendable, Equatable {
     var key: Int?
     var vocalsKnown: Bool
     var endsWithFade: Bool
+    /// Beats a minute over the first and the last 32 beats; 0 = not measured, `bpm` stands for it.
+    var tempoIn = 0.0
+    var tempoOut = 0.0
+
+    /// The key of the first and of the last 32 bars; nil = not sure or not measured, `key` stands for it.
+    var keyIn: Int? = nil
+    var keyOut: Int? = nil
+
+    /// The tempo where a song is mixed into, and where it is left.
+    var entryTempo: Double { tempoIn > 0 ? tempoIn : bpm }
+    var exitTempo: Double { tempoOut > 0 ? tempoOut : bpm }
 
     struct Bar: Codable, Sendable, Equatable {
         /// The downbeat.

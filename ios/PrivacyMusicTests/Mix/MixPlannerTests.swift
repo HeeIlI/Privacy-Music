@@ -44,6 +44,51 @@ final class MixPlannerTests: XCTestCase {
         XCTAssertEqual(double.bRate, 1, accuracy: 0.001)
     }
 
+    func testStartSitsOnADownbeatAndAMovingTempoIsNotBeatMixed() throws {
+        var a = map(), b = map()
+        // Bars a little longer than the tempo says.
+        for i in a.bars.indices { a.bars[i].start *= 1.004 }
+        a.beats = a.beats.map { $0 * 1.004 }
+        a.lastSound *= 1.004
+        a.tempoOut = 120 / 1.004
+        let plan = try XCTUnwrap(MixPlanner.plan(a: a, b: b))
+        XCTAssertTrue(a.barTimes.contains { abs($0 - plan.aStart) < 0.001 }, "\(plan.aStart)")
+        b.tempoIn = 120 / 1.02
+        let moving = try XCTUnwrap(MixPlanner.plan(a: map(), b: b))
+        XCTAssertNotEqual(moving.style, .beatMix)
+        XCTAssertNotEqual(moving.style, .rise)
+    }
+
+    func testBeatsThatDoNotFallTogetherGiveThePlainOverlap() throws {
+        var b = map()
+        // Every second beat of the coming song is 80 ms late: no rate makes these fit.
+        b.beats = b.beats.enumerated().map { $0.offset % 2 == 1 ? $0.element + 0.08 : $0.element }
+        let plan = try XCTUnwrap(MixPlanner.plan(a: map(), b: b))
+        XCTAssertEqual(plan.style, .soft)
+        XCTAssertEqual(plan.reason, "beatsApart")
+        var gappy = map()
+        gappy.beats = gappy.beats.filter { $0 < 40 }
+        XCTAssertEqual(try XCTUnwrap(MixPlanner.plan(a: gappy, b: map())).reason, "beatsApart")
+    }
+
+    /// The curve of the plain crossfade (mix off): no jump in loudness anywhere, for the shortest setting too.
+    func testPlainCrossfadeHasNoJump() {
+        let steps = 100 // 30 ms steps over three seconds
+        var before = (out: Float(1), in: Float(0))
+        for step in 0...steps {
+            let x = Float(step) / Float(steps)
+            let now = (out: MixCurves.level(x, rising: false), in: MixCurves.level(x, rising: true))
+            let power = now.out * now.out + now.in * now.in
+            XCTAssertLessThanOrEqual(power, 1.001, "\(x)")
+            XCTAssertGreaterThanOrEqual(power, 0.6, "\(x)")
+            XCTAssertEqual(now.out, before.out, accuracy: 0.05, "\(x)")
+            XCTAssertEqual(now.in, before.in, accuracy: 0.05, "\(x)")
+            before = now
+        }
+        XCTAssertEqual(before.out, 0)
+        XCTAssertEqual(before.in, 1)
+    }
+
     func testFarTemposAreNotBeatMixed() throws {
         let plan = try XCTUnwrap(MixPlanner.plan(a: map(bpm: 100), b: map(bpm: 140)))
         XCTAssertNotEqual(plan.style, .beatMix)

@@ -47,6 +47,22 @@ final class MixAcceptanceTests: XCTestCase {
             ("ambientA", pad, b, nil),
             ("ambientB", a, pad, nil),
         ]
+        var shaky = a
+        shaky.jitter = 0.015
+        var speeding = a
+        // (+4 % on these 112 beats leaves the ends only 1.4 % from the mean, under the planner's 1.5 %.)
+        speeding.ramp = 0.06
+        var rock = song(100, parts: full), rockEntry = song(100, parts: entry)
+        rock.backbeat = true
+        rockEntry.backbeat = true
+        // PLAN-ios-mix3: the pairs where the beats drifted apart, and pop with a backbeat.
+        pairs += [
+            ("t128to126", song(128, parts: full), song(126, parts: entry), nil),
+            ("t124to128", song(124, parts: full), song(128, parts: entry), nil),
+            ("jitter", shaky, b, nil),
+            ("ramp", speeding, b, nil),
+            ("backbeat", rock, rockEntry, nil),
+        ]
         for style in [MixStyle.rise, .echo, .cut, .filterDown, .soft] { pairs.append(("classic", a, b, style)) }
         return pairs
     }
@@ -90,7 +106,7 @@ final class MixAcceptanceTests: XCTestCase {
             var bar = 0, chorusEnd = 0.0
             for (part, count) in pair.a.parts {
                 bar += count
-                if part == .chorus { chorusEnd = Double(bar) * barLength }
+                if part == .chorus { chorusEnd = bar < a.truth.downbeats.count ? a.truth.downbeats[bar] : a.truth.end }
             }
             if plan.reason != "safe" && chorusEnd > 0 {
                 let leaves = plan.style == .echo || plan.style == .cut ? plan.aEnd : plan.aStart
@@ -101,8 +117,24 @@ final class MixAcceptanceTests: XCTestCase {
             // M6: on a true downbeat of each song.
             if plan.reason != "safe" {
                 XCTAssertLessThanOrEqual(a.truth.downbeats.map { abs($0 - plan.aEnd) }.min().map { min($0, abs(a.truth.end - plan.aEnd)) } ?? 1,
-                                         0.05, "M6 aEnd \(name)")
-                XCTAssertLessThanOrEqual(b.truth.downbeats.map { abs($0 - plan.bEntry) }.min() ?? 1, 0.05, "M6 bEntry \(name)")
+                                         0.02, "M6 aEnd \(name)")
+                XCTAssertLessThanOrEqual(b.truth.downbeats.map { abs($0 - plan.bEntry) }.min() ?? 1, 0.02, "M6 bEntry \(name)")
+            }
+            // M3: where two beats sound together they are one beat.
+            if plan.style == .beatMix || plan.style == .rise {
+                let under = a.truth.beats.map { plan.aStart + ($0 - plan.aStart) / plan.aRate }
+                let apart = b.truth.beats.map { plan.bStart + ($0 - plan.bEntry) / plan.bRate }
+                    .filter { $0 >= plan.aStart - 0.05 && $0 <= plan.aEnd - 0.05 }
+                    .map { beat in under.map { abs($0 - beat) }.min() ?? 1 }.sorted()
+                let median = apart.isEmpty ? 1 : apart[apart.count / 2], worst = apart.last ?? 1
+                print(String(format: "MIXBEAT %@ median %.1f ms, max %.1f ms", name, median * 1000, worst * 1000))
+                XCTAssertLessThanOrEqual(median, 0.015, "M3 median \(name)")
+                XCTAssertLessThanOrEqual(worst, 0.030, "M3 max \(name)")
+            }
+            if pair.name == "ramp" { XCTAssertFalse(plan.style == .beatMix || plan.style == .rise, "M3 \(name)") }
+            if pair.name == "backbeat" {
+                XCTAssertEqual(plan.style, .beatMix, "\(name)")
+                XCTAssertLessThanOrEqual(plan.bars, 4, "\(name)")
             }
             // M10: without a beat nothing is promised beyond the safe overlap.
             if pair.name.hasPrefix("ambient") { XCTAssertEqual(plan.reason, "safe", "M10 \(name)") }

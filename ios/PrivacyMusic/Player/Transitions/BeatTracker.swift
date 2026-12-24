@@ -53,7 +53,35 @@ enum BeatTracker {
         let steady = Float(intervals.filter { abs($0 - median) < 0.05 * median }.count) / Float(intervals.count)
         let lag = min(correlation.count - 1, max(1, Int(period.rounded())))
         let contrast = max(0, min(1, correlation[lag] / 0.3))
-        return Result(beats: times, bpm: 60 / median, confidence: steady * contrast)
+        // The median of the intervals is one of the analysis steps, up to 0.3 % off; a line through all the beats
+        // is not.
+        let seconds = Self.period(of: times[...], median: median)
+        return Result(beats: times, bpm: 60 / seconds, confidence: steady * contrast)
+    }
+
+    /// Seconds of a beat: the slope of the least-squares line of time over beat number. A gap in the chain counts
+    /// as the beats it spans; a time that fits no whole beat is left out. `median` is the answer for too few beats.
+    static func period(of times: ArraySlice<Double>, median: Double) -> Double {
+        guard times.count >= 8, median > 0, var last = times.first else { return median }
+        var number = 0.0
+        var points: [(x: Double, y: Double)] = [(0, last)]
+        for time in times.dropFirst() {
+            let steps = (time - last) / median
+            let whole = steps.rounded()
+            guard whole >= 1, abs(steps - whole) <= 0.1 * whole else { continue }
+            number += whole
+            points.append((number, time))
+            last = time
+        }
+        guard points.count >= 8 else { return median }
+        let count = Double(points.count)
+        let meanX = points.reduce(0) { $0 + $1.x } / count, meanY = points.reduce(0) { $0 + $1.y } / count
+        var over = 0.0, under = 0.0
+        for point in points {
+            over += (point.x - meanX) * (point.y - meanY)
+            under += (point.x - meanX) * (point.x - meanX)
+        }
+        return under > 0 && over > 0 ? over / under : median
     }
 
     private static func spread(_ values: [Float]) -> Float {

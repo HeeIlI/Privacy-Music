@@ -24,7 +24,8 @@ final class VocalFinder: NSObject, SNResultsObserving {
                                          channels: 1, interleaved: false),
               let request = try? SNClassifySoundRequest(classifierIdentifier: .version1) else { return nil }
         request.windowDuration = CMTime(seconds: 1.5, preferredTimescale: 48000)
-        request.overlapFactor = 0.5
+        // Windows side by side: overlapping ones cost twice and bars are longer than a window anyway.
+        request.overlapFactor = 0
         self.format = format
         self.offset = offset
         analyzer = SNAudioStreamAnalyzer(format: format)
@@ -60,41 +61,57 @@ final class VocalFinder: NSObject, SNResultsObserving {
     func request(_ request: SNRequest, didFailWithError error: Error) { failed = true }
 }
 
-/// The voice is only looked for where a transition can be: the first and the last 75 seconds (16 bars of the
-/// slowest song are 64). The classifier is the dearest part of the analysis, so the middle is left unheard; its
-/// bars read as "no voice", which the planner never asks about.
+/// The voice is only looked for where a transition can be: the first and the last 45 seconds (16 bars at 90 are
+/// 43; a longer overlap is not planned there). The classifier is the dearest part of the analysis, so the middle is
+/// left unheard; its bars read as "no voice", which the planner never asks about.
 struct VocalEnds {
-    static let reach = 75.0
+    static let reach = 45.0
     private let head: VocalFinder?
-    private let tail: VocalFinder?
-    private let headEnd: Int
-    private let tailStart: Int
+    private let rate: Double
+    private let span: Int
     private var heard = 0
+    /// What came after the head: the last `span` samples of it are the song's end. The length of the song is not
+    /// asked for (the file may claim another), so it is only known when the last sample has passed.
+    private var last: [Float] = []
 
-    /// `seconds` is the length of the song; unknown or short = all of it is heard.
-    init(seconds: Double, rate: Double = AudioFeatures.rate) {
-        let split = seconds.isFinite && seconds > 2 * Self.reach
-        headEnd = split ? Int(Self.reach * rate) : Int.max
-        tailStart = split ? Int((seconds - Self.reach) * rate) : Int.max
+    init(rate: Double = AudioFeatures.rate) {
+        self.rate = rate
+        span = Int(Self.reach * rate)
         head = VocalFinder(rate: rate)
-        tail = split ? VocalFinder(rate: rate, offset: seconds - Self.reach) : nil
     }
 
     mutating func add(_ samples: [Float]) {
         let from = heard
         heard += samples.count
-        if from < headEnd {
-            head?.add(Array(samples.prefix(headEnd - from)), at: AVAudioFramePosition(from))
+        if from < span {
+            head?.add(Array(samples.prefix(span - from)), at: AVAudioFramePosition(from))
         }
-        if heard > tailStart {
-            let skip = max(0, tailStart - from)
-            tail?.add(Array(samples.dropFirst(skip)), at: AVAudioFramePosition(from + skip - tailStart))
+        if heard > span {
+            last.append(contentsOf: samples.dropFirst(max(0, span - from)))
+            if last.count >= 2 * span { last.removeFirst(last.count - span) }
         }
     }
 
     /// nil when the classifier gave no answer at all.
-    func finish() -> [VoiceWindow]? {
-        let found = (head?.finish() ?? []) + (tail?.finish() ?? [])
+    mutating func finish() -> [VoiceWindow]? {
+        var found: [VoiceWindow] = []
+        if heard <= 2 * span {
+            // A short song: the head hears all of it.
+            Self.feed(last, to: head, from: span)
+            found = head?.finish() ?? []
+        } else {
+            let tail = VocalFinder(rate: rate, offset: Double(heard - span) / rate)
+            Self.feed(Array(last.suffix(span)), to: tail, from: 0)
+            found = (head?.finish() ?? []) + (tail?.finish() ?? [])
+        }
+        last = []
         return found.isEmpty ? nil : found
+    }
+
+    private static func feed(_ samples: [Float], to finder: VocalFinder?, from position: Int) {
+        for start in stride(from: 0, to: samples.count, by: 8192) {
+            finder?.add(Array(samples[start..<min(samples.count, start + 8192)]),
+                        at: AVAudioFramePosition(position + start))
+        }
     }
 }

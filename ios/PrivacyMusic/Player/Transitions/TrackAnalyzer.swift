@@ -13,12 +13,27 @@ enum TrackAnalyzer {
         let phrases = PhraseFinder.find(bars.map(\.vector))
         let plain = bars.map(\.bar)
         let sections = SectionLabeler.label(bars: plain, chroma: bars.map(\.chroma), peaks: phrases.peaks, grid: phrases.starts)
+        let step = tempo.bpm > 0 ? 60 / tempo.bpm : 0
+        func local(_ part: ArraySlice<Double>) -> Double {
+            guard part.count >= 16, step > 0 else { return tempo.bpm }
+            return 60 / BeatTracker.period(of: part, median: step)
+        }
+        func key(from: Double, to: Double) -> Int? {
+            KeyFinder.find(features.chroma.enumerated().compactMap { i, frame in
+                let time = AudioFeatures.time(ofFrame: i * AudioFeatures.chromaStep)
+                return time >= from && time < to ? frame : nil
+            })
+        }
+        let keyIn = key(from: sound.first, to: plain.count > 32 ? plain[32].start : sound.last)
+        let keyOut = key(from: plain.count > 32 ? plain[plain.count - 32].start : sound.first, to: sound.last)
         return TrackMap(duration: features.duration, firstSound: sound.first, lastSound: sound.last, // length-ok: the analysed sound
                         beats: beats, downbeatPhase: downbeat.phase, bpm: tempo.bpm,
                         beatConfidence: tempo.confidence, downbeatConfidence: downbeat.confidence,
                         phraseStarts: phrases.starts, sections: sections, bars: plain,
                         loudness: Loudness.integrated(features.weighted), key: KeyFinder.find(features.chroma),
-                        vocalsKnown: features.voice != nil, endsWithFade: fades(features.fine, sound.last))
+                        vocalsKnown: features.voice != nil, endsWithFade: fades(features.fine, sound.last),
+                        tempoIn: local(beats.prefix(32)), tempoOut: local(beats.suffix(32)),
+                        keyIn: keyIn, keyOut: keyOut)
     }
 
     static func decibels(_ value: Float) -> Float { 20 * log10(max(value, 1e-6)) }

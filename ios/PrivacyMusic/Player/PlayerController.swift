@@ -277,6 +277,11 @@ final class PlayerController: ObservableObject {
     @Published private(set) var shuffled = false
     /// The mix planned for the end of this song, for the menu and the sheet; nil while there is none.
     @Published private(set) var mixNext: MixSummary?
+    /// The next pair's plan is being worked out (or waits for the song's last 150 s): the menu says so.
+    @Published private(set) var mixPending = false
+    /// The mix menu or sheet is on screen: the plan is wanted now.
+    private var mixWatchers = 0
+    func mixWatched(_ on: Bool) { mixWatchers = max(0, mixWatchers + (on ? 1 : -1)) }
     @Published private(set) var sleepMinutes = 0
     /// The sleep timer's "until the end of the song": the next song is loaded and waits.
     @Published private(set) var sleepAfterSong = false
@@ -1367,6 +1372,9 @@ final class PlayerController: ObservableObject {
     private func scheduleMix(_ plan: MixPlan2, item: AVPlayerItem, next: Track, nextID: String) {
         if let transitionPoint { player.removeTimeObserver(transitionPoint) }
         let begin = max(0, plan.aStart - MixSettings.lead)
+        // A changed tempo keeps the pitch. Set now, long before the overlap, so that nothing switches at its start.
+        if plan.aRate != 1 { item.audioTimePitchAlgorithm = .spectral }
+        if plan.bRate != 1, standby?.id == nextID { standby?.player.currentItem?.audioTimePitchAlgorithm = .spectral }
         // No tap is put on a song already playing for this: that holds the sound for a moment. A song without one
         // is joined without the overlap.
         let point = NSValue(time: CMTime(seconds: begin, preferredTimescale: 600))
@@ -1383,11 +1391,24 @@ final class PlayerController: ObservableObject {
 
     private func listen(to mine: URL, and theirs: URL, item: AVPlayerItem, next: Track, nextID: String) {
         mixTask?.cancel()
+        mixPending = false
         guard let current else { return }
         let key = current.videoId ?? mine.path
         let recent = recentMixes
         let forced: MixStyle? = MixSettings.styles ? nil : .soft
+        mixPending = true
         mixTask = Task { [weak self] in
+            // A cancelled task leaves the flag to whoever cancelled it.
+            defer { if !Task.isCancelled { self?.mixPending = false } }
+            // A song skipped early is never read: the analysis waits for the last 150 seconds (not before the
+            // thirtieth). Maps already saved cost nothing and are used at once.
+            var saved = await MixAnalysisQueue.shared.knows(nextID)
+            if saved { saved = await MixAnalysisQueue.shared.knows(key) }
+            while !saved {
+                guard !Task.isCancelled, let self, self.player.currentItem === item else { return }
+                if self.mixWatchers > 0 || self.position >= max(30, (self.tailEnd ?? self.duration) - 150) { break }
+                do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
+            }
             // The coming song first: its entry is needed whatever the leaving one turns out to be.
             guard let b = await MixAnalysisQueue.shared.map(for: nextID, file: theirs), !Task.isCancelled,
                   let a = await MixAnalysisQueue.shared.map(for: key, file: mine),
@@ -1457,9 +1478,10 @@ final class PlayerController: ObservableObject {
             guard self.loadGeneration == generation, self.index + 1 < self.queue.count,
                   self.queue[self.index + 1] == next else { self.cancelStitch(); return }
             if plan.aRate != 1 { self.player.rate = Float(plan.aRate) }
-            Diag.log("transition", ["tag": Diag.tag(nextID), "kind": plan.style.rawValue, "bars": "\(plan.bars)",
-                                    "conf": "\(plan.confidence)", "rateB": "\(plan.bRate)",
-                                    "gain": "\(plan.bGainDb)", "why": plan.reason])
+            let fields = ["tag": Diag.tag(nextID), "kind": plan.style.rawValue, "bars": "\(plan.bars)",
+                          "conf": "\(plan.confidence)", "rateB": "\(plan.bRate)",
+                          "gain": "\(plan.bGainDb)", "why": plan.reason]
+            Diag.log("transition", fields.merging(plan.parts) { first, _ in first })
             self.recentMixes = Array((self.recentMixes + [plan.style]).suffix(2))
             // The title and cover change one bar before A is gone, "on one" of the new song.
             let change = max(plan.bStart, plan.aEnd - 4 * plan.beat)
@@ -1727,6 +1749,7 @@ final class PlayerController: ObservableObject {
     private func cancelTransition() {
         cancelStitch()
         if mixNext != nil { mixNext = nil }
+        if mixPending { mixPending = false }
         mixTask?.cancel()
         mixTask = nil
         if let transitionPoint { player.removeTimeObserver(transitionPoint) }
@@ -1791,33 +1814,40 @@ final class PlayerController: ObservableObject {
                 self.observePlayer()
                 self.index += 1
                 self.loadCurrent(autoplay: true)
-                // Set after loadCurrent: it stops any fade and would clear this value.
-                self.fadeIn = seconds
-                // A buffer attaches at once inside loadCurrent (volume 1, fadeIn was nil): start it silent here.
-                // Always: a prerolled player may already report .playing; the fade below raises it.
-                self.applyVolume(self.player, 0, track: self.current)
-                self.outgoing = old
-                self.fade = Task { [weak self] in
-                    for _ in 0..<100 {
-                        guard !Task.isCancelled, self?.outgoing === old else { return }
-                        if self?.player.timeControlStatus == .playing { break }
-                        do { try await Task.sleep(nanoseconds: 20_000_000) } catch { return }
-                    }
-                    guard self?.player.timeControlStatus == .playing else { self?.stopFade(); return }
-                    let steps = 30
-                    for step in 1...steps {
-                        do { try await Task.sleep(nanoseconds: UInt64(seconds * 1e9 / Double(steps))) } catch { return }
-                        let t = Double(step) / Double(steps)
-                        if let self {
-                            self.applyVolume(old, Float(cos(t * .pi / 2)), track: leaving)
-                            self.applyVolume(self.player, Float(sin(t * .pi / 2)), track: self.current)
-                        }
-                    }
-                    old.pause()
-                    self?.outgoing = nil
-                    self?.fadeIn = nil
-                }
+                self.overlap(from: old, leaving: leaving, seconds: seconds)
             }
+        }
+    }
+
+    /// The plain crossfade, one for saved files and streams: the coming song rises from silence while the leaving
+    /// one falls, on the curve the mixer uses, so the two together are never louder than one. The level follows
+    /// the clock: a late step on a busy main thread does not stretch the fade. Call after `loadCurrent`, which
+    /// stops any fade.
+    private func overlap(from old: AVPlayer, leaving: Track?, seconds: Double) {
+        fadeIn = seconds
+        // A buffer attaches at once inside loadCurrent (volume 1, fadeIn was nil): start it silent here. Always:
+        // a prerolled player may already report .playing.
+        applyVolume(player, 0, track: current)
+        outgoing = old
+        fade = Task { [weak self] in
+            for _ in 0..<100 {
+                guard !Task.isCancelled, self?.outgoing === old else { return }
+                if self?.player.timeControlStatus == .playing { break }
+                do { try await Task.sleep(nanoseconds: 20_000_000) } catch { return }
+            }
+            guard self?.player.timeControlStatus == .playing else { self?.stopFade(); return }
+            let began = CACurrentMediaTime()
+            var x: Float = 0
+            while x < 1 {
+                do { try await Task.sleep(nanoseconds: 30_000_000) } catch { return }
+                guard let self, self.outgoing === old else { return }
+                x = Float(min(1, (CACurrentMediaTime() - began) / seconds))
+                self.applyVolume(old, MixCurves.level(x, rising: false), track: leaving)
+                self.applyVolume(self.player, MixCurves.level(x, rising: true), track: self.current)
+            }
+            old.pause()
+            self?.outgoing = nil
+            self?.fadeIn = nil
         }
     }
 
@@ -1856,21 +1886,7 @@ final class PlayerController: ObservableObject {
                     self.observePlayer()
                     self.index += 1
                     self.loadCurrent(autoplay: true)
-                    self.outgoing = old
-                    self.fade = Task { [weak self] in
-                        for _ in 0..<50 {
-                            guard !Task.isCancelled, self?.outgoing === old else { return }
-                            if self?.player.timeControlStatus == .playing { break }
-                            do { try await Task.sleep(nanoseconds: 20_000_000) } catch { return }
-                        }
-                        guard self?.player.timeControlStatus == .playing else { self?.stopFade(); return }
-                        for step in 1...24 {
-                            do { try await Task.sleep(nanoseconds: UInt64(seconds * 1e9 / 24)) } catch { return }
-                            self?.applyVolume(old, 1 - Float(step) / 24, track: leaving)
-                        }
-                        old.pause()
-                        self?.outgoing = nil
-                    }
+                    self.overlap(from: old, leaving: leaving, seconds: seconds)
                 }
             }
         }
