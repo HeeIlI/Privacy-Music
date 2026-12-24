@@ -55,7 +55,8 @@ enum ColdFetch {
                 next += 1
             }
             // Writes happen here, one at a time, on this task.
-            while let (offset, data) = try await group.next() {
+            while let done = try await group.next() {
+                let (offset, data) = done
                 try handle.seek(toOffset: UInt64(offset))
                 try handle.write(contentsOf: data)
                 if next < rest.count {
