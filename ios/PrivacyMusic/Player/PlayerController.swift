@@ -1019,6 +1019,13 @@ final class PlayerController: ObservableObject {
 
     /// Puts a ready item into the player (a local file, or a YouTube Music song once its address is known).
     private func attach(_ url: URL, track: Track, autoplay: Bool, startAt: Double) {
+        if integrated {
+            // The covers around this song are decoded ahead, off the main thread, so no view has to do it as
+            // it appears.
+            let near = [index - 1, index, index + 1].filter(queue.indices.contains)
+                .map { YTParser.resize(queue[$0].thumbnail, 120) }
+            Task { await CoverWarmup.ahead(near) }
+        }
         let marked = Diag.now()
         defer { Diag.mark("attach", since: marked) }
         let item: AVPlayerItem

@@ -145,8 +145,10 @@ enum CoverMemory {
     static func now(_ url: String, key: String, side: Int? = nil) -> UIImage? {
         if let saved = hit(key) { return saved }
         guard let first = YTParser.videoThumbnails(url).first, let file = ImageCache.cached(first),
-              let bytes = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, bytes <= 60_000,
-              let image = decode(file, side: side) else { return nil }
+              let bytes = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, bytes <= 20_000 else { return nil }
+        let marked = Diag.now()
+        guard let image = decode(file, side: side) else { return nil }
+        if Thread.isMainThread { MainActor.assumeIsolated { Diag.mark("decode", since: marked) } }
         store(image, key)
         return image
     }
