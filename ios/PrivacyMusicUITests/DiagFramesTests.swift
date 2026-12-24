@@ -57,7 +57,15 @@ final class DiagFramesTests: XCTestCase {
         snapshot("summary-top")
         app.swipeUp(velocity: .slow)
         snapshot("summary-more")
-        XCTAssertNotNil(reach("diag.share"), "Немає кнопки «Поділитися звітом»")
+        // The button may already be on screen: scroll only while it is under the mini player or not built yet.
+        let share = app.buttons["diag.share"].firstMatch
+        for _ in 0..<4 where !(share.exists && share.isHittable) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(share.waitForExistence(timeout: 3), "Немає кнопки «Поділитися звітом»")
         snapshot("share-button")
+        share.tap()
+        // The system's share window, with the report file in it.
+        XCTAssertTrue(app.otherElements["ActivityListView"].firstMatch.waitForExistence(timeout: 20),
+                      "Вікно надсилання не відкрилося")
+        snapshot("share-window")
     }
 }

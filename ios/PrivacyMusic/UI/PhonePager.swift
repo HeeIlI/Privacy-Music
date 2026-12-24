@@ -67,7 +67,9 @@ struct PhonePager<Page: View, Accessory: View>: View {
             }
             .padding(.horizontal, PD.margin)
             .opacity(homeEdit.active ? 0.45 : 1)
-            .allowsHitTesting(!homeEdit.active)
+            // While Home is arranged the dock takes a touch and does nothing with it: passing it through opened
+            // the sheet of whatever section lay under the dimmed bar.
+            .overlay { if homeEdit.active { Color.clear.contentShape(Rectangle()).onTapGesture {} } }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("phone.dock")
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
