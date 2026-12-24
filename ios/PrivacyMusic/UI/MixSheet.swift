@@ -66,6 +66,8 @@ struct MixSheet: View {
                 }
             }
         }
+        // The style row opens its menu in a host of its own: without one the sheet died on appearing.
+        .phoneChoiceHost()
         .presentationDetents([.medium, .large])
         .fullScreenCover(item: $editing) { MixEditor(summary: $0, leaving: player.current) }
         .onChange(of: on) { _, _ in player.mixChanged() }
