@@ -78,6 +78,37 @@ enum Net {
 
     private static let cooldowns = Cooldowns()
 
+    /// A safety net for the report: says when the last minute held too many requests or too many bytes.
+    final class Burst: @unchecked Sendable {
+        private let lock = NSLock()
+        private var window: [(time: Double, purpose: Purpose, bytes: Int)] = []
+        private var reported: Double?
+
+        /// The fields of a «netBurst» line, at most once a minute; nil while there is nothing to say.
+        func note(_ purpose: Purpose, bytes: Int, at time: Double) -> [String: String]? {
+            lock.lock(); defer { lock.unlock() }
+            window.append((time, purpose, bytes))
+            window.removeAll { time - $0.time >= 60 }
+            let total = window.reduce(0) { $0 + $1.bytes }
+            guard window.count > 60 || total > 30_000_000 else { return nil }
+            if let last = reported, time - last < 60 { return nil }
+            reported = time
+            let top = Dictionary(grouping: window, by: { "\($0.purpose)" }).map { ($0.key, $0.value.count) }
+                .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0 < $1.0 }.prefix(3)
+            return ["n": "\(window.count)", "mb": "\(total / 1_000_000)",
+                    "top": top.map { "\($0.0):\($0.1)" }.joined(separator: ",")]
+        }
+    }
+
+    private static let burst = Burst()
+
+    private static func note(_ purpose: Purpose, bytes: Int) {
+        Diag.count("net.\(purpose)")
+        if let fields = burst.note(purpose, bytes: bytes, at: ProcessInfo.processInfo.systemUptime) {
+            Diag.log("netBurst", fields)
+        }
+    }
+
     private static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieAcceptPolicy = .never
@@ -101,7 +132,13 @@ enum Net {
         else { throw Blocked(host: "?") }
         try await cooldowns.check(url.host?.lowercased() ?? "")
         try Task.checkCancellation()
-        let (data, response) = try await answer(request, for: purpose)
+        let data: Data, response: URLResponse
+        do { (data, response) = try await answer(request, for: purpose) }
+        catch {
+            note(purpose, bytes: 0)
+            throw error
+        }
+        note(purpose, bytes: data.count)
         try Task.checkCancellation()
         guard !PhonePolicy.offline else { throw CancellationError() }
         guard let http = response as? HTTPURLResponse, let final = http.url, allowed(final, for: purpose)

@@ -1066,6 +1066,7 @@ final class PlayerController: ObservableObject {
         }
         let promoted = player.currentItem === item
         attachedAt = promoted ? nil : CACurrentMediaTime()
+        if !url.isFileURL { Diag.count("net.avplayer") }
         Diag.log("start", ["tag": Diag.tag(track.videoId), "source": promoted ? "standby" : url.isFileURL ? "file" : "network"]
             .merging(Diag.title(track.title)) { old, _ in old })
         if fadeIn != nil && promoted { applyVolume(player, 0, track: track) } else { applyVolume(player, 1, track: track); fadeIn = nil }
