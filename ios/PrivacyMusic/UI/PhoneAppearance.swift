@@ -547,8 +547,8 @@ struct PhonePower: ViewModifier {
             CoverMemory.clear()
             PlayerController.shared?.clearPreloading()
         }
-        // Decoded pictures are read again from disk; the app is smaller while it plays in the background.
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in CoverMemory.clear() }
+        // Decoded pictures are kept in the background: dropping them made every return decode and fade them anew.
+        // The cache is bounded and gives memory back by itself (and on the warning above).
         .onChange(of: forced) { _, _ in update() }
         .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in update() }
         .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)) { _ in update() }

@@ -157,7 +157,12 @@ struct PrivacyMusicApp: App {
                 PhoneResources.shared.update(background: phase == .background)
             }
             #if PM_DIAGNOSTICS
-            if phase == .active { DiagSystem.shared.foreground() }
+            if phase == .active {
+                DiagSystem.shared.foreground()
+                Diag.log("resume")
+                // On the next turn: the application is not yet "active" while the phase changes.
+                DispatchQueue.main.async { DiagHitch.shared.watch("resume") }
+            }
             if phase == .background { DiagSystem.shared.background() }
             Diag.log("action", ["app": phase == .active ? "active" : phase == .background ? "background" : "inactive"])
             DiagSession.phaseChanged(active: phase == .active, background: phase == .background,
