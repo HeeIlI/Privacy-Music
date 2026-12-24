@@ -51,6 +51,10 @@ actor StreamResolver {
         var artist: String?
         var stages: ResolverStages?
         var joined = false
+        /// Format details for the instant start: last byte of the sidx index, bits per second, file size.
+        var indexEnd: Int? = nil
+        var bitrate: Int? = nil
+        var contentLength: Int? = nil
     }
 
     /// YouTube player clients, in the order yt-dlp (2026.12) tries them without an account: the TV app, then visionOS.
@@ -634,7 +638,9 @@ actor StreamResolver {
         let stages = ResolverStages(setup: answer.setup, catalog: answer.catalog, processing: solvedAt - received,
                                     wait: ProcessInfo.processInfo.systemUptime - solvedAt,
                                     client: answer.client.key, window: answer.wait)
-        return Resolved(url: url, expires: expire, duration: duration, artist: artist, stages: stages)
+        return Resolved(url: url, expires: expire, duration: duration, artist: artist, stages: stages,
+                        indexEnd: format.o("indexRange")?.s("end").flatMap(Int.init), bitrate: format["bitrate"] as? Int,
+                        contentLength: format.s("contentLength").flatMap(Int.init))
     }
 
     /// Seconds of the pre-roll ad (its skip point if it can be skipped), as yt-dlp reads them.
