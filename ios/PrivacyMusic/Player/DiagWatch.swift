@@ -11,7 +11,6 @@ final class DiagWatch {
     private var observers: Set<AnyCancellable> = []
     private var songID: String?
     private var sounded = false
-    private var startAt: Double?
     private var stallAt: Double?
 
     func attach(_ player: PlayerController) {
@@ -37,22 +36,18 @@ final class DiagWatch {
         if player.current?.id != songID {
             songID = player.current?.id
             sounded = false
-            startAt = nil
             stallAt = nil
             DiagHitch.shared.watch("song")
         }
         DiagSession.playingChanged(player.isPlaying)
         guard player.isPlaying else {
-            startAt = nil
             stallAt = nil
             return
         }
-        if !sounded {
-            if startAt == nil { startAt = now }
-            guard !player.isBuffering, let from = startAt else { return }
-            Diag.log("started", ["ms": "\(Int((now - from) * 1000))", "tag": Diag.tag(player.current?.videoId)])
-            sounded = true
-            startAt = nil
+        // The starts themselves are timed by the player (StartTrace); here only the stops in the middle of a song.
+        if !sounded || player.trace != nil {
+            sounded = !player.isBuffering
+            stallAt = nil
         } else if player.isBuffering {
             if stallAt == nil { stallAt = now }
         } else if let from = stallAt {

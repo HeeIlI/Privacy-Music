@@ -9,6 +9,19 @@ enum Diag {
         #endif
     }
 
+    /// Between a tap and its sound the journal waits with its writing.
+    static func startBegan() {
+        #if PM_DIAGNOSTICS
+        DiagLog.shared.journal?.hold(10)
+        #endif
+    }
+
+    static func startEnded() {
+        #if PM_DIAGNOSTICS
+        DiagLog.shared.journal?.hold(0)
+        #endif
+    }
+
     static func count(_ key: String, _ amount: Int = 1) {
         #if PM_DIAGNOSTICS
         DiagLog.shared.count(key, amount)
@@ -62,9 +75,15 @@ final class DiagLog: @unchecked Sendable {
         let time: Double
         let kind: String
         let fields: [String: String]
+        var date = Date()
     }
 
-    static let shared = DiagLog(journal: DiagJournal())
+    /// Each launch begins with its build, so that the journal can tell them apart after an update.
+    static let shared: DiagLog = {
+        let log = DiagLog(journal: DiagJournal())
+        log.add("session", ["build": DiagSummary.build])
+        return log
+    }()
     /// Written to disk at once: the app may not live for another second.
     private static let urgent: Set<String> = ["fail", "stuckStart", "error", "hang", "freeze", "exit", "crash"]
     let journal: DiagJournal?
