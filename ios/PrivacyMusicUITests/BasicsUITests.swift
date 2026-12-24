@@ -118,11 +118,22 @@ final class BasicsUITests: XCTestCase {
         XCTAssertEqual(cover.value as? String, title, "Обкладинка не тієї пісні після «\(how)»", line: line)
         XCTAssertEqual(cover.frame.midX, app.windows.firstMatch.frame.midX, accuracy: 6,
                        "Обкладинка не посередині після «\(how)»", line: line)
+        frame("cover-\(how)")
+    }
+
+    private func frame(_ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
     }
 
     private func openPlayerAndBack() {
         tap(app.staticTexts["Test tone"].firstMatch)
         XCTAssertTrue(app.buttons["Закрити"].firstMatch.waitForExistence(timeout: 6), "Плеєр не відкрився")
+        // Paused: the tones are four seconds long and would go on to the next song in the middle of a check.
+        let pause = app.buttons["Пауза"].firstMatch
+        if pause.exists { tap(pause) }
         assertCover("Test tone", "відкриття")
         // Next and previous: the song named in the player changes.
         tap(app.buttons["Наступна"].firstMatch)
@@ -151,6 +162,10 @@ final class BasicsUITests: XCTestCase {
         // A swipe on the cover changes the song, and the cover that arrives is its own.
         app.buttons["Збільшити обкладинку"].firstMatch.swipeLeft()
         assertCover("Second tone", "свайп обкладинки")
+        // For the eye: the queue's row, the name and the picture of the same song.
+        tap(app.buttons["Черга"].firstMatch)
+        frame("cover-черга після свайпу")
+        tap(app.buttons["Черга"].firstMatch)
         tap(app.buttons["Закрити"].firstMatch)
         XCTAssertTrue(tabButton(0).isHittable, "Після закриття плеєра вкладки недоступні")
         // Opened again, still built: the same song and its cover.
