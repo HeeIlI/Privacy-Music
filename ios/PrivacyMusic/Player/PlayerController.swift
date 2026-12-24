@@ -379,6 +379,10 @@ final class PlayerController: ObservableObject {
             // Headphones (wired or Bluetooth) went away: never continue on the speaker.
             Task { @MainActor in self?.pause(reason: "route") }
         })
+        sessionObservers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
+            // The audio server started over: the session is no longer ours to assume.
+            Task { @MainActor in self?.session.reset() }
+        })
         sessionObservers.append(center.addObserver(forName: Downloads.removed, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.dropRemovedFiles() }
         })
@@ -2030,6 +2034,8 @@ final class PlayerController: ObservableObject {
     // MARK: User actions
 
     func play(_ tracks: [Track], startAt start: Int) {
+        // A song chosen during a call is its own order to play: nothing is left to go on with afterwards.
+        resumeAfterCall = false
         guard tracks.indices.contains(start) else { return }
         radioRequest = UUID()
         restrictedSkips = 0
