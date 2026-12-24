@@ -93,6 +93,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
             // Down into the home indicator's area, where the system bar keeps its own room.
             .padding(.bottom, -sink)
         }
+        .overlay(alignment: .top) { if SwipeLog.on { SwipeProbe() } }
         // Settings asked for Home's edit mode: the pages pushed over the tabs go.
         .onReceive(homeEdit.$count.dropFirst()) { _ in
             for index in pushed { resets[index, default: 0] += 1 }
@@ -118,6 +119,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
     /// The pages stopped between two tabs: they finish the way to the nearer one.
     private func settle(_ proxy: ScrollViewProxy) {
         guard let nearest = PagerDrag.unfinished(progress.value, count: items.count), !homeEdit.active else { return }
+        SwipeLog.shared.add("settle value=\(progress.value) nearest=\(nearest)")
         // A tap on a far tab names where the pages are going; otherwise the nearer one. `position` lags behind a
         // moving strip, so it is believed only when it is more than a tab away.
         var target = nearest
@@ -173,6 +175,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
         }
         // The tab changes once the pages stand still: changing it mid-swipe rebuilt the screen under the finger.
         .onScrollPhaseChange { _, phase in
+            SwipeLog.shared.add("phase \(phase) value=\(progress.value) page=\(page) position=\(position ?? -1) swiping=\(progress.swiping) finger=\(progress.finger) pushed=\(pushed.sorted())")
             progress.finger = phase == .interacting || phase == .tracking
             if phase == .interacting {
                 cancelDrag()
@@ -296,6 +299,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
     }
 
     private func tap(_ index: Int) {
+        SwipeLog.shared.add("tap \(index) page=\(page) position=\(position ?? -1) value=\(progress.value) swiping=\(progress.swiping)")
         if page == index {
             // A second tap on the open tab returns to its first page.
             if pushed.contains(index) { resets[index, default: 0] += 1; pushed.remove(index) }
