@@ -874,6 +874,8 @@ final class PlayerController: ObservableObject {
                             fetched = try await ColdFetch.fetch(source.url, id: playID, energySaving: PhonePolicy.energySaving)
                         } catch is ColdFetch.TooLarge {
                             refusal = "tooLarge"
+                        } catch is ColdFetch.TooSlow {
+                            refusal = "tooSlow"
                         } catch {
                             refusal = (error as? Net.HTTPError).map { "http\($0.code)" } ?? "\(StreamResolver.kind(of: error))"
                         }
@@ -1029,7 +1031,7 @@ final class PlayerController: ObservableObject {
         dependencies == nil && !retry && position == 0 && isPlaying && !externalRoute
             && !StreamQuality.saving && !PhoneResources.shared.constrainedNetwork
             && UserDefaults.standard.object(forKey: "phone.coldFetch") as? Bool != false
-            && AheadCache.limit >= ColdFetch.maxBytes && AheadCache.file(id) != nil
+            && AheadCache.limit >= ColdFetch.maxBytes + 20_000_000 && AheadCache.file(id) != nil
     }
 
     func changePrivacy(_ enabled: Bool) {

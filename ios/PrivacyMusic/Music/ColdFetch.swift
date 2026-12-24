@@ -8,9 +8,20 @@ enum ColdFetch {
     static let firstPart = 512 * 1024
     static let partSize = 1_000_000
     static let maxBytes = 12_000_000
+    /// Silence is worse than the stream's usual 3–6 s: the whole fetch gets this long, and it is given up early
+    /// when the first part shows that the rest would take more than `maxRest`.
+    static let deadline: Double = 4
+    static let maxRest: Double = 3
 
     struct Fetched: Sendable { let file: URL; let bytes: Int; let parts: Int; let ms: Int }
     struct TooLarge: Error {}
+    struct TooSlow: Error {}
+
+    /// Seconds the rest of the file would take at the speed of the first part.
+    nonisolated static func restSeconds(head: Int, seconds: Double, total: Int) -> Double {
+        guard head > 0, total > head else { return 0 }
+        return seconds * Double(total - head) / Double(head)
+    }
 
     /// Byte ranges after the first part (inclusive bounds), each at most `part` bytes.
     nonisolated static func ranges(total: Int, after first: Int, part: Int = partSize) -> [ClosedRange<Int>] {
@@ -23,6 +34,19 @@ enum ColdFetch {
 
     /// Cancelling the task (another song was tapped) stops the requests and leaves nothing behind.
     static func fetch(_ url: URL, id: String, energySaving: Bool) async throws -> Fetched {
+        try await withThrowingTaskGroup(of: Fetched.self, returning: Fetched.self) { group in
+            group.addTask { try await download(url, id: id, energySaving: energySaving) }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(deadline * 1e9))
+                throw TooSlow()
+            }
+            defer { group.cancelAll() }
+            guard let first = try await group.next() else { throw TooSlow() }
+            return first
+        }
+    }
+
+    private static func download(_ url: URL, id: String, energySaving: Bool) async throws -> Fetched {
         guard let file = AheadCache.file(id) else { throw URLError(.badURL) }
         let started = ProcessInfo.processInfo.systemUptime
         let fm = FileManager.default
@@ -35,6 +59,8 @@ enum ColdFetch {
 
         let (head, total) = try await part(url, 0...(firstPart - 1), previous: nil)
         guard total <= maxBytes else { throw TooLarge() }
+        let headSeconds = ProcessInfo.processInfo.systemUptime - started
+        guard restSeconds(head: head.count, seconds: headSeconds, total: total) <= maxRest else { throw TooSlow() }
         let keep = max(0, AheadCache.limit - total - 20_000_000)
         await Task.detached(priority: .utility) { AheadCache.trim(to: keep, keeping: [id]) }.value
 

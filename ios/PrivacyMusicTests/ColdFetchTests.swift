@@ -16,6 +16,11 @@ final class ColdFetchTests: XCTestCase {
         XCTAssertTrue(ColdFetch.ranges(total: 100, after: 524_288).isEmpty)
     }
 
+    func testSlowFirstPartPredictsTheRest() {
+        XCTAssertEqual(ColdFetch.restSeconds(head: 500_000, seconds: 1, total: 4_000_000), 7, accuracy: 0.001)
+        XCTAssertEqual(ColdFetch.restSeconds(head: 400_000, seconds: 1, total: 400_000), 0)
+    }
+
     func testFewerPartsWhenSaving() {
         XCTAssertEqual(ColdFetch.parallel(energySaving: true), 2)
         XCTAssertEqual(ColdFetch.parallel(energySaving: false), 4)
