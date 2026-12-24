@@ -47,6 +47,7 @@ struct PhoneTasteHome: View {
     @ObservedObject var edit = HomeEditSession.shared
     @ObservedObject var editing = HomeEditRequest.shared
     @State private var history: [Song] = []
+    @State private var ranking: Task<Void, Never>?
     @State private var frequent: [Song] = []
     var palette = PhonePalette()
     let refresh: Int
@@ -138,8 +139,13 @@ struct PhoneTasteHome: View {
         .onChange(of: phase) { _, new in if new == .active && loaded == nil { retry += 1 } }
         .onAppear {
             feed.load(profile: taste.profileID)
-            history = music.history
-            frequent = HomeRecommendations.frequentSongs(plays: music.plays, songs: music.songs, limit: 24)
+            // The first time on the spot, so that Home does not come up empty.
+            if history.isEmpty {
+                history = music.history
+                frequent = HomeRecommendations.frequentSongs(plays: music.plays, songs: music.songs, limit: 24)
+            } else {
+                rankPlays()
+            }
             feed.recompute(inputs)
             feed.applyPending()
             // The first quick picks and the latest songs are what a tap here plays: have their addresses (and the first
@@ -156,11 +162,20 @@ struct PhoneTasteHome: View {
         .onChange(of: front) { _, now in if now && stale { rankPlays() } }
     }
 
+    /// Two passes over the whole play log: off the main thread, from a copy.
     private func rankPlays() {
         stale = false
-        history = music.history
-        frequent = HomeRecommendations.frequentSongs(plays: music.plays, songs: music.songs, limit: 24)
-        feed.remember(inputs)
+        let plays = music.plays, songs = music.songs
+        ranking?.cancel()
+        ranking = Task { @MainActor in
+            let ranked = await Task.detached(priority: .utility) {
+                (MusicLibrary.recent(plays, songs), HomeRecommendations.frequentSongs(plays: plays, songs: songs, limit: 24))
+            }.value
+            guard !Task.isCancelled else { return }
+            history = ranked.0
+            frequent = ranked.1
+            feed.remember(inputs)
+        }
     }
 
     private var inputs: HomeFeed.Inputs {

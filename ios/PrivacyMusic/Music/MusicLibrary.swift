@@ -444,7 +444,9 @@ final class MusicLibrary: ObservableObject {
     }
 
     /// Recently played songs, newest first, each once.
-    var history: [Song] {
+    var history: [Song] { Self.recent(plays, songs) }
+
+    nonisolated static func recent(_ plays: [PlayRecord], _ songs: [String: Song]) -> [Song] {
         var seen = Set<String>()
         return plays.reversed().compactMap { r in seen.insert(r.song).inserted ? songs[r.song] : nil }
     }
