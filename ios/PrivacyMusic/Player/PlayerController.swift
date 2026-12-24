@@ -1285,7 +1285,13 @@ final class PlayerController: ObservableObject {
         seamTask = Task { [weak self] in
             // The new file is open (up to 2 s) and its equalizer tap, if any, installed.
             let opened = await Self.opened(item, incoming)
+            // An install that hangs is given up after 2 s; the check below then fails the join.
+            let limit = Task {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                if !Task.isCancelled { tapped?.cancel() }
+            }
             await tapped?.value
+            limit.cancel()
             guard !Task.isCancelled else { return }
             guard opened, Equalizer.shared.tap(for: item) == nil || item.audioMix != nil else {
                 self?.seamFailed(generation: generation)
