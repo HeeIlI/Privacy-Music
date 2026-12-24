@@ -234,6 +234,8 @@ final class PlayerController: ObservableObject {
     /// The leaving song's tempo while a mix is being started, and the current song's after one.
     private var armedRate = 1.0
     private var startRate: Float = 1
+    /// The item that was given a tap for the transition ahead of it.
+    private var tapAsked: ObjectIdentifier?
     private var rateTask: Task<Void, Never>?
     /// Ends a mix whose coming song never got going, so that the queue cannot stand still at a song's end.
     private var mixWatch: Task<Void, Never>?
@@ -1202,10 +1204,24 @@ final class PlayerController: ObservableObject {
 
     private func scheduleMix(_ plan: MixPlan2, item: AVPlayerItem, next: Track, nextID: String) {
         if let transitionPoint { player.removeTimeObserver(transitionPoint) }
-        let point = NSValue(time: CMTime(seconds: max(0, plan.aStart - MixSettings.lead), preferredTimescale: 600))
-        transitionPoint = player.addBoundaryTimeObserver(forTimes: [point], queue: .main) { [weak self] in
-            Task { @MainActor in self?.startMix(item, next: next, nextID: nextID, plan: plan) }
+        let begin = max(0, plan.aStart - MixSettings.lead)
+        // Ten seconds before, the leaving song gets its audio tap, so that sound has gone through it by then.
+        let early = max(0, begin - 10)
+        if integrated, position >= early { askTap(item) }
+        let points = [early, begin].map { NSValue(time: CMTime(seconds: $0, preferredTimescale: 600)) }
+        transitionPoint = player.addBoundaryTimeObserver(forTimes: points, queue: .main) { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                if item.currentTime().seconds < begin - 1 { self.askTap(item) }
+                else { self.startMix(item, next: next, nextID: nextID, plan: plan) }
+            }
         }
+    }
+
+    private func askTap(_ item: AVPlayerItem) {
+        guard integrated, player.currentItem === item else { return }
+        tapAsked = ObjectIdentifier(item)
+        Equalizer.shared.wantMix(item)
     }
 
     /// The saved audio of a song, when the phone has all of it.
@@ -1350,6 +1366,16 @@ final class PlayerController: ObservableObject {
             self.applyVolume(self.player, 1, track: self.current)
         }
         if rate != 1 { easeTempo(beat: beat) }
+        // The new song's tap goes once its level is back (eight bars), unless its own transition needs it by then.
+        if integrated, let item = player.currentItem {
+            let generation = loadGeneration
+            Task { [weak self] in
+                do { try await Task.sleep(nanoseconds: UInt64((tail + 34 * beat) * 1e9)) } catch { return }
+                guard let self, self.loadGeneration == generation, self.player.currentItem === item,
+                      self.tapAsked != ObjectIdentifier(item) else { return }
+                Equalizer.shared.doneMix(item)
+            }
+        }
     }
 
     /// Back to the song's own tempo, a quarter of a percent a beat: too slowly to be heard.

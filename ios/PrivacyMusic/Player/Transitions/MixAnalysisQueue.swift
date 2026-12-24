@@ -15,7 +15,7 @@ actor MixAnalysisQueue {
         if let task = running[key] { return await task.value }
         // Not the `.extras` lane: it stops in the background, and music mostly plays with the screen locked.
         let thermal = ProcessInfo.processInfo.thermalState
-        guard thermal != .serious, thermal != .critical else { return nil }
+        guard thermal != .serious, thermal != .critical, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return nil }
         let previous = last, store = store
         let task = Task.detached(priority: .utility) { () -> TrackMap? in
             _ = await previous?.value

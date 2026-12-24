@@ -25,7 +25,7 @@ enum RouteKey {
 /// for non-flat curves), so changes are heard at once, for streamed and downloaded songs and files alike.
 @MainActor
 final class Equalizer: ObservableObject {
-    static let shared = Equalizer(mixTaps: { MixSettings.active })
+    static let shared = Equalizer()
     static let freqs = EqualizerFilter.frequencies
     static let flat = EqualizerFilter.flat
     /// Built-in presets; names are Ukrainian source strings shown through T(). Same values as the other apps.
@@ -69,16 +69,25 @@ final class Equalizer: ObservableObject {
     private let currentRoute: () -> (key: String, name: String)
     private var routeObserver: NSObjectProtocol?
 
-    /// The transition mixer works inside the same tap, so it needs one even when the curve is flat.
-    private let mixTaps: () -> Bool
+    /// The transition mixer works inside the same tap. An item gets one for it only around a transition: a tap
+    /// that does nothing still keeps the processor busy for every block of the song.
+    private let mixItems = NSHashTable<AVPlayerItem>.weakObjects()
+
+    func wantMix(_ item: AVPlayerItem) {
+        mixItems.add(item)
+        if item === boundItem { apply() }
+    }
+
+    func doneMix(_ item: AVPlayerItem) {
+        mixItems.remove(item)
+        if item === boundItem { apply() }
+    }
     private let taps = NSMapTable<AVPlayerItem, EqualizerAudioTap>.weakToWeakObjects()
 
     /// The processor installed (or being installed) on an item.
     func tap(for item: AVPlayerItem) -> EqualizerAudioTap? { taps.object(forKey: item) }
 
-    init(defaults: UserDefaults = .standard, currentRoute: @escaping () -> (key: String, name: String) = RouteKey.current,
-         mixTaps: @escaping () -> Bool = { false }) {
-        self.mixTaps = mixTaps
+    init(defaults: UserDefaults = .standard, currentRoute: @escaping () -> (key: String, name: String) = RouteKey.current) {
         self.defaults = defaults
         self.currentRoute = currentRoute
         route = currentRoute()
@@ -140,7 +149,9 @@ final class Equalizer: ObservableObject {
         waiting?.install.cancel()
         waiting = nil
         let gains = state.songs[song] ?? (generalOn ? generalGains : nil)
-        guard Self.audible(gains) || mixTaps() else { return }
+        // The coming song of a possible mix: it is silent while it waits, so this costs nothing yet.
+        if MixSettings.active { mixItems.add(item) }
+        guard Self.audible(gains) || mixItems.contains(item) else { return }
         let tap = EqualizerAudioTap()
         tap.set(gains)
         taps.setObject(tap, forKey: item)
@@ -171,13 +182,16 @@ final class Equalizer: ObservableObject {
     private static func audible(_ gains: [Float]?) -> Bool { gains?.contains { abs($0) > 0.05 } ?? false }
 
     /// The mixer was switched: the playing item gets or loses its tap.
-    func refresh() { apply() }
+    func refresh() {
+        if !MixSettings.active { mixItems.removeAllObjects() }
+        apply()
+    }
 
     private func apply() {
         let g = effectiveGains
         processor?.set(g)
         guard let item = boundItem else { return }
-        guard Self.audible(g) || mixTaps() else {
+        guard Self.audible(g) || mixItems.contains(item) else {
             install?.cancel()
             install = nil
             if item.audioMix != nil { item.audioMix = nil }

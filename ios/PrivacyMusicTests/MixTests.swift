@@ -65,18 +65,15 @@ final class MixTests: XCTestCase {
     }
 
     @MainActor
-    func testTheMixerKeepsATapWithAFlatEqualizer() throws {
+    /// A flat equalizer means no tap, until a transition ahead asks for one.
+    func testTapOnlyAroundATransition() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "MixTests"))
         defaults.removePersistentDomain(forName: "MixTests")
         let item = AVPlayerItem(url: URL(fileURLWithPath: "/dev/null"))
-        let mixing = Equalizer(defaults: defaults, mixTaps: { true })
-        mixing.prepare(item, song: "next")
-        XCTAssertNotNil(mixing.tap(for: item))
-        // A flat tap is only for the mixer: the song does not wait for it.
-        XCTAssertNil(mixing.bind(item, song: "next"))
-        let other = AVPlayerItem(url: URL(fileURLWithPath: "/dev/null"))
-        let plain = Equalizer(defaults: defaults)
-        plain.prepare(other, song: "next")
-        XCTAssertNil(plain.tap(for: other))
+        let equalizer = Equalizer(defaults: defaults)
+        XCTAssertNil(equalizer.bind(item, song: "now"))
+        XCTAssertNil(equalizer.tap(for: item))
+        equalizer.wantMix(item)
+        XCTAssertNotNil(equalizer.tap(for: item))
     }
 }
