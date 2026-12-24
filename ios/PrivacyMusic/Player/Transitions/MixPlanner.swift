@@ -169,7 +169,9 @@ enum MixPlanner {
         let length = Double(bars) * barLength
         var aEnd = exitTo
         let phrases = a.phraseStarts.map { time(ofBar: $0, in: a, barLength: barLength) }
-        if let phrase = phrases.last(where: { $0 <= exitTo + 0.05 && $0 >= exitFrom + length - 0.05 }),
+        // (A song loud to its very end has no earlier phrase to leave on: the last bar always counts as one.)
+        if !loudToTheEnd,
+           let phrase = phrases.last(where: { $0 <= exitTo + 0.05 && $0 >= exitFrom + length - 0.05 }),
            exitTo - phrase < 4 * barLength { aEnd = phrase }
         let aStart = max(0, aEnd - length)
 
