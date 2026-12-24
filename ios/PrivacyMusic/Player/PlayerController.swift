@@ -253,6 +253,7 @@ final class PlayerController: ObservableObject {
     }
     #endif
     private var tailTask: Task<Void, Never>?
+    private var silenceTask: Task<Void, Never>?
     /// The next song is scheduled on the host clock to start where this one ends.
     private var stitching = false
     private var stitchTask: Task<Void, Never>?
@@ -326,6 +327,7 @@ final class PlayerController: ObservableObject {
     func shutdown() {
         pause()
         tailTask?.cancel()
+        silenceTask?.cancel()
         sleepTask?.cancel()
         statusObservation = nil
         controlObservation = nil
@@ -797,6 +799,7 @@ final class PlayerController: ObservableObject {
         stopFade()
         cancelTransition()
         tailTask?.cancel()
+        silenceTask?.cancel()
         recoveryTask?.cancel()
         recoveryTask = nil
         startWatch?.cancel()
@@ -1880,9 +1883,11 @@ final class PlayerController: ObservableObject {
               UserDefaults.standard.object(forKey: "phone.trimTail") as? Bool != false,
               let url = (item.asset as? AVURLAsset)?.url, url.isFileURL, !track.isBundled else { return }
         if let id = track.videoId, LengthBook.shared.trusted(id)?.audibleEnd != nil { return }
-        Task { [weak self] in
+        silenceTask = Task { [weak self] in
             let scan = Task.detached(priority: .utility) { QuietTail.silentFrom(url: url) }
-            guard let end = await scan.value, let self, self.player.currentItem === item, end < self.duration else { return }
+            let found = await withTaskCancellationHandler(operation: { await scan.value }, onCancel: { scan.cancel() })
+            guard let end = found, !Task.isCancelled, let self, self.player.currentItem === item,
+                  end < self.duration else { return }
             if let id = track.videoId, LengthBook.shared.noteSilence(id, from: end)?.audibleEnd == end {
                 self.length.truth = LengthBook.shared.trusted(id)
             } else if track.videoId.flatMap({ LengthBook.shared.trusted($0) }) != nil {
