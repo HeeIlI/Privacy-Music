@@ -15,6 +15,15 @@ enum MixSettings {
     /// Off until the mixer is redone (the owner, 24.12): a switch nobody touched stores nothing, so it is off
     /// for a phone that had it on by default too.
     static var on: Bool { UserDefaults.standard.object(forKey: onKey) as? Bool ?? false }
+    static let resetKey = "phone.mix.reset073"
+    /// Once, on the first start of this build: a mixer switched on in an earlier one goes off with its stored
+    /// choice (it heats the phone and is being redone). After that the switch is the person's again.
+    static func switchOldOff(_ defaults: UserDefaults = .standard) {
+        guard !defaults.bool(forKey: resetKey) else { return }
+        defaults.removeObject(forKey: onKey)
+        defaults.set(true, forKey: resetKey)
+    }
+
     /// The length of the overlap is the «Плавний перехід» slider; at zero there is nothing to mix.
     static var seconds: Double { UserDefaults.standard.double(forKey: "phone.transition") }
     static var active: Bool { on && seconds >= 0.5 }
