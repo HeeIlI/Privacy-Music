@@ -697,12 +697,13 @@ private struct ProgressiveLine: View {
     let offset: Double
     let fraction: (Double) -> Double
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(PlayerTransition.self) private var transition: PlayerTransition?
     var body: some View {
         if reduceMotion {
             Text(verbatim: text)
         } else {
             // Only this one line redraws; the rest of the list is still text.
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !player.isPlaying || player.isBuffering)) { _ in
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !player.isPlaying || player.isBuffering || transition?.shown == false)) { _ in
                 filled(min(1, max(0, fraction(player.lyricPosition() - offset))))
             }
         }

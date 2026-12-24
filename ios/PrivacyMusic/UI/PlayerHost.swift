@@ -72,8 +72,20 @@ import SwiftUI
         } completion: {
             guard current == self.token else { return }
             self.moving = false
-            if target == 0 { self.mounted = false }
+            if target == 0 { self.releaseLater(current) }
         }
+    }
+
+    /// The closed player stays built for a while, so that opening it again does not build it under the finger.
+    private func releaseLater(_ current: Int) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(30))
+            if current == self.token { self.release() }
+        }
+    }
+
+    func release() {
+        if !shown && !moving { mounted = false }
     }
 }
 
@@ -93,6 +105,9 @@ extension EnvironmentValues {
 struct PlayerHost<Content: View>: View {
     let model: PlayerTransition
     @ViewBuilder let content: () -> Content
+    /// The whole screen and the player's own frame on it: the clip reaches past the safe area.
+    @State private var screen = CGRect.zero
+    @State private var area = CGRect.zero
 
     var body: some View {
         if model.mounted {
@@ -100,12 +115,18 @@ struct PlayerHost<Content: View>: View {
                 Color.black.opacity(0.35 * model.progress)
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { screen = $0 }
                 content()
-                    .modifier(PlayerGrowth(progress: model.progress, from: model.miniFrame, still: model.still))
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { area = $0 }
+                    .modifier(PlayerGrowth(progress: model.progress, from: model.miniFrame, screen: screen,
+                                           area: area, still: model.still))
                     .accessibilityAddTraits(.isModal)
             }
             .allowsHitTesting(model.shown)
             .accessibilityHidden(!model.shown)
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+                model.release()
+            }
         }
     }
 }
@@ -113,6 +134,8 @@ struct PlayerHost<Content: View>: View {
 private struct PlayerGrowth: ViewModifier, Animatable {
     var progress: CGFloat
     let from: CGRect
+    let screen: CGRect
+    let area: CGRect
     let still: Bool
 
     var animatableData: CGFloat {
@@ -122,24 +145,31 @@ private struct PlayerGrowth: ViewModifier, Animatable {
 
     func body(content: Content) -> some View {
         content
-            .mask { PlayerShape(progress: still ? 1 : progress, from: from).ignoresSafeArea() }
+            // A clip by a path, not a mask: a mask drew the whole player off screen with every frame.
+            .clipShape(PlayerShape(progress: still ? 1 : progress, from: from, screen: screen, area: area))
             .opacity(still ? progress : min(1, max(0, progress / 0.12)))
     }
 }
 
-/// From the mini player's capsule to the whole screen. The shape is laid out over the whole screen, so the
-/// mini player's place on screen is its place in the shape.
+/// From the mini player's capsule to the whole screen. `clipShape` hands the shape the player's own frame, so the
+/// screen and the mini player, known in screen coordinates, are moved into it; the path may reach outside.
 private struct PlayerShape: Shape {
     var progress: CGFloat
     let from: CGRect
+    let screen: CGRect
+    let area: CGRect
 
     func path(in rect: CGRect) -> Path {
         let t = min(1, max(0, progress))
-        guard t < 1, from.width > 0 else { return Path(rect) }
-        let frame = CGRect(x: from.minX + (rect.minX - from.minX) * t,
-                           y: from.minY + (rect.minY - from.minY) * t,
-                           width: from.width + (rect.width - from.width) * t,
-                           height: from.height + (rect.height - from.height) * t)
+        // Not measured yet: far past every edge, never a cut one.
+        let full = screen.width > 0 && area.width > 0 ? screen.offsetBy(dx: -area.minX, dy: -area.minY)
+            : rect.insetBy(dx: -200, dy: -200)
+        guard t < 1, from.width > 0 else { return Path(full) }
+        let mini = from.offsetBy(dx: -area.minX, dy: -area.minY)
+        let frame = CGRect(x: mini.minX + (full.minX - mini.minX) * t,
+                           y: mini.minY + (full.minY - mini.minY) * t,
+                           width: mini.width + (full.width - mini.width) * t,
+                           height: mini.height + (full.height - mini.height) * t)
         let start = from.height / 2
         let radius = start + (44 - start) * t // the capsule's corner to the screen's
         return Path(roundedRect: frame, cornerRadius: radius, style: .continuous)

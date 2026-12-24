@@ -139,7 +139,8 @@ struct PhonePlayer: View {
             case .credit(let target): PlayerCreditPage(credit: target).phoneSheet()
             }
         }
-        .sheet(item: Binding(get: { sheet == nil ? music.addToPlaylist : nil },
+        // Not from a closed player that is still built: the root presents it then.
+        .sheet(item: Binding(get: { sheet == nil && transition?.shown != false ? music.addToPlaylist : nil },
                              set: { music.addToPlaylist = $0 })) { pick in
             AddToPlaylistSheet(songs: pick.songs)
         }

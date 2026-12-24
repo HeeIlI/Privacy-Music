@@ -117,7 +117,8 @@ private struct RootContent: View {
     private var largePlayer: some View {
         NowPlayingView().environment(\.dynamicTypeSize, type).tint(phone ? palette.tint : nil).modifier(PhonePower())
             .scrollIndicators(.hidden, axes: .vertical)
-            .modifier(PlaybackFailureAlert(enabled: true))
+            // The closed player stays built for a while: the root's alert speaks then.
+            .modifier(PlaybackFailureAlert(enabled: showNowPlaying))
     }
 
     /// The mini player tells the large one where to grow from.
