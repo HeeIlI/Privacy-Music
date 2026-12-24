@@ -72,6 +72,8 @@ final class BottomReachTests: XCTestCase {
         XCTAssertTrue(library.waitForExistence(timeout: 15))
         library.tap()
         scrollToEnd()
-        check(button("На цьому пристрої"), page: "library")
+        // The last section, when there is one; an empty library ends with its chips.
+        let artist = app.buttons["library.artist"].firstMatch
+        check(artist.exists ? artist : button("Колекція"), page: "library")
     }
 }

@@ -83,7 +83,7 @@ final class NavigationSmokeTests: XCTestCase {
 
     func testLibraryCategoriesOpen() {
         tabButton("Медіатека").tap()
-        for row in ["Плейлисти", "Вподобані", "Альбоми", "Виконавці", "Завантажено", "Історія", "На цьому пристрої"] {
+        for row in ["Плейлисти", "Вподобані", "Альбоми", "Виконавці", "Завантажено", "Колекція"] {
             visit(row, title: row)
         }
     }
