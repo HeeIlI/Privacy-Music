@@ -1131,7 +1131,7 @@ final class PlayerController: ObservableObject {
               let item = player.currentItem, let current, index + 1 < queue.count else { return }
         let next = queue[index + 1]
         let length = tailEnd ?? duration
-        let sameAlbum = current.album != nil && current.album == next.album
+        let sameAlbum = AlbumBook.shared.same(current, next)
         guard let nextID = next.videoId, let standby, standby.id == nextID,
               standby.player.currentItem?.status == .readyToPlay, standby.player.status == .readyToPlay else { return }
         if mixing, MixSettings.active, !sleepAfterSong,
@@ -1430,6 +1430,7 @@ final class PlayerController: ObservableObject {
             return
         }
         AheadCache.shared.prefetch(upcoming(2))
+        learnAlbums()
         if !sleepAfterSong, let item = player.currentItem, item.status == .readyToPlay {
             // The mixer overlaps YouTube songs itself; a pair it cannot take keeps the ordinary crossfade.
             if !(MixSettings.active && index + 1 < queue.count && queue[index + 1].videoId != nil) {
@@ -1442,6 +1443,25 @@ final class PlayerController: ObservableObject {
         // Buffer the next song early (≈10 s of audio, ~160 KB): skips and transitions start at once.
         let delay = 8.0
         schedulePreparation(next, delay: delay, queued: true)
+    }
+
+    private var askedAlbums: Set<String> = []
+
+    /// A pair from a list that names no album: YouTube is asked once, then the transition is planned again.
+    private func learnAlbums() {
+        guard !PhonePolicy.offline, index + 1 < queue.count else { return }
+        let ids = [queue[index], queue[index + 1]].filter { AlbumBook.shared.keys(for: $0).isEmpty }
+            .compactMap(\.videoId).filter { !askedAlbums.contains($0) }
+        guard !ids.isEmpty else { return }
+        askedAlbums.formUnion(ids)
+        let generation = loadGeneration
+        Task { [weak self] in
+            guard let found = try? await YTMusic.shared.songs(ids: ids) else { return }
+            AlbumBook.shared.learn(found)
+            guard let self, self.loadGeneration == generation, self.isPlaying, self.started, !self.stitching,
+                  found.contains(where: { $0.album != nil }) else { return }
+            self.prepareNext()
+        }
     }
 
     /// Undoes a scheduled stitch: the waiting player is stopped and rewound.
@@ -1506,7 +1526,7 @@ final class PlayerController: ObservableObject {
               index + 1 < queue.count, let current, current.isRemote else { return }
         let next = queue[index + 1]
         guard let nextID = next.videoId,
-              !TransitionPlan.gapless || current.album == nil || current.album != next.album else { return }
+              !TransitionPlan.gapless || !AlbumBook.shared.same(current, next) else { return }
         let length = tailEnd ?? duration
         guard length > seconds + 5, position < length - seconds else { return }
         let point = NSValue(time: CMTime(seconds: length - seconds, preferredTimescale: 600))
@@ -1562,7 +1582,7 @@ final class PlayerController: ObservableObject {
               index + 1 < queue.count, let current, !current.isBundled,
               let url = (item.asset as? AVURLAsset)?.url, url.isFileURL else { return }
         let next = queue[index + 1]
-        guard !TransitionPlan.gapless || current.album == nil || current.album != next.album,
+        guard !TransitionPlan.gapless || !AlbumBook.shared.same(current, next),
               tailEnd == nil, let target = next.fileURL ?? next.videoId.flatMap(OfflineAudio.file) else { return }
         let length = duration
         mixTask = Task { [weak self] in
@@ -1673,7 +1693,7 @@ final class PlayerController: ObservableObject {
               let url = (item.asset as? AVURLAsset)?.url, url.isFileURL, !track.isBundled else { return }
         let next = queue[index + 1 < queue.count ? index + 1 : 0]
         // Inside an album the silence is part of the record, unless the file itself is clearly inflated.
-        if let album = track.album, album == next.album {
+        if AlbumBook.shared.same(track, next) {
             guard let real = self.length.truth?.shown, let container = self.length.container, container > real + 1 else { return }
         }
         let length = duration
