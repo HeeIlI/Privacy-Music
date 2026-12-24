@@ -332,6 +332,7 @@ struct PlaybackOptions: View {
     @AppStorage("phone.heartTarget") private var heartTarget = ""
     @State private var namingPlaylist = false
     @AppStorage("phone.preheat") private var preheat = true
+    @AppStorage("phone.instant") private var instant = true
     @AppStorage("phone.queueEnd") private var queueEnd = "similar"
     @AppStorage("phone.trimTail") private var trimTail = true
     @AppStorage("phone.gapless") private var gapless = true
@@ -411,6 +412,11 @@ struct PlaybackOptions: View {
                                             privacy: T("YouTube бачить, які пісні застосунок готує наперед.")))
                     .disabled(official || eco)
                 PhoneDivider()
+                PhoneToggleRow(title: T("Миттєвий старт"), isOn: $instant,
+                               tip: InfoTip(title: T("Миттєвий старт"),
+                                            text: T("Пісня грає з перших секунд, а решта докачується під час гри. Якщо чутно клацання, вимкніть.")))
+                    .disabled(official)
+                PhoneDivider()
                 PhoneToggleRow(title: T("Енергозбереження"), isOn: $eco,
                                tip: InfoTip(title: T("Енергозбереження"), text: T("Без підготовки пісень і важких ефектів")))
             }
@@ -427,6 +433,7 @@ struct PlaybackOptions: View {
         .sheet(isPresented: $mixSheet) { MixSheet().phoneSheet() }
         .onChange(of: resume) { _, enabled in if enabled { player.saveState() } else { player.forgetSavedState() } }
         .onChange(of: preheat) { _, enabled in if !enabled { player.clearPreloading() } }
+        .onChange(of: instant) { _, enabled in if !enabled { Task { await HeadCache.shared.clear() } } }
         .onChange(of: queueEnd) { _, value in
             player.setQueueEnd(PlayerController.QueueEnd(rawValue: value) ?? .similar)
         }

@@ -7678,5 +7678,29 @@
     "pt": "A analisar…",
     "tr": "Analiz ediliyor…",
     "zh": "正在分析…"
+  },
+  "Миттєвий старт": {
+    "de": "Sofortstart",
+    "en": "Instant start",
+    "es": "Inicio instantáneo",
+    "fr": "Démarrage instantané",
+    "it": "Avvio immediato",
+    "ja": "すぐに再生",
+    "pl": "Natychmiastowy start",
+    "pt": "Início imediato",
+    "tr": "Anında başlatma",
+    "zh": "即时开播"
+  },
+  "Пісня грає з перших секунд, а решта докачується під час гри. Якщо чутно клацання, вимкніть.": {
+    "de": "Der Titel spielt sofort los, der Rest wird während der Wiedergabe geladen. Bei Knacksern ausschalten.",
+    "en": "The song plays from its first seconds while the rest downloads. Turn off if you hear a click.",
+    "es": "La canción suena desde los primeros segundos y el resto se descarga mientras tanto. Desactívalo si oyes un chasquido.",
+    "fr": "Le morceau démarre dès les premières secondes, le reste se télécharge pendant l’écoute. Désactivez si vous entendez un clic.",
+    "it": "Il brano parte dai primi secondi e il resto si scarica durante l’ascolto. Disattiva se senti uno scatto.",
+    "ja": "最初の数秒ですぐに再生し、残りは再生しながら読み込みます。プツッという音がする場合はオフにしてください。",
+    "pl": "Utwór gra od pierwszych sekund, reszta pobiera się w trakcie. Wyłącz, jeśli słychać trzaski.",
+    "pt": "A música toca desde os primeiros segundos e o resto é baixado durante a reprodução. Desative se ouvir um estalo.",
+    "tr": "Şarkı ilk saniyelerden çalar, kalanı çalarken indirilir. Tık sesi duyarsanız kapatın.",
+    "zh": "歌曲从开头几秒即开始播放，其余部分边播边下载。如听到咔嗒声，请关闭。"
   }
 }

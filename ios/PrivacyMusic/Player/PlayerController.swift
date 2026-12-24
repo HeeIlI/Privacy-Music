@@ -883,10 +883,6 @@ final class PlayerController: ObservableObject {
         // Lock screen and Dynamic Island name the new song at once, not after its address is found.
         publishState()
         if autoplay { holdAwake() }
-        // The session is made active while the address and the head load, not after: startIfReady finds it on.
-        if integrated, autoplay, dependencies == nil {
-            Task.detached(priority: .userInitiated) { try? AVAudioSession.sharedInstance().setActive(true) }
-        }
         if integrated, autoplay, !retry, startAt == 0, !PhonePolicy.offline, PlaybackDiagnostics.shared.enabled {
             startup = .shared
             startup?.begin()
@@ -1200,9 +1196,13 @@ final class PlayerController: ObservableObject {
         })
     }
 
+    /// The code switch and the person's own («Миттєвий старт»). Off: everything goes as before the instant start.
+    static var instantOn: Bool {
+        InstantFetch.enabled && UserDefaults.standard.object(forKey: "phone.instant") as? Bool != false
+    }
+
     private func instantAllowed(_ id: String, retry: Bool) -> Bool {
-        InstantFetch.enabled && coldFetchAllowed(id, retry: retry)
-            && UserDefaults.standard.object(forKey: "phone.instant") as? Bool != false
+        Self.instantOn && coldFetchAllowed(id, retry: retry)
     }
 
     /// The rest of the file has a task of its own: a pause cancels `loadTask`, and must not stop the download.
@@ -1981,15 +1981,20 @@ final class PlayerController: ObservableObject {
             learnAddresses(songs, heads: true)
             return
         }
+        if !Self.instantOn {
+            schedulePreparation(song.track, delay: 0.22, queued: false)
+            // The person may tap another visible song than the first: know its address too.
+            learnAddresses(songs, after: 0.8)
+            return
+        }
         // A silent player used to buffer the first visible song from the stream: AVPlayer read the whole file (~4 MB)
         // for it. Its head (~35 KB) is enough now.
         learnAddresses(songs, after: 0.3, heads: true)
     }
 
     private static var headsAllowed: Bool {
-        InstantFetch.enabled && !PhonePolicy.energySaving && ProcessInfo.processInfo.thermalState == .nominal
+        instantOn && !PhonePolicy.energySaving && ProcessInfo.processInfo.thermalState == .nominal
             && PhonePolicy.canBufferAhead && !PhoneResources.shared.constrainedNetwork && !StreamQuality.saving
-            && UserDefaults.standard.object(forKey: "phone.instant") as? Bool != false
     }
 
     /// Learns the addresses of the first four visible songs, one at a time (a few KB each, cached 5 h).
