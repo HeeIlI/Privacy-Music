@@ -183,6 +183,12 @@ final class Equalizer: ObservableObject {
     /// The mixer was switched. A tap already on the playing song stays until the next one: taking it off
     /// would be heard.
     func refresh() {
+        if !MixSettings.active {
+            // Songs still waiting lose their tap; only the playing one keeps it.
+            let playing = boundItem.flatMap { mixItems.contains($0) ? $0 : nil }
+            mixItems.removeAllObjects()
+            if let playing { mixItems.add(playing) }
+        }
         apply()
     }
 

@@ -66,14 +66,26 @@ final class MixTests: XCTestCase {
 
     @MainActor
     /// A flat equalizer means no tap, until a transition ahead asks for one.
-    func testTapOnlyAroundATransition() throws {
+    /// With the mix off and a flat equalizer no song gets a tap (the phone does no extra work); with the mix on
+    /// it is there from the song's start.
+    func testTapOnlyWithTheMixOnOrAnEqualizer() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "MixTests"))
         defaults.removePersistentDomain(forName: "MixTests")
-        let item = AVPlayerItem(url: URL(fileURLWithPath: "/dev/null"))
+        let before = UserDefaults.standard.object(forKey: MixSettings.onKey)
+        defer { UserDefaults.standard.set(before, forKey: MixSettings.onKey) }
+        let url = URL(fileURLWithPath: "/dev/null")
         let equalizer = Equalizer(defaults: defaults)
-        XCTAssertNil(equalizer.bind(item, song: "now"))
-        XCTAssertNil(equalizer.tap(for: item))
-        equalizer.wantMix(item)
-        XCTAssertNotNil(equalizer.tap(for: item))
+
+        UserDefaults.standard.set(false, forKey: MixSettings.onKey)
+        let waiting = AVPlayerItem(url: url), playing = AVPlayerItem(url: url)
+        equalizer.prepare(waiting, song: "next")
+        XCTAssertNil(equalizer.bind(playing, song: "now"))
+        XCTAssertNil(equalizer.tap(for: waiting))
+        XCTAssertNil(equalizer.tap(for: playing))
+
+        UserDefaults.standard.set(true, forKey: MixSettings.onKey)
+        let mixed = AVPlayerItem(url: url)
+        _ = equalizer.bind(mixed, song: "mixed")
+        XCTAssertNotNil(equalizer.tap(for: mixed))
     }
 }

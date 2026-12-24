@@ -215,8 +215,8 @@ extension AudioFeatures {
         reader.add(output)
         guard reader.startReading() else { return nil }
         var extractor = FeatureExtractor()
-        let voices = VocalFinder()
-        var heard: AVAudioFramePosition = 0
+        let length = (try? await asset.load(.duration))?.seconds ?? 0 // length-ok: only picks what to listen to
+        var voices = VocalEnds(seconds: length)
         while let buffer = output.copyNextSampleBuffer() {
             if Task.isCancelled { reader.cancelReading(); _ = extractor.finish(); return nil }
             guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
@@ -227,12 +227,11 @@ extension AudioFeatures {
             }
             if status == kCMBlockBufferNoErr {
                 extractor.add(samples)
-                voices?.add(samples, at: heard)
-                heard += AVAudioFramePosition(samples.count)
+                voices.add(samples)
             }
         }
         var features = extractor.finish()
-        features.voice = voices?.finish()
+        features.voice = voices.finish()
         return reader.status == .completed && !features.flux.isEmpty ? features : nil
     }
 }

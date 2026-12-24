@@ -13,18 +13,35 @@ final class MixCostTests: XCTestCase {
         began = Date()
         XCTAssertNotNil(TrackAnalyzer.map(features))
         let mapSeconds = Date().timeIntervalSince(began)
+        // The whole song against only its ends, which is what the app does.
         began = Date()
-        let voices = VocalFinder()
+        let whole = VocalFinder()
         var start = 0
         while start < samples.count {
             let end = min(samples.count, start + 8192)
-            voices?.add(Array(samples[start..<end]), at: AVAudioFramePosition(start))
+            whole?.add(Array(samples[start..<end]), at: AVAudioFramePosition(start))
             start = end
         }
-        _ = voices?.finish()
-        let voiceSeconds = Date().timeIntervalSince(began)
-        print(String(format: "MIXCOST analysis: features %.2f s, map %.2f s, voice %.2f s for 240 s of sound",
-                     featureSeconds, mapSeconds, voiceSeconds))
+        _ = whole?.finish()
+        let wholeSeconds = Date().timeIntervalSince(began)
+        began = Date()
+        var ends = VocalEnds(seconds: Double(samples.count) / AudioFeatures.rate)
+        start = 0
+        while start < samples.count {
+            let end = min(samples.count, start + 8192)
+            ends.add(Array(samples[start..<end]))
+            start = end
+        }
+        let heard = ends.finish()
+        let endsSeconds = Date().timeIntervalSince(began)
+        if let heard {
+            // Times stay the song's own, also for the second half.
+            XCTAssertLessThan(heard.map(\.start).min() ?? 99, 2)
+            XCTAssertGreaterThan(heard.map(\.end).max() ?? 0, 230)
+            XCTAssertFalse(heard.contains { $0.start > 80 && $0.start < 160 })
+        }
+        print(String(format: "MIXCOST analysis: features %.2f s, map %.2f s, voice %.2f s whole, %.2f s ends, "
+                     + "for 240 s of sound", featureSeconds, mapSeconds, wholeSeconds, endsSeconds))
     }
 
     func testTapOnSixtySeconds() {
