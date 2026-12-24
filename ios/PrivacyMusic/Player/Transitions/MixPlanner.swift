@@ -22,6 +22,8 @@ struct MixPlan2: Equatable, Sendable {
     var b: MixAutomation
     var confidence: Float
     var reason: String
+    /// The four confidences the plan was made from, for the diagnostics.
+    var parts: [String: String] = [:]
 }
 
 extension MixStyle {
@@ -70,11 +72,23 @@ enum MixPlanner {
     static func plan(a: TrackMap, b: TrackMap, style forced: MixStyle? = nil, recent: [MixStyle] = [],
                      context: MixContext = MixContext()) -> MixPlan2? {
         guard !context.sameAlbum, !context.repeatOne else { return nil }
-        let confidence = min(a.beatConfidence, b.beatConfidence, a.downbeatConfidence, b.downbeatConfidence)
-        // P12: any doubt, or AirPlay: the safe overlap.
-        if context.airPlay || confidence < 0.5 || a.bpm <= 0 || b.bpm <= 0 || a.bars.count < 4 || b.bars.count < 4 {
-            return safeSoft(a: a, b: b, confidence: confidence)
+        let beats = min(a.beatConfidence, b.beatConfidence)
+        let downs = min(a.downbeatConfidence, b.downbeatConfidence)
+        let confidence = min(beats, downs)
+        let parts = ["bA": String(format: "%.2f", a.beatConfidence), "bB": String(format: "%.2f", b.beatConfidence),
+                     "dA": String(format: "%.2f", a.downbeatConfidence), "dB": String(format: "%.2f", b.downbeatConfidence)]
+        func safe() -> MixPlan2 {
+            var plan = safeSoft(a: a, b: b, confidence: confidence)
+            plan.parts = parts
+            return plan
         }
+        // P12: no beat to hold on to, or AirPlay: the safe overlap.
+        if context.airPlay || beats < 0.5 || downs < 0.2 || a.bpm <= 0 || b.bpm <= 0 || a.bars.count < 4
+            || b.bars.count < 4 {
+            return safe()
+        }
+        // The beat is sure but not where the bar begins (a backbeat): short, and nothing that bets on the "one".
+        let unsureOfOne = downs < 0.5
         // A is left at the tempo of its end, B taken at the tempo of its start.
         let barLength = 4 * 60 / a.exitTempo
         let beat = barLength / 4
@@ -101,7 +115,7 @@ enum MixPlanner {
 
         // P5: B comes in on its first downbeat that sounds.
         guard let entryBar = b.bars.firstIndex(where: { $0.start >= b.firstSound - 0.05 }) else {
-            return safeSoft(a: a, b: b, confidence: confidence)
+            return safe()
         }
         let median = b.bars.map(\.energy).sorted()[b.bars.count / 2]
         let body = b.bars.indices.first { $0 >= entryBar && (b.bars[$0].vocal >= 0.5 || b.bars[$0].energy >= median) }
@@ -111,12 +125,15 @@ enum MixPlanner {
         let plain = a.exitTempo / b.entryTempo
         let ratio = [plain, plain * 2, plain / 2].min { abs(log($0)) < abs(log($1)) } ?? plain
         let difference = exp(abs(log(ratio))) - 1
-        let rhythmic = confidence >= 0.7 && difference <= 0.10 && !drifting
+        let rhythmic = beats >= 0.7 && difference <= 0.10 && !drifting
         var candidates: [MixStyle]
         if rhythmic && difference <= 0.06 { candidates = [.beatMix, .rise, .echo] }
         else if rhythmic { candidates = [.beatMix, .echo] }
         else if difference > 0.10 { candidates = [.echo, .filterDown, .cut, .soft] }
         else { candidates = [.echo, .filterDown, .soft] }
+        if unsureOfOne {
+            candidates = rhythmic ? [.beatMix, .echo, .filterDown] : candidates.filter { $0 != .cut }
+        }
 
         // P1: the length in bars.
         let outroBars = a.sections.filter { $0.kind == .outro }.reduce(0) { $0 + $1.barCount }
@@ -126,7 +143,7 @@ enum MixPlanner {
         // P10: clashing keys are kept short.
         let clash = a.key != nil && b.key != nil && !Camelot.compatible(a.key ?? 0, b.key ?? 0)
         if clash { bars = min(bars, 4) }
-        if difference > 0.06 { bars = min(bars, 4) }
+        if difference > 0.06 || unsureOfOne { bars = min(bars, 4) }
         if !(a.vocalsKnown && b.vocalsKnown) { bars = min(bars, 8) }
         // It has to fit after the last chorus.
         let floor = loudToTheEnd ? exitTo : exitFrom
@@ -136,7 +153,7 @@ enum MixPlanner {
             bars /= 2
         }
         let overlaps = bars >= 2
-        if !overlaps { candidates = [.echo, .cut] }
+        if !overlaps { candidates = unsureOfOne ? [.echo] : [.echo, .cut] }
 
         // B's first bar at full strength, for a cut.
         if b.bars[entryBar].energy < median { candidates.removeAll { $0 == .cut } }
@@ -202,10 +219,12 @@ enum MixPlanner {
         let shape = MixShape(style: style, aStart: aStart, aEnd: aEnd, bEntry: bEntry, aRate: aRate, bRate: bRate,
                              beat: beat, swap: swap, bGainDb: gain)
         let curves = MixCurves2.make(shape)
-        return MixPlan2(style: style, bars: bars, aStart: aStart, aEnd: aEnd, bStart: overlapping ? aStart : aEnd,
+        var result = MixPlan2(style: style, bars: bars, aStart: aStart, aEnd: aEnd, bStart: overlapping ? aStart : aEnd,
                         bEntry: bEntry, aRate: aRate, bRate: bRate, bassSwapAt: overlapping ? swap : nil,
                         bGainDb: gain, beat: beat, a: curves.a, b: curves.b, confidence: confidence,
                         reason: "bars\(bars),intro\(introBars),outro\(outroBars),d\(String(format: "%.1f", difference * 100))")
+        result.parts = parts
+        return result
     }
 
     /// Before the songs' maps are there: eight seconds up to where the sound ends.

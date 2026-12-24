@@ -1450,9 +1450,10 @@ final class PlayerController: ObservableObject {
             guard self.loadGeneration == generation, self.index + 1 < self.queue.count,
                   self.queue[self.index + 1] == next else { self.cancelStitch(); return }
             if plan.aRate != 1 { self.player.rate = Float(plan.aRate) }
-            Diag.log("transition", ["tag": Diag.tag(nextID), "kind": plan.style.rawValue, "bars": "\(plan.bars)",
-                                    "conf": "\(plan.confidence)", "rateB": "\(plan.bRate)",
-                                    "gain": "\(plan.bGainDb)", "why": plan.reason])
+            let fields = ["tag": Diag.tag(nextID), "kind": plan.style.rawValue, "bars": "\(plan.bars)",
+                          "conf": "\(plan.confidence)", "rateB": "\(plan.bRate)",
+                          "gain": "\(plan.bGainDb)", "why": plan.reason]
+            Diag.log("transition", fields.merging(plan.parts) { first, _ in first })
             self.recentMixes = Array((self.recentMixes + [plan.style]).suffix(2))
             // The title and cover change one bar before A is gone, "on one" of the new song.
             let change = max(plan.bStart, plan.aEnd - 4 * plan.beat)
