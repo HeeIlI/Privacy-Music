@@ -28,6 +28,7 @@ struct PhoneTasteHome: View {
     }
     @State private var loaded: Request?
     @State private var retry = 0
+    @State private var picksHeight: CGFloat = 0
     @AppStorage(HomeTiles.key) private var savedTiles = ""
     @AppStorage(HomeTiles.styleKey) private var sectionStyles = ""
     @ObservedObject var edit = HomeEditSession.shared
@@ -452,7 +453,8 @@ struct PhoneTasteHome: View {
         VStack(alignment: .leading, spacing: PD.gap) {
             PhoneSectionHeader(title: T("Швидкий вибір")) {
                 Button {
-                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { feed.refreshPicks(inputs) }
+                    // No animation: old and new titles were drawn over each other while they crossed.
+                    feed.refreshPicks(inputs)
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }.buttonStyle(.pmIcon).accessibilityLabel(T("Оновити"))
@@ -478,8 +480,14 @@ struct PhoneTasteHome: View {
                         .containerRelativeFrame(.horizontal)
                     }
                 }.scrollTargetLayout()
-            }.scrollTargetBehavior(.paging)
+            }
+            .scrollTargetBehavior(.paging)
+            .animation(nil, value: tracks.map(\.id))
+            // The list only grows: titles of one and two lines must not pull the sections below up and down.
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { picksHeight = max(picksHeight, $0) }
+            .frame(minHeight: picksHeight, alignment: .top)
         }
+        .onChange(of: type) { _, _ in picksHeight = 0 }
         .coversAhead(Array(tracks.prefix(16)))
     }
 

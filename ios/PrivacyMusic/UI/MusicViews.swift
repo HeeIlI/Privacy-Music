@@ -439,7 +439,12 @@ struct HomeView: View {
             }
         }
         .navigationTitle(UIDevice.current.userInterfaceIdiom == .phone ? greeting : T("Головна"))
-        .refreshable { refresh += 1; await load(force: true) }
+        .refreshable {
+            refresh += 1
+            // The spinner leaves at once: it stayed over the tiles for as long as the network took (IMG_1045).
+            Task { await load(force: true) }
+            try? await Task.sleep(for: .milliseconds(600))
+        }
         .task { if shelves.isEmpty { await load() } }
     }
 
@@ -1016,7 +1021,7 @@ struct BrowsePageView: View {
             ZStack {
                 if page == nil {
                     if let error { LoadError(message: error) { Task { await load() } }.transition(.phoneFade) }
-                    else { PhoneLoading(rows: 6).transition(.phoneFade) }
+                    else { PhoneLoading(rows: 6, delay: 0).transition(.phoneFade) }
                 }
             }
             .animation(PM.standard, value: page == nil)

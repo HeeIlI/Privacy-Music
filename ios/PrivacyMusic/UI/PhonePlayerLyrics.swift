@@ -305,6 +305,8 @@ struct PhonePlayerLyrics: View {
                 .transition(.phoneFade)
             }
         }
+        // The full panel also when there is no text, so that the button stays in the same corner.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(PM.standard, value: lyrics == nil)
         .animation(PM.standard, value: loading)
         .animation(PM.standard, value: askLRCLib)

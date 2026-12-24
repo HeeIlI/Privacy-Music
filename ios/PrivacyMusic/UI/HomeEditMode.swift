@@ -453,7 +453,12 @@ struct HomeEditContent<Face: View>: View {
         if let drag {
             let up = !drag.dropping
             let home = frames[drag.id] ?? .zero
-            let x = up ? drag.finger.x - origin.x - drag.grab.width : home.minX
+            // A section moves only up and down, a tile stays within the grid: nothing leaves the screen.
+            let slots = draft.tiles.compactMap { frames[$0.id] }
+            let left = slots.map(\.minX).min() ?? home.minX
+            let right = slots.map(\.maxX).max() ?? home.maxX
+            let finger = drag.finger.x - origin.x - drag.grab.width
+            let x = up && drag.isTile ? min(max(finger, left), max(left, right - drag.size.width)) : home.minX
             let y = up ? drag.finger.y - origin.y - drag.grab.height : home.minY
             Group {
                 if drag.isTile, let tile = draft.tiles.first(where: { $0.id == drag.id }) {
@@ -463,6 +468,9 @@ struct HomeEditContent<Face: View>: View {
                 }
             }
             .frame(width: drag.size.width, height: drag.size.height)
+            // Solid under the glass: the text below showed through the carried card.
+            .background(palette.base, in: RoundedRectangle(cornerRadius: drag.isTile ? PD.heroRadius : 20,
+                                                           style: .continuous))
             .scaleEffect(up && !reduceMotion ? 1.08 : 1)
             .rotationEffect(.degrees(up && !reduceMotion ? -1.5 : 0))
             .shadow(color: .black.opacity(up ? 0.35 : 0), radius: 24, y: 14)

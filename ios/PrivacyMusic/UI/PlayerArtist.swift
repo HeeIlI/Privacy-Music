@@ -153,7 +153,9 @@ struct PlayerCreditPage: View {
 
     private var page: some View {
         NavigationStack {
+            // The whole sheet, also while the page is still coming: the backdrop is as large as the content.
             content
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .phoneSurface()
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -168,7 +170,7 @@ struct PlayerCreditPage: View {
                 if credit.useLocal(offline: offline) {
                     localTracks
                 } else if !checked && needsCredit {
-                    PhoneLoading().transition(.phoneFade)
+                    PhoneLoading(delay: 0).transition(.phoneFade)
                 } else if credit.kind == .artist {
                     let artist = chosen ?? people[0]
                     BrowsePageView(browseId: artist.browseID ?? "", expectedArtist: artist)
