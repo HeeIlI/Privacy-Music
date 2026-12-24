@@ -200,7 +200,11 @@ struct PhonePager<Page: View, Accessory: View>: View {
         }
         .onChange(of: page) { _, value in
             mounted.insert(value)
-            if position != value { withAnimation(PM.standard) { position = value } }
+            guard position != value else { return }
+            // A tap on the bar slides there like a swipe does: setting `position` alone, even animated, changed
+            // the page in one frame. The same two lines as `settle`.
+            withAnimation(PM.standard) { proxy.scrollTo(value, anchor: .leading) }
+            position = value
         }
     }
 

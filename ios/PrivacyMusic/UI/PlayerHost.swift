@@ -16,6 +16,9 @@ import SwiftUI
     /// Where the mini player and its cover are on the screen.
     var miniFrame = CGRect.zero
     var miniCover = CGRect.zero
+    /// Closing from the fully open player (the button, not a finger half-way down): the controls then stay until
+    /// the player has nearly landed. With the thresholds of the opening they were gone in the first two frames.
+    private(set) var closingFromTop = false
     /// Reduce Motion: a plain fade.
     @ObservationIgnored var still = false
     @ObservationIgnored private var token = 0
@@ -29,6 +32,7 @@ import SwiftUI
         let current = token
         mounted = true
         shown = true
+        closingFromTop = false
         moving = !still
         // One frame later: the player is built and measured before it starts to move.
         DispatchQueue.main.async { self.run(to: 1, current) }
@@ -39,6 +43,7 @@ import SwiftUI
         token += 1
         let current = token
         shown = false
+        closingFromTop = progress > 0.95
         moving = !still
         DispatchQueue.main.async { self.run(to: 0, current) }
     }
@@ -48,6 +53,7 @@ import SwiftUI
         token += 1
         mounted = true
         shown = true
+        closingFromTop = false
         if !moving { moving = !still }
         withAnimation(.interactiveSpring(response: 0.15, dampingFraction: 0.86)) {
             progress = min(1, max(0, value))
@@ -141,7 +147,8 @@ struct PlayerReveal: ViewModifier {
     let start: CGFloat
 
     func body(content: Content) -> some View {
-        content.modifier(RevealEffect(progress: model?.progress ?? 1, start: start))
+        content.modifier(RevealEffect(progress: model?.progress ?? 1,
+                                      start: model?.closingFromTop == true ? start * 0.3 : start))
     }
 }
 
