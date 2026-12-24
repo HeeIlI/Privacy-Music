@@ -297,8 +297,12 @@ final class Downloads: ObservableObject {
         do {
             try persist(songs.filter { $0.id != id })
             try FileManager.default.removeItem(at: Self.file(for: id))
+            NotificationCenter.default.post(name: Self.removed, object: nil)
         } catch { lastError = error.localizedDescription }
     }
+
+    /// A saved file went: whoever holds it open for later must look again.
+    nonisolated static let removed = Notification.Name("DownloadsRemoved")
 
     /// Removes the chosen songs with one write of the catalogue; returns how many went.
     @discardableResult
@@ -317,6 +321,7 @@ final class Downloads: ObservableObject {
             return 0
         }
         for song in gone { try? FileManager.default.removeItem(at: Self.file(for: song.id)) }
+        NotificationCenter.default.post(name: Self.removed, object: nil)
         return gone.count
     }
 

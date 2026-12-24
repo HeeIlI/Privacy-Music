@@ -376,6 +376,9 @@ final class PlayerController: ObservableObject {
             // Headphones (wired or Bluetooth) went away: never continue on the speaker.
             Task { @MainActor in self?.pause(reason: "route") }
         })
+        sessionObservers.append(center.addObserver(forName: Downloads.removed, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.dropRemovedFiles() }
+        })
         sessionObservers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
             guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
             if AVAudioSession.InterruptionType(rawValue: raw) == .ended {
@@ -388,6 +391,19 @@ final class PlayerController: ObservableObject {
             guard PlayerController.shouldPause(forInterruption: note.userInfo) else { return }
             Task { @MainActor in self?.pause(reason: "interruption") }
         })
+    }
+
+    /// A download was removed: the playing or the prepared song may stand on a file that is gone, and the player
+    /// then called it damaged. The same song goes on from the network, at the same moment.
+    private func dropRemovedFiles() {
+        func gone(_ url: URL?) -> Bool { url.map { $0.isFileURL && !FileManager.default.fileExists(atPath: $0.path) } ?? false }
+        if gone(standby?.url) {
+            clearPreloading()
+            prepareNext()
+        }
+        if current?.videoId != nil, gone((player.currentItem?.asset as? AVURLAsset)?.url) {
+            loadCurrent(autoplay: isPlaying, startAt: position, retry: true, fresh: false)
+        }
     }
 
     /// F30: "the app was suspended" arrives late and says nothing about the song now starting.
