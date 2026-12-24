@@ -48,6 +48,7 @@ final class MixPlannerTests: XCTestCase {
         var a = map(), b = map()
         // Bars a little longer than the tempo says.
         for i in a.bars.indices { a.bars[i].start *= 1.004 }
+        a.beats = a.beats.map { $0 * 1.004 }
         a.lastSound *= 1.004
         let plan = try XCTUnwrap(MixPlanner.plan(a: a, b: b))
         XCTAssertTrue(a.barTimes.contains { abs($0 - plan.aStart) < 0.001 }, "\(plan.aStart)")
@@ -55,6 +56,18 @@ final class MixPlannerTests: XCTestCase {
         let moving = try XCTUnwrap(MixPlanner.plan(a: map(), b: b))
         XCTAssertNotEqual(moving.style, .beatMix)
         XCTAssertNotEqual(moving.style, .rise)
+    }
+
+    func testBeatsThatDoNotFallTogetherGiveThePlainOverlap() throws {
+        var b = map()
+        // Every second beat of the coming song is 80 ms late: no rate makes these fit.
+        b.beats = b.beats.enumerated().map { $0.offset % 2 == 1 ? $0.element + 0.08 : $0.element }
+        let plan = try XCTUnwrap(MixPlanner.plan(a: map(), b: b))
+        XCTAssertEqual(plan.style, .soft)
+        XCTAssertEqual(plan.reason, "beatsApart")
+        var gappy = map()
+        gappy.beats = gappy.beats.filter { $0 < 40 }
+        XCTAssertEqual(try XCTUnwrap(MixPlanner.plan(a: gappy, b: map())).reason, "beatsApart")
     }
 
     func testFarTemposAreNotBeatMixed() throws {

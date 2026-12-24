@@ -226,7 +226,35 @@ enum MixPlanner {
                         bGainDb: gain, beat: beat, a: curves.a, b: curves.b, confidence: confidence,
                         reason: "bars\(bars),intro\(introBars),outro\(outroBars),d\(String(format: "%.1f", difference * 100))")
         result.parts = parts
+        // The last word before two beats are laid over each other: the beats that were found, placed where this
+        // plan puts them, have to fall together. If they do not, the plain overlap is the better sound.
+        if rhythmicStyle && forced == nil {
+            let apart = beatsApart(a: a, b: b, plan: result)
+            result.parts["apart"] = apart.map { String(format: "%.0f/%.0f", $0.median * 1000, $0.worst * 1000) } ?? "-"
+            guard let apart, apart.median <= 0.020, apart.worst <= 0.045 else {
+                var fallback = safe()
+                fallback.parts = result.parts
+                fallback.reason = "beatsApart"
+                return fallback
+            }
+        }
         return result
+    }
+
+    /// How far the two songs' beats lie from each other in the overlap, on the leaving song's clock; nil when there
+    /// are too few to judge. The song with fewer beats there is held against the other, so that a half tempo passes.
+    static func beatsApart(a: TrackMap, b: TrackMap, plan: MixPlan2) -> (median: Double, worst: Double)? {
+        func within(_ times: [Double]) -> [Double] {
+            times.filter { $0 >= plan.aStart - 0.03 && $0 <= plan.aEnd - 0.05 }
+        }
+        let leaving = within(a.beats.map { plan.aStart + ($0 - plan.aStart) / plan.aRate })
+        let coming = within(b.beats.map { plan.aStart + ($0 - plan.bEntry) / plan.bRate })
+        let few = leaving.count <= coming.count ? leaving : coming
+        let many = leaving.count <= coming.count ? coming : leaving
+        // At least half of the beats the overlap should hold at the slowest reading of the tempo.
+        guard few.count >= max(4, plan.bars) else { return nil }
+        let apart = few.map { beat in many.map { abs($0 - beat) }.min() ?? 1 }.sorted()
+        return (apart[apart.count / 2], apart[apart.count - 1])
     }
 
     /// Before the songs' maps are there: eight seconds up to where the sound ends.
