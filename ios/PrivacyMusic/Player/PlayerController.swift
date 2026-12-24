@@ -367,7 +367,8 @@ final class PlayerController: ObservableObject {
 
     private func configureSession() {
         // Setting the category does not activate audio or ask for any permission; activation happens on Play.
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+        do { try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default) }
+        catch { Diag.log("session", ["step": "category", "error": "\((error as NSError).code)"]) }
         let center = NotificationCenter.default
         sessionObservers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
             guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt else { return }
