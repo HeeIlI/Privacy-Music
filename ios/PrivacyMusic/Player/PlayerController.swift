@@ -696,7 +696,10 @@ final class PlayerController: ObservableObject {
     // Count media progress, never a seek jump or time spent waiting for the server.
     /// Only counted in memory while the song plays. The statistics get it once, when the song ends or is left
     /// (`saveListen`), so no screen and no file works on them during playback.
-    private var listen: (videoId: String, record: Int?, heard: Int64, song: Song?, at: Int64, mark: String)?
+    private var listen: (videoId: String, record: Int?, heard: Int64, song: Song?, at: Int64, mark: String)? {
+        // Published only when the song changes, not on every tick of the counter.
+        didSet { if PlayLog.shared.current?.id != listen?.song?.id { PlayLog.shared.current = listen?.song } }
+    }
 
     private func countListening(delta: Double) {
         guard isPlaying, !isBuffering, let track = current, !track.isBundled,

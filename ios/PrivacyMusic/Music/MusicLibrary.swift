@@ -46,6 +46,9 @@ struct PlayRecord: Codable, Hashable {
 @MainActor final class PlayLog: ObservableObject {
     static let shared = PlayLog()
     @Published var version = 0
+    /// The song being listened to now: the history screens show it at once. Only in memory, the log gets it when
+    /// the listen ends, and no totals are worked out from it.
+    @Published var current: Song?
 }
 
 /// The YouTube Music side of the library: likes, own playlists, listening history and statistics, recent searches.
@@ -501,6 +504,12 @@ final class MusicLibrary: ObservableObject {
     /// ends, so the player asks: what was taken out meanwhile must not come back.
     func historyMark(_ songID: String) -> String { "\(clears).\(removals[songID] ?? 0)" }
 
+    /// The history as its screens show it: the song being listened to first, each song once.
+    nonisolated static func withCurrent(_ current: Song?, _ history: [Song]) -> [Song] {
+        guard let current else { return history }
+        return [current] + history.filter { $0.id != current.id }
+    }
+
     nonisolated static func recent(_ plays: [PlayRecord], _ songs: [String: Song]) -> [Song] {
         var seen = Set<String>()
         return plays.reversed().compactMap { r in seen.insert(r.song).inserted ? songs[r.song] : nil }
@@ -508,6 +517,7 @@ final class MusicLibrary: ObservableObject {
 
     @discardableResult
     func clearHistory() -> Bool {
+        PlayLog.shared.current = nil
         guard persistPrivateData(clearing: true) else { return false }
         clears += 1
         activePlay = nil
@@ -571,6 +581,7 @@ final class MusicLibrary: ObservableObject {
     /// Removes every play of one song from history and statistics (Android: "Видалити з історії").
     @discardableResult
     func removeFromHistory(_ songID: String) -> Bool {
+        if PlayLog.shared.current?.id == songID { PlayLog.shared.current = nil }
         TasteLog.shared.remove(songID)
         removals[songID, default: 0] += 1
         guard plays.contains(where: { $0.song == songID }) else { return true }
