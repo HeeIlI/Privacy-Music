@@ -2742,6 +2742,9 @@ final class PlayerController: ObservableObject {
         }
     }
 
+    /// The process may end right after this: the queue's file has to be on disk by then.
+    func waitForSavedState() { writer.sync {} }
+
     /// Brings back the last queue and position, paused. Playback starts only when the user presses Play.
     private func restoreState() {
         stateWritable = true

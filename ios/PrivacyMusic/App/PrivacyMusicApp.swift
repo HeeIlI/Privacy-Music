@@ -181,15 +181,22 @@ struct PrivacyMusicApp: App {
                 player.publishState()
                 player.warmUp()
             }
-            if jobs.contains(.save) {
-                player.saveState()
-                player.flushListening()
-                MusicLibrary.shared.flushStats()
-                MusicLibrary.shared.flushPendingSave()
-                ArtistPortraits.shared.flush()
-                Equalizer.shared.flush()
-                LibrarySnapshots.saveIfDue(MusicLibrary.shared)
-            }
+            if jobs.contains(.save) { saveEverything() }
         }
+        // Closed from the app switcher while on screen: the scene goes only inactive, never to the background.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
+            saveEverything()
+        }
+    }
+
+    private func saveEverything() {
+        player.saveState()
+        player.waitForSavedState()
+        player.flushListening()
+        MusicLibrary.shared.flushStats()
+        MusicLibrary.shared.flushPendingSave()
+        ArtistPortraits.shared.flush()
+        Equalizer.shared.flush()
+        LibrarySnapshots.saveIfDue(MusicLibrary.shared)
     }
 }
