@@ -74,7 +74,7 @@ struct MoodsSection: View {
 /// «Чарт · region»: the catalogue region already goes with every request.
 struct ChartSection: View {
     @ObservedObject private var sections = SearchSections.shared
-    @EnvironmentObject private var player: PlayerController
+    private var player: PlayerController { PlayerController.shared! } // no state read here: not observed
 
     private var title: String {
         let region = YTMusic.region

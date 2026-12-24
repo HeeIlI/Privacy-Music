@@ -5,7 +5,7 @@ import SwiftUI
 struct StatsView: View {
     @EnvironmentObject private var music: MusicLibrary
     @EnvironmentObject private var library: LibraryStore
-    @EnvironmentObject private var player: PlayerController
+    private var player: PlayerController { PlayerController.shared! } // no state read here: not observed
     @State private var days = 28
     @State private var c = StatsView.Calc()
     var palette = PhonePalette()

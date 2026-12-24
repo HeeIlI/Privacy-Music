@@ -566,7 +566,7 @@ struct HomeTrackShelf: View {
 }
 
 private struct HomeTrackButton: View {
-    @EnvironmentObject private var player: PlayerController
+    private var player: PlayerController { PlayerController.shared! } // no state read here: not observed
     let track: Track
     let queue: [Track]
     let index: Int
@@ -942,7 +942,7 @@ struct BrowsePageView: View {
     @EnvironmentObject private var music: MusicLibrary
     @State private var channel: String?
     @State private var localRank: Int?
-    @EnvironmentObject private var player: PlayerController
+    private var player: PlayerController { PlayerController.shared! } // no state read here: not observed
     @Environment(\.dynamicTypeSize) private var dynamicType
     @State private var page: Page?
     @State private var error: String?

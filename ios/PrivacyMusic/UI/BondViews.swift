@@ -82,7 +82,7 @@ struct BondSheet: View {
     let bond: ArtistBond
     var palette = PhonePalette()
     @EnvironmentObject private var music: MusicLibrary
-    @EnvironmentObject private var player: PlayerController
+    private var player: PlayerController { PlayerController.shared! } // no state read here: not observed
     @ObservedObject private var store = ArtistBondStore.shared
     @State private var sharing = false
 

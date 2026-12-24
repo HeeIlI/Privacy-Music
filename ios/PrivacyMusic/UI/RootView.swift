@@ -291,7 +291,7 @@ private struct PlaybackFailureAlert: ViewModifier {
 
 private struct AlternativeView: View {
     let track: Track
-    @EnvironmentObject private var player: PlayerController
+    private var player: PlayerController { PlayerController.shared! } // no state read here: not observed
     @Environment(\.dismiss) private var dismiss
     @State private var songs: [Song] = []
     @State private var loading = true
