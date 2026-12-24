@@ -13,7 +13,9 @@ actor MixAnalysisQueue {
     func map(for key: String, file: URL) async -> TrackMap? {
         if let known = store.map(for: key) { return known }
         if let task = running[key] { return await task.value }
-        guard WorkBudget.allowed(.extras, .now) else { return nil }
+        // Not the `.extras` lane: it stops in the background, and music mostly plays with the screen locked.
+        let thermal = ProcessInfo.processInfo.thermalState
+        guard thermal != .serious, thermal != .critical else { return nil }
         let previous = last, store = store
         let task = Task.detached(priority: .utility) { () -> TrackMap? in
             _ = await previous?.value
