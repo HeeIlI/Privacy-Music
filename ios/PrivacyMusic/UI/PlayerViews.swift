@@ -346,7 +346,10 @@ struct PhoneAudioRouteRow: View {
     @State private var output = Self.current
 
     private static var current: String {
-        AVAudioSession.sharedInstance().currentRoute.outputs.first?.portName ?? ""
+        guard let port = AVAudioSession.sharedInstance().currentRoute.outputs.first else { return "" }
+        // The phone's own speaker is named by the system in English: «Speaker» (IMG_1039).
+        if port.portType == .builtInSpeaker, UIDevice.current.userInterfaceIdiom == .phone { return T("Динамік iPhone") }
+        return port.portName
     }
 
     var body: some View {

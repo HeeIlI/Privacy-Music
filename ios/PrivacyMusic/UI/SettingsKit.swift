@@ -291,7 +291,8 @@ struct SettingsIconPicker: View {
     }
 
     private func card(_ style: SettingsIconStyle) -> some View {
-        let selected = stored == style.rawValue
+        // As the tiles read it: a value nobody knows is the theme's set.
+        let selected = (SettingsIconStyle(rawValue: stored) ?? .theme) == style
         return Button {
             withAnimation(reduceMotion ? .easeOut(duration: 0.2) : PM.standard) { stored = style.rawValue }
         } label: {
@@ -305,11 +306,15 @@ struct SettingsIconPicker: View {
             }
             .padding(.horizontal, 4).padding(.vertical, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .phoneGlass(radius: 16, minTint: 0.4)
+            // Under the glass modifier, as on the app icons: the page's cards share one glass container, which
+            // draws its glass over anything laid on a card afterwards, and no card looked chosen (IMG_1038).
             .overlay {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(selected ? palette.tint : .clear, lineWidth: 2)
+                    .strokeBorder(palette.tint, lineWidth: 3)
+                    .opacity(selected ? 1 : 0)
+                    .animation(PM.standard, value: selected)
             }
+            .phoneGlass(radius: 16, minTint: 0.4)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

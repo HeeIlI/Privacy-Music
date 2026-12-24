@@ -191,11 +191,9 @@ struct PhonePlayerActions: View {
                         Button { equalizer = true } label: {
                             PhoneActionRow(title: T("Еквалайзер"), symbol: "slider.horizontal.3")
                         }
-                        Divider()
                         NavigationLink { DevicesView().phoneSurface() } label: {
                             PhoneActionRow(title: T("Пристрої поруч"), symbol: "laptopcomputer.and.iphone")
                         }
-                        Divider()
                         PhoneAudioRouteRow()
                     }
                 }
