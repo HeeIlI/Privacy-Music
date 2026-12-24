@@ -577,7 +577,7 @@ private struct PhoneChoiceMenu: View {
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         // A tenth of the theme over the glass, on top of whatever the glass slider says: at full transparency
         // the rows and switches under the menu ran into its items (IMG_1040).
-        .background(palette.base.opacity(0.1), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(palette.base.opacity(0.35), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .phoneGlass(radius: 20, backing: true)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape, close)
