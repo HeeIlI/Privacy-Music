@@ -6,6 +6,7 @@ struct PhoneMixRows: View {
     @AppStorage(MixSettings.onKey) private var on = false
     var palette = PhonePalette()
     let open: () -> Void
+    @State private var editing: MixSummary?
 
     var body: some View {
         Toggle(isOn: $on) { PhoneActionRow(title: T("Мікс переходів"), symbol: "waveform.path") }
@@ -13,7 +14,7 @@ struct PhoneMixRows: View {
             .padding(.trailing, 10)
             .onChange(of: on) { _, _ in player.mixChanged() }
         if on, let next = player.mixNext {
-            Button(action: open) {
+            Button { editing = next } label: {
                 HStack {
                     PhoneActionRow(title: T("Наступний перехід"), symbol: "waveform")
                     Text(next.line).font(.subheadline).foregroundStyle(.secondary)
@@ -22,6 +23,7 @@ struct PhoneMixRows: View {
             }
         }
         Button(action: open) { PhoneActionRow(title: T("Налаштувати мікс"), symbol: "slider.horizontal.3") }
+            .fullScreenCover(item: $editing) { MixEditor(summary: $0, leaving: player.current) }
     }
 }
 
@@ -31,6 +33,7 @@ struct MixSheet: View {
     @AppStorage(MixSettings.onKey) private var on = false
     @AppStorage(MixSettings.styleKey) private var style = "auto"
     @AppStorage("phone.gapless") private var gapless = true
+    @State private var editing: MixSummary?
 
     var body: some View {
         NavigationStack {
@@ -64,6 +67,7 @@ struct MixSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .fullScreenCover(item: $editing) { MixEditor(summary: $0, leaving: player.current) }
         .onChange(of: on) { _, _ in player.mixChanged() }
         .onChange(of: style) { _, _ in player.mixChanged() }
     }
@@ -82,6 +86,9 @@ struct MixSheet: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
             .accessibilityElement(children: .combine)
+            PhoneDivider()
+            Button { editing = next } label: { PhoneRow(T("Редагувати"), chevron: true) }
+                .buttonStyle(PhoneRowStyle())
         }
     }
 }

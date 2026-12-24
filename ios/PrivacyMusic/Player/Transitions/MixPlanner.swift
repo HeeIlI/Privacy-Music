@@ -38,11 +38,19 @@ extension MixStyle {
 }
 
 /// What the screens show of a planned mix.
-struct MixSummary: Equatable {
+struct MixSummary: Equatable, Identifiable {
+    var id: String { pair }
     var plan: MixPlan2
     var from: Double
     var to: Double
     var next: Track
+    /// What the editor draws and plays from: the automatic plan, the two maps and the two files.
+    var automatic: MixPlan2
+    var a: TrackMap
+    var b: TrackMap
+    var aFile: URL
+    var bFile: URL
+    var pair: String
 
     var line: String { plan.bars > 0 ? "\(plan.style.title) · \(T("{0} тактів", plan.bars))" : plan.style.title }
 }

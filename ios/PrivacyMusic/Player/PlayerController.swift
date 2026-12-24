@@ -1242,13 +1242,17 @@ final class PlayerController: ObservableObject {
             // The coming song first: its entry is needed whatever the leaving one turns out to be.
             guard let b = await MixAnalysisQueue.shared.map(for: nextID, file: theirs), !Task.isCancelled,
                   let a = await MixAnalysisQueue.shared.map(for: key, file: mine),
-                  let plan = MixPlanner.plan(a: a, b: b, style: forced, recent: recent) else { return }
+                  let automatic = MixPlanner.plan(a: a, b: b, style: forced, recent: recent) else { return }
+            // What the person changed about this pair in the editor.
+            let pair = MixOverrides.pair(key, nextID)
+            let plan = MixEdit.apply(MixOverrides.shared[pair], to: automatic, a: a, b: b)
             guard let self, !Task.isCancelled, !self.stitching, self.transitionPoint != nil,
                   self.player.currentItem === item, self.index + 1 < self.queue.count,
                   self.queue[self.index + 1] == next,
                   self.position < plan.aStart - MixSettings.lead - 0.2 else { return }
             self.scheduleMix(plan, item: item, next: next, nextID: nextID)
-            self.mixNext = MixSummary(plan: plan, from: a.bpm, to: b.bpm, next: next)
+            self.mixNext = MixSummary(plan: plan, from: a.bpm, to: b.bpm, next: next, automatic: automatic,
+                                      a: a, b: b, aFile: mine, bFile: theirs, pair: pair)
         }
     }
 
