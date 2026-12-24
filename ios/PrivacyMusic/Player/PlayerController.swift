@@ -2230,12 +2230,12 @@ final class PlayerController: ObservableObject {
     }
 
     func previous() {
-        if position > 3 || index == 0 {
+        if position > 3 || (index == 0 && !(wraps && queue.count > 1)) {
             seek(to: 0)
             return
         }
         let wasPlaying = isPlaying
-        index -= 1
+        index = index == 0 ? queue.count - 1 : index - 1
         loadCurrent(autoplay: wasPlaying)
     }
 
