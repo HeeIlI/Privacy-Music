@@ -691,51 +691,50 @@ final class PlayerController: ObservableObject {
     }
 
     // Count media progress, never a seek jump or time spent waiting for the server.
-    private var listen: (videoId: String, record: Int?, heard: Int64, song: Song?, at: Int64)?
+    /// Only counted in memory while the song plays. The statistics get it once, when the song ends or is left
+    /// (`saveListen`), so no screen and no file works on them during playback.
+    private var listen: (videoId: String, record: Int?, heard: Int64, song: Song?, at: Int64, mark: String)?
 
     private func countListening(delta: Double) {
         guard isPlaying, !isBuffering, let track = current, !track.isBundled,
               !PhonePolicy.offline, !PrivateSession.isOn(), MusicLibrary.shared.statsOn, delta > 0, delta < 3 else { return }
         let id = track.videoId ?? "local:" + track.id
         if let record = listen?.record, record != MusicLibrary.shared.activePlay { listen = nil }
-        if listen?.videoId != id { finishListening(); listen = (id, nil, 0, nil, 0) }
-        let before = listen!.heard
+        if let old = listen, old.mark != MusicLibrary.shared.historyMark(old.videoId) { listen = nil }
+        if listen?.videoId != id {
+            finishListening()
+            listen = (id, nil, 0, nil, 0, MusicLibrary.shared.historyMark(id))
+        }
         listen!.heard += Int64((delta * 1000).rounded())
-        if listen!.record == nil, listen!.heard >= 1000 {
+        if listen!.song == nil, listen!.heard >= 1000 {
             var song = MusicLibrary.song(from: track) ?? Song(id: id, title: track.title,
                 artists: [NameRef(name: track.displayArtist, id: nil)], album: track.album.map { NameRef(name: $0, id: nil) })
             // Statistics and taste keep only a length YouTube confirmed, never the player's guess of the moment.
             song.duration = length.verified && duration > 0 && duration < 604800 ? Int(duration.rounded()) : nil // length-ok: verified only
-            listen!.record = MusicLibrary.shared.startPlay(song)
-            if listen!.song == nil {
-                listen!.song = song
-                listen!.at = Int64(Date().timeIntervalSince1970 * 1000)
-                logTaste()
-            }
-        }
-        if before / 300_000 != listen!.heard / 300_000 {
-            if let r = listen!.record { MusicLibrary.shared.updatePlay(r, ms: listen!.heard, final: true) }
-            logTaste()
+            listen!.song = song
+            listen!.at = Int64(Date().timeIntervalSince1970 * 1000)
         }
     }
 
-    /// The same listen in the local taste log, which also works while the statistics are locked.
-    private func logTaste() {
-        guard let l = listen, let song = l.song else { return }
-        TasteLog.shared.record(song, at: l.at, ms: l.heard)
+    /// Writes what was heard of the current song into the statistics and into the local taste log, which also works
+    /// while the statistics are locked. One record per listen: a later call only makes it longer.
+    private func saveListen() {
+        guard let entry = listen, let song = entry.song else { return }
+        let music = MusicLibrary.shared
+        // Cleared, taken out of the history or statistics switched off meanwhile: this listen is not written.
+        guard entry.mark == music.historyMark(entry.videoId), music.statsOn else { listen = nil; return }
+        TasteLog.shared.record(song, at: entry.at, ms: entry.heard)
+        if entry.record == nil { listen?.record = music.startPlay(song, at: entry.at) }
+        if let record = listen?.record { music.updatePlay(record, ms: entry.heard, final: true) }
     }
 
     private func finishListening() {
-        logTaste()
-        if let l = listen, let r = l.record { MusicLibrary.shared.updatePlay(r, ms: l.heard, final: true) }
+        saveListen()
         listen = nil
     }
 
-    /// Called when the app leaves the screen: the open play is saved without waiting for the 5-minute mark.
-    func flushListening() {
-        logTaste()
-        if let l = listen, let r = l.record { MusicLibrary.shared.updatePlay(r, ms: l.heard, final: true) }
-    }
+    /// Called when the app leaves the screen or ends: the open play is written without waiting for the song's end.
+    func flushListening() { saveListen() }
 
     private func noteFirstProgress() {
         guard let startup, isPlaying, player.currentItem?.status == .readyToPlay else { return }
@@ -2034,6 +2033,8 @@ final class PlayerController: ObservableObject {
             // End of the queue: stop at the start of the last track, and close the Live Activity.
             loadCurrent(autoplay: false)
             liveActivity.end()
+            // Nothing plays on: iOS may suspend the app before the write that waits.
+            MusicLibrary.shared.flushStats()
         }
     }
 
@@ -2156,7 +2157,10 @@ final class PlayerController: ObservableObject {
         self.tasteSeeds = tasteSeeds
     }
 
-    private var recentPlays: [String] { MusicLibrary.shared.plays.suffix(30).map(\.song) }
+    /// The running song counts as heard too, though its record is written only when it ends.
+    private var recentPlays: [String] {
+        MusicLibrary.shared.plays.suffix(30).map(\.song) + (listen?.song.map { [$0.id] } ?? [])
+    }
 
     /// Which place of the list goes to each place of the queue.
     private func shuffledOrder(_ tracks: [Track]) -> [Int] {
@@ -2229,10 +2233,8 @@ final class PlayerController: ObservableObject {
         if let seconds = player.currentItem?.currentTime().seconds, seconds.isFinite, pendingSeek == nil {
             position = max(0, seconds)
         }
-        logTaste()
-        if let entry = listen, let r = entry.record {
-            MusicLibrary.shared.updatePlay(r, ms: entry.heard, final: true)
-        }
+        // Paused music may be left like that until iOS ends the app: what was heard is written now.
+        saveListen()
         isPlaying = false
         isBuffering = false
         publishState()

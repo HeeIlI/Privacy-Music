@@ -2,6 +2,30 @@ import SwiftUI
 
 // MARK: - Statistics (J8): one calm scroll in the theme
 
+/// The figures of the statistics screens, counted only when one of them is opened and kept until something new is
+/// heard (or the hour turns: the periods and the streak follow the clock).
+@MainActor enum StatsMemo {
+    private struct Key: Equatable {
+        let library: ObjectIdentifier
+        let plays: Int
+        let hour: Int64
+    }
+    private static var key: Key?
+    private static var kept: [Int: StatsView.Calc] = [:]
+
+    static func calc(_ music: MusicLibrary, days: Int) async -> StatsView.Calc {
+        let wanted = Key(library: ObjectIdentifier(music), plays: music.playsVersion, hour: MusicLibrary.now() / 3_600_000)
+        if wanted != key { key = wanted; kept = [:] }
+        if let found = kept[days] { return found }
+        let plays = music.plays, songs = music.songs
+        let result = await Task.detached(priority: .userInitiated) {
+            Diag.timed("calc.stats") { StatsView.calc(plays: plays, songs: songs, days: days) }
+        }.value
+        if wanted == key { kept[days] = result }
+        return result
+    }
+}
+
 struct StatsView: View {
     @EnvironmentObject private var music: MusicLibrary
     @ObservedObject private var log = PlayLog.shared // redraws when a song is added to the log
@@ -109,10 +133,7 @@ struct StatsView: View {
         .navigationTitle(T("Статистика")).phonePageTitle()
         .phoneSurface()
         .task(id: TaskKey(days: days, count: music.plays.count)) {
-            let plays = music.plays, songs = music.songs, days = self.days
-            let result = await Task.detached(priority: .userInitiated) {
-                Diag.timed("calc.stats") { Self.calc(plays: plays, songs: songs, days: days) }
-            }.value
+            let result = await StatsMemo.calc(music, days: days)
             guard !Task.isCancelled else { return }
             c = result
             counted = true
