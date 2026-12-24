@@ -53,6 +53,8 @@ struct PhoneTasteHome: View {
     let refresh: Int
     let openSearch: () -> Void
     let openLibrary: () -> Void
+    /// ↻ also asks for fresh YouTube Music shelves, which pulling down used to do.
+    var reload: () -> Void = {}
 
     var body: some View {
         let blocked = Set(taste.hidden.map(\.id))
@@ -492,6 +494,7 @@ struct PhoneTasteHome: View {
                 Button {
                     // No animation: old and new titles were drawn over each other while they crossed.
                     feed.refreshPicks(inputs)
+                    reload()
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }.buttonStyle(.pmIcon).accessibilityLabel(T("Оновити"))

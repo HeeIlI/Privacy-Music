@@ -50,7 +50,7 @@ import SwiftUI
         // Two frames first: the tabs under the open player are not drawn (RootView), and moving at once showed a
         // half-empty page without the mini player and the bar.
         Task { @MainActor in
-            if hidden { try? await Task.sleep(for: .milliseconds(34)) }
+            if hidden { await TwoFrames.wait() }
             self.run(to: 0, current)
         }
     }
@@ -74,20 +74,37 @@ import SwiftUI
         } completion: {
             guard current == self.token else { return }
             self.moving = false
-            if target == 0 { self.releaseLater(current) }
         }
     }
 
-    /// The closed player stays built for a while, so that opening it again does not build it under the finger.
-    private func releaseLater(_ current: Int) {
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(30))
-            if current == self.token { self.release() }
-        }
-    }
+    /// Closed, but still built: opening it again does not build it under the finger. It loads nothing then.
+    var closed: Bool { !shown && !moving }
 
+    /// Only for the background and a memory warning.
     func release() {
         if !shown && !moving { mounted = false }
+    }
+}
+
+/// Resumes after two screen refreshes: a sleep by the clock did not say that a frame had been drawn.
+@MainActor private final class TwoFrames: NSObject {
+    private var left = 2
+    private var done: CheckedContinuation<Void, Never>?
+
+    static func wait() async {
+        let frames = TwoFrames()
+        await withCheckedContinuation { continuation in
+            frames.done = continuation
+            CADisplayLink(target: frames, selector: #selector(tick)).add(to: .main, forMode: .common)
+        }
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        left -= 1
+        guard left <= 0 else { return }
+        link.invalidate()
+        done?.resume()
+        done = nil
     }
 }
 
@@ -129,6 +146,9 @@ struct PlayerHost<Content: View>: View {
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
                 model.release()
             }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+                model.release()
+            }
         }
     }
 }
@@ -163,9 +183,10 @@ private struct PlayerShape: Shape {
 
     func path(in rect: CGRect) -> Path {
         let t = min(1, max(0, progress))
-        // Not measured yet: far past every edge, never a cut one.
-        let full = screen.width > 0 && area.width > 0 ? screen.offsetBy(dx: -area.minX, dy: -area.minY)
-            : rect.insetBy(dx: -200, dy: -200)
+        let measured = screen.width > 0 && area.width > 0
+        // Not measured yet: nothing on the way (not a flash of the whole player), far past every edge at the end.
+        if !measured && t < 1 { return Path() }
+        let full = measured ? screen.offsetBy(dx: -area.minX, dy: -area.minY) : rect.insetBy(dx: -200, dy: -200)
         guard t < 1, from.width > 0 else { return Path(full) }
         let mini = from.offsetBy(dx: -area.minX, dy: -area.minY)
         let frame = CGRect(x: mini.minX + (full.minX - mini.minX) * t,

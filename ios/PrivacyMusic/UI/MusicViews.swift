@@ -456,7 +456,8 @@ struct HomeView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: palette.dense ? 20 : 28) {
                 // No pull to refresh: the system's spinner stayed frozen over the tiles (IMG_1052). ↻ on the picks does it.
-                PhoneTasteHome(refresh: 0, openSearch: openSearch, openLibrary: openLibrary)
+                PhoneTasteHome(refresh: 0, openSearch: openSearch, openLibrary: openLibrary,
+                               reload: { Task { await load(force: true) } })
 
                 if !editing.active, !HomeSection.hidden(hiddenSections).contains(HomeSection.youtube),
                    !shelves.isEmpty || loading || error != nil {

@@ -66,8 +66,13 @@ struct PhonePlayer: View {
         _panel = State(initialValue: startsWithQueue ? .queue : nil)
     }
 
+    /// Closed and still built (`PlayerHost`): nothing is loaded and no panel stays up.
+    private var closed: Bool { transition?.closed == true }
+
     var body: some View {
-        PlayerColumnLayout(panel: panel != nil) {
+        // The planner's measure of what a hidden player costs.
+        let _ = closed ? Diag.count("player.hiddenBody") : ()
+        return PlayerColumnLayout(panel: panel != nil) {
             header.contentShape(Rectangle()).simultaneousGesture(closeSwipe).modifier(PlayerChrome(shown: panel == nil))
                 .modifier(PlayerReveal(start: 0.45))
             media
@@ -97,8 +102,12 @@ struct PhonePlayer: View {
         }
         .background { backdrop }
         .preferredColorScheme(palette.mode)
-        .task(id: player.current?.id) {
-            guard let track = player.current else { return }
+        .onChange(of: closed) { _, now in
+            // As the old cover did: the next opening starts on the artwork, and the panels' loads stop.
+            if now { panel = nil; queueEditing = false; sheet = nil }
+        }
+        .task(id: closed ? nil : player.current?.id) {
+            guard !closed, let track = player.current else { return }
             // No empty frame between songs: the old picture stays until the next one is read.
             if let small = CoverMemory.hit(track.thumbnail) { artworkImage = small; artworkID = track.id }
             let image = await PlayerCoverPage.load(track)
@@ -106,9 +115,9 @@ struct PhonePlayer: View {
             if image != nil || artworkID != track.id { artworkImage = image }
             artworkID = track.id
         }
-        .task {
+        .task(id: closed) {
             // Once, as the player opens.
-            guard UserDefaults.standard.bool(forKey: "phone.lyrics.auto"), panel == nil, let track = player.current,
+            guard !closed, UserDefaults.standard.bool(forKey: "phone.lyrics.auto"), panel == nil, let track = player.current,
                   await PhonePlayerLyrics.exists(track, player: player),
                   !Task.isCancelled, panel == nil, player.current?.id == track.id else { return }
             show(.lyrics)
