@@ -167,84 +167,89 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee build/logs/test.log
 
-      - name: UI smoke tests (simulator)
-        if: matrix.part != 'unit' && matrix.part != 'ipa'
-        # Taps through tabs, Library and Settings in Privacy mode (no network). Not blocking yet: the first runs show
-        # whether the selectors are stable on the runner. Failures are in ui-test.log and ui-tests.xcresult.
-        continue-on-error: true
-        env:
-          PART: ${{ matrix.part }}
-          ONLY: ${{ inputs.only }}
+      - name: Build for the film
+        if: matrix.part == 'only'
         run: |
           set -euo pipefail
           UDID=$(grep -Eo '[A-F0-9-]{36}' build/logs/simulator.txt | head -1)
-          U=PrivacyMusicUITests
-          case "$PART" in
-            frames) SELECT=(-only-testing:$U/AcceptanceFramesTests) ;;
-            layout) SELECT=(-only-testing:$U/LayoutAuditTests -only-testing:$U/ContextMenuTests) ;;
-            audit) SELECT=(-only-testing:$U/LayoutAuditTests) ;;
-            rest) SELECT=(-only-testing:$U -skip-testing:$U/AnimationFilmTests -skip-testing:$U/AcceptanceFramesTests
-                          -skip-testing:$U/LayoutAuditTests -skip-testing:$U/ContextMenuTests) ;;
-            only) SELECT=(); for test in $ONLY; do SELECT+=("-only-testing:$U/$test"); done ;;
-          esac
-          # Where the app's threads are, taken every half minute: a test that finds it not answering is explained
-          # by the main thread's stack (ios-logs, sample-*.txt).
-          ( while true; do
-              sleep 30
-              PID=$(pgrep -x PrivacyMusic | head -1) || true
-              if [ -n "$PID" ]; then sample "$PID" 2 -file "build/logs/sample-$(date +%H%M%S).txt" >/dev/null 2>&1 || true; fi
-            done ) &
-          SAMPLER=$!
-          trap 'kill $SAMPLER 2>/dev/null || true' EXIT
-          xcodebuild test \
-            -project PrivacyMusic.xcodeproj -scheme PrivacyMusic \
-            -destination "id=$UDID" \
-            -derivedDataPath build/DerivedData-test \
-            "${SELECT[@]}" \
-            -resultBundlePath build/logs/ui-tests.xcresult \
-            CODE_SIGNING_ALLOWED=NO \
-            2>&1 | tee build/logs/ui-test.log
+          xcodebuild build-for-testing -project PrivacyMusic.xcodeproj -scheme PrivacyMusic -destination "id=$UDID" \
+            -derivedDataPath build/DerivedData-test CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/logs/film-build.log | tail -5
+          xcrun simctl bootstatus "$UDID" -b || true
 
-      - name: UI test failures in the summary
-        # The UI step does not fail the run, so its failures are listed where they are seen.
-        if: ${{ always() && matrix.part != 'unit' && matrix.part != 'ipa' }}
-        run: |
-          {
-            echo "### UI tests"
-            if [ -f build/logs/ui-test.log ]; then
-              grep -E "error: -\[" build/logs/ui-test.log | sed -E 's/.*error: //' | sort -u | sed 's/^/- /' || echo "- no failures"
-            else
-              echo "- not run"
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Animation film (simulator video)
-        if: matrix.part == 'rest'
+      - name: Film testTabsFilm
+        if: ${{ !cancelled() && matrix.part == 'only' }}
         continue-on-error: true
-        run: |
-          set -euo pipefail
-          UDID=$(grep -Eo '[A-F0-9-]{36}' build/logs/simulator.txt | head -1)
-          mkdir -p build/screens
-          # After the long UI suite the runner sometimes fails to start ("waiting for AX loaded"): a fresh boot
-          # first, and one more try.
-          for attempt in 1 2; do
-            xcrun simctl shutdown "$UDID" || true
-            xcrun simctl boot "$UDID" || true
-            xcrun simctl bootstatus "$UDID" -b || true
-            xcrun simctl io "$UDID" recordVideo --codec h264 --force build/screens/film.mp4 &
-            RECORDER=$!
-            xcodebuild test-without-building \
-              -project PrivacyMusic.xcodeproj -scheme PrivacyMusic \
-              -destination "id=$UDID" \
-              -derivedDataPath build/DerivedData-test \
-              -only-testing:PrivacyMusicUITests/AnimationFilmTests \
-              -parallel-testing-enabled NO \
-              CODE_SIGNING_ALLOWED=NO \
-              2>&1 | tee build/logs/film.log || true
-            kill -INT "$RECORDER"
-            wait "$RECORDER" || true
-            if grep -q "TEST EXECUTE SUCCEEDED" build/logs/film.log; then break; fi
-          done
+        timeout-minutes: 12
+        run: bash scripts/film.sh testTabsFilm
+
+      - name: Upload testTabsFilm
+        if: ${{ !cancelled() && matrix.part == 'only' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: film-testTabsFilm
+          path: ios/build/film/testTabsFilm.mp4
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Film testPlayerFilm
+        if: ${{ !cancelled() && matrix.part == 'only' }}
+        continue-on-error: true
+        timeout-minutes: 12
+        run: bash scripts/film.sh testPlayerFilm
+
+      - name: Upload testPlayerFilm
+        if: ${{ !cancelled() && matrix.part == 'only' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: film-testPlayerFilm
+          path: ios/build/film/testPlayerFilm.mp4
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Film testClassicFilm
+        if: ${{ !cancelled() && matrix.part == 'only' }}
+        continue-on-error: true
+        timeout-minutes: 12
+        run: bash scripts/film.sh testClassicFilm
+
+      - name: Upload testClassicFilm
+        if: ${{ !cancelled() && matrix.part == 'only' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: film-testClassicFilm
+          path: ios/build/film/testClassicFilm.mp4
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Film testQueueDragFilm
+        if: ${{ !cancelled() && matrix.part == 'only' }}
+        continue-on-error: true
+        timeout-minutes: 12
+        run: bash scripts/film.sh testQueueDragFilm
+
+      - name: Upload testQueueDragFilm
+        if: ${{ !cancelled() && matrix.part == 'only' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: film-testQueueDragFilm
+          path: ios/build/film/testQueueDragFilm.mp4
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Film testPagesAndMenuFilm
+        if: ${{ !cancelled() && matrix.part == 'only' }}
+        continue-on-error: true
+        timeout-minutes: 12
+        run: bash scripts/film.sh testPagesAndMenuFilm
+
+      - name: Upload testPagesAndMenuFilm
+        if: ${{ !cancelled() && matrix.part == 'only' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: film-testPagesAndMenuFilm
+          path: ios/build/film/testPagesAndMenuFilm.mp4
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Export screenshots
         # PhoneLayoutTests and the UI smoke test attach screenshots; this turns them into plain PNG files.
