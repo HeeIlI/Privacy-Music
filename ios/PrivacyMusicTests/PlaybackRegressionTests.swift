@@ -9,12 +9,14 @@ final class PlaybackRegressionTests: XCTestCase {
     }
 
     @MainActor
-    func testClockDoesNotAdvanceWhileResolving() throws {
+    func testClockDoesNotAdvanceWhileResolving() async throws {
         let player = try XCTUnwrap(PlayerController.shared)
         defer { player.pause() }
         player.play([Song(id: "dQw4w9WgXcQ", title: "Waiting", duration: 180).track], startAt: 0)
         XCTAssertTrue(player.isBuffering)
         XCTAssertTrue(player.isPlaying)
+        // Now Playing is written on the next turn of the main queue.
+        try await Task.sleep(nanoseconds: 50_000_000)
         let info = MPNowPlayingInfoCenter.default().nowPlayingInfo
         XCTAssertEqual(info?[MPNowPlayingInfoPropertyPlaybackRate] as? Double, 0)
         player.pause()

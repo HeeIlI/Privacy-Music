@@ -2324,7 +2324,7 @@ final class PlayerController: ObservableObject {
         }
         refreshClock()
         saveState()
-        publishState()
+        publishNow()
     }
 
     func seekFinished(_ completed: Bool, seek: UUID, generation: UUID) {
@@ -2668,7 +2668,15 @@ final class PlayerController: ObservableObject {
 
     /// Tells the system Now Playing (lock screen, Control Center, AirPods, CarPlay) and the Live Activity what is
     /// playing. Called on track changes, play/pause, seeks and queue edits only, never per second.
+    /// One song start asks four to six times; each write is a message to another process, so they are made once,
+    /// on the next turn of the main queue.
     func publishState() {
+        guard integrated else { return }
+        publishing.request { [weak self] in self?.publishNow() }
+    }
+
+    /// At once: for a seek, whose new place the lock screen must not miss.
+    private func publishNow() {
         let marked = Diag.now()
         defer { Diag.mark("publish", since: marked) }
         guard integrated else { return }
@@ -2692,6 +2700,7 @@ final class PlayerController: ObservableObject {
     }
 
     private var revision = UUID()
+    private let publishing = OncePerTurn()
     private struct Bookmark: Codable {
         let revision: UUID
         let index: Int
