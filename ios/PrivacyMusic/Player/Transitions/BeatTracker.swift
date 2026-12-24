@@ -12,12 +12,12 @@ enum BeatTracker {
     static func track(_ features: AudioFeatures) -> Result {
         let fps = AudioFeatures.framesPerSecond
         let count = features.flux.count
-        guard count > Int(fps * 8) else { return .none }
-        let mean = features.flux.reduce(0, +) / Float(count)
-        var onset = features.flux.map { $0 - mean }
-        let deviation = (onset.reduce(0) { $0 + $1 * $1 } / Float(count)).squareRoot()
-        guard deviation > 0.01 else { return .none }
-        onset = onset.map { $0 / deviation }
+        guard count > Int(fps * 8), spread(features.flux) > 0.01 else { return .none }
+        // Rises of the whole spectrum alone follow the off-beat hats (noise fills hundreds of bins, a kick a few):
+        // the rises under 150 Hz count as much, and those are on the beat.
+        let low = features.low
+        let rises = (0..<count).map { $0 > 0 && $0 < low.count ? max(0, low[$0] - low[$0 - 1]) : 0 }
+        let onset = normalised(zip(normalised(features.flux), normalised(rises)).map(+))
 
         let shortest = Int(fps * 60 / 200), longest = Int((fps * 60 / 60).rounded(.up))
         var correlation = [Float](repeating: 0, count: 2 * longest + 2)
@@ -44,6 +44,7 @@ enum BeatTracker {
         guard beats.count >= 8 else { return .none }
         var times = beats.map { attack(features, near: AudioFeatures.time(ofFrame: $0)) }
         times = times.enumerated().filter { $0.offset == 0 || $0.element > times[$0.offset - 1] + 0.1 }.map(\.element)
+        times = withOpening(times)
 
         let intervals = zip(times.dropFirst(), times).map { $0 - $1 }
         guard !intervals.isEmpty else { return .none }
@@ -53,6 +54,35 @@ enum BeatTracker {
         let lag = min(correlation.count - 1, max(1, Int(period.rounded())))
         let contrast = max(0, min(1, correlation[lag] / 0.3))
         return Result(beats: times, bpm: 60 / median, confidence: steady * contrast)
+    }
+
+    private static func spread(_ values: [Float]) -> Float {
+        let mean = values.reduce(0, +) / Float(max(1, values.count))
+        return (values.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Float(max(1, values.count))).squareRoot()
+    }
+
+    /// Mean 0, deviation 1; all zero where nothing moves.
+    private static func normalised(_ values: [Float]) -> [Float] {
+        let mean = values.reduce(0, +) / Float(max(1, values.count))
+        let deviation = spread(values)
+        guard deviation > 1e-9 else { return values.map { _ in 0 } }
+        return values.map { ($0 - mean) / deviation }
+    }
+
+    /// The first frames stand for 70 ms and later, so an attack right at the start of a song is read late or
+    /// missed: it is placed one beat before the second.
+    private static func withOpening(_ times: [Double]) -> [Double] {
+        guard times.count > 2 else { return times }
+        var result = times
+        let intervals = zip(times.dropFirst(), times).map { $0 - $1 }.sorted()
+        let median = intervals[intervals.count / 2]
+        if result[0] < median + 0.15, result[0] - median > -0.1, result[0] - median < 0.15 {
+            result.insert(max(0, result[0] - median), at: 0)
+        }
+        if result[0] < 0.15, result[1] - median > -0.05, abs(result[0] - (result[1] - median)) > 0.01 {
+            result[0] = max(0, result[1] - median)
+        }
+        return result
     }
 
     /// A parabola through the peak and its neighbours.

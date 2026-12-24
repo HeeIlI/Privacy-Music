@@ -235,7 +235,6 @@ final class PlayerController: ObservableObject {
     private var armedRate = 1.0
     private var startRate: Float = 1
     /// The item that was given a tap for the transition ahead of it.
-    private var tapAsked: ObjectIdentifier?
     private var rateTask: Task<Void, Never>?
     /// Ends a mix whose coming song never got going, so that the queue cannot stand still at a song's end.
     private var mixWatch: Task<Void, Never>?
@@ -1222,7 +1221,6 @@ final class PlayerController: ObservableObject {
 
     private func askTap(_ item: AVPlayerItem) {
         guard integrated, player.currentItem === item else { return }
-        tapAsked = ObjectIdentifier(item)
         Equalizer.shared.wantMix(item)
     }
 
@@ -1373,16 +1371,6 @@ final class PlayerController: ObservableObject {
             self.applyVolume(self.player, 1, track: self.current)
         }
         if rate != 1 { easeTempo(beat: beat) }
-        // The new song's tap goes once its level is back (eight bars), unless its own transition needs it by then.
-        if integrated, let item = player.currentItem {
-            let generation = loadGeneration
-            Task { [weak self] in
-                do { try await Task.sleep(nanoseconds: UInt64((tail + 34 * beat) * 1e9)) } catch { return }
-                guard let self, self.loadGeneration == generation, self.player.currentItem === item,
-                      self.tapAsked != ObjectIdentifier(item) else { return }
-                Equalizer.shared.doneMix(item)
-            }
-        }
     }
 
     /// Back to the song's own tempo, a quarter of a percent a beat: too slowly to be heard.

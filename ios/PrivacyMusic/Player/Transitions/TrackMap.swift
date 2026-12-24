@@ -3,7 +3,7 @@ import Foundation
 /// Everything the mix planner knows about one whole song. Times are seconds of the file.
 struct TrackMap: Codable, Sendable, Equatable {
     /// Bumped with every change of the analysis: older maps are computed again.
-    static let version = 2
+    static let version = 3
     var version = TrackMap.version
     var duration: Double
     /// The first and last moment louder than −50 dB (50 ms blocks).

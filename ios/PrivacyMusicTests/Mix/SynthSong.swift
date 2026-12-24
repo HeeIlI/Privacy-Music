@@ -99,7 +99,9 @@ struct SynthSong {
         if noise > 0 {
             for i in 0..<Int(length * Self.rate) where i < samples.count { samples[i] += noise * chance() }
         }
-        if gain != 1 { for i in samples.indices { samples[i] *= gain } }
+        // Peaks at −1 dB, as a mastered record's do; `gain` then makes one record louder or quieter than another.
+        let peak = samples.reduce(0) { max($0, abs($1)) }
+        if peak > 0 { for i in samples.indices { samples[i] *= 0.89 / peak * gain } }
         truth.end = length + ringing
         return (samples, truth)
     }

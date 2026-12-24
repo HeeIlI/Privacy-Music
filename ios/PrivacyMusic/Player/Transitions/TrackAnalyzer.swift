@@ -296,7 +296,9 @@ enum KeyFinder {
             return BeatFeatures.similarity(heard, centred(turned))
         }
         let order = scores.indices.sorted { scores[$0] > scores[$1] }
-        guard scores[order[0]] - scores[order[1]] >= 0.05 else { return nil }
+        // A key and its relative share their number on the wheel: which of the two it is changes nothing.
+        let relatives = (order[0] < 12) != (order[1] < 12) && Camelot.number(order[0]) == Camelot.number(order[1])
+        guard relatives || scores[order[0]] - scores[order[1]] >= 0.05 else { return nil }
         return order[0]
     }
 }

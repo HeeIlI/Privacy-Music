@@ -110,12 +110,16 @@ enum MixMetrics {
 
     /// M5: the longest stretch, seconds, in which both songs have their low end.
     static func twoBasses(_ render: MixRender, from: Double, to: Double) -> Double {
-        // One pole at 150 Hz: what is left is the low end.
+        // Four poles at 150 Hz: what is left is the low end (one pole alone lets too much of the top through).
         func low(_ samples: [Float]) -> [Float] {
-            var state: Float = 0
+            var state: [Float] = [0, 0, 0, 0]
             return levels(samples.map { x -> Float in
-                state += 0.082 * (x - state)
-                return state
+                var value = x
+                for i in 0..<4 {
+                    state[i] += 0.082 * (value - state[i])
+                    value = state[i]
+                }
+                return value
             })
         }
         let a = low(render.a), b = low(render.b)

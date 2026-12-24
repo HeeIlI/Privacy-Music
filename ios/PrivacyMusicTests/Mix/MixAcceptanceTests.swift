@@ -16,9 +16,9 @@ final class MixAcceptanceTests: XCTestCase {
         fading.ending = .fade
         var silent = a
         silent.silenceAfter = 6
-        var loud = a, quiet = b
-        loud.gain = 1.3
-        quiet.gain = 0.5
+        let loud = a
+        var quiet = b
+        quiet.gain = 0.45
         var swung = a
         swung.swing = 0.1
         var pad = song(parts: [(.intro, 16)])

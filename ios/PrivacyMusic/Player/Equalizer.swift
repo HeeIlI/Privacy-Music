@@ -78,10 +78,6 @@ final class Equalizer: ObservableObject {
         if item === boundItem { apply() }
     }
 
-    func doneMix(_ item: AVPlayerItem) {
-        mixItems.remove(item)
-        if item === boundItem { apply() }
-    }
     private let taps = NSMapTable<AVPlayerItem, EqualizerAudioTap>.weakToWeakObjects()
 
     /// The processor installed (or being installed) on an item.
@@ -149,7 +145,7 @@ final class Equalizer: ObservableObject {
         waiting?.install.cancel()
         waiting = nil
         let gains = state.songs[song] ?? (generalOn ? generalGains : nil)
-        // The coming song of a possible mix: it is silent while it waits, so this costs nothing yet.
+        // The coming song of a possible mix gets its tap while it waits.
         if MixSettings.active { mixItems.add(item) }
         guard Self.audible(gains) || mixItems.contains(item) else { return }
         let tap = EqualizerAudioTap()
@@ -164,6 +160,9 @@ final class Equalizer: ObservableObject {
     func bind(_ item: AVPlayerItem?, song: String? = nil) -> Task<Void, Never>? {
         processor = nil
         songID = song
+        // With the mix on the tap is there from the song's start: put on a song that is already playing it
+        // holds the sound for up to 0.3 s (TapSwitchTests). Untouched sound costs 0.02 s of work a minute.
+        if MixSettings.active, let item { mixItems.add(item) }
         install?.cancel()
         install = nil
         boundItem = item
@@ -181,9 +180,9 @@ final class Equalizer: ObservableObject {
 
     private static func audible(_ gains: [Float]?) -> Bool { gains?.contains { abs($0) > 0.05 } ?? false }
 
-    /// The mixer was switched: the playing item gets or loses its tap.
+    /// The mixer was switched. A tap already on the playing song stays until the next one: taking it off
+    /// would be heard.
     func refresh() {
-        if !MixSettings.active { mixItems.removeAllObjects() }
         apply()
     }
 

@@ -34,10 +34,14 @@ final class TapSwitchTests: XCTestCase {
         return worst
     }
 
-    func testPlaybackRunsOnWhenTheTapGoesOnAndOff() async throws {
+    /// The player puts the tap on before the song plays and only arms its curve later: neither may hold the sound.
+    /// Putting it on mid-song did (0.31 s on the CI simulator), which is why it is not done.
+    func testPlaybackRunsOnWithTheTapFromTheStart() async throws {
         let url = try tone(20)
         defer { try? FileManager.default.removeItem(at: url) }
         let item = AVPlayerItem(url: url)
+        let processor = EqualizerAudioTap()
+        await Equalizer.attach(to: item, processor: processor)
         let player = AVPlayer(playerItem: item)
         player.play()
         defer { player.pause() }
@@ -46,19 +50,13 @@ final class TapSwitchTests: XCTestCase {
         }
         try XCTSkipUnless(player.currentTime().seconds > 1, "no audio output here")
         let before = try await drift(player, seconds: 2)
-
-        let processor = EqualizerAudioTap()
-        processor.mix.arm(nil)
-        let attach = Task { await Equalizer.attach(to: item, processor: processor) }
-        let on = try await drift(player, seconds: 2)
-        await attach.value
         XCTAssertGreaterThanOrEqual(processor.mix.lastRenderedTime, 0, "the tap never saw the sound")
 
-        item.audioMix = nil
-        let off = try await drift(player, seconds: 2)
-        print(String(format: "TAPSWITCH drift: plain %.3f s, tap on %.3f s, tap off %.3f s", before, on, off))
-        XCTAssertLessThan(on, before + 0.05)
-        XCTAssertLessThan(off, before + 0.05)
+        let now = player.currentTime().seconds
+        processor.mix.arm(MixAutomation(points: MixCurves.fade(from: now + 0.5, length: 1, rising: false)))
+        let armed = try await drift(player, seconds: 2)
+        print(String(format: "TAPSWITCH drift: tapped %.3f s, curve armed %.3f s", before, armed))
+        XCTAssertLessThan(armed, before + 0.05)
         XCTAssertEqual(player.timeControlStatus, .playing)
     }
 }

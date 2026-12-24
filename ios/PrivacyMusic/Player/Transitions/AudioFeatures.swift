@@ -161,9 +161,17 @@ struct FeatureExtractor {
                 let band = min(7, Int(log2(frequency / 40) * 8 / log2(AudioFeatures.rate / 80)))
                 bands[band] += size * size
             }
-            if wantsChroma && frequency >= 80 && frequency <= 2000 {
-                let note = Int((12 * log2(frequency / 440) + 69).rounded())
-                chroma[((note % 12) + 12) % 12] += size
+            // Peaks only, each at its own pitch: a bin is wider than a semitone's step down here, and every
+            // bin counted gave neighbouring notes their share.
+            if wantsChroma && k + 1 < half && size > magnitude[k - 1] && size >= magnitude[k + 1] {
+                let before = magnitude[k - 1], after = magnitude[k + 1]
+                let bend = before - 2 * size + after
+                let shift = bend < 0 ? Double(0.5 * (before - after) / bend) : 0
+                let pitch = (Double(k) + shift) * bin
+                if pitch >= 80 && pitch <= 2000 {
+                    let note = Int((12 * log2(pitch / 440) + 69).rounded())
+                    chroma[((note % 12) + 12) % 12] += size
+                }
             }
         }
         previous = magnitude
