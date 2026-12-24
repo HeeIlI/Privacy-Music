@@ -1663,6 +1663,16 @@ final class PlayerController: ObservableObject {
             guard !Task.isCancelled, PhonePolicy.canResolveAhead, !self.externalRoute,
                   self.isPlaying == queued, !self.resolving, PhonePolicy.canBufferAhead else { return }
             LengthBook.shared.note(id, resolved.duration, .stated) // length-ok: YouTube states it
+            // With the instant start off a skip would wait for the whole song: it is read at once, as before.
+            if queued, Self.instantOn, !PhoneResources.shared.unmetered {
+                await HeadCache.shared.prefetch(id, source: resolved)
+                while !Self.bufferDue(position: self.position, length: self.tailEnd ?? self.duration,
+                                      lead: Self.bufferLead(mix: MixSettings.active)) {
+                    do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { return }
+                    guard self.isPlaying else { return }
+                }
+                guard !Task.isCancelled, !self.externalRoute, !self.resolving, PhonePolicy.canBufferAhead else { return }
+            }
             self.buffer(id, url: resolved.url, duration: LengthBook.shared.trusted(id)?.seconds)
         }
     }
@@ -1678,6 +1688,15 @@ final class PlayerController: ObservableObject {
         saveState()
         preparingID = nil
         schedulePreparation(found.track, delay: 0, queued: true)
+    }
+
+    /// Mobile data: how long before the end of the current song the next one is read whole. Until then only its
+    /// head is kept, so a skipped song costs tens of kilobytes. A mix needs it before its analysis (last 150 s).
+    nonisolated static func bufferLead(mix: Bool) -> Double { mix ? 160 : 120 }
+
+    /// An unknown length is never waited for.
+    nonisolated static func bufferDue(position: Double, length: Double, lead: Double) -> Bool {
+        length <= 0 || length - position <= lead
     }
 
     private func buffer(_ id: String, url: URL, duration: Double?) {
@@ -2121,7 +2140,8 @@ final class PlayerController: ObservableObject {
     }
 
     private func prefetchAhead() {
-        var ids = upcoming(2), mix: [String] = []
+        // One song ahead: with two, a skipped queue fetched songs never heard.
+        var ids = upcoming(1), mix: [String] = []
         if MixSettings.active, index + 1 < queue.count, !AudioVersions.shared.maySwap(queue[index + 1]) {
             mix = MixSource.wanted(current: current, next: queue[index + 1]) { OfflineAudio.file($0) != nil }
             ids = mix + ids.filter { !mix.contains($0) }

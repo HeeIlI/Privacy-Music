@@ -531,7 +531,7 @@ actor StreamResolver {
             }
             throw last
         }
-        let hedge: UInt64 = 350_000_000
+        let hedge = Self.hedgeDelay(secondWindowed: isWindowed(clients[1]))
         return try await withThrowingTaskGroup(of: Answer?.self) { group in
             var failures: [Error] = []
             // The second client starts after the hedge, or at once when the first one has already failed.
@@ -568,6 +568,13 @@ actor StreamResolver {
             if let held { return held }
             throw failures.first ?? Failure(message: T("YouTube не віддав цю пісню."))
         }
+    }
+
+    /// How long a tap waits for the first client before asking the second one too. A client that lately made us
+    /// sit out its window answers with an address some 5 s away: it cannot start the song sooner, so it is asked
+    /// only when the first one seems stuck.
+    nonisolated static func hedgeDelay(secondWindowed: Bool) -> UInt64 {
+        secondWindowed ? 2_000_000_000 : 350_000_000
     }
 
     private func resolve(_ videoId: String, quality: String, urgent: Bool,
