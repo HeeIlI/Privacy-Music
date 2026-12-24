@@ -120,7 +120,7 @@ final class AnimationFilmTests: XCTestCase {
     private func carry(_ from: XCUIElement, to: XCUIElement) {
         let middle = CGVector(dx: 0.5, dy: 0.5)
         from.coordinate(withNormalizedOffset: middle)
-            .press(forDuration: 0.1, thenDragTo: to.coordinate(withNormalizedOffset: middle),
+            .press(forDuration: 0.7, thenDragTo: to.coordinate(withNormalizedOffset: middle),
                    withVelocity: .slow, thenHoldForDuration: 0.5)
         Thread.sleep(forTimeInterval: 1)
     }

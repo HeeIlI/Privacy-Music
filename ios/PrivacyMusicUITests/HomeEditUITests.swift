@@ -53,9 +53,10 @@ final class HomeEditUITests: XCTestCase {
             .allElementsBoundByIndex
     }
 
+    /// A finger rests long enough to lift, then carries.
     private func drag(_ from: XCUIElement, to: XCUIElement) {
         from.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .press(forDuration: 0.1, thenDragTo: to.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+            .press(forDuration: 0.7, thenDragTo: to.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
         Thread.sleep(forTimeInterval: 1)
     }
 
@@ -90,12 +91,61 @@ final class HomeEditUITests: XCTestCase {
         reset()
     }
 
+    /// The shown section titles from top to bottom.
+    private func sections() -> [String] {
+        app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH %@", "home.section."))
+            .allElementsBoundByIndex.sorted { $0.frame.minY < $1.frame.minY }.map(\.identifier)
+    }
+
+    /// A swipe over a tile, a card or its "≡" does what it should: the first two scroll, the last one carries.
+    func testSwipesScrollAndTheHandleDrags() throws {
+        launch()
+        enter()
+        reset()
+        enter()
+        let order = sections()
+        let tileOrder = tiles().map(\.identifier)
+        XCTAssertGreaterThanOrEqual(order.count, 2)
+        guard order.count >= 2, let tile = tiles().first else { return }
+        var top = tile.frame.minY
+        tile.swipeUp(velocity: .fast)
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertLessThan(tile.frame.minY, top, "A swipe over a tile did not scroll")
+        app.swipeDown(velocity: .fast)
+        app.swipeDown(velocity: .fast)
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(tiles().map(\.identifier), tileOrder)
+        let card = app.staticTexts[order[0]].firstMatch
+        top = card.frame.minY
+        card.swipeUp(velocity: .fast)
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertLessThan(card.frame.minY, top, "A swipe over a card did not scroll")
+        app.swipeDown(velocity: .fast)
+        app.swipeDown(velocity: .fast)
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(sections(), order)
+        // The "≡" stands 42 pt from the screen's edge, level with the title.
+        let second = app.staticTexts[order[1]].firstMatch
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let x = app.frame.width - 42
+        origin.withOffset(CGVector(dx: x, dy: card.frame.midY))
+            .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: x, dy: second.frame.midY + 40)))
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertNotEqual(sections(), order, "The handle did not carry the section")
+        reset()
+    }
+
     func testSheetsAndLargeText() {
         for (size, mark) in [("UICTContentSizeCategoryL", ""), ("UICTContentSizeCategoryXL", "-xl")] {
             for theme in ["sapfir", "perly"] {
                 launch(size, extra: ["-phone.themeID", theme])
                 enter()
                 snapshot("HM-edit-\(theme)\(mark)")
+                // Scrolled: the cards pass under the blurred bar, not over the clock.
+                app.swipeUp()
+                snapshot("HM-scrolled-\(theme)\(mark)")
+                app.swipeDown(velocity: .fast)
+                app.swipeDown(velocity: .fast)
                 if let first = tiles().first {
                     first.tap()
                     XCTAssertTrue(app.buttons["Прибрати з Головної"].waitForExistence(timeout: 5))

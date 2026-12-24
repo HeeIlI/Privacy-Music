@@ -7246,5 +7246,17 @@
     "pt": "O YouTube só fornece várias músicas seguidas depois de entrar. Reprodução parada.",
     "tr": "YouTube art arda birkaç şarkıyı yalnızca giriş yapınca veriyor. Çalma durduruldu.",
     "zh": "YouTube 连续多首歌曲都要求登录。播放已停止。"
+  },
+  "Тут з'являться закріплені пісні: затисніть пісню й оберіть «Закріпити на головній».": {
+    "de": "Hier erscheinen angeheftete Titel: Halte einen Titel gedrückt und wähle „An Startseite anheften“.",
+    "en": "Pinned songs will appear here: touch and hold a song and choose “Pin to home”.",
+    "es": "Aquí aparecerán las canciones fijadas: mantén pulsada una canción y elige «Fijar en inicio».",
+    "fr": "Les titres épinglés apparaîtront ici : touchez un titre longuement et choisissez « Épingler à l'accueil ».",
+    "it": "Qui compariranno i brani fissati: tieni premuto un brano e scegli «Fissa nella home».",
+    "ja": "固定した曲がここに表示されます。曲を長押しして「ホームに固定」を選んでください。",
+    "pl": "Tu pojawią się przypięte utwory: przytrzymaj utwór i wybierz „Przypnij do strony głównej”.",
+    "pt": "As músicas fixadas aparecem aqui: toque sem soltar numa música e escolha “Fixar no início”.",
+    "tr": "Sabitlenen şarkılar burada görünür: bir şarkıya basılı tutup “Ana sayfaya sabitle” seçeneğini seçin.",
+    "zh": "固定的歌曲会显示在这里：长按歌曲，然后选择“固定到首页”。"
   }
 }
