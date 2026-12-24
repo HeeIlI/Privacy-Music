@@ -39,6 +39,8 @@ struct PhonePager<Page: View, Accessory: View>: View {
     @State private var snowPage = 0
     /// A tapped tab's page fades in where it stands.
     @State private var faded = false
+    /// The theme under the pages is drawn only while one of them fades in.
+    @State private var backed = false
     /// While Home is arranged the tabs hold still and the dock steps back (HM2).
     @ObservedObject var homeEdit = HomeEditRequest.shared
 
@@ -111,9 +113,8 @@ struct PhonePager<Page: View, Accessory: View>: View {
             strip(screen.size)
                 .opacity(faded ? 0 : 1)
         }
-        // The theme stays while a tapped tab's page fades in over it.
-        // Without snow: each page has its own.
-        .background(PhoneBackdrop().environment(\.snowSeen, false))
+        // The theme stays while a tapped tab's page fades in over it. Without snow: each page has its own.
+        .background { if backed { PhoneBackdrop().environment(\.snowSeen, false) } }
         .ignoresSafeArea()
     }
 
@@ -316,10 +317,17 @@ struct PhonePager<Page: View, Accessory: View>: View {
             still.disablesAnimations = true
             withTransaction(still) {
                 faded = true
+                backed = true
                 position = index
                 page = index
+                // No scroll phase follows a jump, so the snow moves over here.
+                snowPage = index
             }
-            DispatchQueue.main.async { withAnimation(.easeOut(duration: 0.22).speed(PM.rate)) { faded = false } }
+            DispatchQueue.main.async {
+                withAnimation(.easeOut(duration: 0.22).speed(PM.rate)) { faded = false } completion: {
+                    if !faded { backed = false }
+                }
+            }
         }
     }
 }
