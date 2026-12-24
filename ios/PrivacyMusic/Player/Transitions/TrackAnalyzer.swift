@@ -32,8 +32,8 @@ enum TrackAnalyzer {
                         phraseStarts: phrases.starts, sections: sections, bars: plain,
                         loudness: Loudness.integrated(features.weighted), key: KeyFinder.find(features.chroma),
                         vocalsKnown: features.voice != nil, endsWithFade: fades(features.fine, sound.last),
-                        keyIn: keyIn, keyOut: keyOut,
-                        tempoIn: local(beats.prefix(32)), tempoOut: local(beats.suffix(32)))
+                        tempoIn: local(beats.prefix(32)), tempoOut: local(beats.suffix(32)),
+                        keyIn: keyIn, keyOut: keyOut)
     }
 
     static func decibels(_ value: Float) -> Float { 20 * log10(max(value, 1e-6)) }
