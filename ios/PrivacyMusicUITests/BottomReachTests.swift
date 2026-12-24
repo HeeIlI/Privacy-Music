@@ -72,6 +72,6 @@ final class BottomReachTests: XCTestCase {
         XCTAssertTrue(library.waitForExistence(timeout: 15))
         library.tap()
         scrollToEnd()
-        check(button("На цьому пристрої"), page: "library")
+        check(button("Колекція"), page: "library")
     }
 }

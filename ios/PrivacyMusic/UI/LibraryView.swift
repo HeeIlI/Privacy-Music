@@ -4,12 +4,8 @@ import UniformTypeIdentifiers
 
 struct LibraryView: View {
     @EnvironmentObject private var library: LibraryStore
-    @EnvironmentObject private var player: PlayerController
     @State private var importing = false
     @State private var importingHere = false
-    @State private var namingPlaylist = false
-    @EnvironmentObject private var music: MusicLibrary
-    @EnvironmentObject private var downloads: Downloads
 
     var body: some View {
         Group {
@@ -46,8 +42,6 @@ struct LibraryView: View {
         }
     }
 
-    var palette = PhonePalette()
-
     private func handleImport(_ result: Result<[URL], Error>) {
         switch result {
         case .success(let urls): Task { await library.importFiles(urls) }
@@ -55,133 +49,41 @@ struct LibraryView: View {
         }
     }
 
-    private var collection: [Track] {
-        var seen = Set<String>()
-        let songs = music.liked + downloads.songs + music.playlists.flatMap(\.songs)
-        return songs.filter { seen.insert($0.id).inserted }.map(\.track) + library.tracks
-    }
-
     private var phoneLibrary: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                if palette.dense {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        Group {
-                            if #available(iOS 26.0, *), palette.glass {
-                                GlassEffectContainer(spacing: 10) { HStack(spacing: 10) { categories } }
-                            } else {
-                                HStack(spacing: 10) { categories }
-                            }
-                        }.padding(.horizontal).padding(.vertical, 4)
-                    }.scrollClipDisabled()
-                } else {
-                    VStack(spacing: 0) { categories }
-                        .padding(.horizontal, 14).padding(.vertical, 6)
-                        .phoneGlass(radius: PD.cardRadius).padding(.horizontal)
-                }
-                if palette.dense && !music.playlists.isEmpty {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 138), spacing: 16, alignment: .top)], spacing: 20) {
-                        ForEach(music.playlists) { list in
-                            NavigationLink {
-                                UserPlaylistView(id: list.id).phoneBack().phoneSurface()
-                            } label: {
-                                // The count follows the name at once; a row's tiles are aligned by their tops.
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Color.clear.aspectRatio(1, contentMode: .fit)
-                                        .overlay { PlaylistCover(playlist: list) }
-                                        .clipShape(RoundedRectangle(cornerRadius: PD.heroRadius))
-                                        .padding(.bottom, 6)
-                                    Text(list.name).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
-                                    Text(songCount(list.songs.count)).font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                        // An odd count left a hole beside the last tile (F35.7).
-                        if music.playlists.count % 2 == 1 { newPlaylistTile }
-                    }.padding(.horizontal)
-                }
-                HomeTrackShelf(title: T("Колекція"), tracks: Array(collection.prefix(24)))
-            }.padding(.vertical, 10)
-        }
-        .buttonStyle(.plain)
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                NavigationLink { SettingsView().phoneBack() } label: {
-                    Label(T("Налаштування"), systemImage: "gearshape")
-                }
-            }
-        }
-    }
-
-    private var newPlaylistTile: some View {
-        Button { namingPlaylist = true } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                RoundedRectangle(cornerRadius: PD.heroRadius)
-                    .strokeBorder(Color.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
-                    .aspectRatio(1, contentMode: .fit)
-                    .overlay { Image(systemName: "plus").font(.title).foregroundStyle(palette.tint) }
-                    .padding(.bottom, 6)
-                Text(T("Новий плейлист")).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
-            }
-        }
-        .sheet(isPresented: $namingPlaylist) {
-            NameSheet(title: T("Новий плейлист"), confirm: T("Створити")) { name, _ in music.createPlaylist(name) }.phoneSheet()
-        }
-    }
-
-    @ViewBuilder private var categories: some View {
-        category(T("Плейлисти"), "music.note.list", music.playlists.count) { PlaylistsView() }
-        category(T("Вподобані"), "heart.fill", music.liked.count) { LikedSongsView() }
-        category(T("Альбоми"), "square.stack.fill") { LibraryGroups(tracks: collection, albums: true) }
-        category(T("Виконавці"), "music.mic") { LibraryGroups(tracks: collection, albums: false) }
-        category(T("Завантажено"), "arrow.down.circle.fill", downloads.songs.count) { DownloadsView() }
-        category(T("Історія"), "clock.fill") { HistoryView() }
-        category(T("На цьому пристрої"), "iphone", library.tracks.count) {
-            List {
-                Section {
-                    if library.tracks.isEmpty { emptyState { importingHere = true } }
-                    importedTracks
-                }.phoneRows()
-            }.navigationTitle(T("На цьому пристрої")).phonePageTitle()
-                .toolbar {
-                    Button { importingHere = true } label: { Label(T("Додати музику"), systemImage: "plus") }
-                        .disabled(library.isImporting)
-                }
-                // Presented from this screen: the Library root underneath is not on screen while this is open.
-                .fileImporter(isPresented: $importingHere, allowedContentTypes: [.audio], allowsMultipleSelection: true,
-                              onCompletion: handleImport)
-                .overlay {
-                    ZStack {
-                        if library.isImporting {
-                            PhoneToast(text: T("Імпорт…"), symbol: "square.and.arrow.down")
-                                .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, UIDevice.current.userInterfaceIdiom == .phone ? PD.tight : PD.overlayBottom)
-                                .transition(.phoneFade)
-                        }
+        LibraryHome(onDevice: AnyView(onDevicePage))
+            .toolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    NavigationLink { SettingsView().phoneBack() } label: {
+                        Label(T("Налаштування"), systemImage: "gearshape")
                     }
-                    .animation(PM.standard, value: library.isImporting)
-                }
-        }
-    }
-
-    private func category<Destination: View>(_ title: String, _ icon: String, _ count: Int? = nil,
-                                             @ViewBuilder destination: () -> Destination) -> some View {
-        NavigationLink {
-            destination().phoneSurface().phoneBack()
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: icon).foregroundStyle(palette.tint).frame(width: 26)
-                Text(title).font(palette.dense ? .subheadline.bold() : .headline)
-                if !palette.dense {
-                    Spacer()
-                    if let count { Text("\(count)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
-                    Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(.tertiary)
                 }
             }
-            .padding(.horizontal, palette.dense ? 14 : 2)
-            .frame(minHeight: palette.dense || palette.compact ? 46 : 54)
-            .modifier(LibraryChip(on: palette.dense))
-            .contentShape(Rectangle())
-        }
+    }
+
+    private var onDevicePage: some View {
+        List {
+            Section {
+                if library.tracks.isEmpty { emptyState { importingHere = true } }
+                importedTracks
+            }.phoneRows()
+        }.navigationTitle(T("На цьому пристрої")).phonePageTitle()
+            .toolbar {
+                Button { importingHere = true } label: { Label(T("Додати музику"), systemImage: "plus") }
+                    .disabled(library.isImporting)
+            }
+            // Presented from this screen: the Library root underneath is not on screen while this is open.
+            .fileImporter(isPresented: $importingHere, allowedContentTypes: [.audio], allowsMultipleSelection: true,
+                          onCompletion: handleImport)
+            .overlay {
+                ZStack {
+                    if library.isImporting {
+                        PhoneToast(text: T("Імпорт…"), symbol: "square.and.arrow.down")
+                            .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, UIDevice.current.userInterfaceIdiom == .phone ? PD.tight : PD.overlayBottom)
+                            .transition(.phoneFade)
+                    }
+                }
+                .animation(PM.standard, value: library.isImporting)
+            }
     }
 
     private var tabletLibrary: some View {
@@ -237,7 +139,29 @@ struct LibraryView: View {
         }
     }
 
-    private var importedTracks: some View {
+    private var importedTracks: some View { ImportedTrackRows() }
+
+    private func emptyState(_ add: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(T("Медіатека порожня"), systemImage: "music.note.house")
+                .font(.headline)
+            Button(action: add) { Label(T("Додати музику"), systemImage: "plus.circle.fill") }
+                .buttonStyle(.pmPrimary)
+        }
+        .padding(.vertical, 8)
+    }
+
+    private var errorsShown: Binding<Bool> {
+        Binding(get: { !library.importErrors.isEmpty }, set: { shown in if !shown { library.importErrors = [] } })
+    }
+}
+
+/// The imported songs' rows: only they watch the player, for the mark on the song that plays.
+private struct ImportedTrackRows: View {
+    @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var player: PlayerController
+
+    var body: some View {
         ForEach(Array(library.tracks.enumerated()), id: \.element.id) { i, track in
             TrackRow(track: track, isCurrent: player.current?.id == track.id)
                 .contentShape(Rectangle())
@@ -255,20 +179,6 @@ struct LibraryView: View {
                     }
                 }
         }
-    }
-
-    private func emptyState(_ add: @escaping () -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(T("Медіатека порожня"), systemImage: "music.note.house")
-                .font(.headline)
-            Button(action: add) { Label(T("Додати музику"), systemImage: "plus.circle.fill") }
-                .buttonStyle(.pmPrimary)
-        }
-        .padding(.vertical, 8)
-    }
-
-    private var errorsShown: Binding<Bool> {
-        Binding(get: { !library.importErrors.isEmpty }, set: { shown in if !shown { library.importErrors = [] } })
     }
 }
 
@@ -307,7 +217,7 @@ struct TrackRow: View {
     }
 }
 
-private struct LibraryGroups: View {
+struct LibraryGroups: View {
     let tracks: [Track]
     let albums: Bool
 
@@ -340,6 +250,7 @@ private struct LibraryGroups: View {
                 ForEach(rows) { row in
                     NavigationLink {
                         LibraryGroupPage(title: row.title, browseID: row.browseID, tracks: row.tracks)
+                            .phoneSurface().phoneBack()
                     } label: {
                         HStack(spacing: 14) {
                             CoverView(track: row.cover, size: 54)
@@ -357,7 +268,7 @@ private struct LibraryGroups: View {
 }
 
 /// The songs of one album or artist of the Library.
-private struct LibraryGroupPage: View {
+struct LibraryGroupPage: View {
     let title: String
     let browseID: String?
     let tracks: [Track]
@@ -377,14 +288,6 @@ private struct LibraryGroupPage: View {
                     }.buttonStyle(.plain)
                 }
             }.phoneRows()
-        }.navigationTitle(title).phonePageTitle().phoneSurface().phoneBack()
-    }
-}
-
-/// Library categories as Liquid Glass chips in the dense layout; rows otherwise.
-private struct LibraryChip: ViewModifier {
-    let on: Bool
-    func body(content: Content) -> some View {
-        if on { content.phoneGlass(radius: PD.cardRadius, interactive: true) } else { content }
+        }.navigationTitle(title).phonePageTitle()
     }
 }
