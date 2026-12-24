@@ -121,7 +121,7 @@ struct RootView: View {
     @ViewBuilder private var navigation: some View {
         if phone, !classicTabs, #available(iOS 18.0, *) {
             PhonePager(page: page, items: [(T("Головна"), "house.fill"), (T("Медіатека"), "music.note.list"),
-                                           (T("Пошук"), "magnifyingglass")]) { index in
+                                           (T("Пошук"), "magnifyingglass")], song: player.current != nil) { index in
                 switch index {
                 case 1: LibraryView()
                 case 2: SearchView()
@@ -129,7 +129,12 @@ struct RootView: View {
                 }
             } accessory: {
                 if player.current != nil {
-                    anchored(MiniPlayer(open: { showNowPlaying = true }, docked: true))
+                    // iOS 26 draws the capsule itself (the system's accessory); older systems get our own.
+                    if #available(iOS 26.0, *) {
+                        anchored(PlayerAccessory { showNowPlaying = true })
+                    } else {
+                        anchored(MiniPlayer(open: { showNowPlaying = true }, docked: true))
+                    }
                 }
             }
         } else if phone, #available(iOS 26.1, *) {

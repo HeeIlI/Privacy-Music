@@ -8,6 +8,8 @@ struct PhonePager<Page: View, Accessory: View>: View {
     var palette = PhonePalette()
     @Binding var page: Int
     let items: [(title: String, symbol: String)]
+    /// There is a song, so there is a mini player.
+    var song = false
     @ViewBuilder let content: (Int) -> Page
     @ViewBuilder let accessory: () -> Accessory
 
@@ -42,24 +44,24 @@ struct PhonePager<Page: View, Accessory: View>: View {
         ZStack(alignment: .bottom) {
             pages
             VStack(spacing: PD.tight) {
-                accessory()
-                // On iOS 26 the bar is the system's own: the glass, the lens and its drag are what the owner
-                // liked in Classic navigation, while the pages still swipe under it (F37-S). The system bar
-                // brings its own side margins.
+                // On iOS 26 the bar and the mini player over it are the system's own (IMG_1017): a lone bar hugs
+                // its captions, and only a tab view with a bottom accessory gives it the mini player's width.
                 if #available(iOS 26.0, *) {
-                    LensTabBar(progress: progress, page: page, items: items, tint: palette.tint, inset: sink,
-                               select: tap)
+                    SystemDock(progress: progress, page: page, items: items, tint: palette.tint, song: song,
+                               select: tap, accessory: accessory())
+                        .frame(height: 49 + sink + (song ? SystemDock<Accessory>.accessoryRoom : 0))
                         // Under 100 % on the glass slider the theme gathers under the system's capsule, which the
-                        // system itself cannot make denser. It stands where that capsule is drawn (62 pt high,
-                        // level with the mini player's edges); the lens stays above it.
-                        .background(alignment: .top) {
+                        // system itself cannot make denser.
+                        .background(alignment: .bottom) {
                             Capsule().fill(palette.base.opacity(0.8 * palette.opacity))
                                 .frame(height: 62)
                                 .padding(.horizontal, PD.margin)
+                                .padding(.bottom, max(0, sink - 13))
                                 .allowsHitTesting(false)
                         }
                         .padding(.horizontal, -PD.margin)
                 } else {
+                    accessory()
                     bar
                 }
             }
@@ -419,89 +421,69 @@ private struct CreditPush: ViewModifier {
 /// The system bar's lens goes over to the next tab halfway through a swipe, not when the pages stop (F37). A tap
 /// moves the pages too, and there the chosen tab stays put.
 @available(iOS 26.0, *)
-private struct LensTabBar: View {
+/// The system's tab view with empty tabs, standing over the pages at the bottom: its glass bar, the lens with its
+/// drag and the accessory's capsule are the ones of «Класична навігація», while the pages still swipe under them.
+@available(iOS 26.0, *)
+private struct SystemDock<Accessory: View>: View {
+    /// What the accessory and the gap under it take above the bar.
+    static var accessoryRoom: CGFloat { 56 }
+
     let progress: PagerProgress
     let page: Int
     let items: [(title: String, symbol: String)]
     let tint: Color
-    let inset: CGFloat
+    let song: Bool
     let select: (Int) -> Void
+    let accessory: Accessory
 
     var body: some View {
-        SystemTabBar(selected: progress.swiping ? progress.under : page, items: items, tint: tint, inset: inset,
-                     select: select)
+        if #available(iOS 26.1, *) {
+            tabs.tabViewBottomAccessory(isEnabled: song) { accessory }
+        } else {
+            tabs.tabViewBottomAccessory { if song { accessory } }
+        }
+    }
+
+    private var tabs: some View {
+        TabView(selection: Binding(get: { progress.swiping ? progress.under : page }, set: { select($0) })) {
+            ForEach(items.indices, id: \.self) { index in
+                Color.clear
+                    .background(ClearAbove())
+                    .tabItem { Label(items[index].title, systemImage: items[index].symbol) }
+                    .tag(index)
+            }
+        }
+        .tint(tint)
+        .tabBarMinimizeBehavior(.never)
     }
 }
 
-private struct SystemTabBar: UIViewRepresentable {
-    let selected: Int
-    let items: [(title: String, symbol: String)]
-    let tint: Color
-    /// The system tab bar's height already holds the home indicator's area (49 + 34 pt), so the dock reaches the
-    /// screen's edge; standing above the safe area counted that room twice and the bar hung 55 pt up (IMG_0979).
-    let inset: CGFloat
-    let select: (Int) -> Void
+/// The tab view paints its empty pages; everything from here up to its controller is made clear so that the
+/// app's pages are seen behind the glass.
+private struct ClearAbove: UIViewRepresentable {
+    final class Probe: UIView {
+        override func didMoveToWindow() { super.didMoveToWindow(); clear() }
+        override func layoutSubviews() { super.layoutSubviews(); clear() }
 
-    final class Coordinator: NSObject, UITabBarDelegate {
-        var select: (Int) -> Void = { _ in }
-        func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) { select(item.tag) }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeUIView(context: Context) -> UITabBar {
-        let bar = WideTabBar()
-        bar.items = items.indices.map { index in
-            let item = UITabBarItem(title: items[index].title, image: UIImage(systemName: items[index].symbol), tag: index)
-            item.accessibilityIdentifier = "tab.\(index)"
-            return item
-        }
-        bar.delegate = context.coordinator
-        return bar
-    }
-
-    func updateUIView(_ bar: UITabBar, context: Context) {
-        context.coordinator.select = select
-        // Only what changed: any write to a UITabBar lays it out again, glass and all.
-        let color = UIColor(tint)
-        if bar.tintColor != color { bar.tintColor = color }
-        for (index, item) in (bar.items ?? []).enumerated() where index < items.count && item.title != items[index].title {
-            item.title = items[index].title
-        }
-        if let all = bar.items, all.indices.contains(selected), bar.selectedItem !== all[selected] {
-            bar.selectedItem = all[selected]
+        private func clear() {
+            var view = superview
+            for _ in 0..<12 {
+                guard let current = view, !(current is UIWindow) else { return }
+                if current.backgroundColor != .clear { current.backgroundColor = .clear }
+                if current.next is UITabBarController { return }
+                view = current.superview
+            }
         }
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITabBar, context: Context) -> CGSize? {
-        let width = proposal.width ?? 320
-        // One height in every state: the system's answer depends on whether the bar is in a window yet, and a
-        // changing one made the dock jump.
-        let system = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
-        return CGSize(width: width, height: inset > 0 ? 49 + inset : system)
+    func makeUIView(context: Context) -> Probe {
+        let view = Probe()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        return view
     }
-}
 
-/// The system bar alone hugs its captions and stood narrower than the mini player (IMG_1017): its three tabs
-/// share the width between the mini player's edges.
-private final class WideTabBar: UITabBar {
-    override func layoutSubviews() {
-        #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-PMTabFill") {
-            itemPositioning = .fill
-            super.layoutSubviews()
-            return
-        }
-        #endif
-        let count = CGFloat(items?.count ?? 0)
-        // The glass platter is the items, overlapping by 8 pt, inside 4 pt of rim.
-        let wide = count > 0 ? (bounds.width - 2 * PD.margin + 8) / count : 0
-        if wide > 0, itemPositioning != .centered || abs(itemWidth - wide) > 0.5 {
-            itemPositioning = .centered
-            itemWidth = wide
-        }
-        super.layoutSubviews()
-    }
+    func updateUIView(_ view: Probe, context: Context) {}
 }
 
 enum PhoneWindow {
