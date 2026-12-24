@@ -169,7 +169,13 @@ final class BasicsUITests: XCTestCase {
         tap(app.buttons["Закрити"].firstMatch)
         XCTAssertTrue(tabButton(0).isHittable, "Після закриття плеєра вкладки недоступні")
         // Opened again, still built: the same song and its cover.
-        tap(app.staticTexts["Second tone"].firstMatch)
+        // The mini player's name, not the same words in the closed player: a tap there went nowhere.
+        let mini = app.staticTexts.matching(NSPredicate(format: "label == %@", "Second tone"))
+            .allElementsBoundByIndex.first { $0.isHittable }
+        XCTAssertNotNil(mini, "Не видно міні-плеєра")
+        mini?.tap()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(app.buttons["Закрити"].firstMatch.isHittable, "Плеєр не відкрився повторно")
         assertCover("Second tone", "повторне відкриття")
         tap(app.buttons["Закрити"].firstMatch)
     }
