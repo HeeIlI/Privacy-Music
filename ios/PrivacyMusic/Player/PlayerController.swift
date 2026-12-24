@@ -1163,7 +1163,7 @@ final class PlayerController: ObservableObject {
         guard position < length - TransitionPlan.lead - 0.2,
               TransitionPlan.kind(sameAlbum: sameAlbum,
                                   // With the mixer on, whatever it does not overlap is joined without a gap.
-                                  fadeSeconds: MixSettings.active ? 0 : UserDefaults.standard.double(forKey: "phone.transition"),
+                                  fadeSeconds: MixSettings.working ? 0 : UserDefaults.standard.double(forKey: "phone.transition"),
                                   length: length, nextReady: true, externalRoute: externalRoute,
                                   repeatOne: repeatMode == .one, gapless: TransitionPlan.gapless) == .stitch else { return }
         let point = NSValue(time: CMTime(seconds: length - TransitionPlan.lead, preferredTimescale: 600))
@@ -1504,7 +1504,7 @@ final class PlayerController: ObservableObject {
         learnAlbums()
         if !sleepAfterSong, let item = player.currentItem, item.status == .readyToPlay {
             // The mixer overlaps YouTube songs itself; a pair it cannot take keeps the ordinary crossfade.
-            if !(MixSettings.active && index + 1 < queue.count && queue[index + 1].videoId != nil) {
+            if !(MixSettings.working && index + 1 < queue.count && queue[index + 1].videoId != nil) {
                 if current?.isRemote == true { planStreamTransition(item) } else { planTransition(item) }
             }
             planStitch()

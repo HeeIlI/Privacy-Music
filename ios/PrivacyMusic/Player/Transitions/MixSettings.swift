@@ -17,6 +17,8 @@ enum MixSettings {
     static var on: Bool { UserDefaults.standard.object(forKey: onKey) as? Bool ?? false }
     /// The length of a mix comes from the songs' bars, not from the «Плавний перехід» slider.
     static var active: Bool { on }
+    /// On and affordable: a hot phone or the energy saver gets the player's ordinary transition instead.
+    static var working: Bool { active && PhonePolicy.canMix }
 
     /// Whether this pair may be mixed at all; albums are always joined instead.
     static func eligible(sameAlbum: Bool, externalRoute: Bool, repeatOne: Bool, canMix: Bool, length: Double,
