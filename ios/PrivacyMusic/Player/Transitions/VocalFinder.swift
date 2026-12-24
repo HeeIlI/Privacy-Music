@@ -24,7 +24,8 @@ final class VocalFinder: NSObject, SNResultsObserving {
                                          channels: 1, interleaved: false),
               let request = try? SNClassifySoundRequest(classifierIdentifier: .version1) else { return nil }
         request.windowDuration = CMTime(seconds: 1.5, preferredTimescale: 48000)
-        request.overlapFactor = 0.5
+        // Windows side by side: overlapping ones cost twice and bars are longer than a window anyway.
+        request.overlapFactor = 0
         self.format = format
         self.offset = offset
         analyzer = SNAudioStreamAnalyzer(format: format)
@@ -60,11 +61,11 @@ final class VocalFinder: NSObject, SNResultsObserving {
     func request(_ request: SNRequest, didFailWithError error: Error) { failed = true }
 }
 
-/// The voice is only looked for where a transition can be: the first and the last 75 seconds (16 bars of the
-/// slowest song are 64). The classifier is the dearest part of the analysis, so the middle is left unheard; its
-/// bars read as "no voice", which the planner never asks about.
+/// The voice is only looked for where a transition can be: the first and the last 45 seconds (16 bars at 90 are
+/// 43; a longer overlap is not planned there). The classifier is the dearest part of the analysis, so the middle is
+/// left unheard; its bars read as "no voice", which the planner never asks about.
 struct VocalEnds {
-    static let reach = 75.0
+    static let reach = 45.0
     private let head: VocalFinder?
     private let rate: Double
     private let span: Int

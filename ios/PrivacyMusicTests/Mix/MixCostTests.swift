@@ -38,7 +38,7 @@ final class MixCostTests: XCTestCase {
             // Times stay the song's own, also for the second half.
             XCTAssertLessThan(heard.map(\.start).min() ?? 99, 2)
             XCTAssertGreaterThan(heard.map(\.end).max() ?? 0, 230)
-            XCTAssertFalse(heard.contains { $0.start > 80 && $0.start < 160 })
+            XCTAssertFalse(heard.contains { $0.start > 50 && $0.start < 190 })
         }
         print(String(format: "MIXCOST analysis: features %.2f s, map %.2f s, voice %.2f s whole, %.2f s ends, "
                      + "for 240 s of sound", featureSeconds, mapSeconds, wholeSeconds, endsSeconds))
