@@ -764,6 +764,7 @@ struct SearchView: View {
             option == .playlists || option == .all || (!playlistRequest && items.contains(where: option.matches))
         }
         return ScrollView(.horizontal, showsIndicators: false) {
+            PhoneGlassRow {
             HStack(spacing: 8) {
                 ForEach(options, id: \.self) { option in
                     Button {
@@ -783,6 +784,7 @@ struct SearchView: View {
                     .buttonStyle(.plain).accessibilityAddTraits(filter == option ? .isSelected : [])
                 }
             }.padding(.horizontal)
+            }
         }
     }
 
