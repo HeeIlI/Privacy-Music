@@ -24,6 +24,29 @@ struct MixPlan2: Equatable, Sendable {
     var reason: String
 }
 
+extension MixStyle {
+    var title: String {
+        switch self {
+        case .soft: return T("Плавно")
+        case .beatMix: return T("Біт-мікс")
+        case .rise: return T("Наростання")
+        case .echo: return T("Луна")
+        case .filterDown: return T("Спад")
+        case .cut: return T("Різкий")
+        }
+    }
+}
+
+/// What the screens show of a planned mix.
+struct MixSummary: Equatable {
+    var plan: MixPlan2
+    var from: Double
+    var to: Double
+    var next: Track
+
+    var line: String { plan.bars > 0 ? "\(plan.style.title) · \(T("{0} тактів", plan.bars))" : plan.style.title }
+}
+
 struct MixContext: Equatable, Sendable {
     /// Neighbours of one record: they are joined, never mixed.
     var sameAlbum = false

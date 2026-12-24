@@ -247,6 +247,8 @@ final class PlayerController: ObservableObject {
     private var volumeReturn: Task<Void, Never>?
     private var order: [Int]?
     @Published private(set) var shuffled = false
+    /// The mix planned for the end of this song, for the menu and the sheet; nil while there is none.
+    @Published private(set) var mixNext: MixSummary?
     @Published private(set) var sleepMinutes = 0
     /// The sleep timer's "until the end of the song": the next song is loaded and waits.
     @Published private(set) var sleepAfterSong = false
@@ -1246,6 +1248,7 @@ final class PlayerController: ObservableObject {
                   self.queue[self.index + 1] == next,
                   self.position < plan.aStart - MixSettings.lead - 0.2 else { return }
             self.scheduleMix(plan, item: item, next: next, nextID: nextID)
+            self.mixNext = MixSummary(plan: plan, from: a.bpm, to: b.bpm, next: next)
         }
     }
 
@@ -1556,6 +1559,7 @@ final class PlayerController: ObservableObject {
 
     private func cancelTransition() {
         cancelStitch()
+        if mixNext != nil { mixNext = nil }
         mixTask?.cancel()
         mixTask = nil
         if let transitionPoint { player.removeTimeObserver(transitionPoint) }
