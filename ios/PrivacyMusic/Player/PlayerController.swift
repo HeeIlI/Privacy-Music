@@ -2080,18 +2080,33 @@ final class PlayerController: ObservableObject {
     func playSongs(_ songs: [Song], startAt start: Int, shuffled: Bool = false, tasteSeeds: [String] = []) {
         var tracks = songs.map(\.track)
         var startIndex = start
-        if shuffled { tracks = shuffledTracks(RussianFilter.shared.allowed(songs).map(\.track)); startIndex = 0 }
+        var permutation: [Int]?
+        if shuffled {
+            let list = RussianFilter.shared.allowed(songs).map(\.track)
+            let mixed = shuffledOrder(list)
+            tracks = mixed.map { list[$0] }
+            permutation = mixed
+            startIndex = 0
+        }
         play(tracks, startAt: startIndex)
+        // The player's button shows it, and turning it off gives the list's own order back.
+        if let permutation, permutation.count > 1, queue.count == permutation.count {
+            order = permutation
+            self.shuffled = true
+            prepareNext()
+            saveState()
+            publishState()
+        }
         self.tasteSeeds = tasteSeeds
     }
 
     private var recentPlays: [String] { MusicLibrary.shared.plays.suffix(30).map(\.song) }
 
-    private func shuffledTracks(_ tracks: [Track]) -> [Track] {
-        guard ShuffleSpread.enabled, !tracks.isEmpty else { return tracks.shuffled() }
+    /// Which place of the list goes to each place of the queue.
+    private func shuffledOrder(_ tracks: [Track]) -> [Int] {
+        guard ShuffleSpread.enabled, !tracks.isEmpty else { return Array(tracks.indices).shuffled() }
         let recent = recentPlays
-        let order = ShuffleSpread.order(tracks, first: ShuffleSpread.start(tracks, recent: recent), recent: recent)
-        return order.map { tracks[$0] }
+        return ShuffleSpread.order(tracks, first: ShuffleSpread.start(tracks, recent: recent), recent: recent)
     }
 
     /// The "Play" button of a whole list: starts with the first song the filter allows.

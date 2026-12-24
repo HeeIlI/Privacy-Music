@@ -150,6 +150,17 @@ final class PlayerControllerTests: XCTestCase {
         XCTAssertEqual(player.queue.compactMap(\.videoId), ["other"])
     }
 
+    func testShuffleOfAListTurnsShuffleOnAndCanBeTurnedOff() throws {
+        let player = makePlayer()
+        let all = (0..<5).map { catalogueSong("s\($0)") }
+        player.playSongs(all, startAt: 0, shuffled: true)
+        XCTAssertTrue(player.shuffled)
+        let playing = player.current?.videoId
+        player.toggleShuffle()
+        XCTAssertEqual(player.queue.compactMap(\.videoId), all.map(\.id))
+        XCTAssertEqual(player.current?.videoId, playing)
+    }
+
     func testThousandSongPlaylistIsQueuedWhole() throws {
         let player = makePlayer()
         player.playSongs((0..<1000).map { catalogueSong("t\($0)") }, startAt: 0)
