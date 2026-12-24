@@ -116,14 +116,34 @@ final class YouTubeMusicLiveTests: XCTestCase {
     /// 0.7.3 N1, step 0: does the player answer of our clients say how loud a song is? Built-in artists only.
     func testLoudnessIsOffered() async throws {
         try await online()
-        for name in TasteArtist.builtInNames.prefix(10) {
-            let shelves = try? await YTMusic.shared.search(name, params: "EgWKAQIIAWoMEA4QChADEAQQCRAF", language: "en")
-            guard let song = shelves?.flatMap(\.items).compactMap(\.song).first else { continue }
-            for probe in await StreamResolver.shared.probeAnswers(song.id) {
+        for query in ["Rick Astley Never Gonna Give You Up", "The Weeknd Blinding Lights", "Queen Bohemian Rhapsody",
+                      "Billie Eilish bad guy"] {
+            guard let song = try await YTMusic.shared.search(query).flatMap(\.items).compactMap(\.song).first else {
+                print("LOUDNESS \(query): not found"); continue
+            }
+            let probes = await StreamResolver.shared.probeAnswers(song.id)
+            print("LOUDNESS \(query) [\(song.id)] answers=\(probes.count)")
+            var answers = probes
+            let client = StreamResolver.Client.vision
+            var context: JSONObj = ["clientName": client.name, "clientVersion": client.version,
+                                    "userAgent": client.userAgent, "hl": "en", "gl": "US"]
+            for (key, value) in client.device { context[key] = value }
+            var request = URLRequest(url: try XCTUnwrap(URL(string: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false")))
+            request.httpMethod = "POST"
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["context": ["client": context], "videoId": song.id,
+                                                                           "contentCheckOk": true, "racyCheckOk": true] as JSONObj)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue(client.userAgent, forHTTPHeaderField: "User-Agent")
+            request.setValue(client.number, forHTTPHeaderField: "X-YouTube-Client-Name")
+            request.setValue(client.version, forHTTPHeaderField: "X-YouTube-Client-Version")
+            answers.append((client: "plain-vision", answer: try await Net.json(request, for: .player)))
+            for probe in answers {
                 let format = StreamResolver.audioFormat(probe.answer, quality: "auto") ?? [:]
                 let config = probe.answer.o("playerConfig")?.o("audioConfig")
-                print("LOUDNESS \(probe.client) \(song.id) format=\(format["loudnessDb"] ?? "none") "
-                      + "config=\(config?["loudnessDb"] ?? "none") perceptual=\(config?["perceptualLoudnessDb"] ?? "none")")
+                print("LOUDNESS \(probe.client) format=\(format["loudnessDb"] ?? "none") "
+                      + "config=\(config?["loudnessDb"] ?? "none") perceptual=\(config?["perceptualLoudnessDb"] ?? "none") "
+                      + "status=\(probe.answer.o("playabilityStatus")?.s("status") ?? "-") "
+                      + "formatKeys=\(format.keys.sorted()) configKeys=\(config.map { $0.keys.sorted() } ?? [])")
             }
         }
     }
