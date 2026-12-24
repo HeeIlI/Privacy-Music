@@ -1576,8 +1576,9 @@ final class PlayerController: ObservableObject {
     private func learnAddresses(_ songs: [Song], after delay: Double = 0) {
         guard dependencies == nil, !PhonePolicy.energySaving else { return }
         // A known address saves ~0.7 s on the tap (diagnostics 23.12: 1693 vs 2415 ms). While music plays, only on
-        // Wi-Fi: a few KB each, cached for hours.
-        let ids = songs.filter { !$0.isVideo }.prefix(isPlaying && !PhoneResources.shared.unmetered ? 2 : 4)
+        // Wi-Fi: on mobile data the radio is not woken again for every list that appears.
+        guard !isPlaying || PhoneResources.shared.unmetered else { return }
+        let ids = songs.filter { !$0.isVideo }.prefix(4)
             .compactMap { $0.track.videoId }
             .filter { OfflineAudio.file($0) == nil }
         guard !ids.isEmpty else { return }
