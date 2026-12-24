@@ -483,7 +483,10 @@ struct HomeView: View {
         }
         // Edit mode (HM): its own bar stands where the greeting was, and the choice capsules get their menu.
         .safeAreaInset(edge: .top, spacing: 0) {
-            if editing.active { HomeEditBar().transition(.opacity) }
+            // The cards pass under the bar: the same blur as the other pages' bars, up to the screen's edge.
+            if editing.active {
+                HomeEditBar().padding(.bottom, PD.tight / 2).background(.regularMaterial).transition(.opacity)
+            }
         }
         .overlay(alignment: .bottom) { if editing.active { HomeEditUndoNote() } }
         .phoneChoiceHost()

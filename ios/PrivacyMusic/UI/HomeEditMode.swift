@@ -95,8 +95,6 @@ struct HomeEditContent<Face: View>: View {
     @State private var origin = CGPoint.zero
     @State private var drag: Drag?
     @State private var lastOver: String?
-    /// Falls back by itself when the system cancels a drag, which never calls `onEnded`.
-    @GestureState private var touching = false
     @State private var selected: Selected?
     @State private var adding = false
     @State private var scroller = HomeAutoScroller()
@@ -140,15 +138,15 @@ struct HomeEditContent<Face: View>: View {
             hiddenChips
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background { HomeScrollProbe(scroller: scroller).frame(width: 0, height: 0) }
+        .background {
+            HomeDragHost(scroller: scroller, item: item(at:), lift: lift, move: move, drop: drop)
+                .frame(width: 0, height: 0)
+        }
         .coordinateSpace(.named(homeEditSpace))
         .overlay(alignment: .topLeading) { lifted }
         .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: {
             origin = $0
             retarget()
-        }
-        .onChange(of: touching) { _, now in
-            if !now { DispatchQueue.main.async { drop() } }
         }
         .onDisappear { scroller.run(0) }
         .sheet(item: $selected) { item in actions(item).phoneSheet() }
@@ -202,7 +200,6 @@ struct HomeEditContent<Face: View>: View {
             .background { if dragged { slot(radius: PD.heroRadius) } }
             .contentShape(Rectangle())
             .onTapGesture { selected = .tile(tile.id) }
-            .highPriorityGesture(dragGesture(tile.id, isTile: true))
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(homeEditSpace)) } action: { frames[tile.id] = $0 }
     }
 
@@ -285,7 +282,6 @@ struct HomeEditContent<Face: View>: View {
             .background { if dragged { slot(radius: 20) } }
             .contentShape(Rectangle())
             .onTapGesture { selected = .section(section) }
-            .highPriorityGesture(dragGesture(section.rawValue, isTile: false))
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(homeEditSpace)) } action: {
                 frames[section.rawValue] = $0
             }
@@ -310,25 +306,29 @@ struct HomeEditContent<Face: View>: View {
                 Image(systemName: "line.3.horizontal").font(.system(size: 20)).foregroundStyle(.secondary)
                     .frame(width: 24, height: PD.hit).accessibilityHidden(true)
             }
-            HStack(spacing: PD.tight) {
-                ForEach(0..<4, id: \.self) { index in
-                    thumb(index < covers.count ? covers[index] : nil)
+            if !covers.isEmpty {
+                HStack(spacing: PD.tight) {
+                    ForEach(covers.indices, id: \.self) { thumb(covers[$0]) }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
+                .accessibilityHidden(true)
+            } else if section == .pins {
+                Text(T("Тут з'являться закріплені пісні: затисніть пісню й оберіть «Закріпити на головній»."))
+                    .font(.footnote).foregroundStyle(palette.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .accessibilityHidden(true)
         }
         .padding(14)
         .phoneGlass(radius: 20)
     }
 
-    @ViewBuilder private func thumb(_ cover: HomeThumb?) -> some View {
-        let shape = RoundedRectangle(cornerRadius: (cover?.round ?? false) ? 32 : 8, style: .continuous)
-        Group {
-            if let track = cover?.track {
+    private func thumb(_ cover: HomeThumb) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cover.round ? 32 : 8, style: .continuous)
+        return Group {
+            if let track = cover.track {
                 CoverView(track: track, size: 64, corner: 8)
-            } else if let url = cover?.url {
-                RemoteImage(url: YTParser.resize(url, 192), round: cover?.round ?? false)
+            } else if let url = cover.url {
+                RemoteImage(url: YTParser.resize(url, 192), round: cover.round)
             } else {
                 Color.primary.opacity(0.08)
             }
@@ -383,24 +383,38 @@ struct HomeEditContent<Face: View>: View {
 
     // MARK: Drag
 
-    private func dragGesture(_ id: String, isTile: Bool) -> some Gesture {
-        DragGesture(minimumDistance: 4, coordinateSpace: .global)
-            .updating($touching) { _, state, _ in state = true }
-            .onChanged { value in
-                if drag?.id != id || drag?.dropping == true {
-                    guard let frame = frames[id] else { return }
-                    let grab = CGSize(width: value.startLocation.x - origin.x - frame.minX,
-                                      height: value.startLocation.y - origin.y - frame.minY)
-                    withAnimation(PM.quick) {
-                        drag = Drag(id: id, isTile: isTile, grab: grab, size: frame.size, finger: value.location)
-                    }
-                    lastOver = id
-                }
-                drag?.finger = value.location
-                scroller.follow(value.location.y)
-                retarget()
-            }
-            .onEnded { _ in drop() }
+    /// What a touch at this point of the screen would carry, and whether it is on a section's "≡".
+    private func item(at point: CGPoint) -> (id: String, isTile: Bool, handle: Bool)? {
+        let local = CGPoint(x: point.x - origin.x, y: point.y - origin.y)
+        if draft.visible.contains(.quick),
+           let tile = draft.tiles.first(where: { frames[$0.id]?.contains(local) == true }) {
+            return (tile.id, true, false)
+        }
+        for section in draft.visible where section != .quick {
+            // The card is measured before its side margins, so the frame is the glass itself.
+            guard let frame = frames[section.rawValue], frame.contains(local) else { continue }
+            // The "≡" and the room around it: the top right corner, up to where the capsule ends.
+            let handle = local.x > frame.maxX - 46 && local.y < frame.minY + 64
+            return (section.rawValue, false, handle)
+        }
+        return nil
+    }
+
+    private func lift(_ id: String, isTile: Bool, at point: CGPoint) {
+        guard let frame = frames[id] else { return }
+        let grab = CGSize(width: point.x - origin.x - frame.minX, height: point.y - origin.y - frame.minY)
+        Haptics.impact(.medium)
+        withAnimation(PM.quick) {
+            drag = Drag(id: id, isTile: isTile, grab: grab, size: frame.size, finger: point)
+        }
+        lastOver = id
+    }
+
+    private func move(to point: CGPoint) {
+        guard drag?.dropping == false else { return }
+        drag?.finger = point
+        scroller.follow(point.y)
+        retarget()
     }
 
     /// Moves the dragged item to where the finger is, once per neighbour it enters.
@@ -667,35 +681,95 @@ private struct HomeWobble: ViewModifier {
     }
 }
 
-/// Finds the page's scroll view above this spot.
-private struct HomeScrollProbe: UIViewRepresentable {
+/// Puts the drag on the page's scroll view. A card or a tile is lifted only after a finger has rested on it: any
+/// move before that is a scroll. The "≡" lifts at once. SwiftUI gestures on the cards took every swipe for a drag.
+private struct HomeDragHost: UIViewRepresentable {
     let scroller: HomeAutoScroller
+    let item: @MainActor (CGPoint) -> (id: String, isTile: Bool, handle: Bool)?
+    let lift: @MainActor (String, Bool, CGPoint) -> Void
+    let move: @MainActor (CGPoint) -> Void
+    let drop: @MainActor () -> Void
 
-    final class Probe: UIView {
-        var scroller: HomeAutoScroller?
+    @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var host: HomeDragHost
+        let hold = UILongPressGestureRecognizer(target: nil, action: nil)
+        let grip = UILongPressGestureRecognizer(target: nil, action: nil)
 
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            var above = superview
-            while let view = above, !(view is UIScrollView) { above = view.superview }
-            guard let scroll = above as? UIScrollView, window != nil else { return }
-            scroller?.view = scroll
-            if HomeEditSession.shared.toTop {
-                HomeEditSession.shared.toTop = false
-                // After the folded sections have taken their places.
-                DispatchQueue.main.async {
-                    scroll.setContentOffset(CGPoint(x: 0, y: -scroll.adjustedContentInset.top), animated: true)
+        init(_ host: HomeDragHost) {
+            self.host = host
+            super.init()
+            hold.minimumPressDuration = 0.38
+            grip.minimumPressDuration = 0
+            for recognizer in [hold, grip] {
+                recognizer.addTarget(self, action: #selector(handle(_:)))
+                recognizer.delegate = self
+            }
+        }
+
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let found = host.item(touch.location(in: nil)) else { return false }
+            return found.handle == (recognizer === grip)
+        }
+
+        @objc private func handle(_ recognizer: UILongPressGestureRecognizer) {
+            let point = recognizer.location(in: nil)
+            switch recognizer.state {
+            case .began:
+                guard let found = host.item(point) else { return }
+                // The page holds still under a lifted card; only the edges scroll it.
+                if let pan = (recognizer.view as? UIScrollView)?.panGestureRecognizer {
+                    pan.isEnabled = false
+                    pan.isEnabled = true
                 }
+                host.lift(found.id, found.isTile, point)
+            case .changed: host.move(point)
+            case .ended, .cancelled, .failed: host.drop()
+            default: break
             }
         }
     }
 
+    final class Probe: UIView {
+        weak var coordinator: Coordinator?
+        private weak var scroll: UIScrollView?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            detach()
+            var above = superview
+            while let view = above, !(view is UIScrollView) { above = view.superview }
+            guard let found = above as? UIScrollView, window != nil, let coordinator else { return }
+            scroll = found
+            coordinator.host.scroller.view = found
+            found.addGestureRecognizer(coordinator.hold)
+            found.addGestureRecognizer(coordinator.grip)
+            if HomeEditSession.shared.toTop {
+                HomeEditSession.shared.toTop = false
+                // After the folded sections have taken their places.
+                DispatchQueue.main.async {
+                    found.setContentOffset(CGPoint(x: 0, y: -found.adjustedContentInset.top), animated: true)
+                }
+            }
+        }
+
+        func detach() {
+            guard let scroll, let coordinator else { return }
+            scroll.removeGestureRecognizer(coordinator.hold)
+            scroll.removeGestureRecognizer(coordinator.grip)
+            self.scroll = nil
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
     func makeUIView(context: Context) -> Probe {
         let probe = Probe()
         probe.isUserInteractionEnabled = false
-        probe.scroller = scroller
+        probe.coordinator = context.coordinator
         return probe
     }
 
-    func updateUIView(_ probe: Probe, context: Context) {}
+    func updateUIView(_ probe: Probe, context: Context) { context.coordinator.host = self }
+
+    static func dismantleUIView(_ probe: Probe, coordinator: Coordinator) { probe.detach() }
 }
