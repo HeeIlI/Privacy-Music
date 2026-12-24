@@ -900,7 +900,7 @@ final class PlayerController: ObservableObject {
                     self.length.truth = LengthBook.shared.trusted(playID)
                     self.applyLength()
                     // The first seconds at once, the rest while they play. Anything wrong: the paths below.
-                    if source.duration != nil, self.instantAllowed(playID, retry: retry) {
+                    if self.length.truth != nil, self.instantAllowed(playID, retry: retry) {
                         self.startup?.event("Instant head")
                         var reason = ""
                         do {
