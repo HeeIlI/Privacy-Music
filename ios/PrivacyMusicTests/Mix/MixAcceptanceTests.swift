@@ -50,7 +50,8 @@ final class MixAcceptanceTests: XCTestCase {
         var shaky = a
         shaky.jitter = 0.015
         var speeding = a
-        speeding.ramp = 0.04
+        // (+4 % on these 112 beats leaves the ends only 1.4 % from the mean, under the planner's 1.5 %.)
+        speeding.ramp = 0.06
         var rock = song(100, parts: full), rockEntry = song(100, parts: entry)
         rock.backbeat = true
         rockEntry.backbeat = true

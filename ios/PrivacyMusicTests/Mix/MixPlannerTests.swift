@@ -44,6 +44,19 @@ final class MixPlannerTests: XCTestCase {
         XCTAssertEqual(double.bRate, 1, accuracy: 0.001)
     }
 
+    func testStartSitsOnADownbeatAndAMovingTempoIsNotBeatMixed() throws {
+        var a = map(), b = map()
+        // Bars a little longer than the tempo says.
+        for i in a.bars.indices { a.bars[i].start *= 1.004 }
+        a.lastSound *= 1.004
+        let plan = try XCTUnwrap(MixPlanner.plan(a: a, b: b))
+        XCTAssertTrue(a.barTimes.contains { abs($0 - plan.aStart) < 0.001 }, "\(plan.aStart)")
+        b.tempoIn = 120 / 1.02
+        let moving = try XCTUnwrap(MixPlanner.plan(a: map(), b: b))
+        XCTAssertNotEqual(moving.style, .beatMix)
+        XCTAssertNotEqual(moving.style, .rise)
+    }
+
     func testFarTemposAreNotBeatMixed() throws {
         let plan = try XCTUnwrap(MixPlanner.plan(a: map(bpm: 100), b: map(bpm: 140)))
         XCTAssertNotEqual(plan.style, .beatMix)
