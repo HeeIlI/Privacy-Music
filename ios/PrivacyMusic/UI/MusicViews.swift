@@ -418,6 +418,8 @@ struct HomeView: View {
     @State private var shelves: [Shelf] = []
     @State private var error: String?
     @State private var loading = false
+    /// A pulled refresh that is still loading: shown as a row of its own, never over the tiles.
+    @State private var refreshing = ProcessInfo.processInfo.arguments.contains("-uiTestRefreshing")
     @ObservedObject var editing = HomeEditRequest.shared
     /// The YouTube Music shelves stay folded until asked for, so Home starts with what is yours.
     @State private var showMore = false
@@ -441,9 +443,16 @@ struct HomeView: View {
         .navigationTitle(UIDevice.current.userInterfaceIdiom == .phone ? greeting : T("Головна"))
         .refreshable {
             refresh += 1
-            // The spinner leaves at once: it stayed over the tiles for as long as the network took (IMG_1045).
-            Task { await load(force: true) }
+            // The system spinner leaves at once: held for the whole load, it stayed over the tiles after a change of
+            // tab (IMG_1045). While data is still coming, a row above the tiles says so.
+            var done = false
+            Task {
+                await load(force: true)
+                done = true
+                refreshing = false
+            }
             try? await Task.sleep(for: .milliseconds(600))
+            if !done { refreshing = true }
         }
         .task { if shelves.isEmpty { await load() } }
     }
@@ -462,6 +471,10 @@ struct HomeView: View {
     private var phoneHome: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: palette.dense ? 20 : 28) {
+                if refreshing {
+                    ProgressView().frame(maxWidth: .infinity).accessibilityLabel(T("Завантаження"))
+                        .accessibilityIdentifier("home.refreshing").transition(.phoneFade)
+                }
                 PhoneTasteHome(refresh: refresh, openSearch: openSearch, openLibrary: openLibrary)
 
                 if !editing.active, !HomeSection.hidden(hiddenSections).contains(HomeSection.youtube),

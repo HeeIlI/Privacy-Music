@@ -64,6 +64,13 @@ final class AcceptanceFramesTests: XCTestCase {
         return false
     }
 
+    /// The row of a refresh that is still loading stands above the tiles, also with larger text (IMG_1045).
+    func testRefreshRowFrame() {
+        launch(extra: ["-uiTestRefreshing"])
+        XCTAssertTrue(app.activityIndicators["home.refreshing"].waitForExistence(timeout: 5))
+        snapshot("IMG1045-refreshing-xl")
+    }
+
     /// 0.7.3 S6: snow over a dark and a light theme, «Мало» and «Більше», Large and xLarge. The tabs are tapped with
     /// the snow on screen, so it lets touches through.
     func testSnowFrames() {
