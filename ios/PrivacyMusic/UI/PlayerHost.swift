@@ -45,7 +45,12 @@ import SwiftUI
         shown = false
         closingFromTop = progress > 0.95
         moving = !still
-        DispatchQueue.main.async { self.run(to: 0, current) }
+        // Two frames first: the tabs under the open player are not drawn (RootView), and moving at once showed a
+        // half-empty page without the mini player and the bar.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(34))
+            self.run(to: 0, current)
+        }
     }
 
     /// A finger holds the player at `value`.
