@@ -34,6 +34,7 @@ struct MixSheet: View {
     @AppStorage(MixSettings.styleKey) private var style = "auto"
     @AppStorage("phone.gapless") private var gapless = true
     @State private var editing: MixSummary?
+    var palette = PhonePalette()
 
     var body: some View {
         NavigationStack {
@@ -58,6 +59,7 @@ struct MixSheet: View {
                 }
                 .padding(.horizontal, 20).padding(.vertical, 12)
             }
+            .phoneSurface()
             .navigationTitle(T("Мікс переходів"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -68,6 +70,9 @@ struct MixSheet: View {
         }
         // The style row opens its menu in a host of its own: without one the sheet died on appearing.
         .phoneChoiceHost()
+        // A sheet does not take the app's theme on its own: without these it came up plain white.
+        .tint(palette.tint)
+        .preferredColorScheme(palette.mode)
         .presentationDetents([.medium, .large])
         .fullScreenCover(item: $editing) { MixEditor(summary: $0, leaving: player.current) }
         .onChange(of: on) { _, _ in player.mixChanged() }
