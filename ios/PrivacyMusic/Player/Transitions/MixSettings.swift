@@ -6,6 +6,9 @@ enum MixSettings {
     /// "auto" = the app picks a style for each pair; "soft" = always the plain overlap.
     static let styleKey = "phone.mix.style"
     static var styles: Bool { UserDefaults.standard.string(forKey: styleKey) != "soft" }
+    /// "wifi" (the default) or "always": whether the songs of a mix may be fetched over mobile data.
+    static let onlineKey = "phone.mix.online"
+    static var mobile: Bool { UserDefaults.standard.string(forKey: onlineKey) == "always" }
     /// The boundary is planned this long before the overlap: the coming song is rewound and prerolled with its
     /// curve already in place, then started on the host clock.
     static let lead = 2.0

@@ -315,6 +315,10 @@ final class PlayerController: ObservableObject {
         if !integrated { repeatMode = .off; restoreState(); return }
         configureSession()
         observePlayer()
+        sessionObservers.append(NotificationCenter.default.addObserver(forName: AheadCache.saved, object: nil,
+                                                                       queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.mixSourceArrived() }
+        })
         sessionObservers.append(NotificationCenter.default.addObserver(forName: PhoneResources.networkChanged, object: nil,
                                                                        queue: .main) { [weak self] _ in
             Task { @MainActor in self?.networkChanged() }
@@ -1496,7 +1500,7 @@ final class PlayerController: ObservableObject {
             }
             return
         }
-        AheadCache.shared.prefetch(upcoming(2))
+        prefetchAhead()
         learnAlbums()
         if !sleepAfterSong, let item = player.currentItem, item.status == .readyToPlay {
             // The mixer overlaps YouTube songs itself; a pair it cannot take keeps the ordinary crossfade.
@@ -1510,6 +1514,29 @@ final class PlayerController: ObservableObject {
         // Buffer the next song early (≈10 s of audio, ~160 KB): skips and transitions start at once.
         let delay = 8.0
         schedulePreparation(next, delay: delay, queued: true)
+    }
+
+    private func prefetchAhead() {
+        var ids = upcoming(2), mix: [String] = []
+        if MixSettings.active, index + 1 < queue.count, !AudioVersions.shared.maySwap(queue[index + 1]) {
+            mix = MixSource.wanted(current: current, next: queue[index + 1]) { OfflineAudio.file($0) != nil }
+            ids = mix + ids.filter { !mix.contains($0) }
+        }
+        AheadCache.shared.prefetch(ids, mix: Set(mix))
+    }
+
+    /// A song of the pair has arrived after the end was planned blind: now its map can say where and how.
+    private func mixSourceArrived() {
+        guard isPlaying, MixSettings.active, !sleepAfterSong, !stitching, mixNext == nil, transitionPoint != nil,
+              let item = player.currentItem, let current, index + 1 < queue.count else { return }
+        let next = queue[index + 1]
+        guard let nextID = next.videoId, let standby, standby.id == nextID,
+              MixSettings.eligible(sameAlbum: AlbumBook.shared.same(current, next), externalRoute: externalRoute,
+                                   repeatOne: repeatMode == .one, canMix: PhonePolicy.canMix,
+                                   length: tailEnd ?? duration, position: position),
+              let mine = mixFile(current, asset: item.asset),
+              let theirs = mixFile(next, asset: standby.player.currentItem?.asset) else { return }
+        listen(to: mine, and: theirs, item: item, next: next, nextID: nextID)
     }
 
     private var askedAlbums: Set<String> = []

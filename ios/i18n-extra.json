@@ -7594,5 +7594,29 @@
     "pt": "Compassos: {0}",
     "tr": "Ölçü: {0}",
     "zh": "小节：{0}"
+  },
+  "Онлайн-пісні для міксу": {
+    "de": "Online-Titel für den Mix",
+    "en": "Online songs for the mix",
+    "es": "Canciones online para la mezcla",
+    "fr": "Titres en ligne pour le mix",
+    "it": "Brani online per il mix",
+    "ja": "ミックス用のオンライン曲",
+    "pl": "Utwory online do miksu",
+    "pt": "Músicas online para o mix",
+    "tr": "Miks için çevrimiçi şarkılar",
+    "zh": "混音用的在线歌曲"
+  },
+  "І мобільним інтернетом": {
+    "de": "Auch über Mobilfunk",
+    "en": "Mobile data too",
+    "es": "También con datos móviles",
+    "fr": "Aussi en données mobiles",
+    "it": "Anche con i dati mobili",
+    "ja": "モバイル通信でも",
+    "pl": "Także przez sieć komórkową",
+    "pt": "Também com dados móveis",
+    "tr": "Mobil veriyle de",
+    "zh": "也使用移动数据"
   }
 }
