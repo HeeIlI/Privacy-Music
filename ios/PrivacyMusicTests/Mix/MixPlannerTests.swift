@@ -50,6 +50,7 @@ final class MixPlannerTests: XCTestCase {
         for i in a.bars.indices { a.bars[i].start *= 1.004 }
         a.beats = a.beats.map { $0 * 1.004 }
         a.lastSound *= 1.004
+        a.tempoOut = 120 / 1.004
         let plan = try XCTUnwrap(MixPlanner.plan(a: a, b: b))
         XCTAssertTrue(a.barTimes.contains { abs($0 - plan.aStart) < 0.001 }, "\(plan.aStart)")
         b.tempoIn = 120 / 1.02

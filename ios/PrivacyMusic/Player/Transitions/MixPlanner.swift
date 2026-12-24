@@ -231,7 +231,7 @@ enum MixPlanner {
         if rhythmicStyle && forced == nil {
             let apart = beatsApart(a: a, b: b, plan: result)
             result.parts["apart"] = apart.map { String(format: "%.0f/%.0f", $0.median * 1000, $0.worst * 1000) } ?? "-"
-            guard let apart, apart.median <= 0.020, apart.worst <= 0.045 else {
+            guard let found = apart, found.median <= 0.020, found.worst <= 0.045 else {
                 var fallback = safe()
                 fallback.parts = result.parts
                 fallback.reason = "beatsApart"

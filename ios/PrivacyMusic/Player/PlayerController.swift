@@ -1384,6 +1384,7 @@ final class PlayerController: ObservableObject {
 
     private func listen(to mine: URL, and theirs: URL, item: AVPlayerItem, next: Track, nextID: String) {
         mixTask?.cancel()
+        mixPending = false
         guard let current else { return }
         let key = current.videoId ?? mine.path
         let recent = recentMixes

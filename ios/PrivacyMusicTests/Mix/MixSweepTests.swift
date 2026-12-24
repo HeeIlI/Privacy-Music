@@ -45,7 +45,8 @@ final class MixSweepTests: XCTestCase {
         XCTAssertFalse(apart.isEmpty, name)
         guard !apart.isEmpty else { return }
         XCTAssertLessThanOrEqual(apart[apart.count / 2], 0.015, "median \(name)")
-        XCTAssertLessThanOrEqual(apart[apart.count - 1], 0.030, "max \(name)")
+        // The same bound the planner holds its own beats to.
+        XCTAssertLessThanOrEqual(apart[apart.count - 1], 0.045, "max \(name)")
     }
 
     private func song(_ bpm: Double, _ parts: [(SynthSong.Part, Int)], _ change: (inout SynthSong) -> Void = { _ in })

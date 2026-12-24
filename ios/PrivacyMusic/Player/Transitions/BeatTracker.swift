@@ -55,7 +55,7 @@ enum BeatTracker {
         let contrast = max(0, min(1, correlation[lag] / 0.3))
         // The median of the intervals is one of the analysis steps, up to 0.3 % off; a line through all the beats
         // is not.
-        let seconds = period(of: times[...], median: median)
+        let seconds = Self.period(of: times[...], median: median)
         return Result(beats: times, bpm: 60 / seconds, confidence: steady * contrast)
     }
 
