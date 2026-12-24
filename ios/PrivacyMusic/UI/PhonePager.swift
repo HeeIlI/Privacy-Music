@@ -37,6 +37,8 @@ struct PhonePager<Page: View, Accessory: View>: View {
     @Environment(\.snowSeen) private var seen
     /// The tab that has snow: it follows `page` only once the pages stand still.
     @State private var snowPage = 0
+    /// A tapped tab's page fades in where it stands.
+    @State private var faded = false
     /// While Home is arranged the tabs hold still and the dock steps back (HM2).
     @ObservedObject var homeEdit = HomeEditRequest.shared
 
@@ -107,7 +109,11 @@ struct PhonePager<Page: View, Accessory: View>: View {
     private var pages: some View {
         GeometryReader { screen in
             strip(screen.size)
+                .opacity(faded ? 0 : 1)
         }
+        // The theme stays while a tapped tab's page fades in over it.
+        // Without snow: each page has its own.
+        .background(PhoneBackdrop().environment(\.snowSeen, false))
         .ignoresSafeArea()
     }
 
@@ -303,7 +309,17 @@ struct PhonePager<Page: View, Accessory: View>: View {
             if pushed.contains(index) { resets[index, default: 0] += 1; pushed.remove(index) }
         } else {
             mounted.insert(index)
-            page = index
+            guard #available(iOS 26.0, *) else { page = index; return }
+            // As the system's own tabs do: the new page is put in place at once and fades in. A slide drew two
+            // pages on every frame and was seen to start late and jump.
+            var still = Transaction()
+            still.disablesAnimations = true
+            withTransaction(still) {
+                faded = true
+                position = index
+                page = index
+            }
+            DispatchQueue.main.async { withAnimation(.easeOut(duration: 0.22).speed(PM.rate)) { faded = false } }
         }
     }
 }

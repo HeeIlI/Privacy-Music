@@ -338,7 +338,9 @@ struct PhonePlayer: View {
     private func heading(_ track: Track) -> some View {
         HStack(spacing: PD.gap) {
             PhonePlayerHeading(track: track, showCover: { show(nil) }, coverHidden: flying,
-                               coverFrame: { smallSlot = $0 }, open: { openCredit($0) })
+                               // Only where it stands with the panel open: hidden in the closed layout it is lower, and
+                               // the cover flew there and stood under the title.
+                               coverFrame: { if panel != nil { smallSlot = $0 } }, open: { openCredit($0) })
             if let song = MusicLibrary.song(from: track) {
                 PhonePlayerRating(song: song, negative: false).opticalWidth(glyph("heart", 22))
             }
@@ -649,7 +651,8 @@ private struct PlayerFlyingCover: View, Animatable {
             if let image {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
-                CoverView(track: track, size: side, corner: 0)
+                // At one size, then only scaled: a new size on every frame drew and loaded it again.
+                CoverView(track: track, size: large.width, corner: 0).scaleEffect(side / max(1, large.width))
             }
         }
         .frame(width: side, height: side)

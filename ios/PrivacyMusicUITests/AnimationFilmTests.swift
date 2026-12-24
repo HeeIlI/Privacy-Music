@@ -18,13 +18,13 @@ final class AnimationFilmTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
     }
 
-    func testFilm() {
+    func testTabsFilm() {
         // Tabs: taps and swipes.
         for tab in [1, 2, 0] { tap(app.tab(tab)) }
-        app.swipeLeft()
-        Thread.sleep(forTimeInterval: 1)
-        app.swipeRight()
-        Thread.sleep(forTimeInterval: 1)
+        for left in [true, true, false, false] { swipePages(left: left) }
+    }
+
+    func testPlayerFilm() {
         // Mini player, the player, queue and lyrics there and back.
         tap(app.staticTexts["Test tone"].firstMatch)
         for name in ["Черга", "Черга", "Текст", "Текст"] { tap(app.buttons[name].firstMatch) }
@@ -37,6 +37,14 @@ final class AnimationFilmTests: XCTestCase {
         header.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)))
         Thread.sleep(forTimeInterval: 1)
         XCTAssertTrue(app.tab(0).isHittable)
+    }
+
+    /// Over the large title, where no shelf scrolls sideways and takes the swipe for itself.
+    private func swipePages(left: Bool) {
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.9 : 0.1, dy: 0.13))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.1 : 0.9, dy: 0.13))
+        from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .fast, thenHoldForDuration: 0)
+        Thread.sleep(forTimeInterval: 1.5)
     }
 
     /// The queue's order changed by a finger: a song lifted, carried down past two others and dropped, and
@@ -86,10 +94,7 @@ final class AnimationFilmTests: XCTestCase {
         app.launchArguments += ["-phone.classicTabs", "YES"]
         app.launch()
         for tab in [1, 2, 0] { tap(app.tab(tab)) }
-        for left in [true, true, false, false] {
-            if left { app.swipeLeft() } else { app.swipeRight() }
-            Thread.sleep(forTimeInterval: 1.5)
-        }
+        for left in [true, true, false, false] { swipePages(left: left) }
         tap(app.staticTexts["Test tone"].firstMatch)
         tap(app.buttons["Черга"].firstMatch)
         tap(app.buttons["Черга"].firstMatch)
