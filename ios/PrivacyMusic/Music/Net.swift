@@ -95,7 +95,7 @@ enum Net {
             reported = time
             let top = Dictionary(grouping: window, by: { "\($0.purpose)" }).map { ($0.key, $0.value.count) }
                 .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0 < $1.0 }.prefix(3)
-            return ["n": "\(window.count)", "mb": "\(total / 1_000_000)",
+            return ["requests": "\(window.count)", "mb": "\(total / 1_000_000)",
                     "top": top.map { "\($0.0):\($0.1)" }.joined(separator: ",")]
         }
     }
