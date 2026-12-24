@@ -24,4 +24,18 @@ final class InstantFetchTests: XCTestCase {
         XCTAssertTrue(InstantFetch.offersLonger(wholeIn: 4, headLeft: 20))
         XCTAssertTrue(InstantFetch.offersLonger(wholeIn: 0.1, headLeft: 0.5))
     }
+
+    func testPacedPartsAreSpreadOverTheWindow() {
+        XCTAssertEqual(InstantFetch.due(offset: 500, from: 500, total: 2_500, window: 20, since: 100), 100)
+        XCTAssertEqual(InstantFetch.due(offset: 1_500, from: 500, total: 2_500, window: 20, since: 100), 110)
+        XCTAssertEqual(InstantFetch.due(offset: 100, from: 500, total: 2_500, window: 20, since: 100), 100)
+    }
+
+    func testHurryEndsTheWait() async throws {
+        let pace = InstantFetch.Pace()
+        pace.hurry()
+        let started = ProcessInfo.processInfo.systemUptime
+        try await pace.wait(until: started + 60)
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - started, 1)
+    }
 }

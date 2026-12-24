@@ -191,6 +191,7 @@ final class PlayerController: ObservableObject {
     }
     private var instant: InstantState?
     private var instantTask: Task<Void, Never>?
+    private var instantPace: InstantFetch.Pace?
     private var instantWatch: Task<Void, Never>?
     /// The join of the prefix with a longer file on a second player, and what it is joining.
     private var seamTask: Task<Void, Never>?
@@ -1208,9 +1209,12 @@ final class PlayerController: ObservableObject {
     private func followInstant(_ url: URL, id: String, head: InstantFetch.Head) {
         let generation = loadGeneration
         let saving = PhonePolicy.energySaving
+        let paced = saving || !PhoneResources.shared.unmetered
+        let pace = InstantFetch.Pace()
+        instantPace = pace
         instantTask = Task(priority: .userInitiated) { [weak self] in
             do {
-                try await InstantFetch.rest(url, id: id, head: head, energySaving: saving) { [weak self] event in
+                try await InstantFetch.rest(url, id: id, head: head, energySaving: saving, paced: paced, pace: pace) { [weak self] event in
                     Task { @MainActor [weak self] in self?.instantEvent(event, generation: generation) }
                 }
             } catch {
@@ -1454,6 +1458,7 @@ final class PlayerController: ObservableObject {
         if instant?.failed == true { position = instant.map { Self.prefixEnd($0.playable) } ?? position; abandonInstant("restFailed"); return }
         cancelSeam(resume: false)
         instant?.ranOut = true
+        instantPace?.hurry()
         position = instant.map { Self.prefixEnd($0.playable) } ?? position
         resolving = true // the watchers and the ring show waiting, as for an address
         isBuffering = isPlaying
@@ -1494,6 +1499,7 @@ final class PlayerController: ObservableObject {
         cancelSeam(resume: false)
         instantTask?.cancel()
         instantTask = nil
+        instantPace = nil
         finishInstant()
     }
 
@@ -2739,6 +2745,7 @@ final class PlayerController: ObservableObject {
                 player.pause()
                 cancelTransition()
                 instant?.ranOut = true
+                instantPace?.hurry()
                 resolving = isPlaying // resume() sets it again
                 isBuffering = isPlaying
                 saveState()
