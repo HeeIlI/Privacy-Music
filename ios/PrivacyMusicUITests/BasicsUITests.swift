@@ -110,18 +110,32 @@ final class BasicsUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
     }
 
+    /// The large cover in the middle of the screen is the one of the song the player names.
+    private func assertCover(_ title: String, _ how: String, line: UInt = #line) {
+        let cover = app.buttons["Збільшити обкладинку"].firstMatch
+        XCTAssertTrue(cover.waitForExistence(timeout: 6), "Немає обкладинки після «\(how)»", line: line)
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(cover.value as? String, title, "Обкладинка не тієї пісні після «\(how)»", line: line)
+        XCTAssertEqual(cover.frame.midX, app.windows.firstMatch.frame.midX, accuracy: 6,
+                       "Обкладинка не посередині після «\(how)»", line: line)
+    }
+
     private func openPlayerAndBack() {
         tap(app.staticTexts["Test tone"].firstMatch)
         XCTAssertTrue(app.buttons["Закрити"].firstMatch.waitForExistence(timeout: 6), "Плеєр не відкрився")
+        assertCover("Test tone", "відкриття")
         // Next and previous: the song named in the player changes.
         tap(app.buttons["Наступна"].firstMatch)
         XCTAssertTrue(app.staticTexts["Second tone"].firstMatch.waitForExistence(timeout: 6), "Наступна не перемкнула")
+        assertCover("Second tone", "наступна")
         tap(app.buttons["Попередня"].firstMatch)
         XCTAssertTrue(app.staticTexts["Test tone"].firstMatch.waitForExistence(timeout: 6), "Попередня не повернула")
+        assertCover("Test tone", "попередня")
         // The queue there and back.
         tap(app.buttons["Черга"].firstMatch)
         XCTAssertTrue(app.staticTexts["Second tone"].firstMatch.waitForExistence(timeout: 6), "Черга не показує пісень")
         tap(app.buttons["Черга"].firstMatch)
+        assertCover("Test tone", "черга")
         // Repeating one song: the button says so after at most three taps.
         let one = app.buttons["Повторювати цей трек"].firstMatch
         for _ in 0..<3 where !one.exists {
@@ -130,8 +144,15 @@ final class BasicsUITests: XCTestCase {
             tap(next)
         }
         XCTAssertTrue(one.exists, "Повтор однієї не вмикається")
+        // A swipe on the cover changes the song, and the cover that arrives is its own.
+        app.buttons["Збільшити обкладинку"].firstMatch.swipeLeft()
+        assertCover("Second tone", "свайп обкладинки")
         tap(app.buttons["Закрити"].firstMatch)
         XCTAssertTrue(tabButton(0).isHittable, "Після закриття плеєра вкладки недоступні")
+        // Opened again, still built: the same song and its cover.
+        tap(app.staticTexts["Second tone"].firstMatch)
+        assertCover("Second tone", "повторне відкриття")
+        tap(app.buttons["Закрити"].firstMatch)
     }
 
     func testPlayerQueueAndNeighbours() {

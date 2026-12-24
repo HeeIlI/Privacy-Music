@@ -394,7 +394,7 @@ struct PhonePlayer: View {
                 }
             })
         } else {
-            PlayerCoverCarousel(side: side, active: panel == nil, tap: { zoom() })
+            PlayerCoverCarousel(side: side, tap: { zoom() })
                 .simultaneousGesture(closeSwipe)
         }
     }

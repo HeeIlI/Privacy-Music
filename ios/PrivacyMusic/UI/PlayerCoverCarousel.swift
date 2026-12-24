@@ -54,91 +54,86 @@ struct PlayerCoverPage: View {
     }
 }
 
-/// Swiping between songs by the cover (CS): the neighbours are really there, the finger moves them one to one,
-/// and the sound changes once, after the page settles.
+/// Swiping between songs by the cover (CS): the neighbours are really there, the finger moves them one to one.
+/// Every cover is placed by its distance from the playing song, never by a scroll position: a scroll view kept
+/// its offset when the window of pages shifted and showed the next song's cover under this song's name.
 struct PlayerCoverCarousel: View {
     @EnvironmentObject private var player: PlayerController
     let side: CGFloat
-    /// False while a panel covers the carousel: it keeps its page and changes no song.
-    var active = true
     let tap: () -> Void
-    @State private var shown: String?
-    @State private var interacting = false
+    @GestureState(resetTransaction: Transaction(animation: PM.standard)) private var drag = Drag()
+    @State private var width: CGFloat = 0
     @AppStorage(Customize.coverShapeKey) private var shape = "rounded"
-    /// The finger moved the pages (iOS 18 reports it). Only then may a settled page change the song: a page the
-    /// scroll view lands on by itself after the window changed (new queue, repeat) must not (stale cover, IMG_1003).
-    @State private var swiped = false
+
+    private struct Drag {
+        /// Nil until the finger has moved enough to say which way.
+        var sideways: Bool?
+        var x: CGFloat = 0
+    }
 
     private struct Page: Identifiable {
         let id: String
         let index: Int
+        /// Pages away from the playing song.
+        let step: Int
         let track: Track
     }
 
-    private var ids: [String] { PhoneQueueIDs.stable(player.queue.map(\.id)) }
-
     private var pages: [Page] {
-        let ids = self.ids
-        return CoverWindow.indices(current: player.index, count: player.queue.count, wraps: player.wraps)
-            .map { Page(id: ids[$0], index: $0, track: player.queue[$0]) }
-    }
-
-    private var currentID: String? {
-        let ids = self.ids
-        return ids.indices.contains(player.index) ? ids[player.index] : nil
+        let ids = PhoneQueueIDs.stable(player.queue.map(\.id))
+        let window = CoverWindow.indices(current: player.index, count: player.queue.count, wraps: player.wraps)
+        guard let current = window.firstIndex(of: player.index) else { return [] }
+        return window.enumerated().map {
+            Page(id: ids[$0.element], index: $0.element, step: $0.offset - current, track: player.queue[$0.element])
+        }
     }
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 0) {
-                ForEach(pages) { page in
-                    Button(action: tap) { cover(page) }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(T("Збільшити обкладинку"))
-                        .accessibilityHidden(page.index != player.index)
-                        .containerRelativeFrame(.horizontal)
-                        .id(page.id)
-                }
+        let pages = self.pages
+        ZStack {
+            ForEach(pages) { page in
+                cover(page)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityElement()
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityLabel(T("Збільшити обкладинку"))
+                    .accessibilityValue(page.track.displayTitle)
+                    .accessibilityAction { tap() }
+                    .accessibilityHidden(page.step != 0)
+                    .onTapGesture { if page.step == 0 { tap() } }
+                    // Until the width is known only the playing song's cover is drawn.
+                    .opacity(page.step == 0 || width > 0 ? 1 : 0)
+                    .offset(x: CGFloat(page.step) * width + drag.x)
             }
-            .scrollTargetLayout()
         }
-        .scrollTargetBehavior(.paging)
-        .scrollPosition(id: $shown)
-        .scrollClipDisabled()
-        .modifier(CarouselTouch(interacting: $interacting))
-        .onChange(of: interacting) { _, now in if now { swiped = true } }
-        .onChange(of: pages.map(\.id)) { _, _ in
-            // Pages added or removed in front shift the content: put the current song back in view at once.
-            guard !interacting, shown != currentID else { return }
-            var quiet = Transaction()
-            quiet.disablesAnimations = true
-            withTransaction(quiet) { shown = currentID }
-        }
-        .onAppear { shown = currentID }
-        .onChange(of: active) { _, value in if value { shown = currentID } }
-        .onChange(of: currentID) { _, id in
-            swiped = false
-            if shown != id { withAnimation(PM.standard) { shown = id } }
-        }
-        .task(id: "\(shown ?? "")|\(interacting)") {
-            guard active, !interacting, let shown, shown != currentID else { return }
-            // Several quick swipes load only the song they stop on. The pause also keeps a scroll view that
-            // writes its own page back from answering us in a tight loop.
-            do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
-            if #available(iOS 18.0, *), !swiped {
-                // Not the finger: the view drifted. Show the playing song again instead of switching songs.
-                var quiet = Transaction()
-                quiet.disablesAnimations = true
-                withTransaction(quiet) { self.shown = currentID }
-                return
+        .frame(maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .animation(PM.standard, value: player.index)
+        .gesture(swipe(pages))
+    }
+
+    private func swipe(_ pages: [Page]) -> some Gesture {
+        DragGesture(minimumDistance: 12)
+            .updating($drag) { value, state, _ in
+                let move = value.translation
+                if state.sideways == nil { state.sideways = abs(move.width) > abs(move.height) }
+                guard state.sideways == true else { return }
+                // Nothing that way: the cover gives a little and comes back.
+                let open = pages.contains { $0.step == (move.width < 0 ? 1 : -1) }
+                state.x = open ? move.width : move.width / 3
             }
-            swiped = false
-            if let index = ids.firstIndex(of: shown) { player.show(index) }
-        }
+            .onEnded { value in
+                let move = value.translation
+                guard abs(move.width) > abs(move.height), width > 0 else { return }
+                let ahead = value.predictedEndTranslation.width
+                guard abs(ahead) > width / 2,
+                      let next = pages.first(where: { $0.step == (ahead < 0 ? 1 : -1) }) else { return }
+                withAnimation(PM.standard) { player.show(next.index) }
+            }
     }
 
     @ViewBuilder private func cover(_ page: Page) -> some View {
-        let current = page.index == player.index
+        let current = page.step == 0
         // The shadow is cast by a plain shape behind: from the picture itself it is worked out again, from the
         // picture's alpha, on every frame the cover moves (P6).
         let picture = PlayerCoverPage(track: page.track, side: side)
@@ -148,21 +143,9 @@ struct PlayerCoverCarousel: View {
                     .shadow(color: .black.opacity(0.26), radius: 18, y: 12)
             }
             .contentShape(Rectangle())
-        if current {
-            picture
-                .scaleEffect(player.isPlaying ? 1 : 0.86)
-                .animation(.spring(response: 0.45, dampingFraction: 0.75), value: player.isPlaying)
-        } else {
-            picture.scaleEffect(0.86)
-        }
-    }
-}
-
-private struct CarouselTouch: ViewModifier {
-    @Binding var interacting: Bool
-    func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
-            content.onScrollPhaseChange { _, phase in interacting = phase == .interacting }
-        } else { content }
+        // One view for both roles: a branch here rebuilt the cover as it arrived in the middle.
+        picture
+            .scaleEffect(current && player.isPlaying ? 1 : 0.86)
+            .animation(.spring(response: 0.45, dampingFraction: 0.75), value: player.isPlaying)
     }
 }
