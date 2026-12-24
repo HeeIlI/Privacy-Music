@@ -80,6 +80,37 @@ final class AnimationFilmTests: XCTestCase {
         tap(app.descendants(matching: .any).matching(identifier: "home.edit.done").firstMatch)
     }
 
+    /// The same moves in Classic navigation.
+    func testClassicFilm() {
+        app.terminate()
+        app.launchArguments += ["-phone.classicTabs", "YES"]
+        app.launch()
+        for tab in [1, 2, 0] { tap(app.tab(tab)) }
+        for left in [true, true, false, false] {
+            if left { app.swipeLeft() } else { app.swipeRight() }
+            Thread.sleep(forTimeInterval: 1.5)
+        }
+        tap(app.staticTexts["Test tone"].firstMatch)
+        tap(app.buttons["Черга"].firstMatch)
+        tap(app.buttons["Черга"].firstMatch)
+        tap(app.buttons["Закрити"].firstMatch)
+    }
+
+    /// A page opened and left, and a song's long-press menu opened and closed.
+    func testPagesAndMenuFilm() {
+        tap(app.tab(1))
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Вподобані")).firstMatch)
+        let songs = app.staticTexts.matching(identifier: "Test Drive 1")
+        XCTAssertTrue(songs.firstMatch.waitForExistence(timeout: 8))
+        if let row = songs.allElementsBoundByIndex.first(where: { $0.isHittable }) {
+            row.press(forDuration: 1.2)
+            Thread.sleep(forTimeInterval: 1.5)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+            Thread.sleep(forTimeInterval: 1.5)
+        }
+        tap(app.navigationBars.buttons.element(boundBy: 0))
+    }
+
     /// Slow enough for the neighbours to be seen stepping aside.
     private func carry(_ from: XCUIElement, to: XCUIElement) {
         let middle = CGVector(dx: 0.5, dy: 0.5)
