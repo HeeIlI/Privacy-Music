@@ -25,7 +25,7 @@ final class MixCostTests: XCTestCase {
         _ = whole?.finish()
         let wholeSeconds = Date().timeIntervalSince(began)
         began = Date()
-        var ends = VocalEnds(seconds: Double(samples.count) / AudioFeatures.rate)
+        var ends = VocalEnds()
         start = 0
         while start < samples.count {
             let end = min(samples.count, start + 8192)

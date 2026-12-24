@@ -215,8 +215,7 @@ extension AudioFeatures {
         reader.add(output)
         guard reader.startReading() else { return nil }
         var extractor = FeatureExtractor()
-        let length = (try? await asset.load(.duration))?.seconds ?? 0 // length-ok: only picks what to listen to
-        var voices = VocalEnds(seconds: length)
+        var voices = VocalEnds()
         // The voice search is the dearest part: a phone that is already warm goes without it.
         let listening = ProcessInfo.processInfo.thermalState == .nominal
         while let buffer = output.copyNextSampleBuffer() {
