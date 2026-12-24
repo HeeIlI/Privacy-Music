@@ -1733,6 +1733,7 @@ final class PlayerController: ObservableObject {
         switch item.status {
         case .readyToPlay:
             restrictedSkips = 0
+            restrictedStarts = []
             triedSlot = nil
             triedVersions = []
             startup?.ready()
