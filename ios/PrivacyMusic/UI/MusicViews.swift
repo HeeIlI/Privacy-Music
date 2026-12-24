@@ -815,9 +815,11 @@ struct SearchView: View {
                     // Personal first, general lower (F22.2).
                     VStack(alignment: .leading, spacing: 0) {
                         ReleasesSection()
-                        MoodsSection()
+                        MoodsSection(spacing: palette.dense ? 14 : 20)
                     }
+                    // The title stands as close to its tiles as the titles of the sections above.
                     Text(T("Жанри")).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                        .padding(.bottom, PD.gap - (palette.dense ? 14 : 20))
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: PD.gap), GridItem(.flexible(), spacing: PD.gap)],
                               spacing: PD.gap) {
                         ForEach(PhoneGenre.names, id: \.self) { genre in
@@ -974,7 +976,7 @@ struct BrowsePageView: View {
             if let page {
                 if UIDevice.current.userInterfaceIdiom == .phone, let header = page.header, header.kind == .artist {
                     VStack(alignment: .leading, spacing: PD.section) {
-                        VStack(alignment: .leading, spacing: PD.gap) {
+                        VStack(alignment: .leading, spacing: PD.tight) {
                             artistHero(header)
                             artistActions(header, songs: visible(page.songs.filter { !$0.isVideo }))
                         }
@@ -1131,8 +1133,9 @@ struct BrowsePageView: View {
                         .lineLimit(dynamicType >= .xLarge ? 3 : 2).minimumScaleFactor(0.8)
                         .accessibilityAddTraits(.isHeader)
                     ArtistBondLine(artist: artist(header), subtitle: header.secondSubtitle, faded: collapse > 0.6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.horizontal, PD.margin).padding(.bottom, PD.tight * 2)
+                .padding(.horizontal, PD.margin)
                 .opacity(min(1, max(0, (0.9 - collapse) / 0.3)))
             }
     }
@@ -1149,7 +1152,7 @@ struct BrowsePageView: View {
                     .dynamicTypeSize(...DynamicTypeSize.xLarge)
                     .foregroundStyle(palette.onTint)
                     .padding(.horizontal, PD.margin)
-                    .frame(minWidth: PD.action * 3, minHeight: PD.action)
+                    .frame(maxWidth: .infinity, minHeight: PD.action)
                     .background(palette.tint, in: Capsule())
             }
             .disabled(idle)
@@ -1163,7 +1166,6 @@ struct BrowsePageView: View {
             .accessibilityLabel(selected ? T("Відписатися") : T("Підписатися"))
             .accessibilityAddTraits(selected ? .isSelected : [])
             .sensoryFeedback(.impact(weight: .light), trigger: selected) { _, _ in Haptics.on }
-            Spacer(minLength: 0)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, PD.margin)
