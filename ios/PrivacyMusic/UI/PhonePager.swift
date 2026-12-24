@@ -181,12 +181,6 @@ struct PhonePager<Page: View, Accessory: View>: View {
                 progress.swiping = true
             }
             if phase == .idle {
-                // After a finger's swipe the tab is the one on screen: `position` lags behind the strip, and a
-                // stale value here sent a finished swipe back to the tab it came from.
-                if progress.swiping, PagerDrag.unfinished(progress.value, count: items.count) == nil {
-                    let shown = min(max(0, Int(progress.value.rounded())), items.count - 1)
-                    if position != shown { position = shown }
-                }
                 progress.swiping = false
                 if let position, position != page { page = position }
                 snowPage = page
