@@ -17,4 +17,11 @@ final class InstantFetchTests: XCTestCase {
     func testHeadHoldsIndexAndTwoSeconds() {
         XCTAssertEqual(InstantFetch.headBytes(indexEnd: 1311, bitrate: 130_000), 1312 + 32_500)
     }
+
+    func testLongerIsLeftOutOnlyWhenTheWholeFileIsCloseAndInTime() {
+        XCTAssertFalse(InstantFetch.offersLonger(wholeIn: 0.5, headLeft: 1.8))
+        XCTAssertTrue(InstantFetch.offersLonger(wholeIn: 1.5, headLeft: 1.8))
+        XCTAssertTrue(InstantFetch.offersLonger(wholeIn: 4, headLeft: 20))
+        XCTAssertTrue(InstantFetch.offersLonger(wholeIn: 0.1, headLeft: 0.5))
+    }
 }
