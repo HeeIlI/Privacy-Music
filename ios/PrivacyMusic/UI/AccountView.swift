@@ -808,6 +808,6 @@ struct ProfileShareSheet: View {
     }
 
     private func toggle(_ title: String, _ value: Binding<Bool>) -> some View {
-        Toggle(title, isOn: value).padding(.horizontal, PD.gap + 4).frame(minHeight: PD.trackRow)
+        Toggle(title, isOn: value).tint(palette.switchTint).padding(.horizontal, PD.gap + 4).frame(minHeight: PD.trackRow)
     }
 }

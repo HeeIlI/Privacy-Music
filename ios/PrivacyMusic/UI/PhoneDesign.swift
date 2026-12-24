@@ -219,6 +219,7 @@ struct SheetCloseButton: View {
     var body: some View {
         Button(action: action) { Image(systemName: "xmark").font(.body.weight(.semibold)) }
             .accessibilityLabel(T("Закрити"))
+            .tint(.primary)
     }
 }
 

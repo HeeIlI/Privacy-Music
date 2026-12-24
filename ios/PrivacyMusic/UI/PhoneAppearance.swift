@@ -33,6 +33,12 @@ struct PhonePalette: DynamicProperty {
     var dark: Bool { current.dark }
     var ink: Color { Color(red: 0.073, green: 0.063, blue: 0.106) }
     var tint: Color { Color(rgb: current.accent) }
+    /// A switch's track: a near-white accent of a dark theme would swallow the white knob.
+    var switchTint: Color {
+        let c = current.accent
+        let light = (0.2126 * Double((c >> 16) & 255) + 0.7152 * Double((c >> 8) & 255) + 0.0722 * Double(c & 255)) / 255
+        return current.dark && light > 0.7 ? tint.opacity(0.55) : tint
+    }
     var bright: Color { tint }
     var glow: Color { tint.turned(-10) }
     var base: Color { Color(rgb: current.bg) }
@@ -344,14 +350,14 @@ struct PhoneSettings: View {
                 Slider(value: palette.$blur, in: 0...38)
                     .accessibilityLabel(T("Розмиття"))
             }
-            Toggle("Liquid Glass", isOn: palette.$glass)
+            Toggle("Liquid Glass", isOn: palette.$glass).tint(palette.switchTint)
             if palette.glass {
                 LabeledContent(T("Прозорість"), value: "\(Int((1 - palette.opacity) * 100))%")
                 Slider(value: Binding(get: { 1 - palette.opacity }, set: { palette.opacity = 1 - $0 }), in: 0...1)
                     .accessibilityLabel(T("Прозорість"))
             }
-            Toggle(T("Градієнт фону"), isOn: palette.$gradient)
-            Toggle(T("Компактний мініплеєр"), isOn: palette.$compact)
+            Toggle(T("Градієнт фону"), isOn: palette.$gradient).tint(palette.switchTint)
+            Toggle(T("Компактний мініплеєр"), isOn: palette.$compact).tint(palette.switchTint)
             Text(T("Розмір тексту")).font(.headline)
             Picker(T("Розмір тексту"), selection: palette.$scale) {
                 Text("A−").tag(-1)

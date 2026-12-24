@@ -95,7 +95,7 @@ struct CustomizeView: View {
                         text: T("Сніг малює система, він майже не витрачає батарею і сам зупиняється в режимі енергозбереження"))
                 // A choice made by hand is kept: the season no longer switches it.
                 Toggle(T("Сніг"), isOn: Binding(get: { snow }, set: { snowTouched = true; snow = $0 }))
-                    .labelsHidden().tint(palette.tint)
+                    .labelsHidden().tint(palette.switchTint)
             }
             if snow {
                 PhoneDivider()

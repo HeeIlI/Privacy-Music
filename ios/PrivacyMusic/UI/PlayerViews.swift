@@ -423,7 +423,7 @@ struct QueueView: View {
                 }
             }
         }
-        .navigationTitle(T("Черга"))
+        .navigationTitle(T("Черга")).phonePageTitle()
     }
 }
 

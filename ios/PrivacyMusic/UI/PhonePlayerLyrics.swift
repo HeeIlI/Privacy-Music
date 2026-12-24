@@ -294,7 +294,7 @@ struct PhonePlayerLyrics: View {
                 lines(lyrics).id(imported).transition(.phoneFade)
                     .modifier(LyricsTranslating(trackID: track.id, lines: lyrics.lines.map(\.text), translated: $translated))
             } else if loading {
-                PhoneLoading(rows: 5).frame(maxHeight: .infinity).transition(.phoneFade)
+                PhoneLoading(rows: 5, delay: 0.3, ink: 0.12).frame(maxHeight: .infinity).transition(.phoneFade)
             } else if failed {
                 LoadError(message: T("Не вдалося завантажити текст")) { attempt += 1 }.transition(.phoneFade)
             } else {

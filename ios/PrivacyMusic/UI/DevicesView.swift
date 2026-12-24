@@ -23,7 +23,7 @@ struct DevicesView: View {
         PhonePage(title: backups ? T("Синхронізація") : T("Пристрої поруч")) {
             PhoneCard {
                 PhoneRow(T("Комп'ютер"), glyph: .devices) {
-                    Toggle(T("Комп'ютер"), isOn: $link.enabled).labelsHidden().tint(palette.tint)
+                    Toggle(T("Комп'ютер"), isOn: $link.enabled).labelsHidden().tint(palette.switchTint)
                         .disabled(PhonePolicy.offline)
                 }
             }
@@ -57,7 +57,7 @@ struct DevicesView: View {
                 PhoneCard {
                     PhoneRow(T("Синхронізація"), symbol: "arrow.triangle.2.circlepath") {
                         InfoTip(title: T("Синхронізація"), text: T("Вибір однаковий на обох пристроях: змінили тут — зміниться й на комп'ютері. Файли, що є лише на телефоні, не передаються."))
-                        Toggle(T("Синхронізація"), isOn: $link.syncOn).labelsHidden().tint(palette.tint)
+                        Toggle(T("Синхронізація"), isOn: $link.syncOn).labelsHidden().tint(palette.switchTint)
                     }
                     if link.syncOn {
                         ForEach(rows.indices, id: \.self) { i in

@@ -69,6 +69,7 @@ struct EqualizerSheet: View {
                     if !songMode {
                         Toggle(eq.perRoute ? T("Увімкнено для {0}", eq.route.name) : T("Еквалайзер"),
                                isOn: Binding(get: { eq.generalOn }, set: { eq.setOn($0) }))
+                            .tint(palette.switchTint)
                         if hasOverride { status(T("Для поточної пісні діє окреме налаштування."), icon: "music.note") }
                     }
                 }
@@ -135,6 +136,7 @@ struct EqualizerSheet: View {
                         Text(track.displayTitle).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
+                .tint(palette.switchTint)
             }
             .equalizerCard(palette)
         }
@@ -218,6 +220,7 @@ struct EqualizerSheet: View {
         Label(T("Вихід: {0}", eq.route.name), systemImage: outputIcon)
             .font(.subheadline)
         Toggle(T("Окремо для кожного виходу"), isOn: Binding(get: { eq.perRoute }, set: { eq.setPerRoute($0) }))
+            .tint(palette.switchTint)
     }
 
     private var outputIcon: String {
@@ -240,6 +243,7 @@ struct EqualizerSheet: View {
 
     private var globalToggle: some View {
         Toggle(T("Еквалайзер"), isOn: Binding(get: { eq.generalOn }, set: { eq.setOn($0) }))
+            .tint(palette.switchTint)
     }
 
     @ViewBuilder private var actions: some View {

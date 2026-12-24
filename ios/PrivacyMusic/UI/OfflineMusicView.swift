@@ -29,6 +29,7 @@ struct OfflineMusicView: View {
             VStack(spacing: PD.gap) {
                 if low { freeSpaceLink(T("Мало місця — звільнити")).phoneGlass(radius: PD.cardRadius) }
                 StorageSection()
+                settings
                 Picker(T("Що завантажити"), selection: $source) {
                     Text(T("Плейлисти")).tag(Source.playlists)
                     Text(T("Альбоми")).tag(Source.albums)
@@ -45,7 +46,6 @@ struct OfflineMusicView: View {
                 }
                 if !downloads.progress.isEmpty { progress }
                 if !downloads.failedSongs.isEmpty { failures }
-                settings
             }
             .padding(.horizontal, PD.margin)
             .padding(.vertical, PD.gap)
@@ -97,6 +97,7 @@ struct OfflineMusicView: View {
             Toggle(T("Тримати офлайн"), isOn: Binding(get: { downloads.offlinePlaylists.contains(id) },
                                                       set: { downloads.setOffline(id, $0, music: music) }))
                 .labelsHidden()
+                .tint(palette.switchTint)
                 .accessibilityLabel(T("Тримати офлайн") + ", " + title)
         }
         .frame(minHeight: PD.hit)
@@ -346,14 +347,15 @@ struct OfflineMusicView: View {
         card {
             Toggle(T("Завантажувати вподобані"), isOn: Binding(
                 get: { downloads.offlinePlaylists.contains(Downloads.likedID) },
-                set: { downloads.setOffline(Downloads.likedID, $0, music: music) })).frame(minHeight: PD.hit)
+                set: { downloads.setOffline(Downloads.likedID, $0, music: music) }))
+                .tint(palette.switchTint).frame(minHeight: PD.hit)
             // Songs tapped by hand are downloaded on any network; this is about the ones kept offline by themselves.
             Toggle(isOn: Binding(get: { !wifiOnly }, set: { wifiOnly = !$0; downloads.syncOffline(music) })) {
                 captioned(T("Завантажувати через мобільну мережу"), T("Вимкнено: вподобані й плейлисти чекають на Wi‑Fi"))
-            }.frame(minHeight: PD.hit)
+            }.tint(palette.switchTint).frame(minHeight: PD.hit)
             Toggle(isOn: $dataSaver) {
                 captioned(T("Економити мобільні дані"), T("У мобільній мережі: економна якість, малі обкладинки, без підвантаження наперед і без автозавантажень"))
-            }.frame(minHeight: PD.hit)
+            }.tint(palette.switchTint).frame(minHeight: PD.hit)
                 .onChange(of: dataSaver) { _, _ in
                     player.clearPreloading()
                     downloads.syncOffline(music)
