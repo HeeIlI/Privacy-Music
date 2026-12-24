@@ -18,6 +18,7 @@ import UIKit
         picture.layer.mask = mask
         picture.isUserInteractionEnabled = false
         picture.accessibilityElementsHidden = true
+        picture.accessibilityIdentifier = "pager.tapFade"
         window.addSubview(picture)
         shown = picture
         UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {

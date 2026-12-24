@@ -782,8 +782,11 @@ final class PlayerController: ObservableObject {
         rateTask?.cancel()
         started = false
         waitingForEQ = false
+        replaced = player.currentItem == nil ? "none" : player.timeControlStatus == .paused ? "paused" : "playing"
+        let teardown = Diag.now()
         player.pause()
         if integrated { Equalizer.shared.bind(nil, song: nil) }
+        Diag.mark("teardown", since: teardown)
         radioTask?.cancel()
         radioRequest = UUID()
         monitor?.cancel()
@@ -1023,6 +1026,7 @@ final class PlayerController: ObservableObject {
 
     /// Puts a ready item into the player (a local file, or a YouTube Music song once its address is known).
     private func attach(_ url: URL, track: Track, autoplay: Bool, startAt: Double) {
+        Diag.count("attach")
         if integrated {
             // The covers around this song are decoded ahead, off the main thread, so no view has to do it as
             // it appears.
@@ -1575,8 +1579,9 @@ final class PlayerController: ObservableObject {
     private func learnAddresses(_ songs: [Song], after delay: Double = 0) {
         guard dependencies == nil, !PhonePolicy.energySaving else { return }
         // A known address saves ~0.7 s on the tap (diagnostics 23.12: 1693 vs 2415 ms). While music plays, only on
-        // Wi-Fi: a few KB each, cached for hours.
-        let ids = songs.filter { !$0.isVideo }.prefix(isPlaying && !PhoneResources.shared.unmetered ? 2 : 4)
+        // Wi-Fi: on mobile data the radio is not woken again for every list that appears.
+        guard !isPlaying || PhoneResources.shared.unmetered else { return }
+        let ids = songs.filter { !$0.isVideo }.prefix(4)
             .compactMap { $0.track.videoId }
             .filter { OfflineAudio.file($0) == nil }
         guard !ids.isEmpty else { return }
@@ -1955,7 +1960,8 @@ final class PlayerController: ObservableObject {
                 attachedAt = nil
                 let bytes = item.accessLog()?.events.reduce(Int64(0)) { $0 + max(0, $1.numberOfBytesTransferred) } ?? 0
                 Diag.log("ready", ["tag": Diag.tag(track.videoId), "ms": "\(Int((CACurrentMediaTime() - since) * 1000))",
-                                   "path": streaming ? "stream" : "file", "bytes": "\(bytes)", "loaded": "\(Int(loadedAhead()))", "eq": "\(item.audioMix != nil)"])
+                                   "path": streaming ? "stream" : "file", "bytes": "\(bytes)", "loaded": "\(Int(loadedAhead()))", "eq": "\(item.audioMix != nil)",
+                                   "prev": replaced])
             }
             restrictedSkips = 0
             restrictedStarts = []
@@ -2324,7 +2330,7 @@ final class PlayerController: ObservableObject {
         }
         refreshClock()
         saveState()
-        publishState()
+        publishNow()
     }
 
     func seekFinished(_ completed: Bool, seek: UUID, generation: UUID) {
@@ -2668,7 +2674,15 @@ final class PlayerController: ObservableObject {
 
     /// Tells the system Now Playing (lock screen, Control Center, AirPods, CarPlay) and the Live Activity what is
     /// playing. Called on track changes, play/pause, seeks and queue edits only, never per second.
+    /// One song start asks four to six times; each write is a message to another process, so they are made once,
+    /// on the next turn of the main queue.
     func publishState() {
+        guard integrated else { return }
+        publishing.request { [weak self] in self?.publishNow() }
+    }
+
+    /// At once: for a seek, whose new place the lock screen must not miss.
+    private func publishNow() {
         let marked = Diag.now()
         defer { Diag.mark("publish", since: marked) }
         guard integrated else { return }
@@ -2692,6 +2706,9 @@ final class PlayerController: ObservableObject {
     }
 
     private var revision = UUID()
+    private let publishing = OncePerTurn()
+    /// What the player was doing when the last load began, for the "ready" line.
+    private var replaced = "none"
     private struct Bookmark: Codable {
         let revision: UUID
         let index: Int
@@ -2730,6 +2747,9 @@ final class PlayerController: ObservableObject {
             }
         }
     }
+
+    /// The process may end right after this: the queue's file has to be on disk by then.
+    func waitForSavedState() { writer.sync {} }
 
     /// Brings back the last queue and position, paused. Playback starts only when the user presses Play.
     private func restoreState() {

@@ -117,11 +117,38 @@ struct DiagSummary {
     }
 }
 
-extension DiagLog {
-    /// Earlier launches from the journal, then this one.
-    var records: [DiagRecord] {
-        (journal?.earlier() ?? []).compactMap(DiagRecord.init(line:))
-            + events.map { DiagRecord(kind: $0.kind, fields: $0.fields) }
+extension DiagSummary {
+    /// The counts of this build apart from those of builds before it: a new build must not show old troubles.
+    /// Each launch says its build; an "exit" tells about the launch before the one that wrote it.
+    static func split(earlier: [DiagRecord], now: [DiagRecord], build: String) -> (mine: [DiagRecord], older: [DiagRecord]) {
+        var mine: [DiagRecord] = [], older: [DiagRecord] = []
+        var running: String?, before: String?
+        for record in earlier {
+            if record.kind == "launch" { (before, running) = (running, record.fields["build"]) }
+            if (record.kind == "exit" ? before : running) == build { mine.append(record) } else { older.append(record) }
+        }
+        for record in now {
+            if record.kind == "exit" && running != build { older.append(record) } else { mine.append(record) }
+        }
+        return (mine, older)
     }
+
+    static var build: String { Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?" }
+
+    /// The summary of this build, and one line about the ones before.
+    static func report(of log: DiagLog, build: String = DiagSummary.build) -> (summary: DiagSummary, older: String) {
+        let parts = split(earlier: log.earlierRecords, now: log.currentRecords, build: build)
+        let old = DiagSummary(parts.older)
+        return (DiagSummary(parts.mine),
+                "older builds: exits=\(old.exits) hitches=\(old.hitches.count) hangs=\(old.hangs.count) fails=\(old.failures)")
+    }
+}
+
+extension DiagLog {
+    var earlierRecords: [DiagRecord] { (journal?.earlier() ?? []).compactMap(DiagRecord.init(line:)) }
+    var currentRecords: [DiagRecord] { events.map { DiagRecord(kind: $0.kind, fields: $0.fields) } }
+
+    /// Earlier launches from the journal, then this one.
+    var records: [DiagRecord] { earlierRecords + currentRecords }
 }
 #endif

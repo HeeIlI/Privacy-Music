@@ -117,6 +117,10 @@ enum PhonePolicy {
         forced || low || state != .nominal
     }
 
+    /// Read at the moment of an action. Not in the environment: a change there rebuilt every screen's glass just
+    /// when the phone was already warm.
+    static var hot: Bool { thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue }
+
     /// `-PMThermal fair|serious` pretends the phone is warm, for tests (debug builds only).
     static var thermalState: ProcessInfo.ThermalState {
         #if DEBUG

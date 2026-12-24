@@ -139,6 +139,7 @@ struct PhonePlayerQueue: View {
                     .listRowInsets(EdgeInsets(top: 6, leading: PD.playerMargin, bottom: 6, trailing: PD.playerMargin)) // optical: row rhythm
             }
         }
+        .diagScroll()
         .listStyle(.plain).scrollContentBackground(.hidden)
         .animation(PM.standard, value: player.queue.count)
         .animation(PM.standard, value: player.autoplayFrom)

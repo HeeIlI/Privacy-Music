@@ -50,6 +50,7 @@ struct LibraryHome: View {
             .padding(.top, PD.tight)
             .padding(.bottom, 24)
         }
+        .diagScroll()
         .onReceive(Downloads.shared.$songs) { if $0 != downloaded { downloaded = $0 } }
         .task(id: collection.map(\.id)) {
             let tracks = collection

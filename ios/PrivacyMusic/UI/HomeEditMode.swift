@@ -89,7 +89,6 @@ struct HomeEditContent<Face: View>: View {
     var palette = PhonePalette()
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.phoneHot) private var hot
     @State private var frames: [String: CGRect] = [:]
     /// The content's corner on the screen; it moves while the page scrolls.
     @State private var origin = CGPoint.zero
@@ -126,7 +125,7 @@ struct HomeEditContent<Face: View>: View {
         // XCUITest waits for the app to go idle, which a wobble never lets it do.
         if ProcessInfo.processInfo.arguments.contains("-PMNoWobble") { return true }
         #endif
-        return reduceMotion || hot
+        return reduceMotion || PhonePolicy.hot
     }
 
     var body: some View {

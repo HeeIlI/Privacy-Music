@@ -13,6 +13,7 @@ struct PrivacyMusicApp: App {
     @StateObject private var link = Link.shared
     @AppStorage(I18n.defaultsKey) private var language = I18n.defaultLanguage
     @Environment(\.scenePhase) private var scenePhase
+    @State private var phaseWork = AppPhaseWork()
 
     /// Our own sessions keep no cookies (Net.swift); AVPlayer asks the shared store, so it takes none either (C2.2).
     static func refuseSharedCookies(_ store: HTTPCookieStorage = .shared) {
@@ -30,8 +31,9 @@ struct PrivacyMusicApp: App {
         // Before the player: it decides about the audio tap as soon as it has a song.
         MixSettings.switchOldOff()
         #if PM_DIAGNOSTICS
+        // First: everything after it belongs to this build.
+        Diag.log("launch", ["build": DiagSummary.build])
         DiagSystem.shared.start()
-        Diag.log("launch")
         DiagSession.checkLastRun()
         #endif
         // The list of names is read once, off the main thread, not by the first row that asks (P12).
@@ -157,13 +159,19 @@ struct PrivacyMusicApp: App {
                 PhoneResources.shared.update(background: phase == .background)
             }
             #if PM_DIAGNOSTICS
-            if phase == .active { DiagSystem.shared.foreground() }
+            if phase == .active {
+                DiagSystem.shared.foreground()
+                Diag.log("resume")
+                // On the next turn: the application is not yet "active" while the phase changes.
+                DispatchQueue.main.async { DiagHitch.shared.watch("resume") }
+            }
             if phase == .background { DiagSystem.shared.background() }
             Diag.log("action", ["app": phase == .active ? "active" : phase == .background ? "background" : "inactive"])
             DiagSession.phaseChanged(active: phase == .active, background: phase == .background,
                                      playing: player.isPlaying)
             #endif
-            if phase == .active {
+            let jobs = phaseWork.jobs(for: phase)
+            if jobs.contains(.refresh) {
                 SnowSettings.applySeason()
                 MusicLibrary.shared.retryStats()
                 downloads.syncOffline(MusicLibrary.shared)
@@ -173,15 +181,23 @@ struct PrivacyMusicApp: App {
                 // Starts the Live Activity if playback began while the app was in the background.
                 player.publishState()
                 player.warmUp()
-            } else {
-                player.saveState()
-                player.flushListening()
-                MusicLibrary.shared.flushStats()
-                MusicLibrary.shared.flushPendingSave()
-                ArtistPortraits.shared.flush()
-                Equalizer.shared.flush()
-                LibrarySnapshots.saveIfDue(MusicLibrary.shared)
             }
+            if jobs.contains(.save) { saveEverything() }
         }
+        // Closed from the app switcher while on screen: the scene goes only inactive, never to the background.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
+            saveEverything()
+        }
+    }
+
+    private func saveEverything() {
+        player.saveState()
+        player.waitForSavedState()
+        player.flushListening()
+        MusicLibrary.shared.flushStats()
+        MusicLibrary.shared.flushPendingSave()
+        ArtistPortraits.shared.flush()
+        Equalizer.shared.flush()
+        LibrarySnapshots.saveIfDue(MusicLibrary.shared)
     }
 }

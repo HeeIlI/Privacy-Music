@@ -46,4 +46,24 @@ final class HomeFeedTests: XCTestCase {
         XCTAssertEqual(back.first?.items, shelf.items)
         XCTAssertEqual(back.first?.style, .carousel)
     }
+
+    func testRankingOffTheMainThreadGivesTheSameAnswerAndKeepsHiddenSongsOut() async {
+        var inputs = HomeFeed.Inputs()
+        for i in 0..<200 {
+            inputs.songs["s\(i)"] = Song(id: "s\(i)", title: "Song \(i)",
+                                         artists: [NameRef(name: "Artist \(i % 20)", id: nil)])
+        }
+        for i in 0..<2000 {
+            inputs.plays.append(PlayRecord(song: "s\(i % 200)", at: Int64(1_000_000 + i), ms: 60_000))
+        }
+        inputs.hidden = ["s1"]
+        let now = Date(timeIntervalSince1970: 2_000_000)
+        let here = HomeFeed.ranked(inputs, mixes: [mix("near")], round: 0, now: now)
+        let ready = inputs, shelf = mix("near")
+        let there = await Task.detached { HomeFeed.ranked(ready, mixes: [shelf], round: 0, now: now) }.value
+        XCTAssertFalse(here.picks.isEmpty)
+        XCTAssertEqual(here.picks.map(\.id), there.picks.map(\.id))
+        XCTAssertEqual(here.discoveries.map(\.id), there.discoveries.map(\.id))
+        XCTAssertFalse(here.picks.contains { $0.id == "s1" })
+    }
 }

@@ -32,7 +32,12 @@ struct ReleasesSection: View {
         .padding(.bottom, available && !sections.releases.isEmpty ? PD.section : 0)
         .task {
             guard available else { return }
-            await sections.loadReleases(channels: SearchSections.topChannels(plays: music.plays, songs: music.songs))
+            let plays = music.plays, songs = music.songs
+            let channels = await Task.detached(priority: .userInitiated) {
+                SearchSections.topChannels(plays: plays, songs: songs)
+            }.value
+            Diag.mark("calc.search")
+            await sections.loadReleases(channels: channels)
         }
     }
 }

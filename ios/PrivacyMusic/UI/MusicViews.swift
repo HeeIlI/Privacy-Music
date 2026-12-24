@@ -98,6 +98,7 @@ struct SongRow: View {
     var artRadius: CGFloat = 6 // the owner's row (F39, A)
 
     var body: some View {
+        let _ = Diag.count("row.body")
         let hidden = filter.blocks(song)
         TrackColumns(title: song.title, subtitle: song.artistText == hideArtist ? "" : song.artistText,
                      duration: showsDuration ? LengthBook.shared.seconds(for: song) : nil,
@@ -486,6 +487,7 @@ struct HomeView: View {
             }
             .padding(.top, 4).padding(.bottom)
         }
+        .diagScroll()
         // Edit mode (HM): its own bar stands where the greeting was, and the choice capsules get their menu.
         .safeAreaInset(edge: .top, spacing: 0) {
             // The cards pass under the bar: the same blur as the other pages' bars, up to the screen's edge.
@@ -703,6 +705,7 @@ struct SearchView: View {
                         }
                     }.padding(.vertical, 22)
                 }
+                .diagScroll()
                 .overlay {
                     if !playlistRequest && results.isEmpty && !(phone && music.playlists.contains { $0.name.localizedCaseInsensitiveContains(submitted) }) {
                         ZStack {
@@ -761,6 +764,7 @@ struct SearchView: View {
             option == .playlists || option == .all || (!playlistRequest && items.contains(where: option.matches))
         }
         return ScrollView(.horizontal, showsIndicators: false) {
+            PhoneGlassRow {
             HStack(spacing: 8) {
                 ForEach(options, id: \.self) { option in
                     Button {
@@ -780,6 +784,7 @@ struct SearchView: View {
                     .buttonStyle(.plain).accessibilityAddTraits(filter == option ? .isSelected : [])
                 }
             }.padding(.horizontal)
+            }
         }
     }
 
@@ -842,6 +847,7 @@ struct SearchView: View {
                 }
             }.padding(.horizontal, PD.margin).padding(.top, PD.tight)
         }
+        .diagScroll()
         .safeAreaPadding(.bottom, 80)
         .task { genreArt.refreshIfNeeded() }
         .phoneSoftEdges()
@@ -1071,7 +1077,10 @@ struct BrowsePageView: View {
                 result = try await YTMusic.shared.browse(browseId)
             }
             if let header = result.header, header.kind == .artist, !Task.isCancelled {
-                let ranking = StatsView.calc(plays: music.plays, songs: music.songs, days: 28).artists
+                let plays = music.plays, songs = music.songs
+                let ranking = await Task.detached(priority: .userInitiated) {
+                    Diag.timed("calc.artist") { StatsView.calc(plays: plays, songs: songs, days: 28).artists }
+                }.value
                 localRank = ranking.firstIndex { $0.0.localizedCaseInsensitiveCompare(header.title) == .orderedSame }
                     .map { $0 + 1 }
             }

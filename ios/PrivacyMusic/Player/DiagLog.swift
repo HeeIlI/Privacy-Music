@@ -22,6 +22,16 @@ enum Diag {
         #endif
     }
 
+    /// Work off the main thread: how often it ran and what it cost, for the report.
+    static func timed<T>(_ name: String, _ work: () -> T) -> T {
+        let started = now()
+        defer {
+            count(name)
+            count(name + ".ms", Int((now() - started) * 1000))
+        }
+        return work()
+    }
+
     /// The clock for `mark(_:since:)`.
     static func now() -> Double { ProcessInfo.processInfo.systemUptime }
 
@@ -101,6 +111,9 @@ final class DiagLog: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         counters[key, default: 0] += amount
     }
+
+    /// The report's "+ms" of a moment that lies `seconds` back.
+    func offset(ago seconds: Double) -> Int { Int((now() - started - seconds) * 1000) }
 
     func tag(_ id: String) -> String {
         SHA256.hash(data: Data((salt + id).utf8)).prefix(3).map { String(format: "%02x", $0) }.joined()

@@ -27,6 +27,21 @@ struct PlayRecord: Codable, Hashable {
     var ms: Int64
 }
 
+/// Asks iOS for the time to finish a write when the app leaves the screen meanwhile.
+@MainActor final class BackgroundHold {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init(_ name: String) {
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { MainActor.assumeIsolated { self.end() } }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
+    }
+}
+
 /// Says that the play log grew or shrank, to the few screens that show it (Home, statistics, history).
 @MainActor final class PlayLog: ObservableObject {
     static let shared = PlayLog()
@@ -94,6 +109,9 @@ final class MusicLibrary: ObservableObject {
     private let musicFile: URL
     private static let writes = DispatchQueue(label: "music.library.writes", qos: .utility)
     private var pendingSave: Task<Void, Never>?
+    /// The vault is touched only here: the play log is encoded and sealed off the main thread, and every read
+    /// or direct write waits behind a write that is still on its way. Its own queue, so a like does not wait.
+    private static let statsWrites = DispatchQueue(label: "music.library.stats", qos: .utility)
     private let vault: StatsVault
     private(set) var activePlay: Int?
     private var statsFlush: Task<Void, Never>?
@@ -180,6 +198,8 @@ final class MusicLibrary: ObservableObject {
     private func loadPrivateData(in directory: URL, legacy: Stored?) throws {
         let searchesFile = directory.appendingPathComponent(Storage.searchesFile.lastPathComponent)
         let oldSearches = try StatsVault.readIfPresent(searchesFile)
+        // Another instance of this profile may still be writing.
+        Self.statsWrites.sync {}
         let hasLegacy = legacy?.plays != nil || legacy?.songs != nil
         let previous = try vault.load()
         var state = previous ?? StatsVault.Contents()
@@ -431,13 +451,42 @@ final class MusicLibrary: ObservableObject {
             do { try await Task.sleep(nanoseconds: 15_000_000_000) } catch { return }
             guard let self, !Task.isCancelled else { return }
             self.statsFlush = nil
-            _ = self.persistPrivateData()
+            self.writeStatsInBackground()
         }
     }
 
-    /// Leaving the screen or the profile: write a pending change now.
+    /// The same write as `persistPrivateData`, from a copy and without waiting for it (it came in the middle of
+    /// the next song). A background task keeps the app alive until the file is written.
+    func writeStatsInBackground() {
+        let marked = Diag.now()
+        defer { Diag.mark("stats", since: marked) }
+        statsFlush?.cancel(); statsFlush = nil
+        guard !statsUnavailable else { return }
+        let contents = StatsVault.Contents(plays: plays, songs: songs, searches: searches)
+        let vault = self.vault
+        let hold = BackgroundHold("stats")
+        Self.statsWrites.async {
+            let written = (try? vault.save(contents)) != nil
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if !written { self.statsFailed() }
+                    hold.end()
+                }
+            }
+        }
+    }
+
+    private func statsFailed() {
+        statsUnavailable = true
+        activePlay = nil
+    }
+
+    /// Leaving the screen or the profile: a pending change is written now, and a write on its way is waited for.
     func flushStats() {
-        guard let pending = statsFlush else { return }
+        guard let pending = statsFlush else {
+            Self.statsWrites.sync {}
+            return
+        }
         pending.cancel()
         statsFlush = nil
         _ = persistPrivateData()
@@ -468,7 +517,9 @@ final class MusicLibrary: ObservableObject {
     /// Tries again; nothing is written until it reads.
     @discardableResult
     func retryStats() -> Bool {
-        guard statsUnavailable, canSaveLibrary, let contents = try? vault.load() else { return false }
+        let vault = self.vault
+        guard statsUnavailable, canSaveLibrary, let contents = try? Self.statsWrites.sync(execute: { try vault.load() })
+        else { return false }
         plays = contents.plays; songs = contents.songs; searches = contents.searches
         PlayLog.shared.version &+= 1 // another log, maybe of the same length
         activePlay = nil
@@ -484,9 +535,12 @@ final class MusicLibrary: ObservableObject {
         guard canStartStatsOver else { return false }
         // The Keychain may have been locked only for a moment: if the file reads now, keep it.
         if retryStats() { return true }
+        let vault = self.vault
         do {
-            try vault.setAside()
-            try vault.save(.init())
+            try Self.statsWrites.sync {
+                try vault.setAside()
+                try vault.save(.init())
+            }
         } catch { return false }
         plays = []; songs = [:]; searches = []
         PlayLog.shared.version &+= 1
@@ -530,13 +584,15 @@ final class MusicLibrary: ObservableObject {
         defer { Diag.mark("stats", since: marked) }
         statsFlush?.cancel(); statsFlush = nil
         guard !statsUnavailable else { return false }
+        let contents = StatsVault.Contents(plays: clearing ? [] : plays, songs: clearing ? [:] : songs,
+                                           searches: queries ?? searches)
+        let vault = self.vault
         do {
-            try vault.save(.init(plays: clearing ? [] : plays, songs: clearing ? [:] : songs, searches: queries ?? searches))
+            try Self.statsWrites.sync { try vault.save(contents) }
             if let queries { searches = queries }
             return true
         } catch {
-            statsUnavailable = true
-            activePlay = nil
+            statsFailed()
             return false
         }
     }

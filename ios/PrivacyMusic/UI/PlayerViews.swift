@@ -156,11 +156,10 @@ private struct DockGlass: ViewModifier {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.phoneLimited) private var limited
-    @Environment(\.phoneHot) private var hot
     var palette = PhonePalette()
 
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *), palette.glass, !solid, contrast != .increased, !hot {
+        if #available(iOS 26.0, *), palette.glass, !solid, contrast != .increased {
             let glass = palette.opacity > 0.01 ? Glass.regular.tint(palette.glassTint(minimum: 0)) : Glass.regular
             content.glassEffect(limited || reduceMotion ? glass : glass.interactive(), in: Capsule())
         } else {

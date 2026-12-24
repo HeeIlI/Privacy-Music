@@ -21,7 +21,6 @@ struct PhoneTasteHome: View {
     @AppStorage("phone.offline") private var offline = false
     @AppStorage("phone.region") private var region = "global"
     @Environment(\.scenePhase) private var phase
-    @Environment(\.phoneHot) private var hot
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var feed = HomeFeed.shared
     @ObservedObject private var filter = RussianFilter.shared
@@ -175,8 +174,11 @@ struct PhoneTasteHome: View {
                 (MusicLibrary.recent(plays, songs), HomeRecommendations.frequentSongs(plays: plays, songs: songs, limit: 24))
             }.value
             guard !Task.isCancelled else { return }
-            history = ranked.0
-            frequent = ranked.1
+            // The same songs in the same order are not put in again: all of Home was laid out for it, at every song.
+            withTransaction(Transaction(animation: nil)) {
+                if ranked.0.map(\.id) != history.map(\.id) { history = ranked.0 }
+                if ranked.1.map(\.id) != frequent.map(\.id) { frequent = ranked.1 }
+            }
             feed.remember(inputs)
         }
     }
@@ -578,7 +580,7 @@ struct PhoneTasteHome: View {
         feed.recompute(inputs, force: pulled)
         guard feed.stale || pulled || missing else { loaded = request; loading = false; return }
         loading = true
-        guard phase != .background, !hot, !PhonePolicy.offline, !PhonePolicy.deferExtras else { loading = false; return }
+        guard phase != .background, !PhonePolicy.hot, !PhonePolicy.offline, !PhonePolicy.deferExtras else { loading = false; return }
         let selection = sources(artists, round: request.refresh + feed.pickRound)
         var fetched: [TasteMix] = []
         await withTaskGroup(of: TasteMix.self) { tasks in

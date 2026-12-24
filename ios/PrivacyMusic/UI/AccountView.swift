@@ -55,7 +55,7 @@ struct AccountView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: "\(store.active)|\(revision.uuidString)") { reload() }
         .task(id: "\(store.active)|\(music.plays.count)") {
-            count()
+            await count()
             await bondStore.refresh(music)
         }
         // A new ring is looked for only when the profile is opened, never over the player or a sheet.
@@ -83,17 +83,34 @@ struct AccountView: View {
         banner = UIImage(contentsOfFile: ProfileCard.banner(in: directory).path)
     }
 
-    private func count() {
-        month = StatsView.calc(plays: music.plays, songs: music.songs, days: 30)
-        all = StatsView.calc(plays: music.plays, songs: music.songs, days: 0)
-        var table = Array(repeating: Array(repeating: 0, count: 24), count: 7)
-        let calendar = Calendar.current
-        for play in music.plays {
-            let date = Date(timeIntervalSince1970: Double(play.at) / 1000)
-            table[calendar.component(.weekday, from: date) - 1][calendar.component(.hour, from: date)] += 1
-        }
-        heat = table
-        since = (music.plays.map(\.at) + Array(music.likedAt.values)).filter { $0 > 0 }.min()
+    /// Three passes over the whole play log: off the main thread, from a copy.
+    private func count() async {
+        let plays = music.plays, songs = music.songs, liked = Array(music.likedAt.values)
+        let result = await Task.detached(priority: .userInitiated) {
+            Diag.timed("calc.account") { () -> Counted in
+                var table = Array(repeating: Array(repeating: 0, count: 24), count: 7)
+                let calendar = Calendar.current
+                for play in plays {
+                    let date = Date(timeIntervalSince1970: Double(play.at) / 1000)
+                    table[calendar.component(.weekday, from: date) - 1][calendar.component(.hour, from: date)] += 1
+                }
+                return Counted(month: StatsView.calc(plays: plays, songs: songs, days: 30),
+                               all: StatsView.calc(plays: plays, songs: songs, days: 0), heat: table,
+                               since: (plays.map(\.at) + liked).filter { $0 > 0 }.min())
+            }
+        }.value
+        guard !Task.isCancelled else { return }
+        month = result.month
+        all = result.all
+        heat = result.heat
+        since = result.since
+    }
+
+    private struct Counted {
+        let month: StatsView.Calc
+        let all: StatsView.Calc
+        let heat: [[Int]]
+        let since: Int64?
     }
 
     private func celebrateRing() async {

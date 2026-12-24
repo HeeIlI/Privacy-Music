@@ -207,3 +207,29 @@ extension MusicLibraryStorageTests {
         }
     }
 }
+
+extension MusicLibraryStorageTests {
+    /// The write that follows a song must not hold the main thread, and leaving the screen must wait for it.
+    @MainActor
+    func testStatisticsAreWrittenWithoutWaitingAndFlushWaitsForThem() throws {
+        try withDirectory { directory in
+            let key = SymmetricKey(size: .bits256)
+            var slow = false
+            let vault = StatsVault(directory: directory) { _ in
+                if slow { Thread.sleep(forTimeInterval: 0.5) }
+                return key
+            }
+            let music = MusicLibrary(directory: directory, vault: vault)
+            let token = try XCTUnwrap(music.startPlay(Song(id: "slow", title: "Slow")))
+            music.updatePlay(token, ms: 40_000, final: true)
+            slow = true
+            let start = Date()
+            music.writeStatsInBackground()
+            XCTAssertLessThan(Date().timeIntervalSince(start), 0.3)
+            music.flushStats()
+            slow = false
+            let written = StatsVault(directory: directory) { _ in key }
+            XCTAssertEqual(try written.load()?.plays, music.plays)
+        }
+    }
+}

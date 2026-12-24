@@ -49,6 +49,7 @@ final class HomeFeed: ObservableObject {
 
     /// The person chose other artists or went offline: the old set does not belong on screen any more.
     func clear() {
+        ranking += 1
         mixes = []
         picks = []
         discoveries = []
@@ -114,19 +115,52 @@ final class HomeFeed: ObservableObject {
         rank()
     }
 
+    /// Counted with every ranking and every clearing: the late answer of an older one is dropped.
+    private var ranking = 0
+
+    /// Ranking passes over the whole play log, so it is done off the main thread. Only while nothing is shown yet
+    /// is it done on the spot: Home must not come up empty and fill in under the finger a moment later.
     private func rank() {
-        let filter = RussianFilter.shared
-        let blocked = inputs.hidden
-        let now = Date()
-        let signals = TasteSignals(seeds: inputs.artists, plays: inputs.plays, songs: inputs.songs,
-                                   liked: inputs.liked, likedAt: inputs.likedAt, hidden: blocked)
-        let pool = PickPool(near: filter.allowed(mixes.flatMap(\.songs)), discoveries: filter.allowed(mixes.flatMap(\.discoveries)),
-                            extra: filter.allowed(inputs.pins + inputs.liked + Array(inputs.songs.values)))
-        picks = TasteEngine.quickPicks(pool, signals: signals, now: now,
-                                       day: Int(now.timeIntervalSince1970 / 86_400), round: inputs.rotation + pickRound,
-                                       limit: max(40, mixes.count * 3))
-        let heard = Set(inputs.history.map(\.id) + inputs.liked.map(\.id) + inputs.pins.map(\.id))
-        discoveries = TasteMix.weave(mixes.map { filter.allowed($0.discoveries) }, excluding: blocked.union(heard), limit: 12)
+        ranking += 1
+        let inputs = self.inputs, mixes = self.mixes, round = inputs.rotation + pickRound, now = Date()
+        guard !picks.isEmpty else {
+            show(Self.ranked(inputs, mixes: mixes, round: round, now: now))
+            return
+        }
+        computedAt = now // asked for: `recompute` must not ask again meanwhile
+        let run = ranking
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                Self.ranked(inputs, mixes: mixes, round: round, now: now)
+            }.value
+            guard run == ranking else { return }
+            show(result)
+        }
+    }
+
+    private func show(_ result: (picks: [Song], discoveries: [Song])) {
+        picks = result.picks
+        discoveries = result.discoveries
         computedAt = picks.isEmpty ? nil : Date()
+    }
+
+    nonisolated static func ranked(_ inputs: Inputs, mixes: [TasteMix], round: Int,
+                                   now: Date) -> (picks: [Song], discoveries: [Song]) {
+        Diag.timed("calc.home") {
+            let filter = RussianFilter.shared
+            let blocked = inputs.hidden
+            let signals = TasteSignals(seeds: inputs.artists, plays: inputs.plays, songs: inputs.songs,
+                                       liked: inputs.liked, likedAt: inputs.likedAt, hidden: blocked)
+            let pool = PickPool(near: filter.allowed(mixes.flatMap(\.songs)),
+                                discoveries: filter.allowed(mixes.flatMap(\.discoveries)),
+                                extra: filter.allowed(inputs.pins + inputs.liked + Array(inputs.songs.values)))
+            let picks = TasteEngine.quickPicks(pool, signals: signals, now: now,
+                                               day: Int(now.timeIntervalSince1970 / 86_400), round: round,
+                                               limit: max(40, mixes.count * 3))
+            let heard = Set(inputs.history.map(\.id) + inputs.liked.map(\.id) + inputs.pins.map(\.id))
+            let discoveries = TasteMix.weave(mixes.map { filter.allowed($0.discoveries) },
+                                             excluding: blocked.union(heard), limit: 12)
+            return (picks, discoveries)
+        }
     }
 }

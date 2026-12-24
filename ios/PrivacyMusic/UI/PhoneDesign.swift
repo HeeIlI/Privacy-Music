@@ -131,15 +131,27 @@ enum PlayerGlyphs {
     }
 }
 
+/// Glass shapes standing side by side, drawn in one pass instead of one each. Spacing 0: they never melt
+/// into each other, so the look is the same.
+struct PhoneGlassRow<Content: View>: View {
+    @ViewBuilder var content: Content
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 0) { content }
+        } else {
+            content
+        }
+    }
+}
+
 struct PhoneBacking: View {
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.phoneHot) private var hot
     var palette = PhonePalette()
     var body: some View {
         if solid || contrast == .increased {
             palette.base
-        } else if #available(iOS 26.0, *), palette.glass, !hot {
+        } else if #available(iOS 26.0, *), palette.glass {
             Color.clear.glassEffect(palette.liquid(), in: Rectangle())
         } else {
             ZStack { Rectangle().fill(.ultraThinMaterial); palette.backing.opacity(palette.frost) }

@@ -19,6 +19,7 @@ final class AheadCache {
     nonisolated static var limit: Int { CacheSettings.audioLimit() }
     private var job: Task<Void, Never>?
     private var wanted: [String] = []
+    nonisolated private static let settle: UInt64 = 5_000_000_000
     /// A song has been saved whole.
     nonisolated static let saved = Notification.Name("AheadCacheSaved")
 
@@ -63,6 +64,8 @@ final class AheadCache {
         guard !ids.isEmpty else { job = nil; wanted = []; return }
         wanted = ids
         job = Task(priority: .utility) {
+            // Only once the place in the queue has stood still: skipping through songs fetched ones never heard.
+            try? await Task.sleep(nanoseconds: Self.settle)
             for id in ids {
                 guard !Task.isCancelled, Self.allowed(mix: mix.contains(id)) else { return }
                 guard OfflineAudio.file(id) == nil, let file = Self.file(id) else { continue }
@@ -74,6 +77,7 @@ final class AheadCache {
                     let source = try await StreamResolver.shared.stream(for: id, lane: .bulk)
                     try await TripCache.fetch(source.url, to: file, directory: Self.directory, cap: Self.limit)
                     LengthBook.shared.note(id, source.duration, .stated) // length-ok: YouTube states it
+                    Diag.count("bytes.ahead", (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
                     NotificationCenter.default.post(name: Self.saved, object: nil)
                 } catch is CancellationError {
                     return

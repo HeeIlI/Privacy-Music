@@ -228,6 +228,10 @@ struct PhonePlayerActions: View {
     }
 
     private var shortcuts: some View {
+        PhoneGlassRow { shortcutTiles }
+    }
+
+    private var shortcutTiles: some View {
         HStack(spacing: 8) {
             Button { player.playNext(track); dismiss() } label: {
                 tile(T("Наступною"), "text.insert")

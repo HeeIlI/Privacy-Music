@@ -87,7 +87,7 @@ struct DiagSummarySection: View {
         } header: { Text(T("Підсумок")) } footer: {
             Text(T("Зберігається лише на цьому пристрої. Нікуди не надсилається, доки ви самі не поділитесь звітом."))
         }.phoneRows()
-        .onAppear { summary = DiagSummary(DiagLog.shared.records) }
+        .onAppear { summary = DiagSummary.report(of: DiagLog.shared).summary }
     }
 }
 #endif

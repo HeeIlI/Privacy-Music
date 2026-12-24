@@ -177,7 +177,9 @@ final class DiagHitch: NSObject {
         link = nil
         if worst > 0.05 {
             Diag.log("hitch", ["where": label, "worst_ms": "\(Int(worst * 1000))", "late_ms": "\(Int(late * 1000))", "over50": "\(slow)",
-                               "at_ms": "\(worstAt)", "in": worstFrame.isEmpty ? "-" : worstFrame])
+                               "at_ms": "\(worstAt)",
+                               // The line is written when the next window opens: this says which moment it is about.
+                               "began": "+\(DiagLog.shared.offset(ago: CACurrentMediaTime() - began))", "in": worstFrame.isEmpty ? "-" : worstFrame])
         }
     }
 }
