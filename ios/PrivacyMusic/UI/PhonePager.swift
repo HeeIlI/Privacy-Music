@@ -37,6 +37,8 @@ struct PhonePager<Page: View, Accessory: View>: View {
     @Environment(\.snowSeen) private var seen
     /// The tab that has snow: it follows `page` only once the pages stand still.
     @State private var snowPage = 0
+    /// The tab a tap asked for: its page is put in place at once, under the fading picture (`TabTapFade`).
+    @State private var tapped: Int?
     /// While Home is arranged the tabs hold still and the dock steps back (HM2).
     @ObservedObject var homeEdit = HomeEditRequest.shared
 
@@ -178,6 +180,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
         .onScrollPhaseChange { _, phase in
             progress.finger = phase == .interacting || phase == .tracking
             if phase == .interacting {
+                TabTapFade.cancel()
                 cancelDrag()
                 progress.swiping = true
             }
@@ -203,9 +206,21 @@ struct PhonePager<Page: View, Accessory: View>: View {
             mounted.insert(value)
             // A tap on the bar names the tab itself: the swipe it cut short has no say any more.
             progress.swiping = false
+            let jump = tapped == value
+            tapped = nil
             guard position != value else { return }
-            // A tap on the bar slides there like a swipe does: setting `position` alone, even animated, changed
-            // the page in one frame. The same two lines as `settle`.
+            if jump {
+                // An animated scroll over the pages still showed one frame: the change is made whole.
+                var still = Transaction()
+                still.disablesAnimations = true
+                withTransaction(still) {
+                    proxy.scrollTo(value, anchor: .leading)
+                    position = value
+                }
+                snowPage = value
+                return
+            }
+            // Not a tap: the pages slide there like a swipe does. The same two lines as `settle`.
             withAnimation(PM.standard) {
                 proxy.scrollTo(value, anchor: .leading)
                 // Inside the same change: set on its own it could cut the slide short.
@@ -313,6 +328,11 @@ struct PhonePager<Page: View, Accessory: View>: View {
             if pushed.contains(index) { resets[index, default: 0] += 1; pushed.remove(index) }
         } else {
             mounted.insert(index)
+            // Arranging Home holds the tabs still: no picture over them then.
+            if !homeEdit.active {
+                TabTapFade.run(dock: barHeight + sink, forward: index > page, slide: !reduceMotion)
+                tapped = index
+            }
             page = index
         }
     }
