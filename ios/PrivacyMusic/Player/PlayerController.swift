@@ -174,6 +174,8 @@ final class PlayerController: ObservableObject {
     private var loadToken: UUID?
     private var loadTask: Task<Void, Never>?
     private var startup: PlaybackDiagnostics?
+    /// When the current item was handed to the player (cold-start diagnostics only).
+    private var attachedAt: Double?
     private var monitor: Task<Void, Never>?
     private var timing = PlaybackTiming()
     /// FIX-lengths: everything the player knows about the current song's length. `duration` is its `shown`.
@@ -822,6 +824,20 @@ final class PlayerController: ObservableObject {
                         Diag.log("version", ["tag": Diag.tag(videoId), "type": track.videoType ?? "unknown",
                                              "action": playID == videoId ? "noPair" : "replaced"])
                     }
+                    // The album audio of a clip may be saved already (ColdFetch keeps it under its own id).
+                    if dependencies == nil, playID != videoId, let saved = OfflineAudio.file(playID) {
+                        early?.cancel()
+                        guard let self else { return }
+                        guard self.loadToken == token else { self.staleResultsIgnored += 1; return }
+                        self.resolving = false
+                        self.streaming = false
+                        self.playingID = playID
+                        self.length.truth = LengthBook.shared.trusted(playID)
+                        self.applyLength()
+                        if saved.path.hasPrefix(AheadCache.directory.path) { AheadCache.touch(saved) }
+                        self.attach(saved, track: track, autoplay: self.isPlaying, startAt: self.position)
+                        return
+                    }
                     let source: StreamResolver.Resolved
                     if let early, playID == videoId {
                         source = try await withTaskCancellationHandler(operation: { try await early.value },
@@ -836,7 +852,6 @@ final class PlayerController: ObservableObject {
                     }
                     guard let self else { return }
                     guard self.loadToken == token else { self.staleResultsIgnored += 1; return }
-                    self.resolving = false
                     self.startup?.resolved(source)
                     if track.artist?.isEmpty != false, let artist = source.artist, !artist.isEmpty,
                        self.current?.id == track.id {
@@ -850,6 +865,35 @@ final class PlayerController: ObservableObject {
                     }
                     self.length.truth = LengthBook.shared.trusted(playID)
                     self.applyLength()
+                    // `resolving` stays on while the file is fetched: the stall watchers wait as for an address.
+                    if self.coldFetchAllowed(playID, retry: retry) {
+                        self.startup?.event("Cold fetch")
+                        var fetched: ColdFetch.Fetched?
+                        var refusal = ""
+                        do {
+                            fetched = try await ColdFetch.fetch(source.url, id: playID, energySaving: PhonePolicy.energySaving)
+                        } catch is ColdFetch.TooLarge {
+                            refusal = "tooLarge"
+                        } catch is ColdFetch.TooSlow {
+                            refusal = "tooSlow"
+                        } catch {
+                            refusal = (error as? Net.HTTPError).map { "http\($0.code)" } ?? "\(StreamResolver.kind(of: error))"
+                        }
+                        // Another tap or a pause cancelled this load: nothing more to do.
+                        guard self.loadToken == token else { self.staleResultsIgnored += 1; return }
+                        if let fetched {
+                            Diag.log("coldFetch", ["tag": Diag.tag(videoId), "ms": "\(fetched.ms)", "bytes": "\(fetched.bytes)",
+                                                   "parts": "\(fetched.parts)",
+                                                   "net": PhoneResources.shared.unmetered ? "wifi" : "cell"])
+                            self.resolving = false
+                            self.streaming = false
+                            self.attach(fetched.file, track: track, autoplay: self.isPlaying, startAt: self.position)
+                            return
+                        }
+                        // Anything wrong: the old streaming path, with its own recovery of a refused address.
+                        Diag.log("coldFetch", ["tag": Diag.tag(videoId), "result": "fallback", "reason": refusal])
+                    }
+                    self.resolving = false
                     self.attach(source.url, track: track, autoplay: self.isPlaying, startAt: self.position)
                 } catch {
                     guard let self else { return }
@@ -926,6 +970,7 @@ final class PlayerController: ObservableObject {
             item = makeItem(url)
         }
         let promoted = player.currentItem === item
+        attachedAt = promoted ? nil : CACurrentMediaTime()
         Diag.log("start", ["tag": Diag.tag(track.videoId), "source": promoted ? "standby" : url.isFileURL ? "file" : "network"]
             .merging(Diag.title(track.title)) { old, _ in old })
         if fadeIn != nil && promoted { applyVolume(player, 0, track: track) } else { applyVolume(player, 1, track: track); fadeIn = nil }
@@ -980,6 +1025,14 @@ final class PlayerController: ObservableObject {
     }
 
     private var fastStart: Bool { PhonePolicy.canBufferAhead }
+
+    /// The tapped song is fetched whole and played from disk (ColdFetch) unless something argues for the stream.
+    private func coldFetchAllowed(_ id: String, retry: Bool) -> Bool {
+        dependencies == nil && !retry && position == 0 && isPlaying && !externalRoute
+            && !StreamQuality.saving && !PhoneResources.shared.constrainedNetwork
+            && UserDefaults.standard.object(forKey: "phone.coldFetch") as? Bool != false
+            && AheadCache.limit >= ColdFetch.maxBytes + 20_000_000 && AheadCache.file(id) != nil
+    }
 
     func changePrivacy(_ enabled: Bool) {
         clearPreloading()
@@ -1737,6 +1790,12 @@ final class PlayerController: ObservableObject {
     private func itemStatusChanged(_ item: AVPlayerItem, track: Track) {
         switch item.status {
         case .readyToPlay:
+            if let since = attachedAt {
+                attachedAt = nil
+                let bytes = item.accessLog()?.events.reduce(Int64(0)) { $0 + max(0, $1.numberOfBytesTransferred) } ?? 0
+                Diag.log("ready", ["tag": Diag.tag(track.videoId), "ms": "\(Int((CACurrentMediaTime() - since) * 1000))",
+                                   "path": streaming ? "stream" : "file", "bytes": "\(bytes)", "loaded": "\(Int(loadedAhead()))", "eq": "\(item.audioMix != nil)"])
+            }
             restrictedSkips = 0
             restrictedStarts = []
             triedSlot = nil
