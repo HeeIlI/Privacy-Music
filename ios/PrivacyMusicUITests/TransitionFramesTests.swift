@@ -27,6 +27,9 @@ final class TransitionFramesTests: XCTestCase {
         XCTAssertTrue(mini.waitForExistence(timeout: 15), "Немає міні-плеєра")
         mini.tap()
         XCTAssertTrue(app.buttons["Черга"].firstMatch.waitForExistence(timeout: 10), "Плеєр не відкрився")
+        // The player's own flight is slowed too (0.42 s becomes 8.4 s): its buttons exist long before they can
+        // be tapped.
+        Thread.sleep(forTimeInterval: 10)
     }
 
     /// Taps and photographs at 20, 40, 60 and 80 % of the flight (0.42 s slowed to 8.4 s).
