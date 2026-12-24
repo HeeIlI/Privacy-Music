@@ -1360,6 +1360,9 @@ final class PlayerController: ObservableObject {
     private func scheduleMix(_ plan: MixPlan2, item: AVPlayerItem, next: Track, nextID: String) {
         if let transitionPoint { player.removeTimeObserver(transitionPoint) }
         let begin = max(0, plan.aStart - MixSettings.lead)
+        // A changed tempo keeps the pitch. Set now, long before the overlap, so that nothing switches at its start.
+        if plan.aRate != 1 { item.audioTimePitchAlgorithm = .spectral }
+        if plan.bRate != 1, standby?.id == nextID { standby?.player.currentItem?.audioTimePitchAlgorithm = .spectral }
         // No tap is put on a song already playing for this: that holds the sound for a moment. A song without one
         // is joined without the overlap.
         let point = NSValue(time: CMTime(seconds: begin, preferredTimescale: 600))
