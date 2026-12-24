@@ -1,0 +1,193 @@
+import Foundation
+
+/// One decided transition between two analysed songs. `a…` are seconds of the leaving song, `bEntry` of the coming one.
+struct MixPlan2: Equatable, Sendable {
+    var style: MixStyle
+    /// 0 (cut), 1, 2, 4, 8, 16.
+    var bars: Int
+    var aStart: Double
+    var aEnd: Double
+    /// When, on the leaving song's clock, the coming one starts to play.
+    var bStart: Double
+    var bEntry: Double
+    var aRate: Double
+    var bRate: Double
+    var bassSwapAt: Double?
+    var bGainDb: Float
+    /// Seconds of a beat of the leaving song.
+    var beat: Double
+    var a: MixAutomation
+    var b: MixAutomation
+    var confidence: Float
+    var reason: String
+}
+
+struct MixContext: Equatable, Sendable {
+    /// Neighbours of one record: they are joined, never mixed.
+    var sameAlbum = false
+    var repeatOne = false
+    var airPlay = false
+}
+
+/// PLAN-ios-mix2 B2; the P numbers are the rules of RESEARCH-dj-transitions §4.
+enum MixPlanner {
+    static let safeSeconds = 8.0
+
+    /// nil: no mix (the songs are joined as they are).
+    static func plan(a: TrackMap, b: TrackMap, style forced: MixStyle? = nil, recent: [MixStyle] = [],
+                     context: MixContext = MixContext()) -> MixPlan2? {
+        guard !context.sameAlbum, !context.repeatOne else { return nil }
+        let confidence = min(a.beatConfidence, b.beatConfidence, a.downbeatConfidence, b.downbeatConfidence)
+        // P12: any doubt, or AirPlay: the safe overlap.
+        if context.airPlay || confidence < 0.5 || a.bpm <= 0 || b.bpm <= 0 || a.bars.count < 4 || b.bars.count < 4 {
+            return safeSoft(a: a, b: b, confidence: confidence)
+        }
+        let barLength = 4 * 60 / a.bpm
+        let beat = barLength / 4
+
+        // P3: never earlier than the end of the last chorus.
+        let ends = a.barTimes.dropFirst() + [a.barTimes[a.barTimes.count - 1] + barLength]
+        let audible = ends.filter { $0 <= a.lastSound + 0.1 }
+        let exitTo = audible.last ?? a.lastSound
+        let exitFrom: Double
+        if let chorus = a.sections.last(where: { $0.kind == .chorus }) {
+            exitFrom = time(ofBar: chorus.firstBar + chorus.barCount, in: a, barLength: barLength)
+        } else if let outro = a.sections.first(where: { $0.kind == .outro }) {
+            exitFrom = time(ofBar: outro.firstBar, in: a, barLength: barLength)
+        } else {
+            exitFrom = a.bars[max(0, a.bars.count - 16)].start
+        }
+
+        // P5: B comes in on its first downbeat that sounds.
+        guard let entryBar = b.bars.firstIndex(where: { $0.start >= b.firstSound - 0.05 }) else {
+            return safeSoft(a: a, b: b, confidence: confidence)
+        }
+        let median = b.bars.map(\.energy).sorted()[b.bars.count / 2]
+        let body = b.bars.indices.first { $0 >= entryBar && (b.bars[$0].vocal >= 0.5 || b.bars[$0].energy >= median) }
+        let introBars = (body ?? entryBar) - entryBar
+
+        // P6: the tempos, also against half and double.
+        let plain = a.bpm / b.bpm
+        let ratio = [plain, plain * 2, plain / 2].min { abs(log($0)) < abs(log($1)) } ?? plain
+        let difference = exp(abs(log(ratio))) - 1
+        let rhythmic = confidence >= 0.7 && difference <= 0.10
+        var candidates: [MixStyle]
+        if rhythmic && difference <= 0.06 { candidates = [.beatMix, .rise, .echo] }
+        else if rhythmic { candidates = [.beatMix, .echo] }
+        else if difference > 0.10 { candidates = [.echo, .filterDown, .cut, .soft] }
+        else { candidates = [.echo, .filterDown, .soft] }
+
+        // P1: the length in bars.
+        let outroBars = a.sections.filter { $0.kind == .outro }.reduce(0) { $0 + $1.barCount }
+        var bars = min(8, outroBars > 0 ? outroBars : 8, max(4, introBars))
+        if a.bpm >= 118 && b.bpm >= 118 && introBars + outroBars >= 16 { bars = 16 }
+        bars = bars >= 16 ? 16 : bars >= 8 ? 8 : 4
+        // P10: clashing keys are kept short.
+        let clash = a.key != nil && b.key != nil && !Camelot.compatible(a.key ?? 0, b.key ?? 0)
+        if clash { bars = min(bars, 4) }
+        if difference > 0.06 { bars = min(bars, 4) }
+        if !(a.vocalsKnown && b.vocalsKnown) { bars = min(bars, 8) }
+        // It has to fit after the last chorus.
+        while bars >= 2 && exitTo - Double(bars) * barLength < exitFrom - 0.05 { bars /= 2 }
+        // P8: two voices for one bar at most.
+        while bars >= 2 && voicesTogether(a, b, aStart: exitTo - Double(bars) * barLength, entryBar: entryBar, bars: bars) > 1 {
+            bars /= 2
+        }
+        let overlaps = bars >= 2
+        if !overlaps { candidates = [.echo, .cut] }
+
+        // B's first bar at full strength, for a cut.
+        if b.bars[entryBar].energy < median { candidates.removeAll { $0 == .cut } }
+        func score(_ style: MixStyle) -> Double {
+            var value: Double
+            switch style {
+            case .beatMix: value = 1
+            case .rise:
+                let drop = b.sections.contains { $0.kind == .chorus && $0.firstBar == entryBar + bars }
+                value = drop ? 1.1 : 0
+            case .echo: value = 0.7
+            case .cut: value = 0.6
+            case .filterDown: value = 0.5
+            case .soft: value = 0.4
+            }
+            // P11: not the same one over and over.
+            if recent.count >= 2 && recent.suffix(2).allSatisfy({ $0 == style }) { value -= 0.5 }
+            if style == .rise && recent.suffix(2).contains(.rise) { value = 0 }
+            return value
+        }
+        let style = forced ?? candidates.max(by: { score($0) < score($1) }) ?? .echo
+
+        switch style {
+        case .cut: bars = 0
+        case .echo: bars = 1
+        case .rise: bars = max(4, min(8, bars))
+        default: bars = max(2, bars)
+        }
+
+        // P2, P4: the end falls on a phrase boundary where there is one in the window.
+        let length = Double(bars) * barLength
+        var aEnd = exitTo
+        let phrases = a.phraseStarts.map { time(ofBar: $0, in: a, barLength: barLength) }
+        if let phrase = phrases.last(where: { $0 <= exitTo + 0.05 && $0 >= exitFrom + length - 0.05 }),
+           exitTo - phrase < 4 * barLength { aEnd = phrase }
+        let aStart = max(0, aEnd - length)
+
+        let rhythmicStyle = style == .beatMix || style == .rise
+        var aRate = 1.0, bRate = 1.0
+        if rhythmicStyle && difference <= 0.06 { bRate = ratio }
+        else if rhythmicStyle && difference <= 0.10 { bRate = ratio.squareRoot(); aRate = 1 / ratio.squareRoot() }
+
+        // The coming voice or drop lands where A ends its phrase.
+        var bar = entryBar
+        if bars >= 2, let voice = b.bars.indices.first(where: { $0 >= entryBar && b.bars[$0].vocal >= 0.5 }),
+           voice - entryBar - bars > 1 {
+            bar = voice - bars
+        }
+        let bEntry = b.bars[bar].start
+        let overlapping = style != .echo && style != .cut
+        let gain = max(-9, min(6, a.loudness - b.loudness))
+        let swap = bars >= 2 ? aStart + Double(bars / 2) * barLength : nil
+        let shape = MixShape(style: style, aStart: aStart, aEnd: aEnd, bEntry: bEntry, aRate: aRate, bRate: bRate,
+                             beat: beat, swap: swap, bGainDb: gain)
+        let curves = MixCurves2.make(shape)
+        return MixPlan2(style: style, bars: bars, aStart: aStart, aEnd: aEnd, bStart: overlapping ? aStart : aEnd,
+                        bEntry: bEntry, aRate: aRate, bRate: bRate, bassSwapAt: overlapping ? swap : nil,
+                        bGainDb: gain, beat: beat, a: curves.a, b: curves.b, confidence: confidence,
+                        reason: "bars\(bars),intro\(introBars),outro\(outroBars),d\(String(format: "%.1f", difference * 100))")
+    }
+
+    /// B5: eight seconds from where A really sounds, the coming song audible from the start.
+    static func safeSoft(a: TrackMap, b: TrackMap, confidence: Float) -> MixPlan2 {
+        var aEnd = a.lastSound
+        // A song that fades by itself is left where it is 20 dB down, so that B does not come into silence.
+        if a.endsWithFade, !a.bars.isEmpty {
+            let median = a.bars.map(\.energy).sorted()[a.bars.count / 2]
+            if let i = a.bars.lastIndex(where: { $0.energy >= median - 20 }) {
+                aEnd = min(a.lastSound, i + 1 < a.bars.count ? a.bars[i + 1].start : a.lastSound)
+            }
+        }
+        let bar = a.bpm > 0 ? 4 * 60 / a.bpm : 0
+        let seconds = confidence >= 0.5 && confidence < 0.7 && bar > 0 ? 4 * bar : safeSeconds
+        let aStart = max(0, aEnd - seconds)
+        let gain = max(-9, min(6, a.loudness - b.loudness))
+        let shape = MixShape(style: .soft, aStart: aStart, aEnd: aEnd, bEntry: b.firstSound, aRate: 1, bRate: 1,
+                             beat: bar > 0 ? bar / 4 : 0.5, swap: aStart + (aEnd - aStart) / 2, bGainDb: gain)
+        let curves = MixCurves2.make(shape)
+        return MixPlan2(style: .soft, bars: 0, aStart: aStart, aEnd: aEnd, bStart: aStart, bEntry: b.firstSound,
+                        aRate: 1, bRate: 1, bassSwapAt: nil, bGainDb: gain, beat: shape.beat, a: curves.a,
+                        b: curves.b, confidence: confidence, reason: "safe")
+    }
+
+    private static func time(ofBar index: Int, in map: TrackMap, barLength: Double) -> Double {
+        if index < map.bars.count { return map.bars[max(0, index)].start }
+        return (map.bars.last?.start ?? 0) + Double(index - map.bars.count + 1) * barLength
+    }
+
+    private static func voicesTogether(_ a: TrackMap, _ b: TrackMap, aStart: Double, entryBar: Int, bars: Int) -> Int {
+        guard a.vocalsKnown, b.vocalsKnown, let first = a.bars.firstIndex(where: { $0.start >= aStart - 0.05 }) else { return 0 }
+        return (0..<bars).filter {
+            first + $0 < a.bars.count && entryBar + $0 < b.bars.count
+                && a.bars[first + $0].vocal >= 0.5 && b.bars[entryBar + $0].vocal >= 0.5
+        }.count
+    }
+}
