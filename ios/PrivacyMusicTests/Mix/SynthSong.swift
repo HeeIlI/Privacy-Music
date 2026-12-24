@@ -18,6 +18,7 @@ struct SynthSong {
     var noise: Float = 0
     var drums = true
     var silenceAfter = 0.0
+    var gain: Float = 1
 
     struct Truth {
         var beats: [Double] = []
@@ -98,6 +99,7 @@ struct SynthSong {
         if noise > 0 {
             for i in 0..<Int(length * Self.rate) where i < samples.count { samples[i] += noise * chance() }
         }
+        if gain != 1 { for i in samples.indices { samples[i] *= gain } }
         truth.end = length + ringing
         return (samples, truth)
     }
