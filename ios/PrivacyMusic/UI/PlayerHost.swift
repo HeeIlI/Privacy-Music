@@ -124,21 +124,14 @@ extension EnvironmentValues {
 struct PlayerHost<Content: View>: View {
     let model: PlayerTransition
     @ViewBuilder let content: () -> Content
-    /// The whole screen and the player's own frame on it: the clip reaches past the safe area.
-    @State private var screen = CGRect.zero
-    @State private var area = CGRect.zero
-
     var body: some View {
         if model.mounted {
             ZStack {
                 Color.black.opacity(0.35 * model.progress)
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { screen = $0 }
                 content()
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { area = $0 }
-                    .modifier(PlayerGrowth(progress: model.progress, from: model.miniFrame, screen: screen,
-                                           area: area, still: model.still))
+                    .modifier(PlayerGrowth(progress: model.progress, from: model.miniFrame, still: model.still))
                     .accessibilityAddTraits(.isModal)
             }
             .allowsHitTesting(model.shown)
@@ -156,8 +149,6 @@ struct PlayerHost<Content: View>: View {
 private struct PlayerGrowth: ViewModifier, Animatable {
     var progress: CGFloat
     let from: CGRect
-    let screen: CGRect
-    let area: CGRect
     let still: Bool
 
     var animatableData: CGFloat {
@@ -167,32 +158,25 @@ private struct PlayerGrowth: ViewModifier, Animatable {
 
     func body(content: Content) -> some View {
         content
-            // A clip by a path, not a mask: a mask drew the whole player off screen with every frame.
-            .clipShape(PlayerShape(progress: still ? 1 : progress, from: from, screen: screen, area: area))
+            // A mask, not `clipShape`: a clip stops at the safe areas and left black bands above and below.
+            .mask { PlayerShape(progress: still ? 1 : progress, from: from).ignoresSafeArea() }
             .opacity(still ? progress : min(1, max(0, progress / 0.12)))
     }
 }
 
-/// From the mini player's capsule to the whole screen. `clipShape` hands the shape the player's own frame, so the
-/// screen and the mini player, known in screen coordinates, are moved into it; the path may reach outside.
+/// From the mini player's capsule to the whole screen. The shape is laid out over the whole screen, so the
+/// mini player's place on screen is its place in the shape.
 private struct PlayerShape: Shape {
     var progress: CGFloat
     let from: CGRect
-    let screen: CGRect
-    let area: CGRect
 
     func path(in rect: CGRect) -> Path {
         let t = min(1, max(0, progress))
-        let measured = screen.width > 0 && area.width > 0
-        // Not measured yet: nothing on the way (not a flash of the whole player), far past every edge at the end.
-        if !measured && t < 1 { return Path() }
-        let full = measured ? screen.offsetBy(dx: -area.minX, dy: -area.minY) : rect.insetBy(dx: -200, dy: -200)
-        guard t < 1, from.width > 0 else { return Path(full) }
-        let mini = from.offsetBy(dx: -area.minX, dy: -area.minY)
-        let frame = CGRect(x: mini.minX + (full.minX - mini.minX) * t,
-                           y: mini.minY + (full.minY - mini.minY) * t,
-                           width: mini.width + (full.width - mini.width) * t,
-                           height: mini.height + (full.height - mini.height) * t)
+        guard t < 1, from.width > 0 else { return Path(rect) }
+        let frame = CGRect(x: from.minX + (rect.minX - from.minX) * t,
+                           y: from.minY + (rect.minY - from.minY) * t,
+                           width: from.width + (rect.width - from.width) * t,
+                           height: from.height + (rect.height - from.height) * t)
         let start = from.height / 2
         let radius = start + (44 - start) * t // the capsule's corner to the screen's
         return Path(roundedRect: frame, cornerRadius: radius, style: .continuous)
