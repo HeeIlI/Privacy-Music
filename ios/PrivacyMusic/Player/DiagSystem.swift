@@ -179,8 +179,43 @@ final class DiagSystem: NSObject, MXMetricManagerSubscriber {
 
     nonisolated func didReceive(_ payloads: [MXMetricPayload]) {
         for (i, payload) in payloads.suffix(7).enumerated() {
-            try? payload.jsonRepresentation().write(to: Self.folder.appendingPathComponent("metrics-\(i).json"))
+            try? Data(Self.line(payload).utf8).write(to: Self.folder.appendingPathComponent("metrics-\(i).txt"))
         }
+    }
+
+    /// One short line of a day's payload. The whole JSON was cut off before the times on screen and behind it.
+    private nonisolated static func line(_ payload: MXMetricPayload) -> String {
+        func seconds(_ value: Measurement<UnitDuration>?) -> String {
+            value.map { "\(Int($0.converted(to: .seconds).value))" } ?? "-"
+        }
+        func megabytes(_ values: Measurement<UnitInformationStorage>?...) -> String {
+            let known = values.compactMap { $0?.converted(to: .megabytes).value }
+            return known.isEmpty ? "-" : "\(Int(known.reduce(0, +)))"
+        }
+        let time = payload.applicationTimeMetrics
+        let network = payload.networkTransferMetrics
+        var parts = [
+            "to=\(ISO8601DateFormatter().string(from: payload.timeStampEnd))",
+            "app=\(payload.latestApplicationVersion)",
+            "cpu=\(seconds(payload.cpuMetrics?.cumulativeCPUTime))s",
+            "gpu=\(seconds(payload.gpuMetrics?.cumulativeGPUTime))s",
+            "fgTime=\(seconds(time?.cumulativeForegroundTime))s",
+            "bgTime=\(seconds(time?.cumulativeBackgroundTime))s",
+            "bgAudio=\(seconds(time?.cumulativeBackgroundAudioTime))s",
+            "writes=\(megabytes(payload.diskIOMetrics?.cumulativeLogicalWrites))MB",
+            "cell=\(megabytes(network?.cumulativeCellularDownload, network?.cumulativeCellularUpload))MB",
+            "wifi=\(megabytes(network?.cumulativeWifiDownload, network?.cumulativeWifiUpload))MB",
+            "peakMem=\(megabytes(payload.memoryMetrics?.peakMemoryUsage))MB",
+        ]
+        if let exits = payload.applicationExitMetrics {
+            let front = exits.foregroundExitData, back = exits.backgroundExitData
+            parts.append("exits fg normal=\(front.cumulativeNormalAppExitCount) abnormal=\(front.cumulativeAbnormalExitCount) "
+                + "watchdog=\(front.cumulativeAppWatchdogExitCount) memory=\(front.cumulativeMemoryResourceLimitExitCount) "
+                + "bg normal=\(back.cumulativeNormalAppExitCount) abnormal=\(back.cumulativeAbnormalExitCount) "
+                + "watchdog=\(back.cumulativeAppWatchdogExitCount) memory=\(back.cumulativeMemoryResourceLimitExitCount) "
+                + "pressure=\(back.cumulativeMemoryPressureExitCount) cpu=\(back.cumulativeCPUResourceLimitExitCount)")
+        }
+        return parts.joined(separator: " ")
     }
 
     /// What the report says about the phone and the app's switches.
@@ -219,7 +254,7 @@ final class DiagSystem: NSObject, MXMetricManagerSubscriber {
         let counts = RussianFilter.shared.counts
         lines.append("content-filter " + RussianFilter.Reason.allCases.map { "\($0.rawValue)=\(counts[$0] ?? 0)" }.joined(separator: " "))
         for i in 0..<7 {
-            if let data = try? Data(contentsOf: folder.appendingPathComponent("metrics-\(i).json")) {
+            if let data = try? Data(contentsOf: folder.appendingPathComponent("metrics-\(i).txt")) {
                 lines.append("[metrics \(i)] " + String(decoding: data.prefix(4000), as: UTF8.self))
             }
         }

@@ -31,8 +31,9 @@ struct PrivacyMusicApp: App {
         // Before the player: it decides about the audio tap as soon as it has a song.
         MixSettings.switchOldOff()
         #if PM_DIAGNOSTICS
+        // First: everything after it belongs to this build.
+        Diag.log("launch", ["build": DiagSummary.build])
         DiagSystem.shared.start()
-        Diag.log("launch")
         DiagSession.checkLastRun()
         #endif
         // The list of names is read once, off the main thread, not by the first row that asks (P12).

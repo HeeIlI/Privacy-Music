@@ -48,4 +48,17 @@ final class DiagJournalTests: XCTestCase {
         XCTAssertEqual(summary.thermal, 2)
         XCTAssertEqual(summary.exits, 0)
     }
+
+    func testTheSummaryOfABuildLeavesOlderTroublesAside() {
+        func records(_ lines: [String]) -> [DiagRecord] { lines.compactMap { DiagRecord(line: "12-25 10:00:00 " + $0) } }
+        let earlier = records(["launch build=1", "hitch worst_ms=400", "launch build=2", "exit was=playing",
+                               "hitch worst_ms=60"])
+        let parts = DiagSummary.split(earlier: earlier, now: records(["exit was=active", "hang ms=300"]), build: "2")
+        let mine = DiagSummary(parts.mine), older = DiagSummary(parts.older)
+        XCTAssertEqual(mine.hitches, [60])
+        XCTAssertEqual(mine.hangs, [300])
+        XCTAssertEqual(mine.exits, 1, "the second launch of build 2 found the first one gone")
+        XCTAssertEqual(older.hitches, [400])
+        XCTAssertEqual(older.exits, 1, "the first launch of build 2 found build 1 gone")
+    }
 }

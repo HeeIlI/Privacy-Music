@@ -112,6 +112,9 @@ final class DiagLog: @unchecked Sendable {
         counters[key, default: 0] += amount
     }
 
+    /// The report's "+ms" of a moment that lies `seconds` back.
+    func offset(ago seconds: Double) -> Int { Int((now() - started - seconds) * 1000) }
+
     func tag(_ id: String) -> String {
         SHA256.hash(data: Data((salt + id).utf8)).prefix(3).map { String(format: "%02x", $0) }.joined()
     }

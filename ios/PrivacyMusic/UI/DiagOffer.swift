@@ -65,7 +65,8 @@ enum DiagReport {
     static func file() -> URL? {
         let stamp = Int(Date().timeIntervalSince1970)
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("PrivacyMusic-diag-\(stamp).txt")
-        let header = DiagSummary(DiagLog.shared.records).text + [""] + DiagSystem.header()
+        let parts = DiagSummary.report(of: DiagLog.shared)
+        let header = parts.summary.text + [parts.older, ""] + DiagSystem.header()
         let text = DiagLog.shared.report(header: header)
         do {
             try Data(text.utf8).write(to: file, options: .atomic)
