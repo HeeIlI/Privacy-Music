@@ -98,18 +98,18 @@ enum MixSound {
     /// The same processor the player uses, over the two channels of one song.
     private static func through(_ automation: MixAutomation, _ interleaved: [Float], from: Double) -> [[Float]] {
         let frames = interleaved.count / 2
-        var channels = [[Float]](repeating: [Float](repeating: 0, count: frames), count: 2)
+        var first = [Float](repeating: 0, count: frames), second = first
         for i in 0..<frames {
-            channels[0][i] = interleaved[i * 2]
-            channels[1][i] = interleaved[i * 2 + 1]
+            first[i] = interleaved[i * 2]
+            second[i] = interleaved[i * 2 + 1]
         }
         let processor = MixProcessor()
         processor.prepare(rate: previewRate)
         processor.arm(automation)
         let list = AudioBufferList.allocate(maximumBuffers: 2)
         defer { free(list.unsafeMutablePointer) }
-        channels[0].withUnsafeMutableBufferPointer { left in
-            channels[1].withUnsafeMutableBufferPointer { right in
+        first.withUnsafeMutableBufferPointer { left in
+            second.withUnsafeMutableBufferPointer { right in
                 var start = 0
                 while start < frames {
                     let count = min(1024, frames - start)
@@ -124,6 +124,6 @@ enum MixSound {
                 }
             }
         }
-        return channels
+        return [first, second]
     }
 }
