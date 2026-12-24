@@ -1105,6 +1105,7 @@ final class PlayerController: ObservableObject {
             if item.status == .readyToPlay { startup.ready() }
         }
         if !promoted { item.preferredForwardBufferDuration = 1.5 }
+        if onPrefix, let playable = instant?.playable { Self.stop(item, atEndOfPrefix: playable) }
         let generation = loadGeneration
         if integrated, let setup = Equalizer.shared.bind(item, song: track.videoId ?? track.id) {
             startup?.event("EQ installation")
@@ -1219,6 +1220,13 @@ final class PlayerController: ObservableObject {
         return (ms, ms > 5 ? "skip" : ms < -5 ? "repeat" : "clean")
     }
 
+    /// YouTube's header states the whole song's length, so AVPlayer does not see where a prefix's data ends: it is
+    /// told, a little early (AAC's own delay makes the sound some 50 ms shorter than its samples).
+    nonisolated static func prefixEnd(_ seconds: Double) -> Double { max(0, seconds - 0.08) }
+    nonisolated static func stop(_ item: AVPlayerItem, atEndOfPrefix seconds: Double) {
+        item.forwardPlaybackEndTime = CMTime(seconds: prefixEnd(seconds), preferredTimescale: 48_000)
+    }
+
     /// Takes the longer or the whole file, if one has arrived and this is a moment for it.
     private func advanceInstant() {
         guard let state = instant, !state.whole, let next = state.pending, seamTask == nil else { return }
@@ -1262,6 +1270,7 @@ final class PlayerController: ObservableObject {
             return
         }
         let item = AVPlayerItem(url: next.file)
+        if !next.whole { Self.stop(item, atEndOfPrefix: next.seconds ?? 0) }
         let incoming = AVPlayer()
         incoming.automaticallyWaitsToMinimizeStalling = false
         incoming.allowsExternalPlayback = false
@@ -1378,10 +1387,10 @@ final class PlayerController: ObservableObject {
 
     private func prefixRanOut() {
         guard onPrefix, let track = current else { return }
-        if instant?.failed == true { position = instant?.playable ?? position; abandonInstant("restFailed"); return }
+        if instant?.failed == true { position = instant.map { Self.prefixEnd($0.playable) } ?? position; abandonInstant("restFailed"); return }
         cancelSeam(resume: false)
         instant?.ranOut = true
-        position = instant?.playable ?? position
+        position = instant.map { Self.prefixEnd($0.playable) } ?? position
         resolving = true // the watchers and the ring show waiting, as for an address
         isBuffering = isPlaying
         Diag.log("instant", ["tag": Diag.tag(track.videoId), "step": "ranOut", "at": String(format: "%.1f", position)])
@@ -2235,7 +2244,8 @@ final class PlayerController: ObservableObject {
         if let item = item ?? player.currentItem, let end = length.end {
             let time = CMTime(seconds: end, preferredTimescale: 600)
             hardEnd = time
-            if tailEnd.map({ $0 >= end }) ?? true { item.forwardPlaybackEndTime = time }
+            // A prefix keeps its own end (stop(_:atEndOfPrefix:)): the song's is past its data.
+            if !onPrefix, tailEnd.map({ $0 >= end }) ?? true { item.forwardPlaybackEndTime = time }
         }
         publishState()
     }
