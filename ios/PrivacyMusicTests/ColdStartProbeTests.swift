@@ -92,12 +92,16 @@ extension YouTubeMusicLiveTests {
     @MainActor func testLiveColdStartProbe() async throws {
         do { _ = try await Net.data(URLRequest(url: URL(string: "https://music.youtube.com/")!)) }
         catch { throw XCTSkip("no network: \(error.localizedDescription)") }
-        for query in ["Queen We Will Rock You", "Rick Astley Never Gonna Give You Up", "Queen Bohemian Rhapsody"] {
+        for query in ["Queen We Will Rock You", "Rick Astley Never Gonna Give You Up", "The Weeknd Blinding Lights",
+                      "Queen Bohemian Rhapsody", "Led Zeppelin Stairway to Heaven"] {
             do {
                 guard let song = try await YTMusic.shared.search(query).flatMap(\.items).compactMap(\.song).first else {
                     print("COLDPROBE \(query): not found"); continue
                 }
+                // The first song is asked in the old order (TV first); after its window is seen, visionOS goes first.
+                let asked = ProcessInfo.processInfo.systemUptime
                 let source = try await StreamResolver.shared.stream(for: song.id, urgent: true)
+                let resolveMs = Int((ProcessInfo.processInfo.systemUptime - asked) * 1000)
                 let fetched = try await ColdFetch.fetch(source.url, id: song.id, energySaving: false)
                 defer { try? FileManager.default.removeItem(at: fetched.file) }
                 let fromFile = try await untilReady(AVPlayerItem(url: fetched.file))
@@ -115,7 +119,8 @@ extension YouTubeMusicLiveTests {
                 recorded.resourceLoader.setDelegate(recorder, queue: recorder.queue)
                 let ready = try await untilReady(AVPlayerItem(asset: recorded))
                 let seen = recorder.summary
-                print("COLDPROBE \(query) seconds=\(source.duration ?? 0) bytes=\(fetched.bytes) "
+                print("COLDPROBE \(query) seconds=\(source.duration ?? 0) bytes=\(fetched.bytes) resolveMs=\(resolveMs) "
+                      + "client=\(StreamResolver.issuer(of: source.url) ?? "?") "
                       + "coldFetchMs=\(fetched.ms) fileReadyMs=\(fromFile ?? -1) streamReadyMs=\(fromStream ?? -1) "
                       + "accessLogEvents=\(logged)")
                 print("COLDPROBE \(query) loader readyMs=\(ready ?? -1) requests=\(seen.requests) "
