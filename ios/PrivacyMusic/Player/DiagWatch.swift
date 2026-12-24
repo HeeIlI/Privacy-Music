@@ -118,12 +118,15 @@ final class DiagHitch: NSObject {
     private var worst = 0.0
     private var late = 0.0
     private var label = ""
+    private var slow = 0
 
     func watch(_ place: String, seconds: Double = 1.5) {
         guard UIApplication.shared.applicationState == .active else { return }
+        // Each movement is its own record: five openings in a row used to add up to one "late 1755 ms".
+        stop()
         label = place
         until = CACurrentMediaTime() + seconds
-        guard link == nil else { return }
+        slow = 0
         worst = 0
         late = 0
         last = CACurrentMediaTime()
@@ -138,6 +141,7 @@ final class DiagHitch: NSObject {
         if gap > expected * 1.5 && gap > 0.025 {
             late += gap - expected
             worst = max(worst, gap)
+            if gap > 0.05 { slow += 1 }
         }
         last = link.timestamp
         expected = link.targetTimestamp - link.timestamp
@@ -149,7 +153,7 @@ final class DiagHitch: NSObject {
         link?.invalidate()
         link = nil
         if worst > 0.05 {
-            Diag.log("hitch", ["where": label, "worst_ms": "\(Int(worst * 1000))", "late_ms": "\(Int(late * 1000))"])
+            Diag.log("hitch", ["where": label, "worst_ms": "\(Int(worst * 1000))", "late_ms": "\(Int(late * 1000))", "over50": "\(slow)"])
         }
     }
 }
