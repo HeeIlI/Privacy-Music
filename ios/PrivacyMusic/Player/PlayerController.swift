@@ -782,8 +782,11 @@ final class PlayerController: ObservableObject {
         rateTask?.cancel()
         started = false
         waitingForEQ = false
+        replaced = player.currentItem == nil ? "none" : player.timeControlStatus == .paused ? "paused" : "playing"
+        let teardown = Diag.now()
         player.pause()
         if integrated { Equalizer.shared.bind(nil, song: nil) }
+        Diag.mark("teardown", since: teardown)
         radioTask?.cancel()
         radioRequest = UUID()
         monitor?.cancel()
@@ -1957,7 +1960,8 @@ final class PlayerController: ObservableObject {
                 attachedAt = nil
                 let bytes = item.accessLog()?.events.reduce(Int64(0)) { $0 + max(0, $1.numberOfBytesTransferred) } ?? 0
                 Diag.log("ready", ["tag": Diag.tag(track.videoId), "ms": "\(Int((CACurrentMediaTime() - since) * 1000))",
-                                   "path": streaming ? "stream" : "file", "bytes": "\(bytes)", "loaded": "\(Int(loadedAhead()))", "eq": "\(item.audioMix != nil)"])
+                                   "path": streaming ? "stream" : "file", "bytes": "\(bytes)", "loaded": "\(Int(loadedAhead()))", "eq": "\(item.audioMix != nil)",
+                                   "prev": replaced])
             }
             restrictedSkips = 0
             restrictedStarts = []
@@ -2703,6 +2707,8 @@ final class PlayerController: ObservableObject {
 
     private var revision = UUID()
     private let publishing = OncePerTurn()
+    /// What the player was doing when the last load began, for the "ready" line.
+    private var replaced = "none"
     private struct Bookmark: Codable {
         let revision: UUID
         let index: Int
