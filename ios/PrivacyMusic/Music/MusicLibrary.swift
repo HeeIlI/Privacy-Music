@@ -149,10 +149,10 @@ final class MusicLibrary: ObservableObject {
         if directory == PhoneProfile.currentDirectory {
             LengthHealer.shared.heal(Array(songs.keys) + liked.map(\.id) + playlists.flatMap(\.songs).map(\.id)
                                      + Downloads.shared.songs.map(\.id))
-        }
-        NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification,
-                                               object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.retryStats() }
+            NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification,
+                                                   object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.retryStats() }
+            }
         }
     }
 
