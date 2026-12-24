@@ -11,7 +11,7 @@ struct RootView: View {
 private struct RootContent: View {
     private enum Tab: Hashable { case home, search, library, settings }
     let player: PlayerController
-    @State private var hasSong = false
+    @State private var hasSong: Bool
     @EnvironmentObject private var music: MusicLibrary
     @EnvironmentObject private var downloads: Downloads
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
