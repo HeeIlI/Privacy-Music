@@ -33,6 +33,7 @@ struct MixSheet: View {
     @AppStorage(MixSettings.onKey) private var on = false
     @AppStorage(MixSettings.styleKey) private var style = "auto"
     @AppStorage("phone.gapless") private var gapless = true
+    @AppStorage(MixSettings.onlineKey) private var online = "wifi"
     @State private var editing: MixSummary?
     var palette = PhonePalette()
 
@@ -48,6 +49,10 @@ struct MixSheet: View {
                             PhoneChoiceLine(title: T("Стиль переходів"), selection: $style,
                                             options: [PhoneOption("auto", T("Як діджей")),
                                                       PhoneOption("soft", T("Лише плавне перетікання"))])
+                            PhoneDivider()
+                            PhoneChoiceLine(title: T("Онлайн-пісні для міксу"), selection: $online,
+                                            options: [PhoneOption("wifi", T("Лише через Wi‑Fi")),
+                                                      PhoneOption("always", T("І мобільним інтернетом"))])
                         }
                         PhoneDivider()
                         PhoneToggleRow(title: T("Без пауз в альбомах"), isOn: $gapless)
@@ -77,6 +82,7 @@ struct MixSheet: View {
         .fullScreenCover(item: $editing) { MixEditor(summary: $0, leaving: player.current) }
         .onChange(of: on) { _, _ in player.mixChanged() }
         .onChange(of: style) { _, _ in player.mixChanged() }
+        .onChange(of: online) { _, _ in player.mixChanged() }
     }
 
     private func card(_ next: MixSummary) -> some View {
