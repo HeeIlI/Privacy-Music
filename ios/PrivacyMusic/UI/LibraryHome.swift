@@ -28,6 +28,10 @@ struct LibraryHome: View {
     private var recent: [Track] {
         var seen = Set<String>()
         var found: [Track] = []
+        if !PrivateSession.isOn(), let song = log.current, let track = historyTrack(song, library: library) {
+            seen.insert(song.id)
+            found.append(track)
+        }
         for play in music.plays.reversed() {
             if found.count == 12 { break }
             guard seen.insert(play.song).inserted, let song = music.songs[play.song],

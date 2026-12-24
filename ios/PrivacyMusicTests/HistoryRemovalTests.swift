@@ -47,4 +47,10 @@ final class HistoryRemovalTests: XCTestCase {
         library.updatePlay(token, ms: 45_000, final: true)
         XCTAssertEqual(library.plays, [PlayRecord(song: "a", at: 123, ms: 45_000)])
     }
+
+    func testTheSongPlayingNowStandsFirstAndOnce() {
+        let a = Song(id: "a", title: "A", artists: [], album: nil), b = Song(id: "b", title: "B", artists: [], album: nil)
+        XCTAssertEqual(MusicLibrary.withCurrent(b, [a, b]).map(\.id), ["b", "a"])
+        XCTAssertEqual(MusicLibrary.withCurrent(nil, [a, b]).map(\.id), ["a", "b"])
+    }
 }

@@ -698,7 +698,8 @@ struct HistoryView: View {
     @State private var removing: [String] = []
 
     var body: some View {
-        let entries = music.history.prefix(300).filter { !removing.contains($0.id) }.compactMap { song in
+        let current = PrivateSession.isOn() ? nil : log.current
+        let entries = MusicLibrary.withCurrent(current, music.history).prefix(300).filter { !removing.contains($0.id) }.compactMap { song in
             historyTrack(song, library: library).map { HistoryEntry(song: song, track: $0) }
         }
         let tracks = entries.map(\.track)
@@ -715,7 +716,7 @@ struct HistoryView: View {
         .undoBar(count: removing.count, undo: { removing = [] }, expired: commit)
         .onDisappear(perform: commit)
         .navigationTitle(T("Історія")).phonePageTitle()
-        .toolbar { if !music.plays.isEmpty { Button(T("Очистити")) { confirm = true } } }
+        .toolbar { if !music.plays.isEmpty || current != nil { Button(T("Очистити")) { confirm = true } } }
         .confirmationDialog(T("Очистити історію"), isPresented: $confirm, titleVisibility: .visible) {
             Button(T("Очистити"), role: .destructive) { music.clearHistory() }
             Button(T("Скасувати"), role: .cancel) {}
