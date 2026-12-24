@@ -90,6 +90,12 @@ struct PrivacyMusicApp: App {
         WindowGroup {
             if hostingTests {
                 Color.clear
+            } else if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("-uiTestMix") }) {
+                #if DEBUG
+                UITestMix(player: player)
+                #else
+                appContent
+                #endif
             } else if ProcessInfo.processInfo.arguments.contains("-uiTestAbout") {
                 #if DEBUG
                 UITestAbout()

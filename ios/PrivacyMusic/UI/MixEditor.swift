@@ -23,10 +23,16 @@ private enum Look {
 }
 
 private extension View {
-    func mixGlass(_ radius: CGFloat) -> some View {
+    @ViewBuilder func mixGlass(_ radius: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        return background(.ultraThinMaterial, in: shape)
-            .overlay(shape.strokeBorder(Look.hex(0xFFF4E6, 0.18), lineWidth: 0.5))
+        if #available(iOS 26.0, *) {
+            glassEffect(.regular, in: shape)
+        } else {
+            background(LinearGradient(colors: [Look.hex(0xFFF4E6, 0.13), Look.hex(0xFFF4E6, 0.06)],
+                                      startPoint: .top, endPoint: .bottom), in: shape)
+                .background(.ultraThinMaterial, in: shape)
+                .overlay(shape.strokeBorder(Look.hex(0xFFF4E6, 0.2), lineWidth: 0.5))
+        }
     }
 }
 
@@ -44,11 +50,18 @@ struct MixEditor: View {
     @State private var bars = 16.0
     @State private var pinch: Double?
     @State private var drag: Drag?
+    /// What is being dragged, for the small label beside the finger.
+    @State private var reading: (at: CGPoint, text: String)?
+    @State private var colorA = Look.waveA
+    @State private var colorB = Look.waveB
     @State private var choosingEffect = false
     @State private var sound: AVAudioPlayer?
     @State private var soundFrom = 0.0
     @State private var preparing: Task<Void, Never>?
     @State private var resumeAfter = false
+
+    /// The strip under the lanes where the frame's handles sit.
+    private static let handles: CGFloat = 22
 
     private enum Drag {
         case point(MixOverride.Lane, Int)
@@ -87,6 +100,10 @@ struct MixEditor: View {
         .background(backdrop.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .task {
+            if let color = await MixColor.wave(leaving) { colorA = color }
+            if let color = await MixColor.wave(summary.next) { colorB = color }
+        }
         .task {
             outlineA = await MixSound.outline(summary.aFile)
             outlineB = await MixSound.outline(summary.bFile)
@@ -150,12 +167,18 @@ struct MixEditor: View {
                 .font(.footnote.weight(.medium)).opacity(overlapping ? 0.85 : 0)
             GeometryReader { proxy in
                 let size = proxy.size
-                let lane = (size.height - 16) / 2
+                let lane = (size.height - 16 - Self.handles) / 2
                 ZStack(alignment: .topLeading) {
                     grid(plan, size: size)
                     laneView(plan, .a, size: CGSize(width: size.width, height: lane))
                     laneView(plan, .b, size: CGSize(width: size.width, height: lane)).offset(y: lane + 16)
                     if sound != nil { playhead(size: size) }
+                    if let reading {
+                        Text(reading.text).font(.subheadline.weight(.medium)).monospacedDigit()
+                            .padding(.horizontal, 12).frame(height: 34).mixGlass(17).fixedSize()
+                            .position(x: min(max(reading.at.x + 80, 70), size.width - 70), y: max(17, reading.at.y))
+                            .allowsHitTesting(false)
+                    }
                 }
                 .contentShape(Rectangle())
                 .gesture(dragGesture(size: size, lane: lane))
@@ -167,7 +190,7 @@ struct MixEditor: View {
                     }
                     .onEnded { _ in pinch = nil })
             }
-            .frame(minHeight: 220, maxHeight: 316)
+            .frame(minHeight: 240, maxHeight: 338)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(T("Перехід"))
@@ -183,18 +206,20 @@ struct MixEditor: View {
             var index = Int(((time - plan.aEnd) / beat).rounded())
             while time <= viewStart + window {
                 let strong = ((index % 4) + 4) % 4 == 0
-                let line = CGRect(x: x(time, size.width), y: 0, width: strong ? 0.6 : 0.5, height: size.height)
+                let line = CGRect(x: x(time, size.width), y: 0, width: strong ? 0.6 : 0.5,
+                                  height: size.height - Self.handles)
                 context.fill(Path(line), with: .color(Look.text.opacity(strong ? 0.1 : 0.035)))
                 time += beat
                 index += 1
             }
             let left = x(plan.aStart, size.width), right = x(plan.aEnd, size.width)
-            context.fill(Path(CGRect(x: left, y: 0, width: right - left, height: size.height)),
+            context.fill(Path(CGRect(x: left, y: 0, width: right - left, height: size.height - Self.handles)),
                          with: .color(Look.text.opacity(0.045)))
+            let bottom = size.height - Self.handles
             for edge in [left, right] {
-                context.fill(Path(CGRect(x: edge - 0.5, y: 0, width: 1, height: size.height)),
+                context.fill(Path(CGRect(x: edge - 0.5, y: 0, width: 1, height: bottom)),
                              with: .color(Look.text.opacity(0.55)))
-                context.fill(Path(roundedRect: CGRect(x: edge - 2, y: size.height - 18, width: 4, height: 18), cornerRadius: 2),
+                context.fill(Path(roundedRect: CGRect(x: edge - 2, y: bottom + 4, width: 4, height: 18), cornerRadius: 2),
                              with: .color(Look.text.opacity(0.75)))
             }
         }
@@ -256,7 +281,7 @@ struct MixEditor: View {
 
     private func laneView(_ plan: MixPlan2, _ lane: MixOverride.Lane, size: CGSize) -> some View {
         ZStack(alignment: .topLeading) {
-            MixWave(heights: heights(plan, lane, width: size.width), color: lane == .a ? Look.waveA : Look.waveB)
+            MixWave(heights: heights(plan, lane, width: size.width), color: lane == .a ? colorA : colorB)
             ForEach(MixOverride.Kind.allCases.filter { $0 != kind }, id: \.self) { other in
                 path(plan, lane, other, size: size).stroke(Look.curve(other).opacity(0.3), lineWidth: 1.1)
             }
@@ -312,6 +337,11 @@ struct MixEditor: View {
                         all[index].x = max(all[index - 1].x + 0.01, min(all[index + 1].x - 0.01, x))
                     }
                     change.curves[MixOverride.key(side, kind)] = all
+                    let moment = plan.aStart + all[index].x * MixEdit.span(plan)
+                    let number = max(1, Int(((moment - viewStart) / bar).rounded(.down)) + 1)
+                    let top = side == .a ? 0 : lane + 16
+                    let spot = dot(plan, all[index], size: CGSize(width: size.width, height: lane))
+                    reading = (CGPoint(x: spot.x, y: spot.y + top), label(all[index].y, bar: number))
                 case .frame(let shift):
                     change.shift = shift + moved
                 case .right(let shift, let length):
@@ -325,7 +355,22 @@ struct MixEditor: View {
                     break
                 }
             }
-            .onEnded { _ in drag = nil }
+            .onEnded { _ in
+                drag = nil
+                reading = nil
+            }
+    }
+
+    private func label(_ value: Float, bar number: Int) -> String {
+        switch kind {
+        case .volume:
+            let level = value < 0.01 ? "−∞" : "\(Int((20 * log10(value)).rounded()))".replacingOccurrences(of: "-", with: "−")
+            return T("{0} дБ · такт {1}", level, number)
+        case .bass:
+            return T("{0} дБ · такт {1}", "\(Int((-24 * (1 - value)).rounded()))".replacingOccurrences(of: "-", with: "−"), number)
+        case .effect:
+            return T("{0} % · такт {1}", Int((value * 100).rounded()), number)
+        }
     }
 
     private func nearestLength(_ value: Int) -> Int {

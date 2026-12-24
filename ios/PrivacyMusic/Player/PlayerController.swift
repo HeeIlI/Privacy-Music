@@ -1832,6 +1832,8 @@ final class PlayerController: ObservableObject {
 
     #if DEBUG
     /// UI tests only: the card of a song that could not play, without breaking a connection for it.
+    func showTestMix(_ summary: MixSummary) { mixNext = summary }
+
     func showTestIssue() {
         guard let current else { return }
         failure = Failure(id: loadGeneration, track: current, message: T("Зв'язок із YouTube перервався."), needsLogin: false)
