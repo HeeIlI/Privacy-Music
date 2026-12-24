@@ -95,4 +95,40 @@ final class ArtistBondTests: XCTestCase {
         // The simulator build is unoptimised: this only catches a quadratic mistake.
         XCTAssertLessThan(Date().timeIntervalSince(began), 3)
     }
+
+    @MainActor func testOneArtistUnderSeveralCreditsStandsOnce() {
+        let songs = ["a": song("a", [("The Weeknd", "UC1")]), "b": song("b", [("The Weeknd - Topic", nil)]),
+                     "c": song("c", [("The Weeknd, Someone Else", nil)])]
+        let plays = ["a", "b", "c"].map { PlayRecord(song: $0, at: at(2026, 3, 3), ms: hour) }
+        let month = StatsView.calc(plays: plays, songs: songs, days: 30, now: at(2026, 3, 4))
+        XCTAssertEqual(month.artists.map(\.0).filter { $0.hasPrefix("The Weeknd") }.count, 1)
+        XCTAssertEqual(month.artists.first?.1, 3 * hour)
+        XCTAssertEqual(month.artists.count, 2)
+    }
+
+    @MainActor func testADuetNameStaysOneArtist() {
+        for channel in ["UC2", nil] {
+            let songs = ["a": song("a", [("Nico & Vinz", channel)])]
+            let plays = [PlayRecord(song: "a", at: at(2026, 3, 3), ms: hour)]
+            XCTAssertEqual(StatsView.calc(plays: plays, songs: songs, days: 30, now: at(2026, 3, 4)).artists.map(\.0),
+                           ["Nico & Vinz"])
+            let found = ArtistBonds.compute(plays: plays, songs: songs, now: at(2026, 3, 4), calendar: calendar)
+            XCTAssertEqual(found[ArtistName.key("Nico & Vinz")]?.ms, hour)
+            XCTAssertNil(found[ArtistName.key("Nico")])
+        }
+    }
+
+    @MainActor func testAPairOfKnownArtistsCountsForBoth() {
+        let songs = ["a": song("a", [("Ada", "UC3")]), "b": song("b", [("Bo", "UC4")]), "c": song("c", [("Ada & Bo", nil)])]
+        let plays = [PlayRecord(song: "c", at: at(2026, 3, 3), ms: hour)]
+        let artists = StatsView.calc(plays: plays, songs: songs, days: 30, now: at(2026, 3, 4)).artists
+        XCTAssertEqual(artists.map(\.0).sorted(), ["Ada", "Bo"])
+    }
+
+    func testUnderAnHourShowsMinutes() {
+        XCTAssertEqual(Bonds.heard(5 * 60_000), T("{0} хв", 5))
+        XCTAssertEqual(Bonds.heard(20_000), T("{0} хв", 1))
+        XCTAssertEqual(Bonds.heard(2 * hour), T("{0} год", 2))
+        XCTAssertNil(Bonds.heard(0))
+    }
 }

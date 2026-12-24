@@ -101,10 +101,18 @@ struct BondPortrait: View {
 enum Bonds {
     /// The chosen artist when there is one, else the channel their songs carry, for the photo and the page.
     @MainActor static func artist(named name: String, music: MusicLibrary) -> TasteArtist {
-        let lead = AccountView.lead(name)
-        if let chosen = PhoneTaste.shared.artists.first(where: { $0.id == ArtistName.key(lead) }) { return chosen }
-        let credit = music.songs.values.lazy.flatMap(\.artists).first { $0.name == lead && $0.id != nil }
-        return TasteArtist(name: lead, browseID: credit?.id).withSeedChannel
+        let key = ArtistName.key(name)
+        if let chosen = PhoneTaste.shared.artists.first(where: { $0.id == key }) { return chosen }
+        let refs = music.songs.values.lazy.flatMap(\.artists)
+        let credit = refs.first { $0.name == name && $0.id != nil }
+            ?? refs.first { $0.id != nil && ArtistName.key($0.name) == key }
+        return TasteArtist(name: name, browseID: credit?.id).withSeedChannel
+    }
+
+    /// Time with an artist who has no ring yet: hours, under an hour minutes.
+    static func heard(_ ms: Int64) -> String? {
+        guard ms > 0 else { return nil }
+        return ms >= 3_600_000 ? T("{0} год", Int(ms / 3_600_000)) : T("{0} хв", max(1, Int(ms / 60_000)))
     }
 
     @MainActor static func picture(_ artist: TasteArtist, side: Int) async -> UIImage? {
