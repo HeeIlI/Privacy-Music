@@ -126,11 +126,14 @@ struct PlayerHost<Content: View>: View {
     @ViewBuilder let content: () -> Content
     var body: some View {
         if model.mounted {
+            // A closed player is out of sight: nothing in it animates, a new song included.
+            let still = model.closed
             ZStack {
                 Color.black.opacity(0.35 * model.progress)
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
                 content()
+                    .transaction { if still { $0.animation = nil; $0.disablesAnimations = true } }
                     .modifier(PlayerGrowth(progress: model.progress, from: model.miniFrame, still: model.still))
                     .accessibilityAddTraits(.isModal)
             }

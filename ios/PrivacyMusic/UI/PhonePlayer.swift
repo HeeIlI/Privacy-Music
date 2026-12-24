@@ -165,8 +165,9 @@ struct PhonePlayer: View {
                                    startPoint: .top, endPoint: .bottom)
                 }
                 if playerBackground == "cover" && palette.ambient && !solid && !limited,
-                   // Never the last song's picture behind the next one.
-                   let image = (artworkID == player.current?.id ? artworkImage : nil)
+                   // Never the last song's picture behind the next one. A closed player keeps what it has: it is
+                   // out of sight, and drawing the blur anew cost a frame at every song start.
+                   let image = closed ? artworkImage : (artworkID == player.current?.id ? artworkImage : nil)
                        ?? CoverMemory.hit(player.current?.thumbnail) {
                     ZStack {
                     let side = max(proxy.size.width, proxy.size.height)
