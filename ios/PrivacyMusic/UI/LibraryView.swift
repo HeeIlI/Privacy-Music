@@ -138,8 +138,10 @@ struct LibraryView: View {
         category(T("Історія"), "clock.fill") { HistoryView() }
         category(T("На цьому пристрої"), "iphone", library.tracks.count) {
             List {
-                if library.tracks.isEmpty { emptyState { importingHere = true } }
-                importedTracks
+                Section {
+                    if library.tracks.isEmpty { emptyState { importingHere = true } }
+                    importedTracks
+                }.phoneRows()
             }.navigationTitle(T("На цьому пристрої")).phonePageTitle()
                 .toolbar {
                     Button { importingHere = true } label: { Label(T("Додати музику"), systemImage: "plus") }
@@ -308,49 +310,74 @@ struct TrackRow: View {
 private struct LibraryGroups: View {
     let tracks: [Track]
     let albums: Bool
-    @EnvironmentObject private var player: PlayerController
+
+    private struct Row: Identifiable {
+        let id: String
+        let title: String
+        let browseID: String?
+        let cover: Track
+        let tracks: [Track]
+    }
+
+    private var rows: [Row] {
+        guard albums else {
+            return LibraryArtists.groups(tracks).compactMap { group in
+                group.cover.map { Row(id: group.key, title: group.name, browseID: group.channel, cover: $0, tracks: group.tracks) }
+            }
+        }
+        return Dictionary(grouping: tracks) { $0.albumID ?? $0.album ?? "" }.compactMap { key, items -> Row? in
+            guard !key.isEmpty, let first = items.first else { return nil }
+            return Row(id: key, title: first.album ?? "", browseID: first.albumID, cover: first, tracks: items)
+        }
+        .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+    }
 
     var body: some View {
-        let groups = Dictionary(grouping: tracks) { track in
-            albums ? (track.albumID ?? track.album ?? "") : (track.artistID ?? track.artist ?? "")
-        }
-        let keys = groups.keys.filter { !$0.isEmpty }.sorted {
-            title(groups[$0]?.first).localizedCaseInsensitiveCompare(title(groups[$1]?.first)) == .orderedAscending
-        }
+        let rows = rows
         List {
-            if keys.isEmpty { PhoneEmptyState(T("Поки немає даних"), symbol: "music.note") }
-            ForEach(keys, id: \.self) { key in
-                if let items = groups[key], let first = items.first {
+            Section {
+                if rows.isEmpty { PhoneEmptyState(T("Поки немає даних"), symbol: "music.note") }
+                ForEach(rows) { row in
                     NavigationLink {
-                        List {
-                            if let id = albums ? first.albumID : first.artistID {
-                                NavigationLink { BrowsePageView(browseId: id).phoneSurface().phoneBack() } label: {
-                                    Label(title(first), systemImage: "music.note.house")
-                                }
-                            }
-                            ForEach(Array(items.enumerated()), id: \.element.id) { index, track in
-                                Button { player.play(items, startAt: index) } label: {
-                                    TrackRow(track: track, isCurrent: player.current?.id == track.id)
-                                }.buttonStyle(.plain)
-                            }
-                        }.navigationTitle(title(first)).phonePageTitle().phoneSurface().phoneBack()
+                        LibraryGroupPage(title: row.title, browseID: row.browseID, tracks: row.tracks)
                     } label: {
                         HStack(spacing: 14) {
-                            CoverView(track: first, size: 54)
+                            CoverView(track: row.cover, size: 54)
                                 .clipShape(RoundedRectangle(cornerRadius: albums ? 9 : 27))
                             VStack(alignment: .leading) {
-                                Text(title(first)).font(.headline)
-                                Text(T("Пісень: {0}", items.count)).font(.caption).foregroundStyle(.secondary)
+                                Text(row.title).font(.headline)
+                                Text(T("Пісень: {0}", row.tracks.count)).font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }
                 }
-            }
+            }.phoneRows()
         }.navigationTitle(albums ? T("Альбоми") : T("Виконавці")).phonePageTitle()
     }
+}
 
-    private func title(_ track: Track?) -> String {
-        (albums ? track?.album : track?.artist) ?? ""
+/// The songs of one album or artist of the Library.
+private struct LibraryGroupPage: View {
+    let title: String
+    let browseID: String?
+    let tracks: [Track]
+    @EnvironmentObject private var player: PlayerController
+
+    var body: some View {
+        List {
+            Section {
+                if let id = browseID {
+                    NavigationLink { BrowsePageView(browseId: id).phoneSurface().phoneBack() } label: {
+                        Label(title, systemImage: "music.note.house")
+                    }
+                }
+                ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
+                    Button { player.play(tracks, startAt: index) } label: {
+                        TrackRow(track: track, isCurrent: player.current?.id == track.id)
+                    }.buttonStyle(.plain)
+                }
+            }.phoneRows()
+        }.navigationTitle(title).phonePageTitle().phoneSurface().phoneBack()
     }
 }
 
