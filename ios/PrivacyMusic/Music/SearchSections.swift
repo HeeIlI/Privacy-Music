@@ -156,20 +156,47 @@ final class SearchSections: ObservableObject {
         }
     }
 
+    /// What the releases file keeps: the finds of each five artists, and whose turn is next.
+    struct Releases: Codable {
+        var batches: [[Item]] = []
+        var turn = 0
+
+        var items: [Item] {
+            var seen = Set<String>()
+            return batches.joined().filter { seen.insert($0.id).inserted }
+        }
+    }
+
+    /// Five artists' pages at a time, the others the next time.
+    nonisolated static func turns(_ channels: [String], size: Int = 5) -> [[String]] {
+        stride(from: 0, to: channels.count, by: size).map { Array(channels[$0..<min($0 + size, channels.count)]) }
+    }
+
     func loadReleases(channels: [String]) async {
         guard !channels.isEmpty else { releases = []; return }
-        await load("releases", life: Self.releasesLife, show: { releases = $0 }) {
+        var last = Releases()
+        await load("releases", life: Self.releasesLife, show: { (value: Releases) in
+            last = value
+            releases = value.items
+        }) {
+            let turns = Self.turns(channels)
+            let turn = last.turn % turns.count
             var found: [Item] = []
             var answered = false
-            for channel in channels {
-                guard !Task.isCancelled, !PhonePolicy.offline, !PhonePolicy.deferExtras else { return nil }
+            for channel in turns[turn] {
+                guard !Task.isCancelled, !PhonePolicy.offline, !PhonePolicy.deferExtras,
+                      !PhonePolicy.energySaving else { return nil }
                 guard let page = try? await YTMusic.shared.browse(channel) else { continue }
                 answered = true
                 if let release = Self.newRelease(page.shelves), !found.contains(where: { $0.id == release.id }) {
                     found.append(release)
                 }
             }
-            return answered ? found : nil
+            guard answered else { return nil }
+            var batches = Array(last.batches.prefix(turns.count))
+            while batches.count < turns.count { batches.append([]) }
+            batches[turn] = found
+            return Releases(batches: batches, turn: (turn + 1) % turns.count)
         }
     }
 }
