@@ -448,7 +448,7 @@ struct HomeView: View {
             // The system spinner leaves at once: held for the whole load, it stayed over the tiles after a change of
             // tab (IMG_1045). While data is still coming, a row above the tiles says so.
             var done = false
-            Task {
+            Task { @MainActor in
                 await load(force: true)
                 done = true
                 refreshing = false
