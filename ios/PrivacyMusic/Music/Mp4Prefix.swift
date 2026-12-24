@@ -118,7 +118,9 @@ enum Mp4Prefix {
             if moof.type != "moof" {
                 // Some muxers put `uuid` boxes between fragments; `mfra` indexes the whole file, so it is dropped.
                 guard moof.end <= b.count else { break }
-                if moof.type != "mfra" { out += b[moof.start..<moof.end] }
+                var copy = Array(b[moof.start..<moof.end])
+                if moof.type == "sidx" { copy.replaceSubrange(4..<8, with: Array("free".utf8)) }
+                if moof.type != "mfra" { out += copy }
                 o = moof.end
                 continue
             }
