@@ -13,6 +13,7 @@ struct PrivacyMusicApp: App {
     @StateObject private var link = Link.shared
     @AppStorage(I18n.defaultsKey) private var language = I18n.defaultLanguage
     @Environment(\.scenePhase) private var scenePhase
+    @State private var phaseWork = AppPhaseWork()
 
     /// Our own sessions keep no cookies (Net.swift); AVPlayer asks the shared store, so it takes none either (C2.2).
     static func refuseSharedCookies(_ store: HTTPCookieStorage = .shared) {
@@ -168,7 +169,8 @@ struct PrivacyMusicApp: App {
             DiagSession.phaseChanged(active: phase == .active, background: phase == .background,
                                      playing: player.isPlaying)
             #endif
-            if phase == .active {
+            let jobs = phaseWork.jobs(for: phase)
+            if jobs.contains(.refresh) {
                 SnowSettings.applySeason()
                 MusicLibrary.shared.retryStats()
                 downloads.syncOffline(MusicLibrary.shared)
@@ -178,7 +180,8 @@ struct PrivacyMusicApp: App {
                 // Starts the Live Activity if playback began while the app was in the background.
                 player.publishState()
                 player.warmUp()
-            } else {
+            }
+            if jobs.contains(.save) {
                 player.saveState()
                 player.flushListening()
                 MusicLibrary.shared.flushStats()
