@@ -70,6 +70,24 @@ final class MixPlannerTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(MixPlanner.plan(a: gappy, b: map())).reason, "beatsApart")
     }
 
+    /// The curve of the plain crossfade (mix off): no jump in loudness anywhere, for the shortest setting too.
+    func testPlainCrossfadeHasNoJump() {
+        let steps = 100 // 30 ms steps over three seconds
+        var before = (out: Float(1), in: Float(0))
+        for step in 0...steps {
+            let x = Float(step) / Float(steps)
+            let now = (out: MixCurves.level(x, rising: false), in: MixCurves.level(x, rising: true))
+            let power = now.out * now.out + now.in * now.in
+            XCTAssertLessThanOrEqual(power, 1.001, "\(x)")
+            XCTAssertGreaterThanOrEqual(power, 0.6, "\(x)")
+            XCTAssertEqual(now.out, before.out, accuracy: 0.05, "\(x)")
+            XCTAssertEqual(now.in, before.in, accuracy: 0.05, "\(x)")
+            before = now
+        }
+        XCTAssertEqual(before.out, 0)
+        XCTAssertEqual(before.in, 1)
+    }
+
     func testFarTemposAreNotBeatMixed() throws {
         let plan = try XCTUnwrap(MixPlanner.plan(a: map(bpm: 100), b: map(bpm: 140)))
         XCTAssertNotEqual(plan.style, .beatMix)
