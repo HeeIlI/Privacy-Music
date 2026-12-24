@@ -9,7 +9,7 @@ final class HitchProbeUITests: XCTestCase {
         continueAfterFailure = true
         app = XCUIApplication()
         app.launchArguments += ["-phone.tasteComplete", "YES", "-phone.offline", "YES", "-ui_lang", "uk",
-                                "-phone.snow", "NO", "-phone.classicTabs", "NO", "-uiTestQueue", "-uiTestSeed"]
+                                "-phone.snow", "NO", "-phone.classicTabs", "NO", "-uiTestTones", "-uiTestSeed"]
         app.launch()
     }
 
@@ -28,10 +28,13 @@ final class HitchProbeUITests: XCTestCase {
             }
         }
         // The mini player names the playing song.
-        let mini = app.staticTexts["Bad Romance"].firstMatch
+        let mini = app.staticTexts["Test tone"].firstMatch
         if mini.waitForExistence(timeout: 10) { mini.tap() }
         Thread.sleep(forTimeInterval: 2)
-        for _ in 0..<10 { press("Наступна") }
+        for _ in 0..<5 {
+            press("Наступна")
+            press("Попередня")
+        }
         for _ in 0..<5 {
             press("Закрити")
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.84)).tap()
