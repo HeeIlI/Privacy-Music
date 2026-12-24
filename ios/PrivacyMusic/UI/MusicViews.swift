@@ -445,16 +445,17 @@ struct HomeView: View {
             // A pull while the page is being edited changed the covers under the person's hands.
             guard !editing.active else { return }
             refresh += 1
-            // The system spinner leaves at once: held for the whole load, it stayed over the tiles after a change of
-            // tab (IMG_1045). While data is still coming, a row above the tiles says so.
-            var done = false
+            // Back at once: a tab or a page opened while the system's spinner was still there left it frozen over
+            // the tiles for good (IMG_1052: a pull, then the gear). A slow load gets a row of its own instead.
             Task { @MainActor in
+                let row = Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(600))
+                    if !Task.isCancelled { refreshing = true }
+                }
                 await load(force: true)
-                done = true
+                row.cancel()
                 refreshing = false
             }
-            try? await Task.sleep(for: .milliseconds(600))
-            if !done { refreshing = true }
         }
         .task { if shelves.isEmpty { await load() } }
     }
