@@ -1792,7 +1792,7 @@ final class PlayerController: ObservableObject {
                 attachedAt = nil
                 let bytes = item.accessLog()?.events.reduce(Int64(0)) { $0 + max(0, $1.numberOfBytesTransferred) } ?? 0
                 Diag.log("ready", ["tag": Diag.tag(track.videoId), "ms": "\(Int((CACurrentMediaTime() - since) * 1000))",
-                                   "path": streaming ? "stream" : "file", "bytes": "\(bytes)", "eq": "\(item.audioMix != nil)"])
+                                   "path": streaming ? "stream" : "file", "bytes": "\(bytes)", "loaded": "\(Int(loadedAhead()))", "eq": "\(item.audioMix != nil)"])
             }
             restrictedSkips = 0
             restrictedStarts = []
