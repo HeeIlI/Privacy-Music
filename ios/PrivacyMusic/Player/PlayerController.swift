@@ -726,6 +726,34 @@ final class PlayerController: ObservableObject {
         }
     }
 
+    private var short = ShortListens()
+    /// Long enough for a mix or a quick step back to be done with the file.
+    private static let dropAfter: UInt64 = 30_000_000_000
+
+    private func followListen() {
+        guard let left = short.follow(current?.videoId) else { return }
+        let files = left.files.compactMap { AheadCache.local($0) }
+        guard !left.heardEnough else { files.forEach { AheadCache.keep($0) }; return }
+        guard !files.isEmpty else { return }
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.dropAfter)
+            self?.drop(files, of: left)
+        }
+    }
+
+    /// Skipped before ten seconds: the saved file goes, unless the song is liked, still ahead in the queue or
+    /// playing again. Offline nothing goes (it could not be fetched back). Downloads are not in this folder.
+    private func drop(_ files: [URL], of left: ShortListens.Left) {
+        let ids = left.files
+        guard !PhonePolicy.offline, short.id != left.id, ids.isDisjoint(with: short.files),
+              !ids.contains(where: { MusicLibrary.shared.isLiked($0) }),
+              !queue.dropFirst(index + 1).contains(where: { $0.videoId.map { ids.contains($0) } ?? false }) else { return }
+        for file in files where !AheadCache.kept(file) {
+            guard (try? FileManager.default.removeItem(at: file)) != nil else { continue }
+            Diag.count("cache.dropped")
+        }
+    }
+
     // Count media progress, never a seek jump or time spent waiting for the server.
     /// Only counted in memory while the song plays. The statistics get it once, when the song ends or is left
     /// (`saveListen`), so no screen and no file works on them during playback.
@@ -797,6 +825,8 @@ final class PlayerController: ObservableObject {
             if let item = player.currentItem, item.preferredForwardBufferDuration < 30 { item.preferredForwardBufferDuration = 30 }
             if startup != nil { noteFirstProgress() }
             noteInstantSound(played: seconds)
+            followListen()
+            short.add(seconds - position)
             countListening(delta: seconds - position)
             letSleep()
         }
@@ -864,6 +894,7 @@ final class PlayerController: ObservableObject {
         isPlaying = autoplay && current != nil
         isBuffering = isPlaying
         if !retry { finishListening() }
+        followListen()
         if !autoplay || current?.videoId != preparingID { cancelPreparation() }
         if !autoplay || current?.videoId != standby?.id { standby = nil }
         statusObservation = nil
@@ -1102,6 +1133,7 @@ final class PlayerController: ObservableObject {
     /// Puts a ready item into the player (a local file, or a YouTube Music song once its address is known).
     private func attach(_ url: URL, track: Track, autoplay: Bool, startAt: Double) {
         Diag.count("attach")
+        if url.path.hasPrefix(AheadCache.directory.path) { short.hold(url.deletingPathExtension().lastPathComponent) }
         if integrated {
             // The covers around this song are decoded ahead, off the main thread, so no view has to do it as
             // it appears.
@@ -1206,6 +1238,7 @@ final class PlayerController: ObservableObject {
 
     /// The rest of the file has a task of its own: a pause cancels `loadTask`, and must not stop the download.
     private func followInstant(_ url: URL, id: String, head: InstantFetch.Head) {
+        short.hold(id)
         let generation = loadGeneration
         let saving = PhonePolicy.energySaving
         let paced = saving || !PhoneResources.shared.unmetered

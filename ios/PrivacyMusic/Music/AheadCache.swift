@@ -99,6 +99,14 @@ final class AheadCache {
         try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path)
     }
 
+    /// Marks a song heard long enough: a later short skip does not delete it. The mark goes with the file.
+    nonisolated static func keep(_ file: URL) {
+        var one: UInt8 = 1
+        _ = setxattr(file.path, "phone.kept", &one, 1, 0, 0)
+    }
+
+    nonisolated static func kept(_ file: URL) -> Bool { getxattr(file.path, "phone.kept", nil, 0, 0, 0) >= 0 }
+
     /// Deletes the least recently used songs until the folder holds at most `limit` bytes.
     nonisolated static func trim(in folder: URL = AheadCache.directory, to limit: Int, keeping: Set<String> = []) {
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
