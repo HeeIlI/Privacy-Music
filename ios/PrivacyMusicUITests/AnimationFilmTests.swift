@@ -18,13 +18,16 @@ final class AnimationFilmTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
     }
 
-    func testFilm() {
+    func testTabsFilm() {
         // Tabs: taps and swipes.
         for tab in [1, 2, 0] { tap(app.tab(tab)) }
         app.swipeLeft()
         Thread.sleep(forTimeInterval: 1)
         app.swipeRight()
         Thread.sleep(forTimeInterval: 1)
+    }
+
+    func testPlayerFilm() {
         // Mini player, the player, queue and lyrics there and back.
         tap(app.staticTexts["Test tone"].firstMatch)
         for name in ["Черга", "Черга", "Текст", "Текст"] { tap(app.buttons[name].firstMatch) }
