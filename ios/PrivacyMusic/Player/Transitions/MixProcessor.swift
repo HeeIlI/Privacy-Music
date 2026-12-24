@@ -125,12 +125,13 @@ final class MixProcessor: @unchecked Sendable {
         }
     }
 
-    /// A soft knee above −1 dB, so that filters and echoes never clip.
+    /// A soft knee above −1 dB that never passes −0.5 dB, so that filters, echoes and a boosted song never clip.
     private static func limited(_ x: Float) -> Float {
         let knee: Float = 0.891
         let size = abs(x)
         guard size > knee else { return x }
-        let over = knee + (1 - knee) * tanh((size - knee) / (1 - knee))
+        let room: Float = 0.943 - knee
+        let over = knee + room * tanh((size - knee) / room)
         return x < 0 ? -over : over
     }
 }

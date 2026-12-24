@@ -144,6 +144,7 @@ struct PhonePlayerActions: View {
     @ObservedObject private var taste = PhoneTaste.shared
     @Environment(\.dismiss) private var dismiss
     @State private var equalizer = false
+    @State private var mixSheet = false
     @State private var credit: PlayerCredit?
     let track: Track
     var palette = PhonePalette()
@@ -183,6 +184,7 @@ struct PhonePlayerActions: View {
                         }
                     }
                     if player.queue.count > 1 { actionCard { PhoneQueueActions() } }
+                    actionCard { PhoneMixRows(open: { mixSheet = true }) }
                     actionCard {
                         Button { player.toggleShuffle() } label: {
                             PhoneActionRow(title: T("Перемішати"), symbol: player.shuffled ? "shuffle.circle.fill" : "shuffle")
@@ -214,6 +216,7 @@ struct PhonePlayerActions: View {
         .presentationDragIndicator(.visible)
         .sheet(item: $credit) { PlayerCreditPage(credit: $0).phoneSheet() }
         .sheet(isPresented: $equalizer) { EqualizerSheet().phoneSheet() }
+        .sheet(isPresented: $mixSheet) { MixSheet().phoneSheet() }
         .sheet(item: Binding(get: { credit == nil ? music.addToPlaylist : nil },
                              set: { if credit == nil { music.addToPlaylist = $0 } })) { pick in
             AddToPlaylistSheet(songs: pick.songs)

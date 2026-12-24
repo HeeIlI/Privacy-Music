@@ -19,6 +19,8 @@ final class AheadCache {
     nonisolated static var limit: Int { CacheSettings.audioLimit() }
     private var job: Task<Void, Never>?
     private var wanted: [String] = []
+    /// A song has been saved whole.
+    nonisolated static let saved = Notification.Name("AheadCacheSaved")
 
     nonisolated static func file(_ id: String) -> URL? {
         guard PlaylistShare.isID(id) else { return nil }
@@ -48,15 +50,21 @@ final class AheadCache {
             && WorkBudget.allowed(.bulk, .now, started: true)
     }
 
-    func prefetch(_ ids: [String]) {
-        let ids = ids.filter { PlaylistShare.isID($0) && OfflineAudio.file($0) == nil }
+    /// The songs of a mix may also come over mobile data, when the person allowed that.
+    nonisolated static func allowed(mix: Bool) -> Bool {
+        allowed || mix && MixSource.mayFetch(mobile: MixSettings.mobile, state: .now,
+                                             canBuffer: PhonePolicy.canBufferAhead)
+    }
+
+    func prefetch(_ ids: [String], mix: Set<String> = []) {
+        let ids = ids.filter { PlaylistShare.isID($0) && OfflineAudio.file($0) == nil && Self.allowed(mix: mix.contains($0)) }
         guard ids != wanted else { return }
         job?.cancel()
-        guard Self.allowed, !ids.isEmpty else { job = nil; wanted = []; return }
+        guard !ids.isEmpty else { job = nil; wanted = []; return }
         wanted = ids
         job = Task(priority: .utility) {
             for id in ids {
-                guard !Task.isCancelled, Self.allowed else { return }
+                guard !Task.isCancelled, Self.allowed(mix: mix.contains(id)) else { return }
                 guard OfflineAudio.file(id) == nil, let file = Self.file(id) else { continue }
                 do {
                     try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
@@ -66,6 +74,7 @@ final class AheadCache {
                     let source = try await StreamResolver.shared.stream(for: id, lane: .bulk)
                     try await TripCache.fetch(source.url, to: file, directory: Self.directory, cap: Self.limit)
                     LengthBook.shared.note(id, source.duration, .stated) // length-ok: YouTube states it
+                    NotificationCenter.default.post(name: Self.saved, object: nil)
                 } catch is CancellationError {
                     return
                 } catch {

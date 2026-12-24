@@ -337,7 +337,7 @@ struct PlaybackOptions: View {
     @AppStorage("phone.gapless") private var gapless = true
     @AppStorage("phone.transition") private var duration = 0.0
     @AppStorage(MixSettings.onKey) private var mix = false
-    @AppStorage(MixSettings.styleKey) private var mixStyle = "auto"
+    @State private var mixSheet = false
     @AppStorage("phone.eco") private var eco = false
     @AppStorage("phone.official") private var official = false
     @AppStorage(ShuffleSpread.key) private var spread = true
@@ -362,15 +362,12 @@ struct PlaybackOptions: View {
                     .padding(.horizontal, 16).padding(.bottom, PD.gap)
                     .accessibilityLabel(T("Плавний перехід"))
                 PhoneDivider()
-                PhoneToggleRow(title: T("Мікс переходів"), isOn: $mix,
-                               tip: InfoTip(title: T("Мікс переходів"),
-                                            text: T("Перехід малюється в самому звуці, і наступна пісня вступає точно вчасно. Його довжину задає плавний перехід.")))
-                PhoneDivider()
-                if mix {
-                    PhoneChoiceLine(title: T("Стиль переходів"), selection: $mixStyle,
-                                    options: [PhoneOption("auto", T("Авто")), PhoneOption("soft", T("Лише м'які"))])
-                    PhoneDivider()
+                // The same sheet as in the player's «•••»: one place for everything about the mix.
+                Button { mixSheet = true } label: {
+                    PhoneRow(T("Мікс переходів"), value: mix ? nil : T("Вимкнено"), chevron: true)
                 }
+                .buttonStyle(PhoneRowStyle())
+                PhoneDivider()
                 PhoneToggleRow(title: T("Без пауз в альбомах"), isOn: $gapless,
                                tip: InfoTip(title: T("Без пауз в альбомах"),
                                             text: T("Пісні одного альбому йдуть без плавного переходу")))
@@ -427,8 +424,7 @@ struct PlaybackOptions: View {
             }
         }
         .onChange(of: official) { _, _ in player.clearPreloading() }
-        .onChange(of: mix) { _, _ in player.mixChanged() }
-        .onChange(of: mixStyle) { _, _ in player.mixChanged() }
+        .sheet(isPresented: $mixSheet) { MixSheet().phoneSheet() }
         .onChange(of: resume) { _, enabled in if enabled { player.saveState() } else { player.forgetSavedState() } }
         .onChange(of: preheat) { _, enabled in if !enabled { player.clearPreloading() } }
         .onChange(of: queueEnd) { _, value in
