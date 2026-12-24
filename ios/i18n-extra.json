@@ -8075,5 +8075,18 @@
     "pt": "Estatísticas",
     "tr": "İstatistik",
     "zh": "统计"
+  },
+
+  "Мережа: {0} запитів за найгіршу хвилину, це забагато.": {
+    "de": "Netzwerk: {0} Anfragen in der schlimmsten Minute, das ist zu viel.",
+    "en": "Network: {0} requests in the worst minute, that is too many.",
+    "es": "Red: {0} solicitudes en el peor minuto, son demasiadas.",
+    "fr": "Réseau : {0} requêtes pendant la pire minute, c’est trop.",
+    "it": "Rete: {0} richieste nel minuto peggiore, sono troppe.",
+    "ja": "通信: 最も多い1分で{0}件のリクエスト、多すぎます。",
+    "pl": "Sieć: {0} zapytań w najgorszej minucie, to za dużo.",
+    "pt": "Rede: {0} pedidos no pior minuto, é demasiado.",
+    "tr": "Ağ: en yoğun dakikada {0} istek, bu çok fazla.",
+    "zh": "网络：最繁忙的一分钟有 {0} 个请求，过多。"
   }
 }
