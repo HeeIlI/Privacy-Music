@@ -129,6 +129,10 @@ final class BasicsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Second tone"].firstMatch.waitForExistence(timeout: 6), "Наступна не перемкнула")
         assertCover("Second tone", "наступна")
         tap(app.buttons["Попередня"].firstMatch)
+        // After three seconds of a song "previous" starts it again; the second tap then goes back.
+        if app.buttons["Збільшити обкладинку"].firstMatch.value as? String != "Test tone" {
+            tap(app.buttons["Попередня"].firstMatch)
+        }
         XCTAssertTrue(app.staticTexts["Test tone"].firstMatch.waitForExistence(timeout: 6), "Попередня не повернула")
         assertCover("Test tone", "попередня")
         // The queue there and back.
