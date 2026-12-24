@@ -7222,5 +7222,29 @@
     "pt": "Apenas suaves",
     "tr": "Yalnızca yumuşak",
     "zh": "仅柔和"
+  },
+  "Ця пісня відкривається лише після входу в YouTube, іншої версії немає. Грає наступна.": {
+    "de": "Dieser Song öffnet sich nur nach einer Anmeldung bei YouTube, eine andere Version gibt es nicht. Der nächste läuft.",
+    "en": "This song only opens after signing in to YouTube, and there is no other version. Playing the next one.",
+    "es": "Esta canción solo se abre tras iniciar sesión en YouTube y no hay otra versión. Suena la siguiente.",
+    "fr": "Ce titre ne s'ouvre qu'après une connexion à YouTube et il n'existe pas d'autre version. Lecture du suivant.",
+    "it": "Questo brano si apre solo dopo l'accesso a YouTube e non c'è un'altra versione. Parte il successivo.",
+    "ja": "この曲は YouTube にログインしないと開けず、別のバージョンもありません。次の曲を再生します。",
+    "pl": "Ten utwór otwiera się tylko po zalogowaniu do YouTube, a innej wersji nie ma. Gra następny.",
+    "pt": "Esta música só abre depois de entrar no YouTube e não há outra versão. A tocar a seguinte.",
+    "tr": "Bu şarkı yalnızca YouTube'a giriş yapınca açılıyor ve başka sürümü yok. Sıradaki çalıyor.",
+    "zh": "这首歌需要登录 YouTube 才能打开，也没有其他版本。正在播放下一首。"
+  },
+  "Кілька пісень поспіль YouTube віддає лише після входу. Відтворення зупинено.": {
+    "de": "YouTube gibt mehrere Songs hintereinander nur nach einer Anmeldung frei. Die Wiedergabe wurde angehalten.",
+    "en": "YouTube serves several songs in a row only after signing in. Playback stopped.",
+    "es": "YouTube solo sirve varias canciones seguidas tras iniciar sesión. La reproducción se ha detenido.",
+    "fr": "YouTube ne fournit plusieurs titres d'affilée qu'après une connexion. Lecture arrêtée.",
+    "it": "YouTube fornisce più brani di seguito solo dopo l'accesso. Riproduzione interrotta.",
+    "ja": "YouTube はログインしないと続けて複数の曲を再生させません。再生を停止しました。",
+    "pl": "YouTube udostępnia kilka utworów z rzędu tylko po zalogowaniu. Odtwarzanie zatrzymane.",
+    "pt": "O YouTube só fornece várias músicas seguidas depois de entrar. Reprodução parada.",
+    "tr": "YouTube art arda birkaç şarkıyı yalnızca giriş yapınca veriyor. Çalma durduruldu.",
+    "zh": "YouTube 连续多首歌曲都要求登录。播放已停止。"
   }
 }
