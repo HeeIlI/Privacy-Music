@@ -85,7 +85,9 @@ struct AccountView: View {
 
     /// Three passes over the whole play log: off the main thread, from a copy.
     private func count() async {
-        let plays = music.plays, songs = music.songs, liked = Array(music.likedAt.values)
+        let month = await StatsMemo.calc(music, days: 30)
+        let all = await StatsMemo.calc(music, days: 0)
+        let plays = music.plays, liked = Array(music.likedAt.values)
         let result = await Task.detached(priority: .userInitiated) {
             Diag.timed("calc.account") { () -> Counted in
                 var table = Array(repeating: Array(repeating: 0, count: 24), count: 7)
@@ -94,21 +96,18 @@ struct AccountView: View {
                     let date = Date(timeIntervalSince1970: Double(play.at) / 1000)
                     table[calendar.component(.weekday, from: date) - 1][calendar.component(.hour, from: date)] += 1
                 }
-                return Counted(month: StatsView.calc(plays: plays, songs: songs, days: 30),
-                               all: StatsView.calc(plays: plays, songs: songs, days: 0), heat: table,
+                return Counted(heat: table,
                                since: (plays.map(\.at) + liked).filter { $0 > 0 }.min())
             }
         }.value
         guard !Task.isCancelled else { return }
-        month = result.month
-        all = result.all
+        self.month = month
+        self.all = all
         heat = result.heat
         since = result.since
     }
 
     private struct Counted {
-        let month: StatsView.Calc
-        let all: StatsView.Calc
         let heat: [[Int]]
         let since: Int64?
     }

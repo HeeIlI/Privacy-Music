@@ -27,4 +27,24 @@ final class HistoryRemovalTests: XCTestCase {
         let reopened = MusicLibrary(directory: directory, vault: StatsVault(directory: directory) { _ in key })
         XCTAssertEqual(reopened.history.map(\.id), ["bbbbbbbbbbb"])
     }
+
+    /// A listen is written when its song ends: the player learns from the mark that its song was taken out meanwhile,
+    /// and the record keeps the time the listening began.
+    @MainActor
+    func testTheMarkChangesWithRemovalAndClearingAndARecordKeepsItsStart() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let key = SymmetricKey(size: .bits256)
+        let library = MusicLibrary(directory: directory, vault: StatsVault(directory: directory) { _ in key })
+        let first = library.historyMark("a"), other = library.historyMark("b")
+        XCTAssertTrue(library.removeFromHistory("a"))
+        XCTAssertNotEqual(library.historyMark("a"), first, "even before its record is written")
+        XCTAssertEqual(library.historyMark("b"), other)
+        XCTAssertTrue(library.clearHistory())
+        XCTAssertNotEqual(library.historyMark("b"), other)
+        let token = try XCTUnwrap(library.startPlay(Song(id: "a", title: "A"), at: 123))
+        library.updatePlay(token, ms: 45_000, final: true)
+        XCTAssertEqual(library.plays, [PlayRecord(song: "a", at: 123, ms: 45_000)])
+    }
 }

@@ -115,7 +115,7 @@ final class LengthBook: @unchecked Sendable {
             try? Storage.write(data, to: file)
         }
         saving = work
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5, execute: work)
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 3, execute: work)
     }
 
     /// Tests only: write now.

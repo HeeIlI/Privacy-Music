@@ -149,10 +149,10 @@ final class MusicLibrary: ObservableObject {
         if directory == PhoneProfile.currentDirectory {
             LengthHealer.shared.heal(Array(songs.keys) + liked.map(\.id) + playlists.flatMap(\.songs).map(\.id)
                                      + Downloads.shared.songs.map(\.id))
-        }
-        NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification,
-                                               object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.retryStats() }
+            NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification,
+                                                   object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.retryStats() }
+            }
         }
     }
 
@@ -424,12 +424,12 @@ final class MusicLibrary: ObservableObject {
     // MARK: history and statistics (Spotify's rules: a play counts after 30 s)
 
     /// The token is valid only for this play. A late player callback cannot revive cleared history.
-    func startPlay(_ song: Song) -> Int? {
+    func startPlay(_ song: Song, at: Int64 = MusicLibrary.now()) -> Int? {
         guard !PhonePolicy.offline, statsOn, !statsUnavailable else { return nil }
         let token = Int.random(in: 0..<Int.max)
         activePlay = token
         songs[song.id] = song
-        plays.append(PlayRecord(song: song.id, at: Self.now(), ms: 0))
+        plays.append(PlayRecord(song: song.id, at: at, ms: 0))
         if plays.count > 20_000 {
             plays.removeFirst(plays.count - 20_000)
             let used = Set(plays.map(\.song))
@@ -495,6 +495,12 @@ final class MusicLibrary: ObservableObject {
     /// Recently played songs, newest first, each once.
     var history: [Song] { Self.recent(plays, songs) }
 
+    private var clears = 0
+    private var removals: [String: Int] = [:]
+    /// Changes when the history is cleared or this song is taken out of it. A listen is written only when its song
+    /// ends, so the player asks: what was taken out meanwhile must not come back.
+    func historyMark(_ songID: String) -> String { "\(clears).\(removals[songID] ?? 0)" }
+
     nonisolated static func recent(_ plays: [PlayRecord], _ songs: [String: Song]) -> [Song] {
         var seen = Set<String>()
         return plays.reversed().compactMap { r in seen.insert(r.song).inserted ? songs[r.song] : nil }
@@ -503,6 +509,7 @@ final class MusicLibrary: ObservableObject {
     @discardableResult
     func clearHistory() -> Bool {
         guard persistPrivateData(clearing: true) else { return false }
+        clears += 1
         activePlay = nil
         plays = []
         songs = [:]
@@ -565,6 +572,7 @@ final class MusicLibrary: ObservableObject {
     @discardableResult
     func removeFromHistory(_ songID: String) -> Bool {
         TasteLog.shared.remove(songID)
+        removals[songID, default: 0] += 1
         guard plays.contains(where: { $0.song == songID }) else { return true }
         let previous = (plays, songs, activePlay)
         // The open play record is always the last one; drop the token if it belongs to this song.
