@@ -441,6 +441,13 @@ actor LibraryTone {
         return tone(of: image)
     }
 
+    private struct Pixel {
+        let r: Double
+        let g: Double
+        let b: Double
+        var colourfulness: Double { max(r, g, b) - min(r, g, b) }
+    }
+
     static func tone(of image: CGImage) -> Tone? {
         let side = 24
         var bytes = [UInt8](repeating: 0, count: side * side * 4)
@@ -452,15 +459,24 @@ actor LibraryTone {
             return true
         }
         guard drawn else { return nil }
-        let pixels: [(r: Double, g: Double, b: Double)] = stride(from: 0, to: bytes.count, by: 4).map {
-            (Double(bytes[$0]) / 255, Double(bytes[$0 + 1]) / 255, Double(bytes[$0 + 2]) / 255)
+        var pixels: [Pixel] = []
+        for start in stride(from: 0, to: bytes.count, by: 4) {
+            let red = Double(bytes[start]) / 255.0
+            let green = Double(bytes[start + 1]) / 255.0
+            let blue = Double(bytes[start + 2]) / 255.0
+            pixels.append(Pixel(r: red, g: green, b: blue))
         }
-        func colourfulness(_ p: (r: Double, g: Double, b: Double)) -> Double { max(p.r, p.g, p.b) - min(p.r, p.g, p.b) }
-        let chosen = pixels.sorted { colourfulness($0) > colourfulness($1) }.prefix(pixels.count / 2)
+        let chosen = pixels.sorted { $0.colourfulness > $1.colourfulness }.prefix(pixels.count / 2)
+        var r = 0.0, g = 0.0, b = 0.0
+        for pixel in chosen {
+            r += pixel.r
+            g += pixel.g
+            b += pixel.b
+        }
         let count = Double(chosen.count)
-        let r = chosen.reduce(0) { $0 + $1.r } / count
-        let g = chosen.reduce(0) { $0 + $1.g } / count
-        let b = chosen.reduce(0) { $0 + $1.b } / count
+        r /= count
+        g /= count
+        b /= count
         let high = max(r, g, b), low = min(r, g, b), spread = high - low
         let lightness = (high + low) / 2
         guard spread > 0.001 else { return Tone(hue: 0, saturation: 0) }
