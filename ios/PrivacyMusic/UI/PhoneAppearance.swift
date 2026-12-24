@@ -177,7 +177,6 @@ private struct PhoneGlass: ViewModifier {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.phoneLimited) private var limited
-    @Environment(\.phoneHot) private var hot
     var palette = PhonePalette()
     let radius: CGFloat
     /// Only for tappable controls: cards and rows stay static glass.
@@ -202,10 +201,6 @@ private struct PhoneGlass: ViewModifier {
                 .background(palette.base.opacity(0.96), in: shape)
         } else if !palette.glass {
             content.background(PhoneCardFill(radius: radius))
-        } else if hot {
-            // A warm phone gets the system's cheap blur, not a see-through film (F37).
-            content.background(palette.base.opacity(0.25), in: shape)
-                .background(.ultraThinMaterial, in: shape)
         } else if #available(iOS 26.0, *) {
             let glass = palette.liquid(minimum: minTint)
             content.glassEffect(limited || reduceMotion || !interactive ? glass : glass.interactive(), in: shape)
@@ -216,14 +211,6 @@ private struct PhoneGlass: ViewModifier {
             content.background(Color.white.opacity(minTint > 0 ? 0.6 * palette.frost : 0), in: shape)
                 .background(.ultraThinMaterial, in: shape)
         }
-    }
-}
-
-private struct HotKey: EnvironmentKey { static let defaultValue = false }
-extension EnvironmentValues {
-    var phoneHot: Bool {
-        get { self[HotKey.self] }
-        set { self[HotKey.self] = newValue }
     }
 }
 
@@ -522,12 +509,10 @@ struct RecordArt: View {
 struct PhonePower: ViewModifier {
     @AppStorage("phone.eco") private var forced = false
     @State private var limited = PhonePolicy.energySaving
-    @State private var hot = PhonePolicy.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     private func update() {
         limited = PhonePolicy.energySaving
-        hot = PhonePolicy.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
         // Not observed: this modifier wraps whole screens, and the player publishes four times a second.
         PlayerController.shared?.powerChanged()
     }
@@ -541,7 +526,6 @@ struct PhonePower: ViewModifier {
     func body(content: Content) -> some View {
         content.transaction { [reduced] t in Self.adjust(&t, reduced: reduced) }
         .environment(\.phoneLimited, limited || forced)
-        .environment(\.phoneHot, hot)
         .onReceive(NotificationCenter.default.publisher(for: PhoneResources.changed)) { _ in update() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
             CoverMemory.clear()

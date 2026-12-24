@@ -413,11 +413,10 @@ private struct PagerHighlight: View {
     let count: Int
     let color: Color
     @Environment(\.accessibilityReduceTransparency) private var solid
-    @Environment(\.phoneHot) private var hot
 
     /// A glass lens over the chosen tab, tinted, that follows the finger and the swipe (F37).
     @ViewBuilder private var lens: some View {
-        if #available(iOS 26.0, *), !solid, !hot {
+        if #available(iOS 26.0, *), !solid {
             Color.clear.glassEffect(.regular.tint(color.opacity(0.28)).interactive(), in: Capsule())
         } else {
             Capsule().fill(color.opacity(0.22))

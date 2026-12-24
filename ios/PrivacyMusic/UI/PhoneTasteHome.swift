@@ -21,7 +21,6 @@ struct PhoneTasteHome: View {
     @AppStorage("phone.offline") private var offline = false
     @AppStorage("phone.region") private var region = "global"
     @Environment(\.scenePhase) private var phase
-    @Environment(\.phoneHot) private var hot
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var feed = HomeFeed.shared
     @ObservedObject private var filter = RussianFilter.shared
@@ -581,7 +580,7 @@ struct PhoneTasteHome: View {
         feed.recompute(inputs, force: pulled)
         guard feed.stale || pulled || missing else { loaded = request; loading = false; return }
         loading = true
-        guard phase != .background, !hot, !PhonePolicy.offline, !PhonePolicy.deferExtras else { loading = false; return }
+        guard phase != .background, !PhonePolicy.hot, !PhonePolicy.offline, !PhonePolicy.deferExtras else { loading = false; return }
         let selection = sources(artists, round: request.refresh + feed.pickRound)
         var fetched: [TasteMix] = []
         await withTaskGroup(of: TasteMix.self) { tasks in

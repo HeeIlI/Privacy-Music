@@ -16,7 +16,6 @@ struct PhoneTastePicker: View {
     @State private var showHidden = false
     @State private var restoring = Set<String>()
     @Environment(\.scenePhase) private var phase
-    @Environment(\.phoneHot) private var hot
     @AppStorage("phone.offline") private var offline = false
     private var cellWidth: CGFloat {
         if type >= .accessibility3 { return 190 }
@@ -215,8 +214,8 @@ struct PhoneTastePicker: View {
         .contentShape(Rectangle())
         .accessibilityLabel(artist.shownName)
         .accessibilityAddTraits(picked ? .isSelected : [])
-        .task(id: PortraitRequest(artist: artist, active: phase != .background && !hot, offline: offline)) {
-            guard phase != .background, !hot, artist.thumbnail == nil else { return }
+        .task(id: PortraitRequest(artist: artist, active: phase != .background && !PhonePolicy.hot, offline: offline)) {
+            guard phase != .background, !PhonePolicy.hot, artist.thumbnail == nil else { return }
             // Avoid starting a lookup during a fast flick through the grid.
             do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return }
             guard let resolved = await PortraitLookup.shared.lookup(artist), !Task.isCancelled else { return }

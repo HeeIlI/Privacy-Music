@@ -134,12 +134,11 @@ enum PlayerGlyphs {
 struct PhoneBacking: View {
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.phoneHot) private var hot
     var palette = PhonePalette()
     var body: some View {
         if solid || contrast == .increased {
             palette.base
-        } else if #available(iOS 26.0, *), palette.glass, !hot {
+        } else if #available(iOS 26.0, *), palette.glass {
             Color.clear.glassEffect(palette.liquid(), in: Rectangle())
         } else {
             ZStack { Rectangle().fill(.ultraThinMaterial); palette.backing.opacity(palette.frost) }
