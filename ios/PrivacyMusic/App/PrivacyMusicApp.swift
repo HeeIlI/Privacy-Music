@@ -27,6 +27,8 @@ struct PrivacyMusicApp: App {
         PhoneThemeMigration.run()
         AheadCache.dropUnmeasured()
         SnowSettings.applySeason()
+        // Before the player: it decides about the audio tap as soon as it has a song.
+        MixSettings.switchOldOff()
         #if PM_DIAGNOSTICS
         DiagSystem.shared.start()
         Diag.log("launch")

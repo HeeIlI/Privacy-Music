@@ -10,7 +10,8 @@ struct AccountView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var moment: ArtistBond?
     @EnvironmentObject private var music: MusicLibrary
-    @EnvironmentObject private var player: PlayerController
+    @ObservedObject private var log = PlayLog.shared // redraws when a song is added to the log
+    private var player: PlayerController { PlayerController.shared! } // no state read here: not observed
     @Environment(\.dynamicTypeSize) private var type
     /// The banner has scrolled under the bar: the bar gets its backing and the nick.
     @State private var collapsed = false
@@ -291,7 +292,7 @@ struct AccountView: View {
         let found = Bonds.artist(named: name, music: music)
         let bond = ringsShown ? bondStore.bond(name, channel: found.browseID) : nil
         let first = bond != nil && bond?.key == monthFirst
-        let below = bond.flatMap { $0.ring.title ?? ($0.hoursHeard >= 1 ? T("{0} год", $0.hoursHeard) : nil) }
+        let below = bond.flatMap { $0.ring.title ?? Bonds.heard($0.ms) }
         let large = type >= .xLarge
         return NavigationLink {
             BrowsePageView(browseId: found.browseID ?? "", expectedArtist: found).phoneSurface().phoneBack()
@@ -418,14 +419,6 @@ struct AccountView: View {
         calendar.locale = Locale(identifier: I18n.current)
         let names = calendar.shortStandaloneWeekdaySymbols
         return names.indices.contains(day) ? names[day] : ""
-    }
-
-    /// The first artist of a duet, for the photo and the initials.
-    static func lead(_ name: String) -> String {
-        for separator in [" & ", ", ", " feat. ", " ft. "] {
-            if let range = name.range(of: separator) { return String(name[..<range.lowerBound]) }
-        }
-        return name
     }
 
     private struct Achievement: Identifiable {

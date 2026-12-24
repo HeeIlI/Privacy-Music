@@ -127,7 +127,7 @@ struct PlaylistActionPresentation: ViewModifier {
 struct UserPlaylistView: View {
     let id: String?
     @EnvironmentObject private var music: MusicLibrary
-    @EnvironmentObject private var player: PlayerController
+    private var player: PlayerController { PlayerController.shared! } // no state read here: not observed
     @EnvironmentObject private var downloads: Downloads
     @State private var renaming = false
     @State private var query = ""
@@ -600,7 +600,7 @@ struct ImportPlaylistSheet: View {
 
 struct DownloadsView: View {
     @EnvironmentObject private var downloads: Downloads
-    @EnvironmentObject private var player: PlayerController
+    private var player: PlayerController { PlayerController.shared! } // no state read here: not observed
     /// Swiped away but not yet deleted: the file stays until the undo bar has gone.
     @State private var removing: [String] = []
 
@@ -687,6 +687,7 @@ private struct HistoryEntry: Identifiable {
 
 struct HistoryView: View {
     @EnvironmentObject private var music: MusicLibrary
+    @ObservedObject private var log = PlayLog.shared // redraws when a song is added to the log
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var library: LibraryStore
     @State private var confirm = false

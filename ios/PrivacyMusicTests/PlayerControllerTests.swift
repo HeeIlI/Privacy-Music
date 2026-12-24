@@ -56,7 +56,8 @@ final class PlayerControllerTests: XCTestCase {
     // MARK: helpers
 
     private func makePlayer(stateFile: URL? = nil, downloaded: [String: URL] = [:],
-                            audio: [String: String] = [:]) -> PlayerController {
+                            audio: [String: String] = [:],
+                            alternative: (@Sendable (Track) async -> Song?)? = nil) -> PlayerController {
         let resolver = resolver, prefetches = prefetches
         let deps = PlayerController.Dependencies(
             resolve: { try await resolver.resolve($0) },
@@ -64,6 +65,7 @@ final class PlayerControllerTests: XCTestCase {
             downloadedFile: { downloaded[$0] },
             stateFile: stateFile,
             systemIntegration: false,
+            alternative: alternative,
             audioVersion: { track in track.videoId.flatMap { audio[$0] } })
         let player = PlayerController(library: LibraryStore(loadFromDisk: false), dependencies: deps)
         let dir = toneDirectory
@@ -166,6 +168,52 @@ final class PlayerControllerTests: XCTestCase {
         try await eventually("the next song") { player.index == 1 }
         XCTAssertNil(player.failure)
         XCTAssertNotNil(player.notice)
+    }
+
+    /// IMG diag 24.12: two versions behind the age check offered each other, and the player went A → B → A
+    /// until iOS closed it. The version already tried is never played again; the queue moves on.
+    func testTwoRestrictedVersionsDoNotReplaceEachOther() async throws {
+        let player = makePlayer(alternative: { track in
+            track.videoId == "A" ? Song(id: "B", title: "Song") : Song(id: "A", title: "Song")
+        })
+        player.play([song("A"), song("C")], startAt: 0)
+        try await resolver.waitForRequests("A")
+        await resolver.complete("A", with: .failure(restricted()))
+        try await resolver.waitForRequests("B")
+        await resolver.complete("B", with: .failure(restricted()))
+        try await resolver.waitForRequests("C")
+        XCTAssertEqual(player.index, 1)
+        XCTAssertEqual(player.current?.videoId, "C")
+        let calls = await resolver.calls
+        XCTAssertEqual(calls.filter { $0 == "A" }.count, 1)
+        XCTAssertEqual(calls.filter { $0 == "B" }.count, 1)
+    }
+
+    /// One song gets two replacements at most; a minute of sign-in failures stops playback.
+    func testRestrictedLimits() {
+        XCTAssertTrue(PlayerController.mayReplace(tried: 1))
+        XCTAssertTrue(PlayerController.mayReplace(tried: 2))
+        XCTAssertFalse(PlayerController.mayReplace(tried: 3))
+        var starts: [Date] = []
+        let now = Date()
+        for i in 0..<(PlayerController.restrictedStartsPerMinute - 1) {
+            XCTAssertFalse(PlayerController.tooManyRestricted(&starts, now: now.addingTimeInterval(Double(i))))
+        }
+        XCTAssertTrue(PlayerController.tooManyRestricted(&starts, now: now.addingTimeInterval(10)))
+        // Old failures fall out of the minute.
+        var spread: [Date] = []
+        for i in 0..<20 {
+            XCTAssertFalse(PlayerController.tooManyRestricted(&spread, now: now.addingTimeInterval(Double(i) * 30)))
+        }
+    }
+
+    func testPickSkipsVersionsAlreadyTried() {
+        let track = Track(id: "yt:x", title: "Song", artist: "Artist", album: nil, duration: 200, fileName: "",
+                          hasCover: false, addedAt: Date(), videoId: "x")
+        let a = Song(id: "a", title: "Song", artists: [NameRef(name: "Artist")], duration: 201)
+        let b = Song(id: "b", title: "Song", artists: [NameRef(name: "Artist")], duration: 202)
+        XCTAssertEqual(AlternativeFinder.pick([a, b], for: track, excluding: ["a"])?.id, "b")
+        XCTAssertNil(AlternativeFinder.pick([a, b], for: track, excluding: ["a", "b"]))
     }
 
     func testTitleAndArtistAndLengthPickTheOtherVersion() {

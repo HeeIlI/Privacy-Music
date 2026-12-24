@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct SettingsView: View {
-    @EnvironmentObject private var player: PlayerController
+    private var player: PlayerController { PlayerController.shared! } // no state read here: not observed
     @EnvironmentObject private var music: MusicLibrary
     @State private var showEq = false
     @AppStorage(I18n.defaultsKey) private var language = I18n.defaultLanguage
@@ -292,7 +292,7 @@ struct SoundOptions: View {
     @AppStorage(StreamQuality.cellKey) private var cell = ""
     @AppStorage(StreamQuality.downloadKey) private var download = ""
     @AppStorage("phone.official") private var official = false
-    @EnvironmentObject private var player: PlayerController
+    private var player: PlayerController { PlayerController.shared! } // no state read here: not observed
     @State private var showEq = false
 
     /// An unset choice shows what it follows.
@@ -500,7 +500,7 @@ struct HomeOptions: View {
 }
 
 struct RecommendationOptions: View {
-    @EnvironmentObject private var player: PlayerController
+    private var player: PlayerController { PlayerController.shared! } // no state read here: not observed
     @ObservedObject private var filter = RussianFilter.shared
     @ObservedObject private var taste = PhoneTaste.shared
     @AppStorage("phone.offline") private var offline = false
@@ -589,7 +589,7 @@ struct NotInterestedView: View {
 }
 
 struct PrivacyOptions: View {
-    @EnvironmentObject private var player: PlayerController
+    private var player: PlayerController { PlayerController.shared! } // no state read here: not observed
     @EnvironmentObject private var music: MusicLibrary
     @AppStorage("phone.offline") private var offline = false
     @AppStorage("phone.noSearch") private var noSearch = false

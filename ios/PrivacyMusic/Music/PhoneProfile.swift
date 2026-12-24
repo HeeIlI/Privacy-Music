@@ -62,6 +62,7 @@ final class ProfileStore: ObservableObject {
         defaults.set(defaults.bool(forKey: "tasteDone." + id), forKey: "phone.tasteComplete")
         MusicLibrary.shared = MusicLibrary(directory: PhoneProfile.currentDirectory)
         library = MusicLibrary.shared
+        PlayLog.shared.version &+= 1 // another profile's log
         PhoneTaste.shared.reload()
         active = id
         Link.shared.syncOn = defaults.object(forKey: "link_sync." + id) as? Bool ?? false

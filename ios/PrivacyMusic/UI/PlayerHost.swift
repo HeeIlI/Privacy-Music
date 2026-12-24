@@ -16,6 +16,9 @@ import SwiftUI
     /// Where the mini player and its cover are on the screen.
     var miniFrame = CGRect.zero
     var miniCover = CGRect.zero
+    /// Closing from the fully open player (the button, not a finger half-way down): the controls then stay until
+    /// the player has nearly landed. With the thresholds of the opening they were gone in the first two frames.
+    private(set) var closingFromTop = false
     /// Reduce Motion: a plain fade.
     @ObservationIgnored var still = false
     @ObservationIgnored private var token = 0
@@ -29,6 +32,7 @@ import SwiftUI
         let current = token
         mounted = true
         shown = true
+        closingFromTop = false
         moving = !still
         // One frame later: the player is built and measured before it starts to move.
         DispatchQueue.main.async { self.run(to: 1, current) }
@@ -39,8 +43,16 @@ import SwiftUI
         token += 1
         let current = token
         shown = false
+        closingFromTop = progress > 0.95
+        // Only from the still, open player: under a finger the tabs are drawn already, and waiting froze it.
+        let hidden = !moving && progress >= 1
         moving = !still
-        DispatchQueue.main.async { self.run(to: 0, current) }
+        // Two frames first: the tabs under the open player are not drawn (RootView), and moving at once showed a
+        // half-empty page without the mini player and the bar.
+        Task { @MainActor in
+            if hidden { await TwoFrames.wait() }
+            self.run(to: 0, current)
+        }
     }
 
     /// A finger holds the player at `value`.
@@ -48,6 +60,7 @@ import SwiftUI
         token += 1
         mounted = true
         shown = true
+        closingFromTop = false
         if !moving { moving = !still }
         withAnimation(.interactiveSpring(response: 0.15, dampingFraction: 0.86)) {
             progress = min(1, max(0, value))
@@ -61,8 +74,37 @@ import SwiftUI
         } completion: {
             guard current == self.token else { return }
             self.moving = false
-            if target == 0 { self.mounted = false }
         }
+    }
+
+    /// Closed, but still built: opening it again does not build it under the finger. It loads nothing then.
+    var closed: Bool { !shown && !moving }
+
+    /// Only for the background and a memory warning.
+    func release() {
+        if !shown && !moving { mounted = false }
+    }
+}
+
+/// Resumes after two screen refreshes: a sleep by the clock did not say that a frame had been drawn.
+@MainActor private final class TwoFrames: NSObject {
+    private var left = 2
+    private var done: CheckedContinuation<Void, Never>?
+
+    static func wait() async {
+        let frames = TwoFrames()
+        await withCheckedContinuation { continuation in
+            frames.done = continuation
+            CADisplayLink(target: frames, selector: #selector(tick)).add(to: .main, forMode: .common)
+        }
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        left -= 1
+        guard left <= 0 else { return }
+        link.invalidate()
+        done?.resume()
+        done = nil
     }
 }
 
@@ -82,7 +124,6 @@ extension EnvironmentValues {
 struct PlayerHost<Content: View>: View {
     let model: PlayerTransition
     @ViewBuilder let content: () -> Content
-
     var body: some View {
         if model.mounted {
             ZStack {
@@ -95,6 +136,12 @@ struct PlayerHost<Content: View>: View {
             }
             .allowsHitTesting(model.shown)
             .accessibilityHidden(!model.shown)
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+                model.release()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+                model.release()
+            }
         }
     }
 }
@@ -111,6 +158,7 @@ private struct PlayerGrowth: ViewModifier, Animatable {
 
     func body(content: Content) -> some View {
         content
+            // A mask, not `clipShape`: a clip stops at the safe areas and left black bands above and below.
             .mask { PlayerShape(progress: still ? 1 : progress, from: from).ignoresSafeArea() }
             .opacity(still ? progress : min(1, max(0, progress / 0.12)))
     }
@@ -141,7 +189,8 @@ struct PlayerReveal: ViewModifier {
     let start: CGFloat
 
     func body(content: Content) -> some View {
-        content.modifier(RevealEffect(progress: model?.progress ?? 1, start: start))
+        content.modifier(RevealEffect(progress: model?.progress ?? 1,
+                                      start: model?.closingFromTop == true ? start * 0.3 : start))
     }
 }
 

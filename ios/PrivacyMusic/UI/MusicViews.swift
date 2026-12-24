@@ -414,7 +414,6 @@ extension View {
 
 struct HomeView: View {
     @ObservedObject private var taste = PhoneTaste.shared
-    @State private var refresh = 0
     @State private var shelves: [Shelf] = []
     @State private var error: String?
     @State private var loading = false
@@ -439,7 +438,6 @@ struct HomeView: View {
             }
         }
         .navigationTitle(UIDevice.current.userInterfaceIdiom == .phone ? greeting : T("Головна"))
-        .refreshable { refresh += 1; await load(force: true) }
         .task { if shelves.isEmpty { await load() } }
     }
 
@@ -457,7 +455,9 @@ struct HomeView: View {
     private var phoneHome: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: palette.dense ? 20 : 28) {
-                PhoneTasteHome(refresh: refresh, openSearch: openSearch, openLibrary: openLibrary)
+                // No pull to refresh: the system's spinner stayed frozen over the tiles (IMG_1052). ↻ on the picks does it.
+                PhoneTasteHome(refresh: 0, openSearch: openSearch, openLibrary: openLibrary,
+                               reload: { Task { await load(force: true) } })
 
                 if !editing.active, !HomeSection.hidden(hiddenSections).contains(HomeSection.youtube),
                    !shelves.isEmpty || loading || error != nil {
@@ -483,7 +483,10 @@ struct HomeView: View {
         }
         // Edit mode (HM): its own bar stands where the greeting was, and the choice capsules get their menu.
         .safeAreaInset(edge: .top, spacing: 0) {
-            if editing.active { HomeEditBar().transition(.opacity) }
+            // The cards pass under the bar: the same blur as the other pages' bars, up to the screen's edge.
+            if editing.active {
+                HomeEditBar().padding(.bottom, PD.tight / 2).background(.regularMaterial).transition(.opacity)
+            }
         }
         .overlay(alignment: .bottom) { if editing.active { HomeEditUndoNote() } }
         .phoneChoiceHost()
@@ -522,7 +525,7 @@ struct HomeView: View {
         }
     }
 
-    /// Shows the saved shelves at once and asks the network only when they are old or the person pulled.
+    /// Shows the saved shelves at once and asks the network only when they are old or a retry was tapped.
     /// Shelves already on screen are not swapped under the person: the fresh ones show at the next launch.
     private func load(force: Bool = false) async {
         let key = HomeShelves.key
@@ -564,7 +567,7 @@ struct HomeTrackShelf: View {
 }
 
 private struct HomeTrackButton: View {
-    @EnvironmentObject private var player: PlayerController
+    private var player: PlayerController { PlayerController.shared! } // no state read here: not observed
     let track: Track
     let queue: [Track]
     let index: Int
@@ -940,7 +943,7 @@ struct BrowsePageView: View {
     @EnvironmentObject private var music: MusicLibrary
     @State private var channel: String?
     @State private var localRank: Int?
-    @EnvironmentObject private var player: PlayerController
+    private var player: PlayerController { PlayerController.shared! } // no state read here: not observed
     @Environment(\.dynamicTypeSize) private var dynamicType
     @State private var page: Page?
     @State private var error: String?
@@ -1013,7 +1016,7 @@ struct BrowsePageView: View {
             ZStack {
                 if page == nil {
                     if let error { LoadError(message: error) { Task { await load() } }.transition(.phoneFade) }
-                    else { PhoneLoading(rows: 6).transition(.phoneFade) }
+                    else { PhoneLoading(rows: 6, delay: 0).transition(.phoneFade) }
                 }
             }
             .animation(PM.standard, value: page == nil)

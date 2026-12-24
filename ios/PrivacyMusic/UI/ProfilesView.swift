@@ -2,7 +2,7 @@ import SwiftUI
 
 struct ProfilesView: View {
     @ObservedObject private var store = ProfileStore.shared
-    @EnvironmentObject private var player: PlayerController
+    private var player: PlayerController { PlayerController.shared! } // no state read here: not observed
     @EnvironmentObject private var music: MusicLibrary
     var palette = PhonePalette()
     private struct NameTarget: Identifiable { let id = UUID(); let profile: String?; let name: String }

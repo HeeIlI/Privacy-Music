@@ -9,6 +9,7 @@ struct ArtistBondLine: View {
     var palette = PhonePalette()
     @EnvironmentObject private var music: MusicLibrary
     @ObservedObject private var store = ArtistBondStore.shared
+    @ObservedObject private var log = PlayLog.shared // redraws when a song is added to the log
     @State private var shown: ArtistBond?
 
     private var bond: ArtistBond? {
@@ -82,7 +83,7 @@ struct BondSheet: View {
     let bond: ArtistBond
     var palette = PhonePalette()
     @EnvironmentObject private var music: MusicLibrary
-    @EnvironmentObject private var player: PlayerController
+    private var player: PlayerController { PlayerController.shared! } // no state read here: not observed
     @ObservedObject private var store = ArtistBondStore.shared
     @State private var sharing = false
 

@@ -89,3 +89,18 @@ final class MixTests: XCTestCase {
         XCTAssertNotNil(equalizer.tap(for: mixed))
     }
 }
+
+final class MixResetTests: XCTestCase {
+    func testAnOldMixerChoiceIsDroppedOnceOnly() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "MixReset"))
+        defaults.removePersistentDomain(forName: "MixReset")
+        defaults.set(true, forKey: MixSettings.onKey)
+        MixSettings.switchOldOff(defaults)
+        XCTAssertNil(defaults.object(forKey: MixSettings.onKey))
+        // Switched on again by the person: it stays.
+        defaults.set(true, forKey: MixSettings.onKey)
+        MixSettings.switchOldOff(defaults)
+        XCTAssertTrue(defaults.bool(forKey: MixSettings.onKey))
+        defaults.removePersistentDomain(forName: "MixReset")
+    }
+}

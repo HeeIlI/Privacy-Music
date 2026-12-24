@@ -41,36 +41,85 @@ struct MonthTop: Equatable, Sendable {
     let ms: Int64
 }
 
-enum ArtistBonds {
-    static let monthMinimum: Int64 = 5 * 3_600_000
+/// Who a song's credit belongs to, the same everywhere statistics are counted. One artist per channel when YouTube
+/// gives one (a localised channel name is the same artist), else per name.
+struct ArtistCredits {
+    /// Name as written → the artist's key.
+    private(set) var keys: [String: String] = [:]
+    private var channels: [String: String] = [:]
+    private(set) var channelKeys: [String: String] = [:]
+    /// Compared form of every name that has a channel → the artist's key.
+    private var known: [String: String] = [:]
+    /// A label without a channel is looked into once, not on every play of its song.
+    private var labels: [String: [String]] = [:]
 
-    /// One artist per channel when YouTube gives one (a localised channel name is the same artist), else per name.
-    private struct Credits {
-        /// Name as written → the artist's key.
-        private(set) var keys: [String: String] = [:]
-        private var channels: [String: String] = [:]
-        private(set) var channelKeys: [String: String] = [:]
-
-        init(songs: [String: Song]) {
-            // A fixed order, so that the chosen spelling does not change between runs.
-            for id in songs.keys.sorted() {
-                for ref in songs[id]?.artists ?? [] {
-                    guard let channel = ref.id, !channel.isEmpty else { continue }
-                    let key = channels[channel] ?? keys[ref.name] ?? ArtistName.key(ref.name)
-                    channels[channel] = key
-                    channelKeys[channel] = key
-                    keys[ref.name] = key
-                }
+    init(songs: [String: Song]) {
+        // A fixed order, so that the chosen spelling does not change between runs.
+        for id in songs.keys.sorted() {
+            for ref in songs[id]?.artists ?? [] {
+                guard let channel = ref.id, !channel.isEmpty else { continue }
+                let compared = ArtistName.key(ref.name)
+                let key = channels[channel] ?? known[compared] ?? compared
+                channels[channel] = key
+                channelKeys[channel] = key
+                keys[ref.name] = key
+                known[compared] = key
             }
         }
-
-        mutating func key(_ name: String) -> String {
-            if let known = keys[name] { return known }
-            let key = ArtistName.key(name)
-            keys[name] = key
-            return key
+        // The spelling shown for a channel is that artist too, though no song may carry its id under it.
+        for (channel, key) in channelKeys.sorted(by: { $0.key < $1.key }) {
+            guard let shown = ArtistNames.shared.name(channel) ?? SeedArtists.name(of: channel) else { continue }
+            let compared = ArtistName.key(shown)
+            if known[compared] == nil { known[compared] = key }
         }
     }
+
+    /// The artists one credit stands for. A name with its own channel is one artist, whatever it is made of
+    /// («Nico & Vinz»). A joined label without one is taken apart only when it plainly names artists already known:
+    /// after a comma or «feat.» the first is enough, around «&» both sides must be.
+    mutating func people(_ ref: NameRef) -> [(key: String, name: String)] {
+        var names = [ref.name]
+        if ref.id?.isEmpty != false { names = parts(ref.name) }
+        return names.compactMap { name in
+            let key = self.key(name)
+            return key.isEmpty ? nil : (key, name)
+        }
+    }
+
+    private mutating func parts(_ label: String) -> [String] {
+        if let found = labels[label] { return found }
+        var names = [label]
+        if known[ArtistName.key(label)] == nil {
+            let listed = label.replacingOccurrences(of: #"\s*,\s+|\s+(feat|ft)\.\s+"#, with: "\n",
+                                                    options: [.regularExpression, .caseInsensitive])
+                .components(separatedBy: "\n").filter { !$0.isEmpty }
+            let paired = label.components(separatedBy: " & ")
+            if listed.count > 1, known[ArtistName.key(listed[0])] != nil {
+                names = listed
+            } else if paired.count > 1, paired.allSatisfy({ known[ArtistName.key($0)] != nil }) {
+                names = paired
+            }
+        }
+        labels[label] = names
+        return names
+    }
+
+    private mutating func key(_ name: String) -> String {
+        if let found = keys[name] { return found }
+        let compared = ArtistName.key(name)
+        let key = known[compared] ?? compared
+        keys[name] = key
+        return key
+    }
+
+    /// The most listened spelling.
+    static func shownName(_ names: [String: Int64]) -> String {
+        names.max { $0.value == $1.value ? $0.key > $1.key : $0.value < $1.value }?.key ?? ""
+    }
+}
+
+enum ArtistBonds {
+    static let monthMinimum: Int64 = 5 * 3_600_000
 
     private struct Sum {
         var ms: Int64 = 0
@@ -81,14 +130,10 @@ enum ArtistBonds {
         var songs: [String: (plays: Int, ms: Int64)] = [:]
     }
 
-    private static func shownName(_ names: [String: Int64]) -> String {
-        names.max { $0.value == $1.value ? $0.key > $1.key : $0.value < $1.value }?.key ?? ""
-    }
-
     /// Looked up by every name's key and by "channel:<id>". A song of several artists counts for each of them.
     static func compute(plays: [PlayRecord], songs: [String: Song], now: Int64,
                         calendar: Calendar = .current) -> [String: ArtistBond] {
-        var credits = Credits(songs: songs)
+        var credits = ArtistCredits(songs: songs)
         var sums: [String: Sum] = [:]
         /// The ends of the day last seen: history is in order, so most plays fall on it and skip the calendar.
         var day = (start: Int64(1), end: Int64(0), number: 0)
@@ -108,14 +153,13 @@ enum ArtistBonds {
                 counted = length > 0 && length < 30_000 && play.ms >= length * 9 / 10
             }
             var done = Set<String>()
-            for ref in song.artists {
-                let key = credits.key(ref.name)
-                guard !key.isEmpty, done.insert(key).inserted else { continue }
+            for (key, name) in song.artists.flatMap({ credits.people($0) }) {
+                guard done.insert(key).inserted else { continue }
                 var sum = sums[key] ?? Sum()
                 sum.ms += play.ms
                 sum.days.insert(day.number)
                 sum.since = min(sum.since, play.at)
-                sum.names[ref.name, default: 0] += play.ms
+                sum.names[name, default: 0] += play.ms
                 var top = sum.songs[play.song] ?? (0, 0)
                 top.ms += play.ms
                 if counted { sum.plays += 1; top.plays += 1 }
@@ -128,7 +172,7 @@ enum ArtistBonds {
             let top = sum.songs.max { a, b in
                 (a.value.plays, a.value.ms, b.key) < (b.value.plays, b.value.ms, a.key)
             }
-            result[key] = ArtistBond(key: key, name: shownName(sum.names), ms: sum.ms, plays: sum.plays,
+            result[key] = ArtistBond(key: key, name: ArtistCredits.shownName(sum.names), ms: sum.ms, plays: sum.plays,
                                      days: sum.days.count, since: sum.since, topSongID: top?.key,
                                      topSongPlays: top?.value.plays ?? 0)
         }
@@ -139,7 +183,7 @@ enum ArtistBonds {
 
     /// Newest first. A month counts only when its first artist has at least five hours in it.
     static func monthly(plays: [PlayRecord], songs: [String: Song], calendar: Calendar = .current) -> [MonthTop] {
-        var credits = Credits(songs: songs)
+        var credits = ArtistCredits(songs: songs)
         var sums: [Int: [String: Int64]] = [:]
         var names: [String: [String: Int64]] = [:]
         var month = (start: Int64(1), end: Int64(0), number: 0)
@@ -155,18 +199,17 @@ enum ArtistBonds {
                 }
             }
             var done = Set<String>()
-            for ref in song.artists {
-                let key = credits.key(ref.name)
-                guard !key.isEmpty, done.insert(key).inserted else { continue }
+            for (key, name) in song.artists.flatMap({ credits.people($0) }) {
+                guard done.insert(key).inserted else { continue }
                 sums[month.number, default: [:]][key, default: 0] += play.ms
-                names[key, default: [:]][ref.name, default: 0] += play.ms
+                names[key, default: [:]][name, default: 0] += play.ms
             }
         }
         return sums.keys.sorted(by: >).compactMap { number in
             guard let top = sums[number]?.max(by: { $0.value == $1.value ? $0.key > $1.key : $0.value < $1.value }),
                   top.value >= monthMinimum else { return nil }
             return MonthTop(year: number / 100, month: number % 100, key: top.key,
-                            name: shownName(names[top.key] ?? [:]), ms: top.value)
+                            name: ArtistCredits.shownName(names[top.key] ?? [:]), ms: top.value)
         }
     }
 }

@@ -3,6 +3,8 @@ import SwiftUI
 /// Waiting without a spinner: nothing for the first two seconds, then still shapes of the rows to come (DA3).
 struct PhoneLoading: View {
     var rows = 4
+    /// Seconds before the rows show: a quick answer then draws no flash. A page sliding up passes 0.
+    var delay = 2.0
     @State private var late = false
 
     var body: some View {
@@ -27,7 +29,7 @@ struct PhoneLoading: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(T("Завантаження"))
         .task {
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            try? await Task.sleep(for: .seconds(delay))
             late = true
         }
     }

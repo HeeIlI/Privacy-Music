@@ -4,8 +4,9 @@ import SwiftUI
 
 struct StatsView: View {
     @EnvironmentObject private var music: MusicLibrary
+    @ObservedObject private var log = PlayLog.shared // redraws when a song is added to the log
     @EnvironmentObject private var library: LibraryStore
-    @EnvironmentObject private var player: PlayerController
+    private var player: PlayerController { PlayerController.shared! } // no state read here: not observed
     @State private var days = 28
     @State private var c = StatsView.Calc()
     var palette = PhonePalette()
@@ -39,6 +40,8 @@ struct StatsView: View {
         var c = Calc()
         var songCount: [String: Int] = [:]
         var artistMs: [String: Int64] = [:]
+        var artistNames: [String: [String: Int64]] = [:]
+        var credits = ArtistCredits(songs: songs)
         var daysWith = Set<Int>()
         let cal = Calendar.current
         var total: Int64 = 0
@@ -47,7 +50,11 @@ struct StatsView: View {
             let song = songs[p.song]
             let dur = Int64(min(30, max(0, song.flatMap { LengthBook.shared.seconds(for: $0) } ?? 0))) * 1000
             if p.ms >= 30_000 || (dur > 0 && dur < 30_000 && p.ms >= dur * 9 / 10) { songCount[p.song, default: 0] += 1; c.streams += 1 }
-            for a in song?.artists ?? [] { artistMs[a.name, default: 0] += p.ms }
+            var done = Set<String>()
+            for (key, name) in (song?.artists ?? []).flatMap({ credits.people($0) }) where done.insert(key).inserted {
+                artistMs[key, default: 0] += p.ms
+                artistNames[key, default: [:]][name, default: 0] += p.ms
+            }
             let date = Date(timeIntervalSince1970: Double(p.at) / 1000)
             c.hours[cal.component(.hour, from: date)] += p.ms
             c.weekdays[cal.component(.weekday, from: date) - 1] += p.ms
@@ -62,7 +69,9 @@ struct StatsView: View {
             let middle = (years[(years.count - 1) / 2] + years[years.count / 2]) / 2
             c.listeningAge = current - middle + 16
         }
-        c.artists = artistMs.sorted { $0.value > $1.value }.map { ($0.key, $0.value) }
+        // One entry per artist, not per spelling: the same one stood twice in the profile's row.
+        c.artists = artistMs.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
+            .map { (ArtistCredits.shownName(artistNames[$0.key] ?? [:]), $0.value) }
         if let today = cal.ordinality(of: .day, in: .era, for: Date(timeIntervalSince1970: Double(now) / 1000)) {
             var d = daysWith.contains(today) ? today : today - 1
             while daysWith.contains(d) { c.streak += 1; d -= 1 }

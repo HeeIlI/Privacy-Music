@@ -3,9 +3,18 @@ import SwiftUI
 /// The local library never enters the artist-catalogue fetch. Refreshing rotates the mix sources.
 struct PhoneTasteHome: View {
     @EnvironmentObject private var music: MusicLibrary
+    @ObservedObject private var log = PlayLog.shared // redraws when a song is added to the log
     @EnvironmentObject private var library: LibraryStore
     /// Actions only (P4): Home was rebuilt, every shelf recomputed, on each playback event.
     private var player: PlayerController? { PlayerController.shared }
+    private static var preheated: (ids: [String], at: Date)?
+
+    /// New songs at once, the same ones again after five minutes.
+    private static func preheatDue(_ ids: [String]) -> Bool {
+        if let last = preheated, last.ids == ids, Date().timeIntervalSince(last.at) < 300 { return false }
+        preheated = (ids, Date())
+        return true
+    }
     @ObservedObject private var taste = PhoneTaste.shared
     @ObservedObject private var downloads = Downloads.shared
     @Environment(\.dynamicTypeSize) private var type
@@ -28,16 +37,24 @@ struct PhoneTasteHome: View {
     }
     @State private var loaded: Request?
     @State private var retry = 0
+    @State private var picksHeight: CGFloat = 0
+    /// Home is the screen in front (not another tab, not under the player).
+    @Environment(\.snowSeen) private var front
+    /// The play log changed while Home was not looked at.
+    @State private var stale = false
     @AppStorage(HomeTiles.key) private var savedTiles = ""
     @AppStorage(HomeTiles.styleKey) private var sectionStyles = ""
     @ObservedObject var edit = HomeEditSession.shared
     @ObservedObject var editing = HomeEditRequest.shared
     @State private var history: [Song] = []
+    @State private var ranking: Task<Void, Never>?
     @State private var frequent: [Song] = []
     var palette = PhonePalette()
     let refresh: Int
     let openSearch: () -> Void
     let openLibrary: () -> Void
+    /// ↻ also asks for fresh YouTube Music shelves, which pulling down used to do.
+    var reload: () -> Void = {}
 
     var body: some View {
         let blocked = Set(taste.hidden.map(\.id))
@@ -124,18 +141,41 @@ struct PhoneTasteHome: View {
         .onChange(of: phase) { _, new in if new == .active && loaded == nil { retry += 1 } }
         .onAppear {
             feed.load(profile: taste.profileID)
-            history = music.history
-            frequent = HomeRecommendations.frequentSongs(plays: music.plays, songs: music.songs, limit: 24)
+            // The first time on the spot, so that Home does not come up empty.
+            if history.isEmpty {
+                history = music.history
+                frequent = HomeRecommendations.frequentSongs(plays: music.plays, songs: music.songs, limit: 24)
+            } else {
+                rankPlays()
+            }
             feed.recompute(inputs)
             feed.applyPending()
             // The first quick picks and the latest songs are what a tap here plays: have their addresses (and the first
             // one's sound) ready.
-            player?.preheat(Array(feed.picks.prefix(4)) + Array(history.prefix(2)))
+            // Not on every return to Home: the same songs were asked for again and again, over the radio too.
+            let next = Array(feed.picks.prefix(4)) + Array(history.prefix(2))
+            if Self.preheatDue(next.map(\.id)) { player?.preheat(next) }
         }
         .onChange(of: music.playsVersion, initial: true) { _, _ in
-            // Rank only when the play log changes; comparing the log itself costs more than ranking.
-            history = music.history
-            frequent = HomeRecommendations.frequentSongs(plays: music.plays, songs: music.songs, limit: 24)
+            // Rank only when the play log changes; comparing the log itself costs more than ranking. And not under
+            // the player: it was done there a second after each song started, and the frames were late.
+            if front || history.isEmpty { rankPlays() } else { stale = true }
+        }
+        .onChange(of: front) { _, now in if now && stale { rankPlays() } }
+    }
+
+    /// Two passes over the whole play log: off the main thread, from a copy.
+    private func rankPlays() {
+        stale = false
+        let plays = music.plays, songs = music.songs
+        ranking?.cancel()
+        ranking = Task { @MainActor in
+            let ranked = await Task.detached(priority: .utility) {
+                (MusicLibrary.recent(plays, songs), HomeRecommendations.frequentSongs(plays: plays, songs: songs, limit: 24))
+            }.value
+            guard !Task.isCancelled else { return }
+            history = ranked.0
+            frequent = ranked.1
             feed.remember(inputs)
         }
     }
@@ -452,7 +492,9 @@ struct PhoneTasteHome: View {
         VStack(alignment: .leading, spacing: PD.gap) {
             PhoneSectionHeader(title: T("Швидкий вибір")) {
                 Button {
-                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { feed.refreshPicks(inputs) }
+                    // No animation: old and new titles were drawn over each other while they crossed.
+                    feed.refreshPicks(inputs)
+                    reload()
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }.buttonStyle(.pmIcon).accessibilityLabel(T("Оновити"))
@@ -478,8 +520,14 @@ struct PhoneTasteHome: View {
                         .containerRelativeFrame(.horizontal)
                     }
                 }.scrollTargetLayout()
-            }.scrollTargetBehavior(.paging)
+            }
+            .scrollTargetBehavior(.paging)
+            .animation(nil, value: tracks.map(\.id))
+            // The list only grows: titles of one and two lines must not pull the sections below up and down.
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { picksHeight = max(picksHeight, $0) }
+            .frame(minHeight: picksHeight, alignment: .top)
         }
+        .onChange(of: type) { _, _ in picksHeight = 0 }
         .coversAhead(Array(tracks.prefix(16)))
     }
 

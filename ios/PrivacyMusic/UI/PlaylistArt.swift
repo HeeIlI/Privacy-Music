@@ -50,11 +50,15 @@ struct PlaylistCover: View {
     let playlist: UserPlaylist
     @State private var image: UIImage?
     @State private var version = 0
+    /// The picture's key as last read, so that drawing does not ask the disk.
+    @MainActor private static var shown: [String: String] = [:]
 
     var body: some View {
         let url = PlaylistArt.file(playlist.id)
+        // Decoded before: there in the first frame, not a grey square on every return to the Library.
+        let ready = image ?? CoverMemory.hit(Self.shown[playlist.id])
         Color.clear.overlay {
-            if let image {
+            if let image = ready {
                 Image(uiImage: image).resizable().scaledToFill()
             } else if playlist.id.isEmpty {
                 LinearGradient(colors: [.pink, .purple, .indigo], startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -65,16 +69,21 @@ struct PlaylistCover: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: PD.rowArtRadius, style: .continuous))
         .task(id: "\(playlist.id)|\(version)") {
-            guard let date = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date else {
-                image = nil; return
-            }
+            guard let key = key(url) else { image = nil; Self.shown[playlist.id] = nil; return }
+            Self.shown[playlist.id] = key
             // 660 px covers the largest place it is shown (220 pt on a 3× screen).
-            image = await CoverMemory.picture("playlist:\(playlist.id):\(date.timeIntervalSince1970)", local: url, side: 660)
+            image = await CoverMemory.picture(key, local: url, side: 660)
         }
         .onReceive(NotificationCenter.default.publisher(for: PlaylistArt.changed)) { note in
             if note.object as? URL == url { version += 1 }
         }
         .accessibilityHidden(true)
+    }
+
+    /// The person's own picture for this playlist, by its date; nil when there is none.
+    private func key(_ url: URL) -> String? {
+        let date = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+        return date.map { "playlist:\(playlist.id):\($0.timeIntervalSince1970)" }
     }
 }
 

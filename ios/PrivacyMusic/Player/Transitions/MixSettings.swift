@@ -15,6 +15,15 @@ enum MixSettings {
     /// Off until the mixer is redone (the owner, 24.12): a switch nobody touched stores nothing, so it is off
     /// for a phone that had it on by default too.
     static var on: Bool { UserDefaults.standard.object(forKey: onKey) as? Bool ?? false }
+    static let resetKey = "phone.mix.reset073"
+    /// Once, on the first start of this build: a mixer switched on in an earlier one goes off with its stored
+    /// choice (it heats the phone and is being redone). After that the switch is the person's again.
+    static func switchOldOff(_ defaults: UserDefaults = .standard) {
+        guard !defaults.bool(forKey: resetKey) else { return }
+        defaults.removeObject(forKey: onKey)
+        defaults.set(true, forKey: resetKey)
+    }
+
     /// The length of a mix comes from the songs' bars, not from the «Плавний перехід» slider.
     static var active: Bool { on }
     /// On and affordable: a hot phone or the energy saver gets the player's ordinary transition instead.

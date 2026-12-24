@@ -67,8 +67,9 @@ final class AcceptanceFramesTests: XCTestCase {
     /// 0.7.3 S6: snow over a dark and a light theme, «Мало» and «Більше», Large and xLarge. The tabs are tapped with
     /// the snow on screen, so it lets touches through.
     func testSnowFrames() {
-        for (name, extra) in [("dark-few", ["-phone.themeID", "shovk", "-phone.snow.level", "few"]),
-                              ("light-more", ["-phone.themeID", "perly", "-phone.snow.level", "more"])] {
+        // Snow is off by default: without the switch these frames never had a single flake to check.
+        for (name, extra) in [("dark-few", ["-phone.themeID", "shovk", "-phone.snow", "YES", "-phone.snow.level", "few"]),
+                              ("light-more", ["-phone.themeID", "perly", "-phone.snow", "YES", "-phone.snow.level", "more"])] {
             for size in ["UICTContentSizeCategoryL", "UICTContentSizeCategoryXL"] {
                 launch(size, extra: extra)
                 let tag = "S-snow-" + name + (size.hasSuffix("XL") ? "-xl" : "-l")

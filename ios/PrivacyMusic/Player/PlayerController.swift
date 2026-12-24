@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import UIKit
 import Foundation
 import QuartzCore
@@ -90,12 +91,35 @@ final class PlayerController: ObservableObject {
     /// Songs for which an automatic alternative was already tried (at most three per session).
     /// Restricted songs skipped in a row, so a queue of them stops instead of spinning.
     private var restrictedSkips = 0
+    /// Versions already tried for the song now in this place of the queue (the original and its replacements):
+    /// a replacement that needs a sign-in too must never bring an earlier one back (A↔B loop, 24.12).
+    private var triedVersions: Set<String> = []
+    private var triedSlot: Int?
+    /// Starts that hit a sign-in during the last minute, across the whole queue.
+    private var restrictedStarts: [Date] = []
+    /// At most this many replacements for one song.
+    nonisolated static let replacementsPerSong = 2
+    /// This many sign-in failures within a minute stop playback, whatever the queue holds.
+    nonisolated static let restrictedStartsPerMinute = 6
+
+    /// Whether another replacement may be looked for, given the versions already tried for one place.
+    nonisolated static func mayReplace(tried: Int) -> Bool { tried <= replacementsPerSong }
+
+    /// Keeps only the failures of the last minute, adds `now`, and says whether playback must stop.
+    nonisolated static func tooManyRestricted(_ starts: inout [Date], now: Date) -> Bool {
+        starts = starts.filter { now.timeIntervalSince($0) < 60 } + [now]
+        return starts.count >= restrictedStartsPerMinute
+    }
 
     /// Repeat: off → the whole queue → this track (same order as on Android and the computer).
     enum RepeatMode: Int { case off, all, one }
     @Published private(set) var repeatMode: RepeatMode = RepeatMode(rawValue: UserDefaults.standard.integer(forKey: "repeatMode")) ?? .off
 
     var current: Track? { queue.indices.contains(index) ? queue[index] : nil }
+    /// Whether there is a current song, told only when that changes (and once to each new listener).
+    var hasSongChanges: AnyPublisher<Bool, Never> {
+        $queue.combineLatest($index).map { $0.indices.contains($1) }.removeDuplicates().eraseToAnyPublisher()
+    }
     var hasNext: Bool { index + 1 < queue.count || (wraps && !queue.isEmpty) }
     /// Autoplay will bring more songs after the last one, so "next" stays active (BR3).
     var autoplayEligible: Bool {
@@ -150,6 +174,8 @@ final class PlayerController: ObservableObject {
     private var loadToken: UUID?
     private var loadTask: Task<Void, Never>?
     private var startup: PlaybackDiagnostics?
+    /// When the current item was handed to the player (cold-start diagnostics only).
+    private var attachedAt: Double?
     private var monitor: Task<Void, Never>?
     private var timing = PlaybackTiming()
     /// FIX-lengths: everything the player knows about the current song's length. `duration` is its `shown`.
@@ -811,6 +837,20 @@ final class PlayerController: ObservableObject {
                         Diag.log("version", ["tag": Diag.tag(videoId), "type": track.videoType ?? "unknown",
                                              "action": playID == videoId ? "noPair" : "replaced"])
                     }
+                    // The album audio of a clip may be saved already (ColdFetch keeps it under its own id).
+                    if dependencies == nil, playID != videoId, let saved = OfflineAudio.file(playID) {
+                        early?.cancel()
+                        guard let self else { return }
+                        guard self.loadToken == token else { self.staleResultsIgnored += 1; return }
+                        self.resolving = false
+                        self.streaming = false
+                        self.playingID = playID
+                        self.length.truth = LengthBook.shared.trusted(playID)
+                        self.applyLength()
+                        if saved.path.hasPrefix(AheadCache.directory.path) { AheadCache.touch(saved) }
+                        self.attach(saved, track: track, autoplay: self.isPlaying, startAt: self.position)
+                        return
+                    }
                     let source: StreamResolver.Resolved
                     if let early, playID == videoId {
                         source = try await withTaskCancellationHandler(operation: { try await early.value },
@@ -825,7 +865,6 @@ final class PlayerController: ObservableObject {
                     }
                     guard let self else { return }
                     guard self.loadToken == token else { self.staleResultsIgnored += 1; return }
-                    self.resolving = false
                     self.startup?.resolved(source)
                     if track.artist?.isEmpty != false, let artist = source.artist, !artist.isEmpty,
                        self.current?.id == track.id {
@@ -839,6 +878,35 @@ final class PlayerController: ObservableObject {
                     }
                     self.length.truth = LengthBook.shared.trusted(playID)
                     self.applyLength()
+                    // `resolving` stays on while the file is fetched: the stall watchers wait as for an address.
+                    if self.coldFetchAllowed(playID, retry: retry) {
+                        self.startup?.event("Cold fetch")
+                        var fetched: ColdFetch.Fetched?
+                        var refusal = ""
+                        do {
+                            fetched = try await ColdFetch.fetch(source.url, id: playID, energySaving: PhonePolicy.energySaving)
+                        } catch is ColdFetch.TooLarge {
+                            refusal = "tooLarge"
+                        } catch is ColdFetch.TooSlow {
+                            refusal = "tooSlow"
+                        } catch {
+                            refusal = (error as? Net.HTTPError).map { "http\($0.code)" } ?? "\(StreamResolver.kind(of: error))"
+                        }
+                        // Another tap or a pause cancelled this load: nothing more to do.
+                        guard self.loadToken == token else { self.staleResultsIgnored += 1; return }
+                        if let fetched {
+                            Diag.log("coldFetch", ["tag": Diag.tag(videoId), "ms": "\(fetched.ms)", "bytes": "\(fetched.bytes)",
+                                                   "parts": "\(fetched.parts)",
+                                                   "net": PhoneResources.shared.unmetered ? "wifi" : "cell"])
+                            self.resolving = false
+                            self.streaming = false
+                            self.attach(fetched.file, track: track, autoplay: self.isPlaying, startAt: self.position)
+                            return
+                        }
+                        // Anything wrong: the old streaming path, with its own recovery of a refused address.
+                        Diag.log("coldFetch", ["tag": Diag.tag(videoId), "result": "fallback", "reason": refusal])
+                    }
+                    self.resolving = false
                     self.attach(source.url, track: track, autoplay: self.isPlaying, startAt: self.position)
                 } catch {
                     guard let self else { return }
@@ -915,6 +983,7 @@ final class PlayerController: ObservableObject {
             item = makeItem(url)
         }
         let promoted = player.currentItem === item
+        attachedAt = promoted ? nil : CACurrentMediaTime()
         Diag.log("start", ["tag": Diag.tag(track.videoId), "source": promoted ? "standby" : url.isFileURL ? "file" : "network"]
             .merging(Diag.title(track.title)) { old, _ in old })
         if fadeIn != nil && promoted { applyVolume(player, 0, track: track) } else { applyVolume(player, 1, track: track); fadeIn = nil }
@@ -969,6 +1038,14 @@ final class PlayerController: ObservableObject {
     }
 
     private var fastStart: Bool { PhonePolicy.canBufferAhead }
+
+    /// The tapped song is fetched whole and played from disk (ColdFetch) unless something argues for the stream.
+    private func coldFetchAllowed(_ id: String, retry: Bool) -> Bool {
+        dependencies == nil && !retry && position == 0 && isPlaying && !externalRoute
+            && !StreamQuality.saving && !PhoneResources.shared.constrainedNetwork
+            && UserDefaults.standard.object(forKey: "phone.coldFetch") as? Bool != false
+            && AheadCache.limit >= ColdFetch.maxBytes + 20_000_000 && AheadCache.file(id) != nil
+    }
 
     func changePrivacy(_ enabled: Bool) {
         clearPreloading()
@@ -1093,6 +1170,7 @@ final class PlayerController: ObservableObject {
     /// The next song in the queue needs a sign-in: swap in its other version before its turn comes.
     private func substituteNext(id: String) async {
         let position = index + 1
+        await AlternativeFinder.shared.noteRestricted(id)
         guard queue.indices.contains(position), queue[position].videoId == id,
               let found = await AlternativeFinder.shared.find(queue[position]),
               queue.indices.contains(position), position == index + 1, queue[position].videoId == id else { return }
@@ -1799,7 +1877,16 @@ final class PlayerController: ObservableObject {
     private func itemStatusChanged(_ item: AVPlayerItem, track: Track) {
         switch item.status {
         case .readyToPlay:
+            if let since = attachedAt {
+                attachedAt = nil
+                let bytes = item.accessLog()?.events.reduce(Int64(0)) { $0 + max(0, $1.numberOfBytesTransferred) } ?? 0
+                Diag.log("ready", ["tag": Diag.tag(track.videoId), "ms": "\(Int((CACurrentMediaTime() - since) * 1000))",
+                                   "path": streaming ? "stream" : "file", "bytes": "\(bytes)", "loaded": "\(Int(loadedAhead()))", "eq": "\(item.audioMix != nil)"])
+            }
             restrictedSkips = 0
+            restrictedStarts = []
+            triedSlot = nil
+            triedVersions = []
             startup?.ready()
             length.container = dependencies?.container?(item) ?? MediaLength.container(item)
             if let id = track.videoId {
@@ -1876,6 +1963,9 @@ final class PlayerController: ObservableObject {
         guard tracks.indices.contains(start) else { return }
         radioRequest = UUID()
         restrictedSkips = 0
+        restrictedStarts = []
+        triedSlot = nil
+        triedVersions = []
         resetShuffle()
         // Hidden songs are left out of the queue, so no automatic step can reach them.
         let kept = RussianFilter.shared.queue(tracks, keeping: start)
@@ -2288,15 +2378,23 @@ final class PlayerController: ObservableObject {
     /// The current song needs a sign-in: play its other version, or move on with a quiet line about it.
     private func replaceRestricted(_ track: Track) {
         isBuffering = isPlaying
+        if triedSlot != index { triedSlot = index; triedVersions = [] }
+        if let id = track.videoId { triedVersions.insert(id) }
+        if Self.tooManyRestricted(&restrictedStarts, now: Date()) { stopRestricted(); return }
+        guard Self.mayReplace(tried: triedVersions.count) else { skipRestricted(); return }
         let generation = loadGeneration
         let alternative = dependencies?.alternative
         let isTest = dependencies != nil
+        let tried = triedVersions
         Task { [weak self] in
-            let found: Song?
+            if !isTest, let id = track.videoId { await AlternativeFinder.shared.noteRestricted(id) }
+            var found: Song?
             if let alternative { found = await alternative(track) }
-            else { found = isTest ? nil : await AlternativeFinder.shared.find(track) }
+            else { found = isTest ? nil : await AlternativeFinder.shared.find(track, excluding: tried) }
+            // Never a version already tried here, whoever offered it.
+            if let candidate = found, tried.contains(candidate.id) { found = nil }
             guard let self, self.loadGeneration == generation, self.current?.id == track.id else { return }
-            Diag.log("substitute", ["tag": Diag.tag(track.videoId), "found": "\(found != nil)"])
+            Diag.log("substitute", ["tag": Diag.tag(track.videoId), "found": "\(found != nil)", "tried": "\(tried.count)"])
             if let found {
                 self.playAlternative(found, for: track)
                 self.showNotice(T("Грає інша версія цієї пісні"))
@@ -2307,7 +2405,7 @@ final class PlayerController: ObservableObject {
     }
 
     private func skipRestricted() {
-        showNotice(T("YouTube не віддав цю пісню."))
+        showNotice(T("Ця пісня відкривається лише після входу в YouTube, іншої версії немає. Грає наступна."))
         restrictedSkips += 1
         guard isPlaying, hasNext, restrictedSkips < 5 else {
             pause()
@@ -2315,8 +2413,20 @@ final class PlayerController: ObservableObject {
             publishState()
             return
         }
+        triedSlot = nil
+        triedVersions = []
         index = index + 1 < queue.count ? index + 1 : 0
         loadCurrent(autoplay: true)
+    }
+
+    /// Too many songs in a row needed a sign-in: stop instead of going round the queue.
+    private func stopRestricted() {
+        Diag.log("substitute", ["stopped": "\(restrictedStarts.count)"])
+        pause(reason: "restricted")
+        isBuffering = false
+        restrictedStarts = []
+        showNotice(T("Кілька пісень поспіль YouTube віддає лише після входу. Відтворення зупинено."))
+        publishState()
     }
 
     /// A quiet line above the mini player for a few seconds.
@@ -2339,6 +2449,8 @@ final class PlayerController: ObservableObject {
     func jump(to i: Int) {
         guard queue.indices.contains(i) else { return }
         index = i
+        triedSlot = nil
+        triedVersions = []
         loadCurrent(autoplay: true)
         if isPlaying { resolveAhead() }
     }

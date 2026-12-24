@@ -4,7 +4,7 @@ import SwiftUI
 struct ItemMenu: View {
     let item: Item
     @ObservedObject private var taste = PhoneTaste.shared
-    @EnvironmentObject private var player: PlayerController
+    private var player: PlayerController { PlayerController.shared! } // no state read here: not observed
     @EnvironmentObject private var music: MusicLibrary
 
     var body: some View {

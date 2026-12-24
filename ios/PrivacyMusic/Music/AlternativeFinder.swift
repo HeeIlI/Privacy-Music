@@ -10,6 +10,8 @@ actor AlternativeFinder {
     private struct Entry: Codable { var id: String; var song: Song }
     private let file: URL
     private var entries: [Entry]
+    /// Versions that asked for a sign-in in this launch: never offered as a replacement (A↔B, 24.12).
+    private var restricted: Set<String> = []
 
     init(file: URL) {
         self.file = file
@@ -18,7 +20,7 @@ actor AlternativeFinder {
 
     /// The same title by one of the same artists, about as long. Audio versions first; a video only when the
     /// length differs by 5 s at most.
-    static func pick(_ candidates: [Song], for track: Track) -> Song? {
+    static func pick(_ candidates: [Song], for track: Track, excluding: Set<String> = []) -> Song? {
         let title = LRCLib.clean(track.title).lowercased()
         let artists = ArtistName.key(track.displayArtist)
         func seconds(_ song: Song) -> Double? { LengthBook.shared.seconds(for: song) }
@@ -29,7 +31,7 @@ actor AlternativeFinder {
         // A replacement nobody chose must pass the filter, unless the song itself was chosen despite it.
         let choice = RussianFilter.shared.blocks(track) ? candidates : RussianFilter.shared.allowed(candidates)
         let matching = choice.filter { song in
-            song.id != track.videoId && LRCLib.clean(song.title).lowercased() == title
+            song.id != track.videoId && !excluding.contains(song.id) && LRCLib.clean(song.title).lowercased() == title
                 && song.artists.contains { artists.contains(ArtistName.key($0.name)) }
         }
         if let audio = matching.first(where: { !$0.isVideo && (distance($0) ?? 0) <= 8 }) { return audio }
@@ -47,13 +49,27 @@ actor AlternativeFinder {
         try? Storage.write(data, to: file)
     }
 
-    func find(_ track: Track) async -> Song? {
+    /// A version YouTube would not serve without a sign-in: it is dropped from the remembered replacements and
+    /// is never picked again in this launch.
+    func noteRestricted(_ id: String) {
+        guard restricted.insert(id).inserted else { return }
+        let before = entries.count
+        entries.removeAll { $0.song.id == id }
+        guard entries.count != before, let data = try? JSONEncoder().encode(entries) else { return }
+        try? Storage.write(data, to: file)
+    }
+
+    /// `excluding`: versions already tried for this place in the queue; they are never returned.
+    func find(_ track: Track, excluding tried: Set<String> = []) async -> Song? {
         guard let id = track.videoId else { return nil }
-        if let hit = cached(id), RussianFilter.shared.blocks(track) || !RussianFilter.shared.blocks(hit) { return hit }
+        let excluded = tried.union(restricted).union([id])
+        if let hit = cached(id), !excluded.contains(hit.id),
+           RussianFilter.shared.blocks(track) || !RussianFilter.shared.blocks(hit) { return hit }
         guard !PhonePolicy.offline else { return nil }
         let query = [track.artist, track.title].compactMap { $0 }.joined(separator: " ")
         guard let shelves = try? await YTMusic.shared.search(query),
-              let found = Self.pick(shelves.flatMap(\.items).compactMap(\.song), for: track) else { return nil }
+              let found = Self.pick(shelves.flatMap(\.items).compactMap(\.song), for: track, excluding: excluded)
+        else { return nil }
         remember(found, for: id)
         return found
     }

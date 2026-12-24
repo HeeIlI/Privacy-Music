@@ -43,6 +43,13 @@ final class TransitionFramesTests: XCTestCase {
         snapshot("F5-\(name)-end")
     }
 
+    /// The player on its way back to the mini player: its body must shrink with the cover, not vanish at once,
+    /// and the page under it must be there.
+    func testPlayerCloseFrames() {
+        openPlayer()
+        frames("player-close", tap: "Закрити")
+    }
+
     func testQueueFramesBothWays() {
         openPlayer()
         frames("queue-open", tap: "Черга")
