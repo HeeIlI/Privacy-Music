@@ -63,6 +63,14 @@ final class TrackAnalyzerTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(Double(right) / Double(truth.count), 0.9, "\(right) of \(truth.count): \(map.sections)")
     }
 
+    func testKeyAtTheEndFollowsAModulation() throws {
+        var song = SynthSong(parts: [(.verse, 32), (.chorus, 32)])
+        song.lift = 1
+        let (map, _) = try analyse(song)
+        XCTAssertEqual(map.keyIn, song.key)
+        XCTAssertEqual(map.keyOut, song.key + 1)
+    }
+
     func testEndingsAndSilence() throws {
         var song = SynthSong()
         song.silenceAfter = 6

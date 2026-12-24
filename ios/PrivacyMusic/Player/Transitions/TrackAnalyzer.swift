@@ -18,12 +18,21 @@ enum TrackAnalyzer {
             guard part.count >= 16, step > 0 else { return tempo.bpm }
             return 60 / BeatTracker.period(of: part, median: step)
         }
+        func key(from: Double, to: Double) -> Int? {
+            KeyFinder.find(features.chroma.enumerated().compactMap { i, frame in
+                let time = AudioFeatures.time(ofFrame: i * AudioFeatures.chromaStep)
+                return time >= from && time < to ? frame : nil
+            })
+        }
+        let keyIn = key(from: sound.first, to: plain.count > 32 ? plain[32].start : sound.last)
+        let keyOut = key(from: plain.count > 32 ? plain[plain.count - 32].start : sound.first, to: sound.last)
         return TrackMap(duration: features.duration, firstSound: sound.first, lastSound: sound.last, // length-ok: the analysed sound
                         beats: beats, downbeatPhase: downbeat.phase, bpm: tempo.bpm,
                         beatConfidence: tempo.confidence, downbeatConfidence: downbeat.confidence,
                         phraseStarts: phrases.starts, sections: sections, bars: plain,
                         loudness: Loudness.integrated(features.weighted), key: KeyFinder.find(features.chroma),
                         vocalsKnown: features.voice != nil, endsWithFade: fades(features.fine, sound.last),
+                        keyIn: keyIn, keyOut: keyOut,
                         tempoIn: local(beats.prefix(32)), tempoOut: local(beats.suffix(32)))
     }
 

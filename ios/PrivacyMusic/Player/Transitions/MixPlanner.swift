@@ -141,7 +141,9 @@ enum MixPlanner {
         if a.bpm >= 118 && b.bpm >= 118 && introBars + outroBars >= 16 { bars = 16 }
         bars = bars >= 16 ? 16 : bars >= 8 ? 8 : 4
         // P10: clashing keys are kept short.
-        let clash = a.key != nil && b.key != nil && !Camelot.compatible(a.key ?? 0, b.key ?? 0)
+        // The keys where the songs meet: a last chorus is often a step higher than the song.
+        let leaving = a.keyOut ?? a.key, coming = b.keyIn ?? b.key
+        let clash = leaving != nil && coming != nil && !Camelot.compatible(leaving ?? 0, coming ?? 0)
         if clash { bars = min(bars, 4) }
         if difference > 0.06 || unsureOfOne { bars = min(bars, 4) }
         if !(a.vocalsKnown && b.vocalsKnown) { bars = min(bars, 8) }

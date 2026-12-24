@@ -25,6 +25,8 @@ struct SynthSong {
     var jitter = 0.0
     /// Kick on one and three, snare on two and four, instead of a kick on every beat.
     var backbeat = false
+    /// Semitones the last 32 bars are lifted by.
+    var lift = 0
 
     struct Truth {
         var beats: [Double] = []
@@ -74,7 +76,7 @@ struct SynthSong {
             let start = at(Double(index) * 4 * beat)
             let barSeconds = at(Double(index + 1) * 4 * beat) - start
             let (step, minor) = steps[index % 4]
-            let root = 261.63 * pow(2, Double((key + step) % 12) / 12)
+            let root = 261.63 * pow(2, Double((key + step + (index >= bars.count - 32 ? lift : 0)) % 12) / 12)
             let loud: Float = part == .chorus ? 1.5 : part == .verse ? 1 : 0.6
             for note in [0, minor ? 3 : 4, 7] {
                 let frequency = root * pow(2, Double(note) / 12)
