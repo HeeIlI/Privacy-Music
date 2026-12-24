@@ -1000,7 +1000,7 @@ final class PlayerController: ObservableObject {
     private func makeItem(_ url: URL) -> AVPlayerItem {
         if let make = dependencies?.makeItem { return make(url) }
         let headers = StreamResolver.mediaHeaders(for: url)
-        guard !headers.isEmpty else { return AVPlayerItem(url: url) }
+        guard !headers.isEmpty else { return InstantFetch.item(url) }
         return AVPlayerItem(asset: AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers]))
     }
 
@@ -1183,7 +1183,7 @@ final class PlayerController: ObservableObject {
             }
             return
         }
-        let item = AVPlayerItem(url: next.file)
+        let item = InstantFetch.item(next.file)
         let incoming = AVPlayer()
         incoming.automaticallyWaitsToMinimizeStalling = false
         incoming.allowsExternalPlayback = false
