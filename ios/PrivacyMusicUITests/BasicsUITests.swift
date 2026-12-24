@@ -28,7 +28,8 @@ final class BasicsUITests: XCTestCase {
     /// Something only that tab's page has. A page beside the screen exists but cannot be touched.
     private func mark(_ index: Int) -> XCUIElement {
         switch index {
-        case 0: return app.navigationBars.buttons["Налаштування"].firstMatch
+        // Only Home has this; the gear is on Library too, and its check passed while Library was still on screen.
+        case 0: return app.buttons["Змінити Головну"].firstMatch
         case 1: return app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Плейлисти")).firstMatch
         default: return app.searchFields.firstMatch
         }
