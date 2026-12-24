@@ -21,7 +21,7 @@ final class BasicsUITests: XCTestCase {
     private let names = ["Головна", "Медіатека", "Пошук"]
 
     private func tabButton(_ index: Int) -> XCUIElement {
-        let own = app.buttons["tab.\(index)"].firstMatch
+        let own = app.tab(index)
         return own.waitForExistence(timeout: 5) ? own : app.tabBars.buttons[names[index]].firstMatch
     }
 

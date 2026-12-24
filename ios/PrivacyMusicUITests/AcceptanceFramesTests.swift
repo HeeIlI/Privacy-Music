@@ -15,7 +15,7 @@ final class AcceptanceFramesTests: XCTestCase {
                                 "-uiTestPlayer", "-uiTestSeed", "-UIPreferredContentSizeCategoryName", size] + extra
         app.launch()
         // Classic navigation is the system's own tab view: its buttons carry no identifiers of ours.
-        let tab = extra.contains("-phone.classicTabs") ? app.tabBars.buttons.firstMatch : app.buttons["tab.0"].firstMatch
+        let tab = extra.contains("-phone.classicTabs") ? app.tabBars.buttons.firstMatch : app.tab(0)
         XCTAssertTrue(tab.waitForExistence(timeout: 20))
     }
 
@@ -73,8 +73,8 @@ final class AcceptanceFramesTests: XCTestCase {
                 launch(size, extra: extra)
                 let tag = "S-snow-" + name + (size.hasSuffix("XL") ? "-xl" : "-l")
                 snapshot(tag + "-home")
-                app.buttons["tab.1"].firstMatch.tap()
-                XCTAssertTrue(app.buttons["tab.1"].firstMatch.isSelected)
+                app.tab(1).tap()
+                XCTAssertTrue(app.tab(1).isSelected)
                 snapshot(tag + "-library")
                 let mini = app.staticTexts["Test tone"].firstMatch
                 XCTAssertTrue(mini.waitForExistence(timeout: 15), "Немає міні-плеєра")
@@ -88,7 +88,7 @@ final class AcceptanceFramesTests: XCTestCase {
     /// F28: dragging along the tab bar turns the page once the finger is let go.
     func testDraggingTheTabBar() {
         launch()
-        let first = app.buttons["tab.0"].firstMatch, last = app.buttons["tab.2"].firstMatch
+        let first = app.tab(0), last = app.tab(2)
         first.press(forDuration: 0.05, thenDragTo: last)
         snapshot("F28-drag-release")
         XCTAssertTrue(last.isSelected)
@@ -101,7 +101,7 @@ final class AcceptanceFramesTests: XCTestCase {
         launch()
         func check(_ state: String) {
             Thread.sleep(forTimeInterval: 0.8)
-            let tab = app.buttons["tab.0"].firstMatch
+            let tab = app.tab(0)
             XCTAssertTrue(tab.waitForExistence(timeout: 8), state)
             let gap = app.frame.maxY - tab.frame.maxY
             XCTAssertLessThanOrEqual(gap, 34, "\(state): під панеллю \(gap) pt")
@@ -109,10 +109,10 @@ final class AcceptanceFramesTests: XCTestCase {
         }
         check("запуск")
         snapshot("F41-dock-bottom")
-        app.buttons["tab.1"].firstMatch.tap()
+        app.tab(1).tap()
         XCTAssertTrue(app.navigationBars["Медіатека"].waitForExistence(timeout: 8), "сторінка не перемкнулась")
         check("інша вкладка")
-        app.buttons["tab.0"].firstMatch.tap()
+        app.tab(0).tap()
         app.staticTexts["Test tone"].firstMatch.tap()
         let close = app.buttons["Черга"].firstMatch
         XCTAssertTrue(close.waitForExistence(timeout: 10))
@@ -121,7 +121,7 @@ final class AcceptanceFramesTests: XCTestCase {
         XCUIDevice.shared.press(.home)
         app.activate()
         check("повернення з фону")
-        app.buttons["tab.2"].firstMatch.tap()
+        app.tab(2).tap()
         let search = app.searchFields.firstMatch.exists ? app.searchFields.firstMatch : app.textFields.firstMatch
         if search.waitForExistence(timeout: 5) {
             search.tap()
@@ -144,15 +144,15 @@ final class AcceptanceFramesTests: XCTestCase {
     func testHomeLibraryAndSearch() {
         launch()
         pages("home")
-        app.buttons["tab.1"].firstMatch.tap()
+        app.tab(1).tap()
         pages("library")
-        app.buttons["tab.2"].firstMatch.tap()
+        app.tab(2).tap()
         pages("search")
     }
 
     func testCollections() {
         launch()
-        app.buttons["tab.1"].firstMatch.tap()
+        app.tab(1).tap()
         if open("Плейлисти") {
             snapshot("playlists")
             if open("Вечірній плейлист") {
@@ -161,7 +161,7 @@ final class AcceptanceFramesTests: XCTestCase {
             }
             back()
         }
-        app.buttons["tab.1"].firstMatch.tap()
+        app.tab(1).tap()
         if open("Вподобані") {
             pages("liked")
             back()
@@ -170,7 +170,7 @@ final class AcceptanceFramesTests: XCTestCase {
 
     func testSettingsPages() {
         launch()
-        app.buttons["tab.0"].firstMatch.tap()
+        app.tab(0).tap()
         let gear = app.navigationBars.buttons["Налаштування"].firstMatch
         XCTAssertTrue(gear.waitForExistence(timeout: 10))
         gear.tap()
@@ -244,7 +244,7 @@ final class AcceptanceFramesTests: XCTestCase {
     /// 0977: an album page. The one test here that needs YouTube.
     func testAlbumPage() {
         launch(offline: false)
-        app.buttons["tab.2"].firstMatch.tap()
+        app.tab(2).tap()
         let search = app.searchFields.firstMatch.exists ? app.searchFields.firstMatch : app.textFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 10))
         search.tap()
@@ -279,7 +279,7 @@ final class AcceptanceFramesTests: XCTestCase {
             launch(size)
             var heights: [CGFloat] = []
             for (tab, name, title) in [(0, "home", ""), (1, "library", "Медіатека"), (2, "search", "Пошук")] {
-                app.buttons["tab.\(tab)"].firstMatch.tap()
+                app.tab(tab).tap()
                 snapshot("F43-title-" + name + suffix)
                 if !title.isEmpty {
                     let texts = app.navigationBars.staticTexts.matching(identifier: title).allElementsBoundByIndex
@@ -334,7 +334,7 @@ final class AcceptanceFramesTests: XCTestCase {
         for (name, extra) in [("F46-bar", [String]()), ("F46-bar-fill", ["-PMTabFill"]),
                               ("F46-bar-classic", ["-phone.classicTabs", "YES"])] {
             launch(extra: extra)
-            let first = app.buttons["tab.0"].firstMatch.exists ? app.buttons["tab.0"].firstMatch
+            let first = app.tab(0).exists ? app.tab(0)
                 : app.tabBars.buttons.element(boundBy: 0)
             let bar = app.tabBars.buttons.allElementsBoundByIndex.map(\.frame)
             print("PMTAB \(name) screen=\(app.frame.width) buttons=\(bar) first=\(first.frame)")
@@ -342,7 +342,7 @@ final class AcceptanceFramesTests: XCTestCase {
             app.swipeUp()
             snapshot(name + "-scrolled")
             if extra.isEmpty {
-                let last = app.buttons["tab.2"].firstMatch
+                let last = app.tab(2)
                 XCTAssertEqual(first.frame.minX, app.frame.width - last.frame.maxX, accuracy: 1, "несиметрично")
                 XCTAssertLessThanOrEqual(first.frame.minX, 28, "панель вужча за міні-плеєр")
                 XCTAssertGreaterThanOrEqual(first.frame.minX, 18, "панель ширша за міні-плеєр")

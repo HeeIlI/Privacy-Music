@@ -80,7 +80,7 @@ final class LayoutAuditTests: XCTestCase {
     }
 
     private func tab(_ index: Int) {
-        let item = app.buttons["tab.\(index)"].firstMatch
+        let item = app.tab(index)
         XCTAssertTrue(item.waitForExistence(timeout: 15))
         item.tap()
     }

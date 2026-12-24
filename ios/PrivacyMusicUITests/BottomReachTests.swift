@@ -24,7 +24,7 @@ final class BottomReachTests: XCTestCase {
 
     /// The top of the dock: the mini player if it is there, else the tab bar.
     private var dockTop: CGFloat {
-        let tab = app.buttons["tab.0"].firstMatch.frame.minY
+        let tab = app.tab(0).frame.minY
         let mini = app.staticTexts["Test tone"].firstMatch
         return mini.exists ? min(tab, mini.frame.minY) : tab
     }
@@ -44,7 +44,7 @@ final class BottomReachTests: XCTestCase {
     }
 
     private func openSettings() {
-        XCTAssertTrue(app.buttons["tab.0"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.tab(0).waitForExistence(timeout: 15))
         let gear = app.navigationBars.buttons["Налаштування"].firstMatch
         XCTAssertTrue(gear.waitForExistence(timeout: 10))
         gear.tap()
@@ -68,7 +68,7 @@ final class BottomReachTests: XCTestCase {
     }
 
     func testLibraryReachesItsLastRow() {
-        let library = app.buttons["tab.1"].firstMatch
+        let library = app.tab(1)
         XCTAssertTrue(library.waitForExistence(timeout: 15))
         library.tap()
         scrollToEnd()

@@ -20,7 +20,7 @@ final class AnimationFilmTests: XCTestCase {
 
     func testFilm() {
         // Tabs: taps and swipes.
-        for tab in ["tab.1", "tab.2", "tab.0"] { tap(app.buttons[tab].firstMatch) }
+        for tab in [1, 2, 0] { tap(app.tab(tab)) }
         app.swipeLeft()
         Thread.sleep(forTimeInterval: 1)
         app.swipeRight()
@@ -36,7 +36,7 @@ final class AnimationFilmTests: XCTestCase {
         let header = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.09))
         header.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)))
         Thread.sleep(forTimeInterval: 1)
-        XCTAssertTrue(app.buttons["tab.0"].firstMatch.isHittable)
+        XCTAssertTrue(app.tab(0).isHittable)
     }
 
     /// The queue's order changed by a finger: a song lifted, carried down past two others and dropped, and
@@ -91,7 +91,7 @@ final class AnimationFilmTests: XCTestCase {
 
     /// F16-V: a Settings page pushed and popped, a switch, the choice menu opened and closed, search.
     func testSettingsFilm() {
-        tap(app.buttons["tab.0"].firstMatch)
+        tap(app.tab(0))
         tap(app.navigationBars.buttons["Налаштування"].firstMatch)
         tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Відтворення")).firstMatch)
         tap(app.switches.firstMatch)

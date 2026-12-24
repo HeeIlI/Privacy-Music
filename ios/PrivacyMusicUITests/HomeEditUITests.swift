@@ -16,7 +16,7 @@ final class HomeEditUITests: XCTestCase {
                                 "-UIPreferredContentSizeCategoryName", size] + extra
         if !wobble { app.launchArguments.append("-PMNoWobble") }
         app.launch()
-        XCTAssertTrue(app.buttons["tab.0"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.tab(0).waitForExistence(timeout: 20))
     }
 
     private func snapshot(_ name: String) {
@@ -76,7 +76,7 @@ final class HomeEditUITests: XCTestCase {
         drag(below, to: card)
         snapshot("HM-drag-section")
         element("home.edit.done").tap()
-        XCTAssertTrue(app.buttons["tab.0"].firstMatch.isHittable)
+        XCTAssertTrue(app.tab(0).isHittable)
         app.terminate()
         launch()
         enter()
@@ -139,10 +139,10 @@ final class HomeEditUITests: XCTestCase {
         XCTAssertTrue(element("home.edit.done").waitForExistence(timeout: 5))
         snapshot("HM-from-menu")
         // A tap on another tab does nothing: leaving Home would have ended the mode.
-        app.buttons["tab.1"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        app.tab(1).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         Thread.sleep(forTimeInterval: 1)
         XCTAssertTrue(element("home.edit.done").isHittable)
         element("home.edit.done").tap()
-        XCTAssertTrue(app.buttons["tab.1"].firstMatch.isHittable)
+        XCTAssertTrue(app.tab(1).isHittable)
     }
 }

@@ -19,7 +19,7 @@ final class NavigationSmokeTests: XCTestCase {
     /// A tab of the app's own bar, or of the system one (classic navigation, iOS 17).
     private func tabButton(_ label: String) -> XCUIElement {
         let index = ["Головна", "Медіатека", "Пошук"].firstIndex(of: label) ?? 0
-        let own = app.buttons["tab.\(index)"].firstMatch
+        let own = app.tab(index)
         if own.waitForExistence(timeout: 10) { return own }
         let system = app.tabBars.buttons[label]
         if !system.exists { print(app.debugDescription) }
