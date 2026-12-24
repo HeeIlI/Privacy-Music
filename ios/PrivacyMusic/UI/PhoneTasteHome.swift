@@ -175,8 +175,11 @@ struct PhoneTasteHome: View {
                 (MusicLibrary.recent(plays, songs), HomeRecommendations.frequentSongs(plays: plays, songs: songs, limit: 24))
             }.value
             guard !Task.isCancelled else { return }
-            history = ranked.0
-            frequent = ranked.1
+            // The same songs in the same order are not put in again: all of Home was laid out for it, at every song.
+            withTransaction(Transaction(animation: nil)) {
+                if ranked.0.map(\.id) != history.map(\.id) { history = ranked.0 }
+                if ranked.1.map(\.id) != frequent.map(\.id) { frequent = ranked.1 }
+            }
             feed.remember(inputs)
         }
     }
