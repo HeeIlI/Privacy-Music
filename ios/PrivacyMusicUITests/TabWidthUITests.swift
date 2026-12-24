@@ -32,4 +32,59 @@ final class TabWidthUITests: XCTestCase {
         measure(classic: false)
         measure(classic: true)
     }
+
+    private func launch(classic: Bool, textSize: String? = nil) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments += ["-phone.tasteComplete", "YES", "-phone.offline", "YES", "-ui_lang", "uk",
+                                "-phone.snow", "NO", "-phone.classicTabs", classic ? "YES" : "NO", "-uiTestTones"]
+        if let textSize { app.launchArguments += ["-UIPreferredContentSizeCategoryName", textSize] }
+        app.launch()
+        return app
+    }
+
+    private func keep(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    /// A sideways swipe on the mini player changes the song, in both navigations.
+    func testMiniPlayerSwipes() {
+        for classic in [false, true] {
+            let app = launch(classic: classic)
+            let name = classic ? "classic" : "pager"
+            let title = app.staticTexts["Test tone"].firstMatch
+            XCTAssertTrue(title.waitForExistence(timeout: 15), name)
+            Thread.sleep(forTimeInterval: 3)
+            func drag(_ from: XCUIElement, by distance: CGFloat) {
+                let start = from.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: distance, dy: 0)))
+            }
+            drag(title, by: -220)
+            let second = app.staticTexts["Second tone"].firstMatch
+            XCTAssertTrue(second.waitForExistence(timeout: 8), "\(name): свайп вліво не ввімкнув наступну")
+            keep(app, "mini-next-" + name)
+            drag(second, by: 220)
+            XCTAssertTrue(title.waitForExistence(timeout: 8), "\(name): свайп вправо не повернув попередню")
+            app.terminate()
+        }
+    }
+
+    /// Enlarged text: the mini player stays above the tab bar and both stay on the screen.
+    func testLargeText() {
+        for classic in [false, true] {
+            let app = launch(classic: classic, textSize: "UICTContentSizeCategoryXL")
+            let name = classic ? "classic" : "pager"
+            let title = app.staticTexts["Test tone"].firstMatch
+            XCTAssertTrue(title.waitForExistence(timeout: 15), name)
+            Thread.sleep(forTimeInterval: 3)
+            keep(app, "xl-" + name)
+            let screen = app.windows.firstMatch.frame
+            let tab = app.tabBars.buttons.element(boundBy: 0).frame
+            XCTAssertLessThanOrEqual(title.frame.maxY, tab.minY, "\(name): мініплеєр заходить на вкладки")
+            XCTAssertLessThanOrEqual(tab.maxY, screen.maxY, name)
+            app.terminate()
+        }
+    }
 }
