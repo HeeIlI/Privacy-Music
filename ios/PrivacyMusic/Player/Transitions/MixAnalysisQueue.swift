@@ -11,7 +11,7 @@ actor MixAnalysisQueue {
 
     private static var cool: Bool {
         let thermal = ProcessInfo.processInfo.thermalState
-        return thermal != .serious && thermal != .critical && !ProcessInfo.processInfo.isLowPowerModeEnabled
+        return thermal == .nominal && !ProcessInfo.processInfo.isLowPowerModeEnabled
     }
 
     /// Whether the song's map is already saved: then asking for it costs nothing.

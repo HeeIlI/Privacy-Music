@@ -141,7 +141,7 @@ final class Equalizer: ObservableObject {
         waiting = nil
         let gains = state.songs[song] ?? (generalOn ? generalGains : nil)
         // The coming song of a possible mix gets its tap while it waits.
-        if MixSettings.active { mixItems.add(item) }
+        if MixSettings.working { mixItems.add(item) }
         guard Self.audible(gains) || mixItems.contains(item) else { return }
         let tap = EqualizerAudioTap()
         tap.set(gains)
@@ -157,7 +157,7 @@ final class Equalizer: ObservableObject {
         songID = song
         // With the mix on the tap is there from the song's start: put on a song that is already playing it
         // holds the sound for up to 0.3 s (TapSwitchTests). Untouched sound costs 0.02 s of work a minute.
-        if MixSettings.active, let item { mixItems.add(item) }
+        if MixSettings.working, let item { mixItems.add(item) }
         install?.cancel()
         install = nil
         boundItem = item
