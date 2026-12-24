@@ -94,12 +94,7 @@ struct PlayerCoverCarousel: View {
             ForEach(pages) { page in
                 cover(page)
                     .frame(maxWidth: .infinity)
-                    .accessibilityElement()
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityLabel(T("Збільшити обкладинку"))
-                    .accessibilityValue(page.track.displayTitle)
-                    .accessibilityAction { tap() }
-                    .accessibilityHidden(page.step != 0)
+                    .accessibilityHidden(true)
                     .onTapGesture { if page.step == 0 { tap() } }
                     // Until the width is known only the playing song's cover is drawn.
                     .opacity(page.step == 0 || width > 0 ? 1 : 0)
@@ -107,6 +102,17 @@ struct PlayerCoverCarousel: View {
             }
         }
         .frame(maxWidth: .infinity)
+        // One element for the cover in the middle. An element per page stayed visible to VoiceOver for the
+        // neighbours too, and the first of them was the previous song's.
+        .overlay {
+            Color.clear.frame(width: side, height: side)
+                .allowsHitTesting(false)
+                .accessibilityElement()
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel(T("Збільшити обкладинку"))
+                .accessibilityValue(pages.first { $0.step == 0 }?.track.displayTitle ?? "")
+                .accessibilityAction { tap() }
+        }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .animation(PM.standard, value: player.index)
         .gesture(swipe(pages))
