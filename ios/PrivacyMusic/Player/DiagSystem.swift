@@ -10,6 +10,15 @@ final class DiagPing: @unchecked Sendable {
     private var since: Double?
     private var reported = false
     private var generation = 0
+    private var lagLogged: Double?
+
+    /// A slow phone is late on every ping: one «lag» line in ten seconds, the rest are only counted.
+    func lagDue(at time: Double) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if let last = lagLogged, time - last < 10 { return false }
+        lagLogged = time
+        return true
+    }
 
     /// A generation when a new ping should be posted; a duration once, when the pending one is 2 s late.
     func send(at time: Double) -> (Int?, Double?) {
@@ -135,7 +144,7 @@ final class DiagSystem: NSObject, MXMetricManagerSubscriber {
             let delay = ProcessInfo.processInfo.systemUptime - sent
             // Shorter waits are felt too, in a scroll or between songs; they are noted apart from a stall.
             guard delay > limit else {
-                if delay > lag { Diag.log("lag", ["ms": "\(Int(delay * 1000))", "after": lastAction()]) }
+                if delay > lag { noteLag(delay, at: sent) }
                 return
             }
             Diag.log("hang", ["ms": "\(Int(delay * 1000))", "after": lastAction()])
@@ -143,6 +152,11 @@ final class DiagSystem: NSObject, MXMetricManagerSubscriber {
                 MainActor.assumeIsolated { DiagOffer.shared.suggest(T("Застосунок зависав. Надіслати звіт?")) }
             }
         }
+    }
+
+    nonisolated static func noteLag(_ delay: Double, at time: Double, ping: DiagPing = .shared, log: DiagLog = .shared) {
+        log.count("lag")
+        if ping.lagDue(at: time) { log.add("lag", ["ms": "\(Int(delay * 1000))", "after": lastAction()]) }
     }
 
     private nonisolated static func lastAction() -> String {
