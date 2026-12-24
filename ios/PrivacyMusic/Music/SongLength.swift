@@ -77,6 +77,7 @@ final class LengthBook: @unchecked Sendable {
 
     /// Every song a YouTube page listed: its text length becomes the catalogue length of that id.
     func learn(_ songs: [Song]) {
+        AlbumBook.shared.learn(songs)
         for song in songs { note(song.id, song.duration.map(Double.init), .catalogue) } // length-ok: the catalogue source
     }
 
