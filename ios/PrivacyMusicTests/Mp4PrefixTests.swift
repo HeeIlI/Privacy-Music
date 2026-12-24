@@ -58,9 +58,32 @@ final class Mp4PrefixTests: XCTestCase {
         XCTAssertEqual(short, long)
     }
 
+    /// Where players are switched: the same times of a head and of the whole file give the same sound.
+    func testSameSoundAroundTheJoin() async throws {
+        let all = try fixture()
+        let made = try XCTUnwrap(Mp4Prefix.make(Array(all.prefix(120_000))))
+        let head = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+        let full = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+        try Data(made.bytes).write(to: head)
+        try Data(all).write(to: full)
+        defer {
+            try? FileManager.default.removeItem(at: head)
+            try? FileManager.default.removeItem(at: full)
+        }
+        // Across the fragment boundary at 5 s and at the head's last half second.
+        for from in [4.75, made.seconds - 0.6] {
+            let range = CMTimeRange(start: CMTime(seconds: from, preferredTimescale: 48_000),
+                                    duration: CMTime(seconds: 0.5, preferredTimescale: 48_000))
+            let short = try await samples(head, count: .max, range: range)
+            let long = try await samples(full, count: .max, range: range)
+            XCTAssertGreaterThan(short.count, 20_000, "at \(from)")
+            XCTAssertEqual(short, long, "at \(from)")
+        }
+    }
+
     /// The first `count` decoded PCM samples; fails if the reader stops on an error.
-    private func samples(_ url: URL, count: Int) async throws -> [Int16] {
-        let asset = AVURLAsset(url: url)
+    private func samples(_ url: URL, count: Int, range: CMTimeRange? = nil) async throws -> [Int16] {
+        let asset = InstantFetch.asset(url)
         let tracks = try await asset.loadTracks(withMediaType: .audio)
         let track = try XCTUnwrap(tracks.first)
         let reader = try AVAssetReader(asset: asset)
@@ -69,6 +92,7 @@ final class Mp4PrefixTests: XCTestCase {
             AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false,
         ])
         reader.add(output)
+        if let range { reader.timeRange = range }
         XCTAssertTrue(reader.startReading())
         var all: [Int16] = []
         while let buffer = output.copyNextSampleBuffer() {
