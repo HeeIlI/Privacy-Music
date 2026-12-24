@@ -60,7 +60,9 @@ enum MixEdit {
 
     /// The automatic curve as points that can be dragged.
     static func points(_ plan: MixPlan2, _ lane: MixOverride.Lane, _ kind: MixOverride.Kind) -> [MixOverride.Point] {
-        var places = [0, 0.25, 0.5, 0.75, 1.0]
+        // Where the automatic curves turn: A holds and then falls, B rises and then holds.
+        var places = lane == .a ? [0, 0.5, 0.75, 1.0] : [0, 0.25, 0.5, 1.0]
+        if span(plan) < 1.5 * 4 * plan.beat { places = [0, 1] }
         if kind == .bass, let swap = plan.bassSwapAt {
             let x = (swap - plan.aStart) / span(plan)
             places = [0, x, min(1, x + plan.beat / span(plan)), 1].filter { $0 >= 0 && $0 <= 1 }

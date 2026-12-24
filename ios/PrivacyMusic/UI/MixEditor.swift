@@ -163,8 +163,12 @@ struct MixEditor: View {
 
     private func timeline(_ plan: MixPlan2) -> some View {
         VStack(spacing: 4) {
-            Text(T("Грають разом · {0} с", Int(((overlapping ? MixEdit.span(plan) : 0) / plan.aRate).rounded())))
-                .font(.footnote.weight(.medium)).opacity(overlapping ? 0.85 : 0)
+            ZStack {
+                barNumbers(plan)
+                Text(T("Грають разом · {0} с", Int(((overlapping ? MixEdit.span(plan) : 0) / plan.aRate).rounded())))
+                    .font(.footnote.weight(.medium)).opacity(overlapping ? 0.85 : 0).lineLimit(1)
+            }
+            .frame(height: 20)
             GeometryReader { proxy in
                 let size = proxy.size
                 let lane = (size.height - 16 - Self.handles) / 2
@@ -196,6 +200,20 @@ struct MixEditor: View {
         .accessibilityLabel(T("Перехід"))
     }
 
+    /// 1, 5, 9… above the lanes, left out where the transition and its caption are.
+    private func barNumbers(_ plan: MixPlan2) -> some View {
+        GeometryReader { proxy in
+            ForEach(Array(stride(from: 0, to: Int(bars), by: 4)), id: \.self) { index in
+                let time = viewStart + Double(index) * bar
+                if time < plan.aStart - 2.5 * bar || time > plan.aEnd + bar {
+                    Text("\(index + 1)").font(.caption2).monospacedDigit().foregroundStyle(Look.hex(0xF3EBE1, 0.38))
+                        .position(x: x(time, proxy.size.width) + 8, y: 12)
+                }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
     private func x(_ clock: Double, _ width: CGFloat) -> CGFloat { CGFloat((clock - viewStart) / window) * width }
     private func clock(_ x: CGFloat, _ width: CGFloat) -> Double { viewStart + Double(x / max(1, width)) * window }
 
@@ -219,8 +237,11 @@ struct MixEditor: View {
             for edge in [left, right] {
                 context.fill(Path(CGRect(x: edge - 0.5, y: 0, width: 1, height: bottom)),
                              with: .color(Look.text.opacity(0.55)))
-                context.fill(Path(roundedRect: CGRect(x: edge - 2, y: bottom + 4, width: 4, height: 18), cornerRadius: 2),
-                             with: .color(Look.text.opacity(0.75)))
+                // An echo or a cut has no length to pull at.
+                if plan.style != .echo && plan.style != .cut {
+                    context.fill(Path(roundedRect: CGRect(x: edge - 2, y: bottom + 4, width: 4, height: 18), cornerRadius: 2),
+                                 with: .color(Look.text.opacity(0.75)))
+                }
             }
         }
     }
@@ -228,9 +249,17 @@ struct MixEditor: View {
     /// 0…1 of one curve at a moment of the leaving song's clock, inside the transition or beside it.
     private func value(_ plan: MixPlan2, _ lane: MixOverride.Lane, _ kind: MixOverride.Kind, at time: Double) -> Float {
         let span = MixEdit.span(plan)
-        let position = (time - plan.aStart) / span
-        if position < 0 { return kind == .volume ? (lane == .a ? 1 : 0) : kind == .bass ? 1 : 0 }
-        if position > 1 { return kind == .volume ? (lane == .a ? 0 : 1) : kind == .bass ? 1 : 0 }
+        var position = (time - plan.aStart) / span
+        if kind == .volume {
+            if position < 0 { return lane == .a ? 1 : 0 }
+            if position > 1 { return lane == .a ? 0 : 1 }
+        } else if kind == .bass {
+            // A keeps what it ends with and B waits with what it starts with: the swap reads as one step.
+            if (lane == .a && position < 0) || (lane == .b && position > 1) { return 1 }
+            position = min(1, max(0, position))
+        } else if position < 0 || position > 1 {
+            return 0
+        }
         if let points = change.curves[MixOverride.key(lane, kind)] { return MixOverride.value(points, at: position) }
         let automation = lane == .a ? plan.a : plan.b
         let inside = min(max(position, 0.001), 0.999)
@@ -393,16 +422,16 @@ struct MixEditor: View {
                 HStack {
                     Menu {
                         ForEach([2, 4, 8, 16], id: \.self) { value in
-                            Button(T("{0} тактів", value)) { change.bars = value }
+                            Button(T("Тактів: {0}", value)) { change.bars = value }
                         }
                     } label: {
                         HStack(spacing: 4) {
-                            Text(T("{0} тактів", max(1, Int((MixEdit.span(plan) / bar).rounded()))))
+                            Text(T("Тактів: {0}", max(1, Int((MixEdit.span(plan) / bar).rounded()))))
                             Image(systemName: "chevron.down").font(.caption2.weight(.bold))
                         }
                         .font(.subheadline.weight(.medium)).frame(minHeight: 44)
                     }
-                    .disabled(!overlapping)
+                    .opacity(overlapping ? 1 : 0).disabled(!overlapping)
                     Spacer()
                     if !change.isEmpty {
                         Button(T("Скинути")) { change = MixOverride(style: change.style) }

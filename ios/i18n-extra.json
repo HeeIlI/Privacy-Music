@@ -7295,18 +7295,6 @@
     "tr": "Yalnızca yumuşak geçiş",
     "zh": "仅平滑淡入淡出"
   },
-  "{0} тактів": {
-    "de": "{0} Takte",
-    "en": "{0} bars",
-    "es": "{0} compases",
-    "fr": "{0} mesures",
-    "it": "{0} battute",
-    "ja": "{0} 小節",
-    "pl": "{0} taktów",
-    "pt": "{0} compassos",
-    "tr": "{0} ölçü",
-    "zh": "{0} 小节"
-  },
   "{0} → {1} BPM": {
     "de": "{0} → {1} BPM",
     "en": "{0} → {1} BPM",
@@ -7594,5 +7582,17 @@
     "pt": "{0}% · compasso {1}",
     "tr": "%{0} · ölçü {1}",
     "zh": "{0}% · 第 {1} 小节"
+  },
+  "Тактів: {0}": {
+    "de": "Takte: {0}",
+    "en": "Bars: {0}",
+    "es": "Compases: {0}",
+    "fr": "Mesures : {0}",
+    "it": "Battute: {0}",
+    "ja": "小節: {0}",
+    "pl": "Takty: {0}",
+    "pt": "Compassos: {0}",
+    "tr": "Ölçü: {0}",
+    "zh": "小节：{0}"
   }
 }

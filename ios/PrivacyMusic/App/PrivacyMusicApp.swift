@@ -93,6 +93,10 @@ struct PrivacyMusicApp: App {
             } else if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("-uiTestMix") }) {
                 #if DEBUG
                 UITestMix(player: player)
+                    .environmentObject(library)
+                    .environmentObject(profiles.library)
+                    .environmentObject(downloads)
+                    .environmentObject(link)
                 #else
                 appContent
                 #endif

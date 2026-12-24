@@ -52,7 +52,7 @@ struct MixSummary: Equatable, Identifiable {
     var bFile: URL
     var pair: String
 
-    var line: String { plan.bars > 0 ? "\(plan.style.title) · \(T("{0} тактів", plan.bars))" : plan.style.title }
+    var line: String { plan.bars > 0 ? "\(plan.style.title) · \(T("Тактів: {0}", plan.bars))" : plan.style.title }
 }
 
 struct MixContext: Equatable, Sendable {
