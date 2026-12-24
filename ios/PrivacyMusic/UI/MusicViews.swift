@@ -442,6 +442,8 @@ struct HomeView: View {
         }
         .navigationTitle(UIDevice.current.userInterfaceIdiom == .phone ? greeting : T("Головна"))
         .refreshable {
+            // A pull while the page is being edited changed the covers under the person's hands.
+            guard !editing.active else { return }
             refresh += 1
             // The system spinner leaves at once: held for the whole load, it stayed over the tiles after a change of
             // tab (IMG_1045). While data is still coming, a row above the tiles says so.
