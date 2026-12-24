@@ -189,10 +189,12 @@ jobs:
           esac
           # Where the app's threads are, taken every half minute: a test that finds it not answering is explained
           # by the main thread's stack (ios-logs, sample-*.txt).
+          # The hitch probe wants the whole scenario, not a look every half minute.
+          case "${ONLY:-}" in *HitchProbe*) PAUSE=1; LOOK=20 ;; *) PAUSE=30; LOOK=2 ;; esac
           ( while true; do
-              sleep 30
+              sleep "$PAUSE"
               PID=$(pgrep -x PrivacyMusic | head -1) || true
-              if [ -n "$PID" ]; then sample "$PID" 2 -file "build/logs/sample-$(date +%H%M%S).txt" >/dev/null 2>&1 || true; fi
+              if [ -n "$PID" ]; then sample "$PID" "$LOOK" -file "build/logs/sample-$(date +%H%M%S).txt" >/dev/null 2>&1 || true; fi
             done ) &
           SAMPLER=$!
           trap 'kill $SAMPLER 2>/dev/null || true' EXIT
@@ -203,7 +205,10 @@ jobs:
             "${SELECT[@]}" \
             -resultBundlePath build/logs/ui-tests.xcresult \
             CODE_SIGNING_ALLOWED=NO \
-            2>&1 | tee build/logs/ui-test.log
+            2>&1 | tee build/logs/ui-test.log || true
+          # The app's own journal: the late frames with what ran before them.
+          DATA=$(xcrun simctl get_app_container "$UDID" io.github.ceooffameindustry.privacymusic data 2>/dev/null) || true
+          if [ -n "${DATA:-}" ]; then cp "$DATA/Library/Application Support/Diagnostics/"*.log build/logs/ 2>/dev/null || true; fi
 
       - name: UI test failures in the summary
         # The UI step does not fail the run, so its failures are listed where they are seen.
