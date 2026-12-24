@@ -43,7 +43,7 @@ final class InstantSeamTests: XCTestCase {
         try Data(made.bytes).write(to: head)
         defer { try? FileManager.default.removeItem(at: head) }
 
-        let first = AVPlayer(playerItem: AVPlayerItem(asset: InstantFetch.asset(head)))
+        let first = AVPlayer(url: head)
         let second = AVPlayer(url: url)
         for player in [first, second] {
             player.automaticallyWaitsToMinimizeStalling = false

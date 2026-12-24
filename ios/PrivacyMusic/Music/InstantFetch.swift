@@ -1,4 +1,4 @@
-import AVFoundation
+import Foundation
 
 /// A tapped song with no saved copy: its first seconds as a small playable file at once (Mp4Prefix), a longer one
 /// soon after, then the whole file, kept in AheadCache as ColdFetch keeps it. Only the tapped song; the same bytes.
@@ -12,15 +12,6 @@ enum InstantFetch {
     static let maxBytes = 12_000_000
     static let firstStep = 320 * 1024
     static var folder: URL { AheadCache.directory.appendingPathComponent("Instant", isDirectory: true) }
-
-    /// A head or longer file has no index, so AVFoundation learns its length only from the fragments themselves.
-    nonisolated static func item(_ url: URL) -> AVPlayerItem {
-        guard url.path.hasPrefix(folder.path) else { return AVPlayerItem(url: url) }
-        return AVPlayerItem(asset: asset(url))
-    }
-    nonisolated static func asset(_ url: URL) -> AVURLAsset {
-        AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
-    }
 
     /// Header and index plus about two seconds of audio.
     nonisolated static func headBytes(indexEnd: Int?, bitrate: Int?) -> Int {

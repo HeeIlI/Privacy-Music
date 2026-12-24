@@ -3,7 +3,8 @@ import XCTest
 @testable import PrivacyMusic
 
 /// The fixture has the layout of YouTube's audio files: ftyp, moov(mvex), sidx, then moof+mdat every 5 s, 40 s in all.
-/// Between its fragments are `uuid` boxes. The expected numbers come from the reference prototype
+/// Made by ffmpeg (`-movflags +frag_keyframe+empty_moov+default_base_moof+global_sidx -brand dash`). No `uuid` boxes:
+/// iOS 26 refuses a file that has them, whole or cut. The expected numbers come from the reference prototype
 /// (plans/instant/mp4prefix_reference.py), its output checked sample by sample with ffmpeg.
 final class Mp4PrefixTests: XCTestCase {
     private func fixture() throws -> [UInt8] {
@@ -14,14 +15,14 @@ final class Mp4PrefixTests: XCTestCase {
 
     func testCutsInsideFirstFragment() throws {
         let made = try XCTUnwrap(Mp4Prefix.make(Array(try fixture().prefix(50_000))))
-        XCTAssertEqual(made.seconds, 2.69, accuracy: 0.1)
+        XCTAssertEqual(made.seconds, 3.0, accuracy: 0.1)
         XCTAssertEqual(made.fragments, 1)
     }
 
     func testWholeFragmentsKept() throws {
         let all = try fixture()
         let two = try XCTUnwrap(Mp4Prefix.make(Array(all.prefix(120_000))))
-        XCTAssertEqual(two.seconds, 6.99, accuracy: 0.1)
+        XCTAssertEqual(two.seconds, 7.31, accuracy: 0.1)
         XCTAssertEqual(two.fragments, 2)
         let whole = try XCTUnwrap(Mp4Prefix.make(all))
         XCTAssertEqual(whole.seconds, 40.02, accuracy: 0.05)
@@ -50,7 +51,7 @@ final class Mp4PrefixTests: XCTestCase {
             try? FileManager.default.removeItem(at: head)
             try? FileManager.default.removeItem(at: full)
         }
-        let duration = try await InstantFetch.asset(head).load(.duration)
+        let duration = try await AVURLAsset(url: head).load(.duration)
         XCTAssertEqual(duration.seconds, made.seconds, accuracy: 0.1)
         let short = try await samples(head, count: 100_000)
         let long = try await samples(full, count: 100_000)
@@ -83,7 +84,7 @@ final class Mp4PrefixTests: XCTestCase {
 
     /// The first `count` decoded PCM samples; fails if the reader stops on an error.
     private func samples(_ url: URL, count: Int, range: CMTimeRange? = nil) async throws -> [Int16] {
-        let asset = InstantFetch.asset(url)
+        let asset = AVURLAsset(url: url)
         let tracks = try await asset.loadTracks(withMediaType: .audio)
         let track = try XCTUnwrap(tracks.first)
         let reader = try AVAssetReader(asset: asset)
