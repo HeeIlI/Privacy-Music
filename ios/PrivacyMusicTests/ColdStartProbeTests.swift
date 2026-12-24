@@ -129,5 +129,7 @@ extension YouTubeMusicLiveTests {
                 print("COLDPROBE \(query): \(error)")
             }
         }
+        // A bot check answered to the runner slows the shared resolver's background lane: not for the next tests.
+        await StreamResolver.shared.clear()
     }
 }
