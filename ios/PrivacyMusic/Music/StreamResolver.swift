@@ -451,9 +451,10 @@ actor StreamResolver {
             if failure.needsLogin { block(client) }
             throw failure
         }
-        guard Self.audioFormat(json, quality: quality) != nil else {
+        guard let format = Self.audioFormat(json, quality: quality) else {
             throw Failure(message: T("Для цієї пісні немає звуку у форматі, який підтримує iPhone."))
         }
+        if let db = Self.statedLoudness(format: format, answer: json) { LoudnessBook.shared.note(videoId, Float(db)) }
         return Answer(client: client, json: json, setup: sent - started, catalog: received - sent,
                       received: received, wait: Self.adWait(json))
     }
