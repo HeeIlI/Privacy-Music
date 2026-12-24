@@ -815,6 +815,8 @@ final class PlayerController: ObservableObject {
                     }
                     self.playingID = playID
                     LengthBook.shared.note(playID, source.duration, .stated) // length-ok: YouTube states it
+                    // The album audio played for a clip: its loudness counts for the queue's own id.
+                    if playID != videoId, let db = LoudnessBook.shared.db(playID) { LoudnessBook.shared.note(videoId, db) }
                     if playID != videoId, LengthBook.shared.trusted(videoId) == nil {
                         LengthBook.shared.note(videoId, source.duration, .stated) // length-ok: YouTube states it
                     }
@@ -1310,7 +1312,13 @@ final class PlayerController: ObservableObject {
 
     /// The one place a player's volume is set.
     private func applyVolume(_ target: AVPlayer, _ volume: Float, track: Track?) {
-        target.volume = volume * sleepScale
+        let db = track?.videoId.flatMap { LoudnessBook.shared.db($0) }
+        target.volume = volume * LoudnessMode.current.scale(db) * sleepScale
+    }
+
+    /// The loudness choice changed. A rising crossfade picks it up at its next step.
+    func refreshVolume() {
+        if fadeIn == nil { applyVolume(player, 1, track: current) }
     }
 
     private func setSleepScale(_ scale: Float) {

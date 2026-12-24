@@ -253,7 +253,8 @@ enum SettingsPage: CaseIterable {
     /// Names of the settings on the screen, for the search.
     var items: [String] {
         switch self {
-        case .sound: return [T("Якість у Wi‑Fi"), T("Якість у мобільній мережі"), T("Якість завантажень"), T("Еквалайзер")]
+        case .sound: return [T("Якість у Wi‑Fi"), T("Якість у мобільній мережі"), T("Якість завантажень"), T("Вирівнювання гучності"),
+                             T("Еквалайзер")]
         case .playback: return [T("Плавний перехід"), T("Без пауз в альбомах"), T("Скорочувати тишу в кінці файлів"), T("Коли черга закінчилась"),
                                 T("Сердечко зберігає в"), T("Таймер сну"), T("Швидкий старт"), T("Енергозбереження"),
                                 T("Менше повторів у перемішуванні"), T("Продовжувати з того місця"), T("Плавно стишувати в кінці"),
@@ -292,6 +293,7 @@ struct SoundOptions: View {
     @AppStorage(StreamQuality.cellKey) private var cell = ""
     @AppStorage(StreamQuality.downloadKey) private var download = ""
     @AppStorage("phone.official") private var official = false
+    @AppStorage(LoudnessMode.key) private var loudness = LoudnessMode.normal.rawValue
     @EnvironmentObject private var player: PlayerController
     @State private var showEq = false
 
@@ -318,11 +320,21 @@ struct SoundOptions: View {
                 PhoneChoiceLine(title: T("Якість завантажень"), selection: choice(StreamQuality.downloadKey, $download),
                                 options: options)
                 PhoneDivider()
+                PhoneChoiceLine(title: T("Вирівнювання гучності"), selection: $loudness,
+                                options: [PhoneOption(LoudnessMode.off.rawValue, T("Вимк.")),
+                                          PhoneOption(LoudnessMode.quiet.rawValue, T("Тихо")),
+                                          PhoneOption(LoudnessMode.normal.rawValue, T("Звичайно")),
+                                          PhoneOption(LoudnessMode.loud.rawValue, T("Голосно"))],
+                                tip: InfoTip(title: T("Вирівнювання гучності"),
+                                             text: T("Гучні пісні звучать тихіше, щоб гучність не стрибала між піснями.")))
+                    .disabled(official)
+                PhoneDivider()
                 Button { showEq = true } label: { PhoneRow(T("Еквалайзер"), chevron: true) }
                     .buttonStyle(PhoneRowStyle())
             }
         }
         .sheet(isPresented: $showEq) { EqualizerSheet().phoneSheet() }
+        .onChange(of: loudness) { _, _ in player.refreshVolume() }
     }
 }
 
