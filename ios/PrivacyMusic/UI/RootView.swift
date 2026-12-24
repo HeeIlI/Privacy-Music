@@ -11,7 +11,7 @@ struct RootView: View {
 private struct RootContent: View {
     private enum Tab: Hashable { case home, search, library, settings }
     let player: PlayerController
-    @State private var hasSong = false
+    @State private var hasSong: Bool
     @EnvironmentObject private var music: MusicLibrary
     @EnvironmentObject private var downloads: Downloads
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -26,7 +26,11 @@ private struct RootContent: View {
     @AppStorage("phone.classicTabs") private var classicTabs = false
     var palette = PhonePalette()
 
-    init(player: PlayerController) { self.player = player }
+    init(player: PlayerController) {
+        self.player = player
+        // Right in the first frame: the mini player and the bar must not jump in after the launch.
+        _hasSong = State(initialValue: player.current != nil)
+    }
 
     /// The tab the app opens on (Settings → Customization).
     private static var startTab: Tab {
