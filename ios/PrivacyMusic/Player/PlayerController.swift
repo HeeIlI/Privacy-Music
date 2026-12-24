@@ -1018,6 +1018,16 @@ final class PlayerController: ObservableObject {
             }
         }
         pendingSeek = startAt > 0 ? startAt : nil
+        observeItem(item, track: track, promoted: promoted, generation: generation)
+        if !promoted { player.replaceCurrentItem(with: item) }
+        monitorProgress()
+        watchStart(track)
+        saveState()
+        publishState()
+    }
+
+    /// Status, end and failure of the item that is now playing.
+    private func observeItem(_ item: AVPlayerItem, track: Track, promoted: Bool, generation: UUID) {
         statusObservation = item.observe(\.status, options: promoted ? [.initial, .new] : [.new]) { [weak self] item, _ in
             Task { @MainActor in
                 guard let self, self.player.currentItem === item else { return }
@@ -1038,11 +1048,6 @@ final class PlayerController: ObservableObject {
                 self.streamFailure(track, allowRetry: true)
             }
         })
-        if !promoted { player.replaceCurrentItem(with: item) }
-        monitorProgress()
-        watchStart(track)
-        saveState()
-        publishState()
     }
 
     private var fastStart: Bool { PhonePolicy.canBufferAhead }
