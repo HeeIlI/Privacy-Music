@@ -22,6 +22,16 @@ enum Diag {
         #endif
     }
 
+    /// Work off the main thread: how often it ran and what it cost, for the report.
+    static func timed<T>(_ name: String, _ work: () -> T) -> T {
+        let started = now()
+        defer {
+            count(name)
+            count(name + ".ms", Int((now() - started) * 1000))
+        }
+        return work()
+    }
+
     /// The clock for `mark(_:since:)`.
     static func now() -> Double { ProcessInfo.processInfo.systemUptime }
 

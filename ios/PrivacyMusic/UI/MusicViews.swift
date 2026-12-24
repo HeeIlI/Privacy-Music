@@ -1071,7 +1071,10 @@ struct BrowsePageView: View {
                 result = try await YTMusic.shared.browse(browseId)
             }
             if let header = result.header, header.kind == .artist, !Task.isCancelled {
-                let ranking = StatsView.calc(plays: music.plays, songs: music.songs, days: 28).artists
+                let plays = music.plays, songs = music.songs
+                let ranking = await Task.detached(priority: .userInitiated) {
+                    Diag.timed("calc.artist") { StatsView.calc(plays: plays, songs: songs, days: 28).artists }
+                }.value
                 localRank = ranking.firstIndex { $0.0.localizedCaseInsensitiveCompare(header.title) == .orderedSame }
                     .map { $0 + 1 }
             }

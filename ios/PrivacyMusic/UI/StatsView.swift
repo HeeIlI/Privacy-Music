@@ -9,6 +9,8 @@ struct StatsView: View {
     private var player: PlayerController { PlayerController.shared! } // no state read here: not observed
     @State private var days = 28
     @State private var c = StatsView.Calc()
+    /// The first count is on its way: "no data yet" must not show for a moment before it arrives.
+    @State private var counted = false
     var palette = PhonePalette()
 
     private var periods: [(Int, String)] { [(7, T("7 днів")), (28, T("4 тижні")), (365, T("Рік")), (0, T("Весь час"))] }
@@ -25,7 +27,7 @@ struct StatsView: View {
         var datedSongs = 0
     }
 
-    private static func releaseYear(_ song: Song, current: Int) -> Int? {
+    private nonisolated static func releaseYear(_ song: Song, current: Int) -> Int? {
         if let year = song.year, year >= 1900 && year <= current { return year }
         // A bare four-digit title can be a song name. Only use explicit year annotations.
         for text in [song.album?.name ?? "", song.title] where text.contains("(") || text.contains("[") {
@@ -35,7 +37,7 @@ struct StatsView: View {
         return nil
     }
 
-    static func calc(plays: [PlayRecord], songs: [String: Song], days: Int, now: Int64 = MusicLibrary.now()) -> Calc {
+    nonisolated static func calc(plays: [PlayRecord], songs: [String: Song], days: Int, now: Int64 = MusicLibrary.now()) -> Calc {
         let from = days > 0 ? now - Int64(days) * 86_400_000 : 0
         var c = Calc()
         var songCount: [String: Int] = [:]
@@ -88,7 +90,9 @@ struct StatsView: View {
                 periodBar
                 if music.statsUnavailable { boxed { StatsUnavailableRow() } }
                 if !music.statsOn { boxed { Toggle(T("Збирати статистику"), isOn: $music.statsOn) } }
-                if c.hours.allSatisfy({ $0 == 0 }) {
+                if !counted {
+                    EmptyView()
+                } else if c.hours.allSatisfy({ $0 == 0 }) {
                     PhoneEmptyState(T("Поки немає даних"), symbol: "chart.bar", message: T("Послухайте музику — тут з'являться хвилини, топ пісень і виконавців."))
                 } else {
                     hero
@@ -105,7 +109,13 @@ struct StatsView: View {
         .navigationTitle(T("Статистика")).phonePageTitle()
         .phoneSurface()
         .task(id: TaskKey(days: days, count: music.plays.count)) {
-            c = Self.calc(plays: music.plays, songs: music.songs, days: days)
+            let plays = music.plays, songs = music.songs, days = days
+            let result = await Task.detached(priority: .userInitiated) {
+                Diag.timed("calc.stats") { Self.calc(plays: plays, songs: songs, days: days) }
+            }.value
+            guard !Task.isCancelled else { return }
+            c = result
+            counted = true
         }
     }
 
