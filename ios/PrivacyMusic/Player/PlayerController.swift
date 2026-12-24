@@ -2560,6 +2560,7 @@ final class PlayerController: ObservableObject {
                 isBuffering = isPlaying
                 saveState()
                 publishState()
+                if state.failed { abandonInstant("restFailed"); return }
                 if isPlaying { watchInstant() }
                 advanceInstant()
                 return
