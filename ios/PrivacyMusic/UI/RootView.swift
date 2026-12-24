@@ -1,8 +1,17 @@
 import SwiftUI
 
 struct RootView: View {
-    private enum Tab: Hashable { case home, search, library, settings }
     @EnvironmentObject private var player: PlayerController
+
+    var body: some View { RootContent(player: player) }
+}
+
+/// Not an observer of the player: it publishes its position four times a second, and the tabs were evaluated
+/// again each time. Only whether there is a song matters here.
+private struct RootContent: View {
+    private enum Tab: Hashable { case home, search, library, settings }
+    let player: PlayerController
+    @State private var hasSong = false
     @EnvironmentObject private var music: MusicLibrary
     @EnvironmentObject private var downloads: Downloads
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -13,9 +22,12 @@ struct RootView: View {
     @State private var transition = PlayerTransition()
     /// How many times Settings asked for Home's edit mode: the system tabs start over from their first pages.
     @State private var asked = 0
-    @State private var selection = RootView.startTab
+    @State private var selection = RootContent.startTab
     @AppStorage("phone.classicTabs") private var classicTabs = false
     var palette = PhonePalette()
+
+    init(player: PlayerController) { self.player = player }
+
     /// The tab the app opens on (Settings → Customization).
     private static var startTab: Tab {
         guard UIDevice.current.userInterfaceIdiom == .phone else { return .home }
@@ -67,6 +79,10 @@ struct RootView: View {
         .accessibilityHidden(phone && showNowPlaying)
         // Under the player the tabs' snow stops; the player has its own.
         .environment(\.snowSeen, !(phone && showNowPlaying))
+        // Under the open, still player nothing is drawn: the tabs and their glass were composed again with every
+        // frame of it. They stay in the tree, so scrolling and state are kept.
+        .opacity(transition.shown && !transition.moving && transition.progress >= 1 ? 0 : 1)
+        .onReceive(player.hasSongChanges) { hasSong = $0 }
         .overlay {
             if phone {
                 PlayerHost(model: transition) {
@@ -106,7 +122,7 @@ struct RootView: View {
     }
 
     /// How far notices rise so that they stand above the mini player, not on it.
-    private var miniLift: CGFloat { sliding && !showNowPlaying && player.current != nil ? PD.rowArt : 0 }
+    private var miniLift: CGFloat { sliding && !showNowPlaying && hasSong ? PD.rowArt : 0 }
 
     private var sliding: Bool {
         if #available(iOS 18.0, *) { return phone && !classicTabs }
@@ -121,14 +137,14 @@ struct RootView: View {
     @ViewBuilder private var navigation: some View {
         if phone, !classicTabs, #available(iOS 18.0, *) {
             PhonePager(page: page, items: [(T("Головна"), "house.fill"), (T("Медіатека"), "music.note.list"),
-                                           (T("Пошук"), "magnifyingglass")], song: player.current != nil) { index in
+                                           (T("Пошук"), "magnifyingglass")], song: hasSong) { index in
                 switch index {
                 case 1: LibraryView()
                 case 2: SearchView()
                 default: home
                 }
             } accessory: {
-                if player.current != nil {
+                if hasSong {
                     // iOS 26 draws the capsule itself (the system's accessory); older systems get our own.
                     if #available(iOS 26.0, *) {
                         anchored(PlayerAccessory { showNowPlaying = true })
@@ -140,17 +156,17 @@ struct RootView: View {
         } else if phone, #available(iOS 26.1, *) {
             tabs
                 .tabBarMinimizeBehavior(reduceMotion || type.isAccessibilitySize ? .never : .onScrollDown)
-                .tabViewBottomAccessory(isEnabled: player.current != nil) {
+                .tabViewBottomAccessory(isEnabled: hasSong) {
                     anchored(PlayerAccessory { showNowPlaying = true })
                 }
         } else if phone, #available(iOS 26.0, *) {
             tabs.tabViewBottomAccessory {
-                if player.current != nil { anchored(PlayerAccessory { showNowPlaying = true }) }
+                if hasSong { anchored(PlayerAccessory { showNowPlaying = true }) }
             }
         } else {
             VStack(spacing: 0) {
                 tabs.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
-                if player.current != nil { anchored(MiniPlayer { showNowPlaying = true }) }
+                if hasSong { anchored(MiniPlayer { showNowPlaying = true }) }
             }
             .background { if phone { PhoneBackdrop() } }
         }

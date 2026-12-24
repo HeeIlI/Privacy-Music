@@ -6,6 +6,14 @@ struct PhoneTasteHome: View {
     @EnvironmentObject private var library: LibraryStore
     /// Actions only (P4): Home was rebuilt, every shelf recomputed, on each playback event.
     private var player: PlayerController? { PlayerController.shared }
+    private static var preheated: (ids: [String], at: Date)?
+
+    /// New songs at once, the same ones again after five minutes.
+    private static func preheatDue(_ ids: [String]) -> Bool {
+        if let last = preheated, last.ids == ids, Date().timeIntervalSince(last.at) < 300 { return false }
+        preheated = (ids, Date())
+        return true
+    }
     @ObservedObject private var taste = PhoneTaste.shared
     @ObservedObject private var downloads = Downloads.shared
     @Environment(\.dynamicTypeSize) private var type
@@ -29,6 +37,10 @@ struct PhoneTasteHome: View {
     @State private var loaded: Request?
     @State private var retry = 0
     @State private var picksHeight: CGFloat = 0
+    /// Home is the screen in front (not another tab, not under the player).
+    @Environment(\.snowSeen) private var front
+    /// The play log changed while Home was not looked at.
+    @State private var stale = false
     @AppStorage(HomeTiles.key) private var savedTiles = ""
     @AppStorage(HomeTiles.styleKey) private var sectionStyles = ""
     @ObservedObject var edit = HomeEditSession.shared
@@ -131,14 +143,23 @@ struct PhoneTasteHome: View {
             feed.applyPending()
             // The first quick picks and the latest songs are what a tap here plays: have their addresses (and the first
             // one's sound) ready.
-            player?.preheat(Array(feed.picks.prefix(4)) + Array(history.prefix(2)))
+            // Not on every return to Home: the same songs were asked for again and again, over the radio too.
+            let next = Array(feed.picks.prefix(4)) + Array(history.prefix(2))
+            if Self.preheatDue(next.map(\.id)) { player?.preheat(next) }
         }
         .onChange(of: music.playsVersion, initial: true) { _, _ in
-            // Rank only when the play log changes; comparing the log itself costs more than ranking.
-            history = music.history
-            frequent = HomeRecommendations.frequentSongs(plays: music.plays, songs: music.songs, limit: 24)
-            feed.remember(inputs)
+            // Rank only when the play log changes; comparing the log itself costs more than ranking. And not under
+            // the player: it was done there a second after each song started, and the frames were late.
+            if front || history.isEmpty { rankPlays() } else { stale = true }
         }
+        .onChange(of: front) { _, now in if now && stale { rankPlays() } }
+    }
+
+    private func rankPlays() {
+        stale = false
+        history = music.history
+        frequent = HomeRecommendations.frequentSongs(plays: music.plays, songs: music.songs, limit: 24)
+        feed.remember(inputs)
     }
 
     private var inputs: HomeFeed.Inputs {

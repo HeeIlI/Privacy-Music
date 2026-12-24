@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import UIKit
 import Foundation
 import QuartzCore
@@ -115,6 +116,10 @@ final class PlayerController: ObservableObject {
     @Published private(set) var repeatMode: RepeatMode = RepeatMode(rawValue: UserDefaults.standard.integer(forKey: "repeatMode")) ?? .off
 
     var current: Track? { queue.indices.contains(index) ? queue[index] : nil }
+    /// Whether there is a current song, told only when that changes (and once to each new listener).
+    var hasSongChanges: AnyPublisher<Bool, Never> {
+        $queue.combineLatest($index).map { $0.indices.contains($1) }.removeDuplicates().eraseToAnyPublisher()
+    }
     var hasNext: Bool { index + 1 < queue.count || (wraps && !queue.isEmpty) }
     /// Autoplay will bring more songs after the last one, so "next" stays active (BR3).
     var autoplayEligible: Bool {

@@ -515,12 +515,12 @@ struct PhonePower: ViewModifier {
     @State private var limited = PhonePolicy.energySaving
     @State private var hot = PhonePolicy.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
     @Environment(\.accessibilityReduceMotion) private var reduced
-    @EnvironmentObject private var player: PlayerController
 
     private func update() {
         limited = PhonePolicy.energySaving
         hot = PhonePolicy.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
-        player.powerChanged()
+        // Not observed: this modifier wraps whole screens, and the player publishes four times a second.
+        PlayerController.shared?.powerChanged()
     }
 
     /// Heat, battery, network and «Енергозбереження» never stop motion (F33): they only simplify the costly
@@ -536,7 +536,7 @@ struct PhonePower: ViewModifier {
         .onReceive(NotificationCenter.default.publisher(for: PhoneResources.changed)) { _ in update() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
             CoverMemory.clear()
-            player.clearPreloading()
+            PlayerController.shared?.clearPreloading()
         }
         // Decoded pictures are read again from disk; the app is smaller while it plays in the background.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in CoverMemory.clear() }
