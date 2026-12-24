@@ -1381,6 +1381,15 @@ final class PlayerController: ObservableObject {
         let recent = recentMixes
         let forced: MixStyle? = MixSettings.styles ? nil : .soft
         mixTask = Task { [weak self] in
+            // A song skipped early is never read: the analysis waits for the last 150 seconds (not before the
+            // thirtieth). Maps already saved cost nothing and are used at once.
+            var saved = await MixAnalysisQueue.shared.knows(nextID)
+            if saved { saved = await MixAnalysisQueue.shared.knows(key) }
+            while !saved {
+                guard !Task.isCancelled, let self, self.player.currentItem === item else { return }
+                if self.position >= max(30, (self.tailEnd ?? self.duration) - 150) { break }
+                do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { return }
+            }
             // The coming song first: its entry is needed whatever the leaving one turns out to be.
             guard let b = await MixAnalysisQueue.shared.map(for: nextID, file: theirs), !Task.isCancelled,
                   let a = await MixAnalysisQueue.shared.map(for: key, file: mine),
