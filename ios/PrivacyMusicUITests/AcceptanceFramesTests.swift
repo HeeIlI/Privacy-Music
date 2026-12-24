@@ -192,6 +192,32 @@ final class AcceptanceFramesTests: XCTestCase {
         }
     }
 
+    /// The owner's evening screenshots of 24.12: no hole over the first song, and a bar of the theme's own colour.
+    func testOfflineListsAndHeaders() {
+        for size in ["UICTContentSizeCategoryL", "UICTContentSizeCategoryXL"] {
+            launch(size, extra: ["-phone.themeID", "bordo"])
+            let tag = "offline-" + (size.hasSuffix("XL") ? "xl" : "l")
+            app.tab(0).tap()
+            let gear = app.navigationBars.buttons["Налаштування"].firstMatch
+            XCTAssertTrue(gear.waitForExistence(timeout: 10))
+            gear.tap()
+            app.swipeUp()
+            snapshot(tag + "-settings-scrolled")
+            app.swipeDown(velocity: .fast)
+            guard open("Офлайн і дані") else { return }
+            for name in ["Альбоми", "Черга", "Пісні"] {
+                let segment = app.segmentedControls.buttons[name].firstMatch
+                for _ in 0..<4 where !(segment.exists && segment.isHittable) { app.swipeUp(velocity: .slow) }
+                XCTAssertTrue(segment.waitForExistence(timeout: 3), name)
+                segment.tap()
+                snapshot(tag + "-" + name)
+            }
+            app.swipeUp(velocity: .slow)
+            snapshot(tag + "-songs-under-bar")
+            app.terminate()
+        }
+    }
+
     func testProfile() {
         launch()
         let account = app.navigationBars.descendants(matching: .any)["Акаунт"].firstMatch

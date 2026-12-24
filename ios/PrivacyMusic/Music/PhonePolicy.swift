@@ -172,8 +172,11 @@ extension Error {
     var userMessage: String {
         if let url = self as? URLError {
             switch url.code {
-            case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff:
+            case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff:
                 return T("Немає з'єднання з мережею")
+            case .networkConnectionLost, .timedOut, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed,
+                 .secureConnectionFailed:
+                return T("Зв'язок із YouTube перервався.")
             default: break
             }
         }

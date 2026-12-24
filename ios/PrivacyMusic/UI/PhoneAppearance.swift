@@ -117,6 +117,9 @@ struct PhoneBackdrop: View {
     /// The picture stands still on the screen while a page slides over it, so two pages side by side have no seam (F12).
     var body: some View {
         Color.clear
+            // Stays with the page: while a page is dragged back the still picture above can fall short of it,
+            // and the window's black showed through.
+            .background(palette.base)
             .overlay {
                 layers.visualEffect { content, proxy in content.offset(x: -proxy.frame(in: .global).minX) }
             }
@@ -233,10 +236,10 @@ extension View {
                     .scrollEdgeEffectStyle(.soft, for: .all)
                     .toolbarBackground(.hidden, for: .navigationBar)
             } else if #available(iOS 26.0, *) {
+                // No material under the bar: it was a greyer slab with a hard edge. Rows fade into the theme, as on Home.
                 scrollContentBackground(.hidden).background { PhoneBackdrop() }
                     .listSectionSpacing(PD.section).phoneSoftEdges()
-                    // Appears only once rows reach under the bar (F7.2).
-                    .toolbarBackground(.regularMaterial, for: .navigationBar)
+                    .toolbarBackground(.hidden, for: .navigationBar)
             } else {
                 scrollContentBackground(.hidden).background { PhoneBackdrop() }
                     .listSectionSpacing(PD.section)
