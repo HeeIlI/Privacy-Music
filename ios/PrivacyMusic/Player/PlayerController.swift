@@ -1878,6 +1878,7 @@ final class PlayerController: ObservableObject {
         guard UIDevice.current.userInterfaceIdiom == .phone, !PhonePolicy.deferExtras,
               UserDefaults.standard.object(forKey: "phone.trimTail") as? Bool != false,
               let url = (item.asset as? AVURLAsset)?.url, url.isFileURL, !track.isBundled else { return }
+        if let id = track.videoId, LengthBook.shared.trusted(id)?.audibleEnd != nil { return }
         Task { [weak self] in
             let scan = Task.detached(priority: .utility) { QuietTail.silentFrom(url: url) }
             guard let end = await scan.value, let self, self.player.currentItem === item, end < self.duration else { return }
