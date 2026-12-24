@@ -75,6 +75,27 @@ final class DiagJournalTests: XCTestCase {
         XCTAssertEqual(DiagSummary.report(of: third, build: "2").summary.cold, [900], "a restart keeps this build's")
     }
 
+    /// Lines of the owner's report from build 1233: its journal held builds before it, and its launch lines named
+    /// no build, so their troubles were counted as its own. The next build must count none of them.
+    func testTheJournalOfBuild1233IsNotCountedByTheNextBuild() {
+        func records(_ lines: [String]) -> [DiagRecord] { lines.compactMap { DiagRecord(line: $0) } }
+        let journal = records([
+            "12-24 10:19:40 launch",
+            "12-24 10:19:40 exit was=playing",
+            "12-24 14:23:02 launch",
+            "12-24 14:26:47 hitch late_ms=682 where=tab worst_ms=438",
+            "12-24 20:50:43 launch",
+        ])
+        let now = records(["12-25 08:00:00 session build=1300", "12-25 08:00:00 launch build=1300",
+                           "12-25 08:00:01 exit was=playing"])
+        let parts = DiagSummary.split(earlier: journal, now: now, build: "1300")
+        let mine = DiagSummary(parts.mine), older = DiagSummary(parts.older)
+        XCTAssertEqual(mine.exits, 0, "the app that was closed was build 1233")
+        XCTAssertEqual(mine.hitches, [])
+        XCTAssertEqual(older.exits, 2)
+        XCTAssertEqual(older.hitches, [438])
+    }
+
     func testTheCutOfTheJournalKeepsTheLaunchAndItsBuild() {
         let lines = ["12-25 10:00:00 session build=7", "aaaa", "bbbb"]
         XCTAssertEqual(DiagJournal.newest(lines, limit: 10), [lines[0], "aaaa", "bbbb"])
