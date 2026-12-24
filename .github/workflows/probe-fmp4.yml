@@ -1,0 +1,15 @@
+name: probe-fmp4
+on:
+  push:
+    branches: [claude/probe-fmp4]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift probe/probe.swift probe/*.m4a
