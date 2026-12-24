@@ -41,6 +41,7 @@ final class DiagJournalTests: XCTestCase {
             DiagRecord(line: "12-23 19:00:09 fail login=false reason=two words"),
             DiagRecord(line: "12-23 19:00:10 system thermal=2"),
             DiagRecord(line: "12-23 19:00:11 stall ms=2500"),
+            DiagRecord(line: "12-23 19:00:12 netBurst requests=75 mb=4"),
         ].compactMap { $0 }
         let summary = DiagSummary(records)
         XCTAssertEqual(summary.failures, 1)
@@ -52,6 +53,7 @@ final class DiagJournalTests: XCTestCase {
         XCTAssertEqual(summary.stalls, [2500])
         XCTAssertEqual(summary.thermal, 2)
         XCTAssertEqual(summary.exits, 0)
+        XCTAssertEqual(summary.burst, 75)
     }
 
     func testAnUpdateKeepsTheJournalAndCountsEachBuildApart() {

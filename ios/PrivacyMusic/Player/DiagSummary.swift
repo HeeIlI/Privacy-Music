@@ -75,6 +75,8 @@ struct DiagSummary {
     private(set) var hangs: [Double] = []
     private(set) var thermal = 0
     private(set) var networkMoves = 0
+    /// Requests of the busiest minute that passed the background guard's limit ("netBurst"); zero if none did.
+    private(set) var burst = 0
     private(set) var lastExit: DiagMoment?
     private(set) var lastFailure: DiagMoment?
     private(set) var worstStart: DiagMoment?
@@ -112,6 +114,7 @@ struct DiagSummary {
                     worstStart = moment(source == "file" ? "file" : source == "ready" ? "ready" : "network")
                 }
                 if source == "ready" { ready.append(ms) } else { cold.append(ms) }
+            case "netBurst": burst = max(burst, record.fields["requests"].flatMap(Int.init) ?? 0)
             case "stall": if let ms { stalls.append(ms); lastStall = moment("") }
             case "hitch":
                 if let worst = record.fields["worst_ms"].flatMap(Double.init) {
@@ -205,6 +208,7 @@ struct DiagSummary {
             let mark = row.good ? "+" : "!"
             lines.append("\(mark) \(row.title): \(row.detail) \(row.last)")
         }
+        if burst > 0 { lines.append("! " + T("Мережа: {0} запитів за найгіршу хвилину, це забагато.", burst)) }
         lines.append("starts cold=\(cold.count) ready=\(ready.count) unheard=\(unheard) slow=\(slow) networkMoves=\(networkMoves)")
         return lines
     }
