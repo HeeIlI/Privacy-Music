@@ -393,6 +393,10 @@ struct LoadError: View {
                         message: missing || offline ? nil : message) {
             Button(T("Спробувати ще раз"), action: retry).phoneAction()
         }
+        // The network came back: ask again without waiting for the button.
+        .onReceive(NotificationCenter.default.publisher(for: PhoneResources.changed)) { _ in
+            if offline && PhoneResources.shared.online { retry() }
+        }
     }
 }
 
