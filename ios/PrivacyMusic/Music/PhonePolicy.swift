@@ -155,7 +155,7 @@ enum PhonePolicy {
     static var canBufferAhead: Bool {
         // Data saving stops the audio fetched ahead; the next address (a few KB) is still prepared.
         bufferAllowed(base: canResolveAhead && !StreamQuality.saving, eco: UserDefaults.standard.bool(forKey: "phone.eco"),
-                      state: ProcessInfo.processInfo.thermalState)
+                      state: thermalState)
     }
 
     static func bufferAllowed(base: Bool, eco: Bool, state: ProcessInfo.ThermalState) -> Bool {
@@ -165,7 +165,7 @@ enum PhonePolicy {
     /// Crossfades and silence trimming of saved files: a little decoding, fine with the screen locked.
     static var canMix: Bool {
         bufferAllowed(base: true, eco: UserDefaults.standard.bool(forKey: "phone.eco"),
-                      state: ProcessInfo.processInfo.thermalState)
+                      state: thermalState)
     }
 
     /// Old name kept for callers outside the player.
