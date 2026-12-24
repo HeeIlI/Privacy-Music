@@ -1111,7 +1111,6 @@ final class PlayerController: ObservableObject {
         }
         let marked = Diag.now()
         defer { Diag.mark("attach", since: marked) }
-        Diag.count("attach")
         let item: AVPlayerItem
         let prepared = standby?.url == url ? standby : nil
         clearPreloading()
