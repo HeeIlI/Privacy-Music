@@ -300,6 +300,7 @@ final class PlayerController: ObservableObject {
     }
     private let dependencies: Dependencies?
     private var integrated: Bool { dependencies?.systemIntegration ?? true }
+    private var session = SessionGate()
     private var stateFile: URL? { if let dependencies { return dependencies.stateFile }; return Storage.playerStateFile }
     private var stateWritable = true
     private var waitingForEQ = false
@@ -390,6 +391,7 @@ final class PlayerController: ObservableObject {
                 return
             }
             guard AVAudioSession.InterruptionType(rawValue: raw) == .began else { return }
+            Task { @MainActor in self?.session.reset() }
             // The system already paused us.
             guard PlayerController.shouldPause(forInterruption: note.userInfo) else { return }
             Task { @MainActor in
@@ -435,12 +437,26 @@ final class PlayerController: ObservableObject {
     /// locking the phone while the address is being looked up suspended the app and paused the song.
     private func holdAwake() {
         guard integrated else { return }
-        let marked = Diag.now()
-        try? AVAudioSession.sharedInstance().setActive(true) // a failure is reported by startIfReady
-        Diag.mark("session", since: marked)
+        activateSession()
         guard startTask == .invalid else { return }
         startTask = UIApplication.shared.beginBackgroundTask(withName: "start") { [weak self] in
             MainActor.assumeIsolated { self?.letSleep() }
+        }
+    }
+
+    private static let sessionQueue = DispatchQueue(label: "audio-session", qos: .userInitiated)
+
+    /// Off the main thread. `startIfReady` waits for it and reports a failure by asking once more itself.
+    private func activateSession() {
+        guard let token = session.begin() else { return }
+        Self.sessionQueue.async { [weak self] in
+            let succeeded = (try? AVAudioSession.sharedInstance().setActive(true)) != nil
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self?.session.finish(token, succeeded: succeeded)
+                    self?.startIfReady()
+                }
+            }
         }
     }
 
@@ -453,7 +469,8 @@ final class PlayerController: ObservableObject {
     private func startIfReady() {
         guard !started, isPlaying, !resolving, !waitingForEQ, pendingSeek == nil, failure == nil,
               let track = current, player.currentItem?.status == .readyToPlay else { return }
-        if integrated {
+        if integrated, session.activating { return }
+        if integrated, !session.active {
             startup?.event("Session activation")
             let marked = Diag.now()
             defer { Diag.mark("start", since: marked) }
@@ -478,8 +495,9 @@ final class PlayerController: ObservableObject {
                 return
             }
             catch { report(track, T("Не вдалося відтворити")); return }
-            heldSince = nil
+            session.confirm()
         }
+        if integrated { heldSince = nil }
         if integrated { refreshLatency() }
         startup?.event("Play requested")
         started = true
@@ -2169,6 +2187,7 @@ final class PlayerController: ObservableObject {
             Diag.log("pause", ["reason": reason, "started": "\(started)", "resolving": "\(resolving)"])
         }
         letSleep()
+        session.reset()
         started = false
         waitingForSession = false
         if reason != "interruption" { resumeAfterCall = false }
