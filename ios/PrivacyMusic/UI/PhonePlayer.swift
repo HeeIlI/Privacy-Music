@@ -165,7 +165,9 @@ struct PhonePlayer: View {
                                    startPoint: .top, endPoint: .bottom)
                 }
                 if playerBackground == "cover" && palette.ambient && !solid && !limited,
-                   let image = artworkImage ?? CoverMemory.hit(player.current?.thumbnail) {
+                   // Never the last song's picture behind the next one.
+                   let image = (artworkID == player.current?.id ? artworkImage : nil)
+                       ?? CoverMemory.hit(player.current?.thumbnail) {
                     ZStack {
                     let side = max(proxy.size.width, proxy.size.height)
                     Image(uiImage: image).resizable().scaledToFill()
