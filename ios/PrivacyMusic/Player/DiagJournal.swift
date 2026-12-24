@@ -5,7 +5,7 @@ import Foundation
 /// background queue in batches; never titles, addresses or ids (the lines are already cleaned by DiagLog).
 /// `current.log` holds this launch; at the next launch it moves into `previous.log`, which keeps the newest part.
 final class DiagJournal: @unchecked Sendable {
-    static let limit = 200_000
+    static let limit = 600_000
 
     static var standardFolder: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -20,6 +20,7 @@ final class DiagJournal: @unchecked Sendable {
     // Touched on `queue` only.
     private var pending: [String] = []
     private var scheduled = false
+    private var heldUntil = Date.distantPast
 
     init(folder: URL = DiagJournal.standardFolder) {
         self.folder = folder
@@ -38,9 +39,20 @@ final class DiagJournal: @unchecked Sendable {
                 self.write()
             } else if !self.scheduled {
                 self.scheduled = true
-                self.queue.asyncAfter(deadline: .now() + 1) { self.write() }
+                self.writeLater()
             }
         }
+    }
+
+    private func writeLater() {
+        queue.asyncAfter(deadline: .now() + 1) {
+            if Date() < self.heldUntil { self.writeLater() } else { self.write() }
+        }
+    }
+
+    /// No writing of ordinary lines for up to `seconds` (a song is starting); zero ends the wait.
+    func hold(_ seconds: Double) {
+        queue.async { self.heldUntil = Date().addingTimeInterval(seconds) }
     }
 
     func flush() {
@@ -107,7 +119,13 @@ final class DiagJournal: @unchecked Sendable {
             if bytes > limit { break }
             first -= 1
         }
-        return Array(lines[first...])
+        let kept = Array(lines[first...])
+        // The cut must not leave a launch without its build.
+        func opens(_ line: String) -> Bool { line.contains(" session build=") || line.contains(" launch build=") }
+        if first > 0, let head = lines[..<first].last(where: opens), !(kept.first.map(opens) ?? false) {
+            return [head] + kept
+        }
+        return kept
     }
 }
 #endif

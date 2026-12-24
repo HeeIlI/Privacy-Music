@@ -3,6 +3,7 @@ import SwiftUI
 struct PlaybackDiagnosticsView: View {
     @ObservedObject private var metrics = PlaybackDiagnostics.shared
     @AppStorage("phone.offline") private var offline = false
+    @State private var cleared = 0
 
     private func milliseconds(_ value: Double) -> String {
         String(format: "%.0f мс", max(0, value) * 1000)
@@ -11,8 +12,15 @@ struct PlaybackDiagnosticsView: View {
     var body: some View {
         Form {
             #if PM_DIAGNOSTICS
-            DiagSummarySection()
-            #endif
+            DiagSummarySection().id(cleared)
+            DiagSections { cleared += 1 }
+            Section {
+                LabeledContent(T("Збірка"), value: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?")
+                if MusicLibrary.shared.statsUnavailable {
+                    LabeledContent(T("Статистика"), value: MusicLibrary.shared.statsFailure ?? "Keychain \(StatsVault.lastKeyStatus)")
+                }
+            }.phoneRows()
+            #else
             Section {
                 Toggle("Вимірювати час запуску", isOn: $metrics.enabled).disabled(offline)
                 LabeledContent(T("Збірка"), value: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?")
@@ -62,10 +70,8 @@ struct PlaybackDiagnosticsView: View {
                 }
                 Section { Button("Очистити виміри", role: .destructive) { metrics.reset() } }.phoneRows()
             }
-            #if PM_DIAGNOSTICS
-            DiagSections()
             #endif
         }
-        .phoneSurface().navigationTitle("Діагностика").navigationBarTitleDisplayMode(.inline)
+        .phoneSurface().navigationTitle(T("Діагностика")).navigationBarTitleDisplayMode(.inline)
     }
 }

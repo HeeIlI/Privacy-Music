@@ -1,23 +1,18 @@
 #if PM_DIAGNOSTICS
 import SwiftUI
 
-/// Developer-only rows of the diagnostics screen (not translated; removed with PM_DIAGNOSTICS).
+/// The report and its switches. What is technical is in the file only, not on the screen.
 struct DiagSections: View {
+    private let onClear: () -> Void
     @AppStorage(DiagLog.collectKey) private var collect = true
     @AppStorage(DiagLog.titlesKey) private var titles = false
-    @State private var filter = "усі"
-    @State private var lines: [String] = []
     @State private var report: DiagShareItem?
     @State private var failure: String?
 
+    init(onClear: @escaping () -> Void) { self.onClear = onClear }
+
     var body: some View {
         Section {
-            Toggle(isOn: $collect) { Text(verbatim: "Збирати діагностику") }.tint(PhonePalette().switchTint)
-            Toggle(isOn: $titles) { Text(verbatim: "Додавати назви пісень у звіт") }.tint(PhonePalette().switchTint)
-                .onChange(of: titles) { _, on in
-                    if on { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: DiagLog.titlesSinceKey) }
-                }
-            if titles { Text(verbatim: "Звіт міститиме назви пісень").font(.footnote).foregroundStyle(.red) }
             // One button: the file is made and the system's window opens. A ShareLink with a tap gesture of its
             // own did nothing on the phone.
             Button { share() } label: { Text(T("Поділитися звітом")) }
@@ -30,35 +25,21 @@ struct DiagSections: View {
                     titles = false
                 }) { DiagShare(file: $0.file).ignoresSafeArea() }
             if let failure { Text(verbatim: failure).font(.footnote).foregroundStyle(.red) }
+            Toggle(isOn: $titles) { Text(T("Додати назви пісень у звіт")) }.tint(PhonePalette().switchTint)
+                .onChange(of: titles) { _, on in
+                    if on { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: DiagLog.titlesSinceKey) }
+                }
+            Toggle(isOn: $collect) { Text(T("Вести журнал")) }.tint(PhonePalette().switchTint)
             Button(role: .destructive) {
                 DiagLog.shared.clear()
-                reload()
-            } label: { Text(verbatim: "Очистити журнал") }
+                Diag.log("session", ["build": DiagSummary.build])
+                onClear()
+            } label: { Text(T("Очистити журнал")) }
         } footer: {
-            Text(verbatim: titles ? "У звіті є назви пісень. Посилань і адрес немає."
-                 : "У звіті немає назв, посилань і адрес.")
+            Text(titles ? T("У звіті будуть назви пісень. Посилань і адрес у ньому немає.")
+                 : T("У звіті немає назв пісень, посилань і адрес. Він лежить лише на телефоні, доки ви самі його не надішлете."))
         }.phoneRows()
-        Section {
-            Picker(selection: $filter) {
-                ForEach(["усі", "start", "started", "fail", "stall", "hitch", "hang", "exit", "action", "length", "transition",
-                         "substitute", "error", "version", "system"], id: \.self) {
-                    Text(verbatim: $0).tag($0)
-                }
-            } label: { Text(verbatim: "Журнал") }
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                Text(verbatim: line).font(.caption.monospaced())
-            }
-        }.phoneRows()
-        .onAppear {
-            if titles && !DiagLog.titlesOn() { titles = false }
-            reload()
-        }
-        .onChange(of: filter) { _, _ in reload() }
-    }
-
-    private func reload() {
-        let events = DiagLog.shared.events.filter { filter == "усі" || $0.kind == filter }
-        lines = events.suffix(50).reversed().map(DiagLog.shared.line)
+        .onAppear { if titles && !DiagLog.titlesOn() { titles = false } }
     }
 
     private func share() {
@@ -68,26 +49,57 @@ struct DiagSections: View {
         } else {
             failure = T("Не вдалося створити звіт.")
         }
-        reload()
     }
 }
 
-/// What is wrong, in plain words, above everything else on the diagnostics screen.
+/// What is good and what is wrong, in plain words: this build above, the builds before it folded away.
 struct DiagSummarySection: View {
     @State private var summary: DiagSummary?
+    @State private var older: DiagSummary?
+    @State private var showOlder = false
 
     var body: some View {
         Section {
             if let summary {
                 Text(verbatim: summary.verdict).font(.headline).fixedSize(horizontal: false, vertical: true)
-                ForEach(summary.rows) { row in
-                    LabeledContent(row.title, value: row.value)
+                ForEach(summary.rows) { row($0) }
+            } else {
+                // On a row, not the section: an empty section has nothing that appears.
+                ProgressView().task {
+                    let parts = await Task.detached(priority: .userInitiated) {
+                        DiagSummary.report(of: DiagLog.shared)
+                    }.value
+                    older = parts.older
+                    summary = parts.summary
                 }
             }
-        } header: { Text(T("Підсумок")) } footer: {
-            Text(T("Зберігається лише на цьому пристрої. Нікуди не надсилається, доки ви самі не поділитесь звітом."))
-        }.phoneRows()
-        .onAppear { summary = DiagSummary.report(of: DiagLog.shared).summary }
+        } header: { Text(T("Ця версія застосунку")) }.phoneRows()
+        if let older {
+            Section {
+                DisclosureGroup(isExpanded: $showOlder) {
+                    ForEach(older.rows) { row($0) }
+                } label: { Text(T("Попередні версії")) }
+            }.phoneRows()
+        }
+    }
+
+    /// Title over text, never side by side: large text stays readable.
+    private func row(_ row: DiagSummary.Row) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: PD.gap) {
+            Image(systemName: row.good ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(row.good ? Color.green : Color.orange)
+                .accessibilityLabel(row.good ? T("Добре") : T("Є проблема"))
+            VStack(alignment: .leading, spacing: PD.tight / 2) {
+                Text(verbatim: row.title).font(.body.weight(.semibold))
+                Text(verbatim: row.detail).font(.subheadline)
+                if !row.last.isEmpty {
+                    Text(verbatim: row.last).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 #endif
