@@ -78,10 +78,16 @@ final class BasicsUITests: XCTestCase {
         app.swipeLeft(velocity: .fast)
         tabButton(2).tap()
         assertShows(2, "дотик під час свайпу")
-        // Two swipes back to back.
-        app.swipeRight(velocity: .fast)
-        app.swipeRight(velocity: .fast)
-        assertShows(0, "два свайпи поспіль")
+        // Two swipes back to back. Probe: eight times over, to see how often one is lost.
+        for round in 1...8 {
+            if round > 1 {
+                tabButton(2).tap()
+                assertShows(2, "коло \(round): дотик")
+            }
+            app.swipeRight(velocity: .fast)
+            app.swipeRight(velocity: .fast)
+            assertShows(0, "коло \(round): два свайпи поспіль")
+        }
     }
 
     private func swipeTabs() {
