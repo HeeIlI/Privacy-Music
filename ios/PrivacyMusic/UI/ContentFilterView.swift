@@ -44,7 +44,7 @@ struct ContentFilterView: View {
                             text: T("Мову визначає сам iPhone за назвою, альбомом і виконавцем. Помилки можливі: у меню пісні є «Дозволити» і «Приховати як російське»."),
                             privacy: T("Налаштування й винятки лишаються тільки на цьому iPhone.")).inRow
                     Toggle(T("Без російської музики"), isOn: Binding(get: { filter.enabled }, set: { filter.enabled = $0 }))
-                        .labelsHidden().tint(palette.tint)
+                        .labelsHidden().tint(palette.switchTint)
                 }
                 if filter.enabled {
                     PhoneDivider()

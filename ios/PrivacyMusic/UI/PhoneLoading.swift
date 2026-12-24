@@ -5,6 +5,8 @@ struct PhoneLoading: View {
     var rows = 4
     /// Seconds before the rows show: a quick answer then draws no flash. A page sliding up passes 0.
     var delay = 2.0
+    /// How visible the shapes are; over a cover's colours they need more.
+    var ink = 0.06
     @State private var late = false
 
     var body: some View {
@@ -21,7 +23,7 @@ struct PhoneLoading: View {
                 }
             }
         }
-        .foregroundStyle(Color.primary.opacity(0.06))
+        .foregroundStyle(Color.primary.opacity(ink))
         .padding(.horizontal, PD.margin).padding(.vertical, PD.tight)
         .frame(maxWidth: .infinity)
         .opacity(late ? 1 : 0)

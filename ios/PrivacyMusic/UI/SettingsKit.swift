@@ -398,7 +398,7 @@ struct PhoneToggleRow: View {
         PhoneRow(title, subtitle: subtitle) {
             HStack(spacing: PD.tight) {
                 if let tip { tip.inRow }
-                Toggle(title, isOn: $isOn).labelsHidden().tint(palette.tint)
+                Toggle(title, isOn: $isOn).labelsHidden().tint(palette.switchTint)
             }
         }
     }

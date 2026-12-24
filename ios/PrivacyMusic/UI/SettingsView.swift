@@ -349,7 +349,7 @@ struct PlaybackOptions: View {
     private func explained(_ title: String, _ text: String, _ isOn: Binding<Bool>) -> some View {
         PhoneRow(title) {
             InfoTip(title: title, text: text)
-            Toggle(title, isOn: isOn).labelsHidden().tint(palette.tint)
+            Toggle(title, isOn: isOn).labelsHidden().tint(palette.switchTint)
         }
     }
 
@@ -477,7 +477,7 @@ struct LyricsOptions: View {
                     PhoneRow(T("Переклад тексту")) {
                         InfoTip(title: T("Переклад тексту"),
                                 text: T("Переклад робить iPhone. Перший раз iOS може завантажити мовний пакет від Apple."))
-                        Toggle(T("Переклад тексту"), isOn: $translate).labelsHidden().tint(palette.tint)
+                        Toggle(T("Переклад тексту"), isOn: $translate).labelsHidden().tint(palette.switchTint)
                     }
                 }
             }
@@ -532,7 +532,6 @@ struct RecommendationOptions: View {
                 }
                 PhoneDivider()
                 PhoneChoiceLine(title: T("Регіон каталогу"),
-                                subtitle: T("YouTube бачить IP-адресу"),
                                 selection: $region,
                                 options: [PhoneOption("global", T("Стандартний (США)")), PhoneOption("device", T("З iPhone"))]
                                     + regions.map { PhoneOption($0, Locale.current.localizedString(forRegionCode: $0) ?? $0) },
