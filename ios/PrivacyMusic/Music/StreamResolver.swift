@@ -211,8 +211,6 @@ actor StreamResolver {
         refused[videoId] = (failure, Date().addingTimeInterval(30 * 60))
     }
 
-    func isRefused(_ videoId: String) -> Bool { (refused[videoId]?.until ?? .distantPast) > Date() }
-
     func forget(_ videoId: String) {
         refused[videoId] = nil
         cache = cache.filter { !$0.key.hasSuffix(":" + videoId) }

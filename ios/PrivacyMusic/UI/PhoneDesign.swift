@@ -66,25 +66,6 @@ extension View {
     }
 }
 
-/// Loading / error / empty / content in one box that cross-fades when `key` changes.
-/// Not for long lazy lists: the content is laid out as one block.
-struct PhonePhase<Key: Hashable, Content: View>: View {
-    let key: Key
-    var spacing: CGFloat = PD.tight
-    var minHeight: CGFloat = 0
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        ZStack(alignment: .top) {
-            VStack(spacing: spacing) { content() }
-                .frame(maxWidth: .infinity)
-                .id(key).transition(.phoneFade)
-        }
-        .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .top)
-        .animation(PM.standard, value: key)
-    }
-}
-
 extension PhonePalette {
     /// Theme colour under glass: it stays glass (blur and edge), and text reads over anything behind it.
     static let backingOpacity = 0.80
@@ -205,23 +186,6 @@ extension View {
         // The top edge is hard: rows must not show through under the title and the bar's buttons (F21).
         if #available(iOS 26.0, *) { scrollEdgeEffectStyle(.hard, for: .top).scrollEdgeEffectStyle(.soft, for: .bottom) }
         else { self }
-    }
-}
-
-struct ZoomSource: ViewModifier {
-    let id: String
-    let namespace: Namespace.ID
-    func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) { content.matchedTransitionSource(id: id, in: namespace) } else { content }
-    }
-}
-
-struct ZoomDestination: ViewModifier {
-    let id: String
-    let namespace: Namespace.ID
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    func body(content: Content) -> some View {
-        if #available(iOS 18.0, *), !reduceMotion { content.navigationTransition(.zoom(sourceID: id, in: namespace)) } else { content }
     }
 }
 

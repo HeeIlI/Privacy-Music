@@ -95,16 +95,6 @@ struct PlaylistsView: View {
     }
 }
 
-struct PlaylistActionButtons: View {
-    let create: () -> Void
-    let importPlaylist: () -> Void
-
-    var body: some View {
-        Button(action: create) { Label(T("Створити плейлист"), systemImage: "plus") }
-        Button(action: importPlaylist) { Label(T("Імпортувати плейлист"), systemImage: "square.and.arrow.down") }
-    }
-}
-
 struct PlaylistActionPresentation: ViewModifier {
     @EnvironmentObject private var music: MusicLibrary
     @Binding var naming: Bool
