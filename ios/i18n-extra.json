@@ -7222,5 +7222,65 @@
     "pt": "Apenas suaves",
     "tr": "Yalnızca yumuşak",
     "zh": "仅柔和"
+  },
+  "Вирівнювання гучності": {
+    "de": "Lautstärke angleichen",
+    "en": "Volume levelling",
+    "es": "Nivelar el volumen",
+    "fr": "Égalisation du volume",
+    "it": "Livellamento del volume",
+    "ja": "音量の自動調整",
+    "pl": "Wyrównywanie głośności",
+    "pt": "Nivelamento de volume",
+    "tr": "Ses seviyesi dengeleme",
+    "zh": "音量均衡"
+  },
+  "Тихо": {
+    "de": "Leise",
+    "en": "Quiet",
+    "es": "Bajo",
+    "fr": "Faible",
+    "it": "Basso",
+    "ja": "小さめ",
+    "pl": "Cicho",
+    "pt": "Baixo",
+    "tr": "Kısık",
+    "zh": "较低"
+  },
+  "Звичайно": {
+    "de": "Normal",
+    "en": "Normal",
+    "es": "Normal",
+    "fr": "Normal",
+    "it": "Normale",
+    "ja": "標準",
+    "pl": "Normalnie",
+    "pt": "Normal",
+    "tr": "Normal",
+    "zh": "标准"
+  },
+  "Голосно": {
+    "de": "Laut",
+    "en": "Loud",
+    "es": "Alto",
+    "fr": "Fort",
+    "it": "Alto",
+    "ja": "大きめ",
+    "pl": "Głośno",
+    "pt": "Alto",
+    "tr": "Yüksek",
+    "zh": "较高"
+  },
+  "Гучні пісні звучать тихіше, щоб гучність не стрибала між піснями.": {
+    "de": "Laute Titel werden leiser abgespielt, damit die Lautstärke zwischen Titeln nicht springt.",
+    "en": "Loud songs play quieter, so the volume does not jump between songs.",
+    "es": "Las canciones fuertes suenan más bajo para que el volumen no salte entre canciones.",
+    "fr": "Les titres forts sont joués moins fort pour éviter les sauts de volume.",
+    "it": "I brani forti suonano più piano, così il volume non salta tra un brano e l'altro.",
+    "ja": "大きな音の曲は控えめに再生し、曲ごとの音量差を抑えます。",
+    "pl": "Głośne utwory grają ciszej, aby głośność nie skakała między nimi.",
+    "pt": "As músicas altas tocam mais baixo para o volume não saltar entre músicas.",
+    "tr": "Gürültülü şarkılar daha kısık çalar, böylece ses şarkılar arasında sıçramaz.",
+    "zh": "较响的歌曲会调低播放，避免歌曲之间音量忽大忽小。"
   }
 }
