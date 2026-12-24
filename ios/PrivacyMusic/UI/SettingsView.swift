@@ -336,7 +336,7 @@ struct PlaybackOptions: View {
     @AppStorage("phone.trimTail") private var trimTail = true
     @AppStorage("phone.gapless") private var gapless = true
     @AppStorage("phone.transition") private var duration = 0.0
-    @AppStorage(MixSettings.onKey) private var mix = true
+    @AppStorage(MixSettings.onKey) private var mix = false
     @AppStorage(MixSettings.styleKey) private var mixStyle = "auto"
     @AppStorage("phone.eco") private var eco = false
     @AppStorage("phone.official") private var official = false

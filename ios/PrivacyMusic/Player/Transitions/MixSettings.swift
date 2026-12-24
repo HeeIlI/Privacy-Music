@@ -12,7 +12,9 @@ enum MixSettings {
     /// How much of each song's end and beginning is listened to before a style is picked.
     static let tailSeconds = 45.0, headSeconds = 30.0
 
-    static var on: Bool { UserDefaults.standard.object(forKey: onKey) as? Bool ?? true }
+    /// Off until the mixer is redone (the owner, 24.12): a switch nobody touched stores nothing, so it is off
+    /// for a phone that had it on by default too.
+    static var on: Bool { UserDefaults.standard.object(forKey: onKey) as? Bool ?? false }
     /// The length of the overlap is the «Плавний перехід» slider; at zero there is nothing to mix.
     static var seconds: Double { UserDefaults.standard.double(forKey: "phone.transition") }
     static var active: Bool { on && seconds >= 0.5 }

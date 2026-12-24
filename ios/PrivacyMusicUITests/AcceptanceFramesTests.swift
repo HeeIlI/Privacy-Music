@@ -277,7 +277,8 @@ final class AcceptanceFramesTests: XCTestCase {
     /// IMG_1040: a choice menu open over the switches, in a dark and a light theme.
     func testChoiceMenuFrames() {
         for (theme, tag) in [("shovk", "dark"), ("perly", "light")] {
-            launch("UICTContentSizeCategoryL", extra: ["-phone.themeID", theme])
+            // The style's menu is there only with the mix switched on.
+            launch("UICTContentSizeCategoryL", extra: ["-phone.themeID", theme, "-phone.mix.on", "YES"])
             app.tab(0).tap()
             let gear = app.navigationBars.buttons["Налаштування"].firstMatch
             XCTAssertTrue(gear.waitForExistence(timeout: 10))
