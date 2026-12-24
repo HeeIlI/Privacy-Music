@@ -3,7 +3,8 @@ import XCTest
 @testable import PrivacyMusic
 
 /// The fixture has the layout of YouTube's audio files: ftyp, moov(mvex), sidx, then moof+mdat every 5 s, 40 s in all.
-/// The expected numbers come from the reference prototype (plans/instant/mp4prefix_reference.py).
+/// Between its fragments are `uuid` boxes. The expected numbers come from the reference prototype
+/// (plans/instant/mp4prefix_reference.py), its output checked sample by sample with ffmpeg.
 final class Mp4PrefixTests: XCTestCase {
     private func fixture() throws -> [UInt8] {
         let url = try XCTUnwrap(Bundle(for: Mp4PrefixTests.self)
@@ -13,17 +14,17 @@ final class Mp4PrefixTests: XCTestCase {
 
     func testCutsInsideFirstFragment() throws {
         let made = try XCTUnwrap(Mp4Prefix.make(Array(try fixture().prefix(50_000))))
-        XCTAssertEqual(made.seconds, 3.1, accuracy: 0.1)
+        XCTAssertEqual(made.seconds, 2.69, accuracy: 0.1)
         XCTAssertEqual(made.fragments, 1)
     }
 
     func testWholeFragmentsKept() throws {
         let all = try fixture()
         let two = try XCTUnwrap(Mp4Prefix.make(Array(all.prefix(120_000))))
-        XCTAssertEqual(two.seconds, 7.4, accuracy: 0.1)
+        XCTAssertEqual(two.seconds, 6.99, accuracy: 0.1)
         XCTAssertEqual(two.fragments, 2)
         let whole = try XCTUnwrap(Mp4Prefix.make(all))
-        XCTAssertEqual(whole.seconds, 40.05, accuracy: 0.05)
+        XCTAssertEqual(whole.seconds, 40.02, accuracy: 0.05)
         XCTAssertEqual(whole.fragments, 8)
     }
 
@@ -49,7 +50,7 @@ final class Mp4PrefixTests: XCTestCase {
             try? FileManager.default.removeItem(at: head)
             try? FileManager.default.removeItem(at: full)
         }
-        let duration = try await AVURLAsset(url: head).load(.duration)
+        let duration = try await InstantFetch.asset(head).load(.duration)
         XCTAssertEqual(duration.seconds, made.seconds, accuracy: 0.1)
         let short = try await samples(head, count: 100_000)
         let long = try await samples(full, count: 100_000)

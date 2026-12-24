@@ -114,9 +114,16 @@ enum Mp4Prefix {
         }
         guard let moov, let info = track(b, moov: moov), info.timescale > 0 else { return nil }
         var ticks = 0, fragments = 0
-        while let moof = box(b, o, limit: b.count), moof.type == "moof", moof.end <= b.count,
-              let mdat = box(b, moof.end, limit: b.count), mdat.type == "mdat",
-              let f = fragment(b, moof: moof, mdat: mdat, track: info) {
+        while let moof = box(b, o, limit: b.count) {
+            if moof.type != "moof" {
+                // Some muxers put `uuid` boxes between fragments; `mfra` indexes the whole file, so it is dropped.
+                guard moof.end <= b.count else { break }
+                if moof.type != "mfra" { out += b[moof.start..<moof.end] }
+                o = moof.end
+                continue
+            }
+            guard moof.end <= b.count, let mdat = box(b, moof.end, limit: b.count), mdat.type == "mdat",
+                  let f = fragment(b, moof: moof, mdat: mdat, track: info) else { break }
             if mdat.end <= b.count {
                 out += b[moof.start..<mdat.end]
                 ticks += f.durations.reduce(0, +); fragments += 1; o = mdat.end
