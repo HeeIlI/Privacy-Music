@@ -28,7 +28,7 @@ struct BackupImportView: View {
                     LabeledContent(T("Файл резервної копії"), value: fileName ?? T("Вибрати файл"))
                 }
                 if encrypted && preview == nil {
-                    if savedKey != nil { Toggle(T("Використати збережений ключ"), isOn: $useSavedKey) }
+                    if savedKey != nil { Toggle(T("Використати збережений ключ"), isOn: $useSavedKey).tint(PhonePalette().switchTint) }
                     if !usingSaved {
                         SecureField(T("Ключ відновлення"), text: $keyText)
                             .font(.body.monospaced()).textInputAutocapitalization(.characters)

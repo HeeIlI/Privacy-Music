@@ -12,8 +12,8 @@ struct DiagSections: View {
 
     var body: some View {
         Section {
-            Toggle(isOn: $collect) { Text(verbatim: "Збирати діагностику") }
-            Toggle(isOn: $titles) { Text(verbatim: "Додавати назви пісень у звіт") }
+            Toggle(isOn: $collect) { Text(verbatim: "Збирати діагностику") }.tint(PhonePalette().switchTint)
+            Toggle(isOn: $titles) { Text(verbatim: "Додавати назви пісень у звіт") }.tint(PhonePalette().switchTint)
                 .onChange(of: titles) { _, on in
                     if on { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: DiagLog.titlesSinceKey) }
                 }
