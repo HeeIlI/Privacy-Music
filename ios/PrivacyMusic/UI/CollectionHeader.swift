@@ -181,8 +181,18 @@ func collectionLength(_ seconds: Double) -> String {
 /// The search field of a collection page: in the flow under the header.
 struct CollectionSearchField: View {
     @Binding var text: String
+    /// Under the navigation bar it lies on the bar's own material and has no glass of its own.
+    var pinned = false
 
     var body: some View {
+        if pinned {
+            field.background(Color.primary.opacity(0.10), in: Capsule())
+        } else {
+            field.phoneGlass(radius: PD.action / 2, backing: true)
+        }
+    }
+
+    private var field: some View {
         HStack(spacing: PD.tight) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
             TextField(T("Пісня, виконавець або альбом"), text: $text)
@@ -199,7 +209,6 @@ struct CollectionSearchField: View {
         .multilineTextAlignment(.leading)
         .padding(.leading, PD.gap)
         .frame(minHeight: PD.action)
-        .phoneGlass(radius: PD.action / 2, backing: true)
     }
 }
 
@@ -208,10 +217,11 @@ extension View {
     func pinnedSearch(_ text: Binding<String>, shown: Bool) -> some View {
         overlay(alignment: .top) {
             if shown {
-                CollectionSearchField(text: text)
+                CollectionSearchField(text: text, pinned: true)
                     .padding(.horizontal, PD.margin).padding(.vertical, PD.tight / 2)
-                    // Rows pass under the field: without its own backing they showed through around it (F21).
-                    .background { PhoneBacking() }
+                    // Rows pass under the field (F21). The same blur as the bar above: clear glass here, with
+                    // the field's glass on top, let the rows be read and bent them (IMG_1042).
+                    .background(.regularMaterial)
                     .transition(.phoneFade)
             }
         }

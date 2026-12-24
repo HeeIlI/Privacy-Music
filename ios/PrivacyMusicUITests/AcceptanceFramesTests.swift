@@ -294,6 +294,32 @@ final class AcceptanceFramesTests: XCTestCase {
         }
     }
 
+    /// IMG_1042: a long list scrolled under its pinned search, before and after the player was opened over it.
+    func testPinnedSearchFrames() {
+        launch("UICTContentSizeCategoryL")
+        app.tab(1).tap()
+        let liked = button("Вподобані")
+        XCTAssertTrue(liked.waitForExistence(timeout: 10))
+        liked.tap()
+        XCTAssertTrue(app.staticTexts["Test Drive 1"].firstMatch.waitForExistence(timeout: 8))
+        app.swipeUp()
+        snapshot("IMG1042-scrolled")
+        let mini = app.staticTexts["Test tone"].firstMatch
+        XCTAssertTrue(mini.waitForExistence(timeout: 8))
+        mini.tap()
+        let close = app.buttons["Закрити"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 8))
+        close.tap()
+        Thread.sleep(forTimeInterval: 2)
+        snapshot("IMG1042-after-close-button")
+        mini.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 8))
+        let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.09))
+        top.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)))
+        Thread.sleep(forTimeInterval: 2)
+        snapshot("IMG1042-after-close-swipe")
+    }
+
     /// 0977: an album page. The one test here that needs YouTube.
     func testAlbumPage() {
         launch(offline: false)
