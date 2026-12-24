@@ -29,7 +29,7 @@ struct PlayerCoverPage: View {
                     .frame(width: side, height: side)
                     .clipShape(RoundedRectangle(cornerRadius: shape == "square" ? 0 : PD.heroRadius, style: .continuous))
             } else {
-                CoverView(track: track, size: side, corner: shape == "square" ? 0 : nil)
+                CoverView(track: track, size: side, corner: shape == "square" ? 0 : PD.heroRadius)
             }
         }
         .accessibilityHidden(true)
