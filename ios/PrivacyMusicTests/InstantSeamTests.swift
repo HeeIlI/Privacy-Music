@@ -5,6 +5,34 @@ import XCTest
 /// The join of the instant start: a player on the head of a file, a second one on the whole file, both switched at
 /// one host time (the steps of PlayerController.seamInstant).
 final class InstantSeamTests: XCTestCase {
+    func testJoinWaitsForFadesAndTransitions() {
+        XCTAssertFalse(PlayerController.seamWaits(fading: false, fadingIn: false, stitching: false, planned: false))
+        XCTAssertTrue(PlayerController.seamWaits(fading: true, fadingIn: false, stitching: false, planned: false))
+        XCTAssertTrue(PlayerController.seamWaits(fading: false, fadingIn: true, stitching: false, planned: false))
+        XCTAssertTrue(PlayerController.seamWaits(fading: false, fadingIn: false, stitching: true, planned: false))
+        XCTAssertTrue(PlayerController.seamWaits(fading: false, fadingIn: false, stitching: false, planned: true))
+    }
+
+    /// A timebase set by hand, so it needs no audio clock: 10 s now, running. 10.3 s is 0.3 s of host time away.
+    func testHostTimeOfTheJoin() throws {
+        let clock = CMClockGetHostTimeClock()
+        var made: CMTimebase?
+        CMTimebaseCreateWithSourceClock(allocator: nil, sourceClock: clock, timebaseOut: &made)
+        let timebase = try XCTUnwrap(made)
+        let now = CMClockGetTime(clock)
+        CMTimebaseSetRateAndAnchorTime(timebase, rate: 1, anchorTime: CMTime(seconds: 10, preferredTimescale: 48_000),
+                                       immediateSourceTime: now)
+        let host = PlayerController.seamHostTime(CMTime(seconds: 10.3, preferredTimescale: 48_000), from: timebase)
+        XCTAssertEqual(CMTimeGetSeconds(CMTimeSubtract(host, now)), 0.3, accuracy: 0.002)
+    }
+
+    func testWhatTheEarGot() {
+        XCTAssertEqual(PlayerController.seamJump(diff: 2, stop: 0).kind, "clean")
+        XCTAssertEqual(PlayerController.seamJump(diff: 0, stop: 30).kind, "repeat")
+        XCTAssertEqual(PlayerController.seamJump(diff: 0, stop: -30).kind, "skip")
+        XCTAssertEqual(PlayerController.seamJump(diff: 25, stop: 25).ms, 0)
+    }
+
     @MainActor
     func testHeadHandsOverToTheWholeFile() async throws {
         let url = try XCTUnwrap(Bundle(for: InstantSeamTests.self)

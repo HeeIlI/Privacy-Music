@@ -184,6 +184,8 @@ final class PlayerController: ObservableObject {
         var ranOut = false
         var failed = false
         var pending: InstantPending?
+        /// Uptime of the tap, for the "sound" line of the report; nil once written or when nothing was to play.
+        var tappedAt: Double? = nil
     }
     private var instant: InstantState?
     private var instantTask: Task<Void, Never>?
@@ -745,12 +747,21 @@ final class PlayerController: ObservableObject {
         self.startup = nil
     }
 
+    /// Tap to first sound of an instant start: now, less what has already played.
+    private func noteInstantSound(played: Double) {
+        guard let tappedAt = instant?.tappedAt else { return }
+        instant?.tappedAt = nil
+        let ms = (ProcessInfo.processInfo.systemUptime - tappedAt - played) * 1000
+        Diag.log("instant", ["tag": Diag.tag(current?.videoId), "step": "sound", "ms": "\(Int(max(0, ms)))"])
+    }
+
     private func tick(_ seconds: Double) {
         guard pendingSeek == nil, seconds.isFinite, !resolving else { return }
         if seconds > position && player.timeControlStatus == .playing {
             // Small buffer for a fast start, then a larger one: fewer radio wake-ups and fewer stalls.
             if let item = player.currentItem, item.preferredForwardBufferDuration < 30 { item.preferredForwardBufferDuration = 30 }
             if startup != nil { noteFirstProgress() }
+            noteInstantSound(played: seconds)
             countListening(delta: seconds - position)
             letSleep()
         }
@@ -884,6 +895,7 @@ final class PlayerController: ObservableObject {
             monitorProgress()
             let token = UUID()
             loadToken = token
+            let tappedAt = autoplay ? ProcessInfo.processInfo.systemUptime : nil
             loadTask = Task { [weak self, dependencies] in
                 do {
                     try Task.checkCancellation()
@@ -960,7 +972,7 @@ final class PlayerController: ObservableObject {
                                                  "net": PhoneResources.shared.unmetered ? "wifi" : "cell"])
                             self.resolving = false
                             self.streaming = false
-                            self.instant = InstantState(id: track.id, dir: head.dir, playable: head.seconds)
+                            self.instant = InstantState(id: track.id, dir: head.dir, playable: head.seconds, tappedAt: tappedAt)
                             self.attach(head.file, track: track, autoplay: self.isPlaying, startAt: self.position)
                             self.player.automaticallyWaitsToMinimizeStalling = false // the seam stops it on the host clock
                             self.followInstant(source.url, id: playID, head: head)
@@ -1190,6 +1202,23 @@ final class PlayerController: ObservableObject {
         loadCurrent(autoplay: isPlaying, startAt: position, retry: true)
     }
 
+    /// A fade or a transition (a mix or a gapless join, planned or running) owns the volume and the second player.
+    nonisolated static func seamWaits(fading: Bool, fadingIn: Bool, stitching: Bool, planned: Bool) -> Bool {
+        fading || fadingIn || stitching || planned
+    }
+
+    /// The host time at which the playing timeline reaches `target`.
+    nonisolated static func seamHostTime(_ target: CMTime, from timebase: CMTimebase) -> CMTime {
+        CMSyncConvertTime(target, from: timebase, to: CMClockGetHostTimeClock())
+    }
+
+    /// What the ear got at a join. `diff`: the new player ahead (+) of where it was told to be; `stop`: the old one
+    /// stopped past (+) the join. The music jumped forward (a skip) or back (a repeat) by their difference.
+    nonisolated static func seamJump(diff: Double, stop: Double) -> (ms: Int, kind: String) {
+        let ms = Int((diff - stop).rounded())
+        return (ms, ms > 5 ? "skip" : ms < -5 ? "repeat" : "clean")
+    }
+
     /// Takes the longer or the whole file, if one has arrived and this is a moment for it.
     private func advanceInstant() {
         guard let state = instant, !state.whole, let next = state.pending, seamTask == nil else { return }
@@ -1222,7 +1251,8 @@ final class PlayerController: ObservableObject {
         let generation = loadGeneration
         seamNext = next
         // A fade or a transition owns the volume and the second player: join after it.
-        guard fade == nil, fadeIn == nil, !stitching, transitionPoint == nil else {
+        guard !Self.seamWaits(fading: fade != nil, fadingIn: fadeIn != nil, stitching: stitching,
+                             planned: transitionPoint != nil) else {
             seamTask = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 guard let self, !Task.isCancelled, self.loadGeneration == generation else { return }
@@ -1264,7 +1294,7 @@ final class PlayerController: ObservableObject {
                 guard !Task.isCancelled else { return }
                 guard self.isPlaying, self.player.currentItem === playing else { self.seamFailed(generation: generation); return }
                 let clock = CMClockGetHostTimeClock()
-                let host = CMSyncConvertTime(target, from: timebase, to: clock)
+                let host = Self.seamHostTime(target, from: timebase)
                 let lead = CMTimeGetSeconds(CMTimeSubtract(host, CMClockGetTime(clock)))
                 guard lead > 0.03 else { continue }
                 self.seaming = true
@@ -1279,6 +1309,8 @@ final class PlayerController: ObservableObject {
                 self.seamPlayer = nil
                 self.seamNext = nil
                 self.seamTask = nil
+                // Read before the old player lets its item go: it stands where the sound stopped.
+                let stop = (playing.currentTime().seconds - target.seconds) * 1000
                 // Before the promotion: the whole file's first status callback must see it as the whole file (lengths).
                 if next.whole { self.instant?.whole = true } else { self.instant?.playable = next.seconds ?? 0 }
                 self.promoteSeam(incoming, item: item, track: track)
@@ -1289,9 +1321,11 @@ final class PlayerController: ObservableObject {
                 try? await Task.sleep(nanoseconds: 250_000_000)
                 let elapsed = CMTimeGetSeconds(CMTimeSubtract(CMClockGetTime(clock), host))
                 let diff = (item.currentTime().seconds - target.seconds - elapsed) * 1000
-                if diff.isFinite {
+                if diff.isFinite, stop.isFinite {
+                    let jump = Self.seamJump(diff: diff, stop: stop)
                     Diag.log("seam", ["tag": Diag.tag(track.videoId), "to": next.whole ? "whole" : "longer",
                                       "at": String(format: "%.2f", target.seconds), "diff": "\(Int(diff.rounded()))",
+                                      "stop": "\(Int(stop.rounded()))", "jump": "\(jump.ms)", "heard": jump.kind,
                                       "lead": "\(Int(lead * 1000))"])
                 }
                 self.advanceInstant()
@@ -1536,6 +1570,8 @@ final class PlayerController: ObservableObject {
     }
 
     private func buffer(_ id: String, url: URL, duration: Double?) {
+        // While a prefix plays, the second player (and the equalizer's waiting tap) belong to the join.
+        if onPrefix { return }
         let item = makeItem(url)
         item.preferredForwardBufferDuration = 10
         let silent = AVPlayer()
@@ -1961,7 +1997,7 @@ final class PlayerController: ObservableObject {
 
     /// A song of the pair has arrived after the end was planned blind: now its map can say where and how.
     private func mixSourceArrived() {
-        guard isPlaying, MixSettings.active, !sleepAfterSong, !stitching, mixNext == nil, transitionPoint != nil,
+        guard !onPrefix, isPlaying, MixSettings.active, !sleepAfterSong, !stitching, mixNext == nil, transitionPoint != nil,
               let item = player.currentItem, let current, index + 1 < queue.count else { return }
         let next = queue[index + 1]
         guard let nextID = next.videoId, let standby, standby.id == nextID,
