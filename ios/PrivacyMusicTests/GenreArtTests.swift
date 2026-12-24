@@ -29,7 +29,7 @@ final class GenreArtTests: XCTestCase {
     func testOnlyTheNamedArtistsPhotoIsTaken() {
         let other = Item.artist(ArtistItem(browseId: "UC1", name: "Metallica Tribute", subtitle: "", thumbnail: "https://a"))
         let real = Item.artist(ArtistItem(browseId: "UC2", name: "Metallica", subtitle: "", thumbnail: "https://b"))
-        XCTAssertNil(GenreArt.photo(of: "Metallica", in: [Shelf(title: "", items: [other])]))
-        XCTAssertEqual(GenreArt.photo(of: "Metallica", in: [Shelf(title: "", items: [other, real])]), "https://b")
+        XCTAssertNil(GenreArt.photo(of: "Metallica", in: [Shelf(title: "", items: [other], style: .carousel)]))
+        XCTAssertEqual(GenreArt.photo(of: "Metallica", in: [Shelf(title: "", items: [other, real], style: .carousel)]), "https://b")
     }
 }
