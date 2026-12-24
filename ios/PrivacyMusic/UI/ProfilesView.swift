@@ -71,7 +71,7 @@ struct ProfilesView: View {
             }
         }
         .onChange(of: store.active) { _, _ in other = nil; confirm = false }
-        .confirmationDialog("Додати відсутні пісні?", isPresented: $confirm, titleVisibility: .visible) {
+        .confirmationDialog(T("Додати відсутні пісні?"), isPresented: $confirm, titleVisibility: .visible) {
             if let other, other.id != store.active {
                 Button(T("Синхронізувати зараз")) { exchange(other) }
             }
@@ -89,13 +89,13 @@ struct ProfilesView: View {
             }
         }
         .sheet(item: $naming) { target in
-            NameSheet(title: "Нікнейм", confirm: T("Зберегти"), initial: target.name, placeholder: "Нікнейм", limit: 40) { name, _ in
+            NameSheet(title: T("Нікнейм"), confirm: T("Зберегти"), initial: target.name, placeholder: T("Нікнейм"), limit: 40) { name, _ in
                 store.saveName(name, id: target.profile)
                 other = nil
             }.phoneSheet()
         }
         .phoneToast(Binding(get: { done ? T("Готово") : nil }, set: { if $0 == nil { done = false } }), symbol: "checkmark.circle")
-        .alert("Помилка профілю", isPresented: Binding(get: { store.error != nil }, set: { _ in store.error = nil })) {
+        .alert(T("Помилка профілю"), isPresented: Binding(get: { store.error != nil }, set: { _ in store.error = nil })) {
             Button(T("Закрити")) {}
         } message: { Text(store.error ?? "") }
     }
@@ -119,6 +119,9 @@ struct ProfileAvatar: View {
     let size: CGFloat
     var revision: UUID? = nil
     @State private var image: UIImage?
+    /// A new or removed photo reaches every avatar on screen, the one in Home's bar too.
+    static let changed = Notification.Name("profile.avatar.changed")
+    @State private var edits = 0
     @Environment(\.displayScale) private var scale
 
     var body: some View {
@@ -132,7 +135,8 @@ struct ProfileAvatar: View {
                 }
             }
             .clipShape(Circle()).accessibilityHidden(true)
-            .task(id: "\(id)|\(revision?.uuidString ?? "")|\(Int(size))") {
+            .onReceive(NotificationCenter.default.publisher(for: Self.changed)) { _ in edits += 1 }
+            .task(id: "\(id)|\(revision?.uuidString ?? "")|\(edits)|\(Int(size))") {
                 let url = PhoneProfile.directory(for: id).appendingPathComponent("avatar.jpg")
                 guard let date = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date else {
                     image = nil; return

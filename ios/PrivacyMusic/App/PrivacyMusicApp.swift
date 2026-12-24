@@ -14,15 +14,26 @@ struct PrivacyMusicApp: App {
     @AppStorage(I18n.defaultsKey) private var language = I18n.defaultLanguage
     @Environment(\.scenePhase) private var scenePhase
 
+    /// Our own sessions keep no cookies (Net.swift); AVPlayer asks the shared store, so it takes none either (C2.2).
+    static func refuseSharedCookies(_ store: HTTPCookieStorage = .shared) {
+        store.cookieAcceptPolicy = .never
+        store.cookies?.forEach(store.deleteCookie)
+    }
+
     init() {
         UserDefaults.standard.register(defaults: ["phone.transition": 3.0])
         Storage.prepare()
+        Self.refuseSharedCookies()
         PhoneThemeMigration.run()
         AheadCache.dropUnmeasured()
+        SnowSettings.applySeason()
         #if PM_DIAGNOSTICS
         DiagSystem.shared.start()
         Diag.log("launch")
+        DiagSession.checkLastRun()
         #endif
+        // The list of names is read once, off the main thread, not by the first row that asks (P12).
+        Task.detached(priority: .userInitiated) { _ = RussianFilter.shared }
         let library = LibraryStore()
         // Created right away (not lazily by StateObject): a Live Activity button can launch the app in the
         // background, and its intent needs the controller before any window exists.
@@ -33,7 +44,30 @@ struct PrivacyMusicApp: App {
             player.play([Track.testTone], startAt: 0)
             player.pause()
         }
+        // Two local songs, so the neighbours of a song can be reached without the network.
+        if ProcessInfo.processInfo.arguments.contains("-uiTestTones") {
+            var second = Track.testTone
+            second.id = "bundled:test-tone-2"
+            second.title = "Second tone"
+            player.play([Track.testTone, second], startAt: 0)
+            player.pause()
+        }
         if ProcessInfo.processInfo.arguments.contains("-uiTestIssue") { player.showTestIssue() }
+        // A queue with a played song, the playing one and songs ahead, for the queue's menu and reordering.
+        if ProcessInfo.processInfo.arguments.contains("-uiTestQueue") {
+            let names = ["LoveDrug", "Bad Romance", "Monster", "Telephone (feat. Beyoncé)", "Paparazzi", "LoveGame",
+                         "Alejandro", "Poker Face", "Speechless", "So Happy I Could Die"]
+            let songs = names.enumerated().map { place, name in
+                var song = Track.testTone
+                song.id = Track.testToneID + String(place)
+                song.title = name
+                // The playing song stays a local one, so that nothing is asked for over the network.
+                if place != 1 { song.videoId = "uiqueue" + String(place) }
+                return song
+            }
+            player.play(songs, startAt: 1)
+            player.pause()
+        }
         // A song by two performers, so the choice between them can be photographed.
         if ProcessInfo.processInfo.arguments.contains("-uiTestDuet") {
             var duet = Track.testTone
@@ -45,6 +79,9 @@ struct PrivacyMusicApp: App {
         }
         if ProcessInfo.processInfo.arguments.contains("-uiTestSeed") { UITestSeed.fill(MusicLibrary.shared) }
         #endif
+        #if PM_DIAGNOSTICS
+        DiagWatch.shared.attach(player)
+        #endif
         _library = StateObject(wrappedValue: library)
         _player = StateObject(wrappedValue: player)
     }
@@ -53,6 +90,12 @@ struct PrivacyMusicApp: App {
         WindowGroup {
             if hostingTests {
                 Color.clear
+            } else if ProcessInfo.processInfo.arguments.contains("-uiTestAbout") {
+                #if DEBUG
+                UITestAbout()
+                #else
+                appContent
+                #endif
             } else {
                 appContent
             }
@@ -69,6 +112,7 @@ struct PrivacyMusicApp: App {
 
     private var appContent: some View {
         RootView()
+            .diagOffer()
             .environmentObject(library)
             .environmentObject(player)
             .environmentObject(profiles.library)
@@ -90,8 +134,12 @@ struct PrivacyMusicApp: App {
             #if PM_DIAGNOSTICS
             if phase == .active { DiagSystem.shared.foreground() }
             if phase == .background { DiagSystem.shared.background() }
+            Diag.log("action", ["app": phase == .active ? "active" : phase == .background ? "background" : "inactive"])
+            DiagSession.phaseChanged(active: phase == .active, background: phase == .background,
+                                     playing: player.isPlaying)
             #endif
             if phase == .active {
+                SnowSettings.applySeason()
                 MusicLibrary.shared.retryStats()
                 downloads.syncOffline(MusicLibrary.shared)
                 StorageCleaner.autoCleanIfDue(player: player)

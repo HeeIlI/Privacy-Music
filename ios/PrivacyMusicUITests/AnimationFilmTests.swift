@@ -20,7 +20,7 @@ final class AnimationFilmTests: XCTestCase {
 
     func testFilm() {
         // Tabs: taps and swipes.
-        for tab in ["tab.1", "tab.2", "tab.0"] { tap(app.buttons[tab].firstMatch) }
+        for tab in [1, 2, 0] { tap(app.tab(tab)) }
         app.swipeLeft()
         Thread.sleep(forTimeInterval: 1)
         app.swipeRight()
@@ -29,11 +29,100 @@ final class AnimationFilmTests: XCTestCase {
         tap(app.staticTexts["Test tone"].firstMatch)
         for name in ["Черга", "Черга", "Текст", "Текст"] { tap(app.buttons[name].firstMatch) }
         tap(app.buttons["Закрити"].firstMatch)
+        // Out of the mini player by a finger, and back down by the player's header (B5.B).
+        app.staticTexts["Test tone"].firstMatch.swipeUp()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(app.buttons["Закрити"].firstMatch.waitForExistence(timeout: 5))
+        let header = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.09))
+        header.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)))
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(app.tab(0).isHittable)
+    }
+
+    /// The queue's order changed by a finger: a song lifted, carried down past two others and dropped, and
+    /// one carried to the bottom edge, where the list scrolls under it.
+    func testQueueDragFilm() {
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "-uiTestPlayer" }
+        app.launchArguments += ["-uiTestQueue"]
+        app.launch()
+        tap(app.staticTexts["Bad Romance"].firstMatch)
+        tap(app.buttons["Черга"].firstMatch)
+        tap(app.buttons["Змінити порядок"].firstMatch)
+        let handle = app.images["queue.handle.1"].firstMatch
+        XCTAssertTrue(handle.waitForExistence(timeout: 5))
+        let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.3, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 160)),
+                    withVelocity: .slow, thenHoldForDuration: 0.6)
+        Thread.sleep(forTimeInterval: 1)
+        start.press(forDuration: 0.3, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.68)),
+                    withVelocity: .slow, thenHoldForDuration: 1.5)
+        Thread.sleep(forTimeInterval: 1)
+        tap(app.buttons["Готово"].firstMatch)
+    }
+
+    /// HM6: a tile and a section carried by a finger, for the reviewer's frame sheet.
+    func testHomeEditFilm() {
+        let tile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Вподобані")).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 10))
+        tile.press(forDuration: 1.2)
+        tap(app.buttons["Змінити Головну"].firstMatch)
+        let tiles = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "home.tile."))
+        XCTAssertTrue(tiles.element(boundBy: 2).waitForExistence(timeout: 5))
+        carry(tiles.element(boundBy: 0), to: tiles.element(boundBy: 2))
+        let first = app.staticTexts["home.section.mixes"].firstMatch
+        let second = app.staticTexts["home.section.picks"].firstMatch
+        for _ in 0..<2 where !second.isHittable { app.swipeUp() }
+        carry(second, to: first)
+        // "As it was", so that the other film runs start from the usual Home.
+        tap(app.descendants(matching: .any).matching(identifier: "home.edit.reset").firstMatch)
+        tap(app.descendants(matching: .any).matching(identifier: "home.edit.done").firstMatch)
+    }
+
+    /// The same moves in Classic navigation.
+    func testClassicFilm() {
+        app.terminate()
+        app.launchArguments += ["-phone.classicTabs", "YES"]
+        app.launch()
+        for tab in [1, 2, 0] { tap(app.tab(tab)) }
+        for left in [true, true, false, false] {
+            if left { app.swipeLeft() } else { app.swipeRight() }
+            Thread.sleep(forTimeInterval: 1.5)
+        }
+        tap(app.staticTexts["Test tone"].firstMatch)
+        tap(app.buttons["Черга"].firstMatch)
+        tap(app.buttons["Черга"].firstMatch)
+        tap(app.buttons["Закрити"].firstMatch)
+    }
+
+    /// A page opened and left, and a song's long-press menu opened and closed.
+    func testPagesAndMenuFilm() {
+        tap(app.tab(1))
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Вподобані")).firstMatch)
+        let songs = app.staticTexts.matching(identifier: "Test Drive 1")
+        XCTAssertTrue(songs.firstMatch.waitForExistence(timeout: 8))
+        if let row = songs.allElementsBoundByIndex.first(where: { $0.isHittable }) {
+            row.press(forDuration: 1.2)
+            Thread.sleep(forTimeInterval: 1.5)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+            Thread.sleep(forTimeInterval: 1.5)
+        }
+        tap(app.navigationBars.buttons.element(boundBy: 0))
+    }
+
+    /// Slow enough for the neighbours to be seen stepping aside.
+    private func carry(_ from: XCUIElement, to: XCUIElement) {
+        let middle = CGVector(dx: 0.5, dy: 0.5)
+        from.coordinate(withNormalizedOffset: middle)
+            .press(forDuration: 0.1, thenDragTo: to.coordinate(withNormalizedOffset: middle),
+                   withVelocity: .slow, thenHoldForDuration: 0.5)
+        Thread.sleep(forTimeInterval: 1)
     }
 
     /// F16-V: a Settings page pushed and popped, a switch, the choice menu opened and closed, search.
     func testSettingsFilm() {
-        tap(app.buttons["tab.0"].firstMatch)
+        tap(app.tab(0))
         tap(app.navigationBars.buttons["Налаштування"].firstMatch)
         tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Відтворення")).firstMatch)
         tap(app.switches.firstMatch)

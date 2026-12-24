@@ -84,7 +84,7 @@ struct SongRow: View {
     /// The album's own artist: a row by the same artist does not repeat the name.
     var hideArtist: String? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @EnvironmentObject private var player: PlayerController
+    private var playing: NowPlayingMark { .shared }
     @EnvironmentObject private var music: MusicLibrary
     @ObservedObject private var filter = RussianFilter.shared
     /// Quick picks mark what is already on the phone. Not observed: every progress tick would redraw each row.
@@ -101,12 +101,12 @@ struct SongRow: View {
         let hidden = filter.blocks(song)
         TrackColumns(title: song.title, subtitle: song.artistText == hideArtist ? "" : song.artistText,
                      duration: showsDuration ? LengthBook.shared.seconds(for: song) : nil,
-                     isCurrent: player.current?.videoId == song.id) {
+                     isCurrent: playing.videoID == song.id) {
             if let index {
                 ZStack {
-                    if player.current?.videoId == song.id {
+                    if playing.videoID == song.id {
                         Image(systemName: "waveform").font(.footnote).foregroundStyle(Color.accentColor)
-                            .symbolEffect(.variableColor.iterative, isActive: player.isPlaying && !reduceMotion)
+                            .symbolEffect(.variableColor.iterative, isActive: playing.isPlaying && !reduceMotion)
                     } else {
                         Text("\(index + 1)").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                     }
@@ -118,9 +118,9 @@ struct SongRow: View {
                     .clipShape(RoundedRectangle(cornerRadius: artRadius, style: .continuous))
                     // The playing song: a small wave over its cover.
                     .overlay {
-                        if player.current?.videoId == song.id {
+                        if playing.videoID == song.id {
                             Image(systemName: "waveform").font(.footnote.weight(.bold)).foregroundStyle(.white)
-                                .symbolEffect(.variableColor.iterative, isActive: player.isPlaying && !reduceMotion)
+                                .symbolEffect(.variableColor.iterative, isActive: playing.isPlaying && !reduceMotion)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: artRadius, style: .continuous))
                         }
@@ -148,7 +148,8 @@ struct SongMenu: View {
     @ObservedObject private var taste = PhoneTaste.shared
     @ObservedObject private var downloads = Downloads.shared
     let song: Song
-    @EnvironmentObject private var player: PlayerController
+    /// Actions only: not observed, so a menu is not rebuilt on every playback event.
+    private var player: PlayerController? { PlayerController.shared }
     @EnvironmentObject private var music: MusicLibrary
     /// One plain list, for VoiceOver actions and the «…» button; the long press has a row of three on top.
     var flat = false
@@ -180,12 +181,12 @@ struct SongMenu: View {
     }
 
     @ViewBuilder private var queueButtons: some View {
-        Button { player.playNext(song.track) } label: { Label(T("Наступною"), systemImage: "text.insert") }
-        Button { player.enqueue(song.track) } label: { Label(T("У чергу"), systemImage: "text.append") }
+        Button { player?.playNext(song.track) } label: { Label(T("Наступною"), systemImage: "text.insert") }
+        Button { player?.enqueue(song.track) } label: { Label(T("У чергу"), systemImage: "text.append") }
     }
 
     private var radioButton: some View {
-        Button { player.playRadio(song) } label: { Label(T("Радіо"), systemImage: "dot.radiowaves.left.and.right") }
+        Button { player?.playRadio(song) } label: { Label(T("Радіо"), systemImage: "dot.radiowaves.left.and.right") }
     }
 
     @ViewBuilder private var libraryActions: some View {
@@ -197,14 +198,17 @@ struct SongMenu: View {
         } else {
             Button { downloads.download([song]) } label: { Label(T("Завантажити"), systemImage: "arrow.down.circle") }
         }
-        Button {
-            if UIDevice.current.userInterfaceIdiom == .phone, !music.isLiked(song.id), taste.isHidden(song.id) {
-                taste.toggleHidden(song)
-            }
-            music.toggleLike(song)
-        } label: {
+        Button { Self.toggleLike(song, in: music) } label: {
             Label(music.isLiked(song.id) ? T("Прибрати лайк") : T("Подобається"), systemImage: music.isLiked(song.id) ? "heart.fill" : "heart")
         }
+    }
+
+    /// Liking a song marked «Не цікавить» takes that mark off.
+    static func toggleLike(_ song: Song, in music: MusicLibrary) {
+        if UIDevice.current.userInterfaceIdiom == .phone, !music.isLiked(song.id), PhoneTaste.shared.isHidden(song.id) {
+            PhoneTaste.shared.toggleHidden(song)
+        }
+        music.toggleLike(song)
     }
 
     @ViewBuilder private var moreActions: some View {
@@ -248,13 +252,13 @@ struct ItemLink<Content: View>: View {
     let item: Item
     var queue: [Song] = []
     @ViewBuilder var content: () -> Content
-    @EnvironmentObject private var player: PlayerController
+    private var player: PlayerController? { PlayerController.shared }
 
     var body: some View {
         switch item {
         case .song(let s):
             Button {
-                if let i = queue.firstIndex(where: { $0.id == s.id }), queue.count > 1 { player.playSongs(queue, startAt: i) } else { player.playRadio(s) }
+                if let i = queue.firstIndex(where: { $0.id == s.id }), queue.count > 1 { player?.playSongs(queue, startAt: i) } else { player?.playRadio(s) }
             } label: { content() }
             .buttonStyle(.plain)
             .phoneSongMenu(s)
@@ -414,6 +418,7 @@ struct HomeView: View {
     @State private var shelves: [Shelf] = []
     @State private var error: String?
     @State private var loading = false
+    @ObservedObject var editing = HomeEditRequest.shared
     /// The YouTube Music shelves stay folded until asked for, so Home starts with what is yours.
     @State private var showMore = false
     @AppStorage(Customize.hiddenKey) private var hiddenSections = ""
@@ -454,7 +459,8 @@ struct HomeView: View {
             LazyVStack(alignment: .leading, spacing: palette.dense ? 20 : 28) {
                 PhoneTasteHome(refresh: refresh, openSearch: openSearch, openLibrary: openLibrary)
 
-                if !HomeSection.hidden(hiddenSections).contains(HomeSection.youtube), !shelves.isEmpty || loading || error != nil {
+                if !editing.active, !HomeSection.hidden(hiddenSections).contains(HomeSection.youtube),
+                   !shelves.isEmpty || loading || error != nil {
                     VStack(alignment: .leading, spacing: 16) {
                         PhoneSectionHeader(title: T("Добірки YouTube Music")) {
                             Button(showMore ? T("Сховати") : T("Показати")) {
@@ -475,6 +481,13 @@ struct HomeView: View {
             }
             .padding(.top, 4).padding(.bottom)
         }
+        // Edit mode (HM): its own bar stands where the greeting was, and the choice capsules get their menu.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if editing.active { HomeEditBar().transition(.opacity) }
+        }
+        .overlay(alignment: .bottom) { if editing.active { HomeEditUndoNote() } }
+        .phoneChoiceHost()
+        .toolbar(editing.active ? .hidden : .automatic, for: .navigationBar)
         // The greeting stands between the profile picture and the gear (IMG_0981).
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -958,7 +971,7 @@ struct BrowsePageView: View {
                         }
                         ForEach(artistShelves(page.shelves)) { ShelfView(shelf: $0, showFiltered: showFiltered) }
                         if filteredCount > 0 { FilteredFooter(count: filteredCount, shown: $showFiltered) }
-                        artistAbout(header)
+                        ArtistAboutSection(header: header, localRank: localRank)
                     }
                     .padding(.bottom, PD.section)
                 } else if UIDevice.current.userInterfaceIdiom == .phone, let header = page.header {
@@ -1108,9 +1121,7 @@ struct BrowsePageView: View {
                     Text(header.title).font(.largeTitle.weight(.bold))
                         .lineLimit(dynamicType >= .xLarge ? 3 : 2).minimumScaleFactor(0.8)
                         .accessibilityAddTraits(.isHeader)
-                    if !header.secondSubtitle.isEmpty {
-                        Text(header.secondSubtitle).font(.subheadline).foregroundStyle(palette.secondaryText).lineLimit(1)
-                    }
+                    ArtistBondLine(artist: artist(header), subtitle: header.secondSubtitle, faded: collapse > 0.6)
                 }
                 .padding(.horizontal, PD.margin).padding(.bottom, PD.tight * 2)
                 .opacity(min(1, max(0, (0.9 - collapse) / 0.3)))
@@ -1157,30 +1168,6 @@ struct BrowsePageView: View {
             .background(Color.primary.opacity(0.10), in: Circle())
             .contentShape(Circle())
             .animation(PM.quick, value: symbol)
-    }
-
-    /// «About» is the last thing on the page, without a card (AH3).
-    @ViewBuilder private func artistAbout(_ header: PageHeader) -> some View {
-        let text = header.description ?? ""
-        if !text.isEmpty || !header.subtitle.isEmpty || localRank != nil {
-            VStack(alignment: .leading, spacing: PD.tight) {
-                Text(T("Про виконавця")).font(.title3.bold()).accessibilityAddTraits(.isHeader)
-                if !text.isEmpty {
-                    Text(text).font(.subheadline).foregroundStyle(palette.secondaryText).lineLimit(expanded ? nil : 3)
-                    Button(expanded ? T("Згорнути") : T("Більше")) {
-                        withAnimation(reduceMotion ? nil : PM.standard) { expanded.toggle() }
-                    }
-                    .font(.subheadline.bold()).foregroundStyle(palette.tint).frame(minHeight: PD.hit)
-                    .contentTransition(.opacity)
-                }
-                if !header.subtitle.isEmpty { Text(header.subtitle).font(.footnote).foregroundStyle(palette.secondaryText) }
-                if let localRank {
-                    Text(T("Ваш топ") + " №\(localRank) · " + T("4 тижні")).font(.footnote).foregroundStyle(palette.secondaryText)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, PD.margin)
-        }
     }
 
     private enum ArtistShelfKind: CaseIterable {

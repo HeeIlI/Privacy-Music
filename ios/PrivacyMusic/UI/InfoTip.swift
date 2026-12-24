@@ -33,6 +33,9 @@ struct InfoTip: View {
         }
     }
 
+    /// Inside a settings row: the same touch area, without making the row taller or taking the title's room.
+    var inRow: some View { padding(.vertical, -6).padding(.horizontal, -6) }
+
     private func presented(large: Bool) -> Binding<Bool> {
         Binding(get: { shown && (type > .large) == large }, set: { if !$0 { shown = false } })
     }

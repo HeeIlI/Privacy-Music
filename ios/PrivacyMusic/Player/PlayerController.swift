@@ -4,6 +4,19 @@ import Foundation
 import QuartzCore
 import SwiftUI // IndexSet-based move/remove used by the queue list
 
+/// The only two facts a song row shows about the player. Rows and menus watch this instead of the whole
+/// controller, whose every publish (buffering, length, notices) redrew each row of all three tabs (P3).
+@MainActor @Observable final class NowPlayingMark {
+    static let shared = NowPlayingMark()
+    var videoID: String?
+    var isPlaying = false
+
+    func set(videoID: String?, isPlaying: Bool) {
+        if self.videoID != videoID { self.videoID = videoID }
+        if self.isPlaying != isPlaying { self.isPlaying = isPlaying }
+    }
+}
+
 @MainActor
 final class PlaybackClock: ObservableObject {
     @Published var position = 0.0
@@ -24,10 +37,10 @@ final class PlayerController: ObservableObject {
         var needsLogin = false
     }
 
-    @Published private(set) var queue: [Track] = [] { didSet { queueDirty = true } }
-    @Published private(set) var index = 0
+    @Published private(set) var queue: [Track] = [] { didSet { queueDirty = true; syncMark() } }
+    @Published private(set) var index = 0 { didSet { syncMark() } }
     /// True while the user wants playback (playing or waiting for data).
-    @Published private(set) var isPlaying = false
+    @Published private(set) var isPlaying = false { didSet { syncMark() } }
     @Published private(set) var isBuffering = false
     let clock = PlaybackClock()
     private(set) var position: Double {
@@ -95,7 +108,8 @@ final class PlayerController: ObservableObject {
     enum QueueEnd: String { case similar, restart, stop }
     var queueEnd: QueueEnd { QueueEnd(rawValue: UserDefaults.standard.string(forKey: "phone.queueEnd") ?? "") ?? .similar }
     var autoplayOn: Bool { queueEnd == .similar }
-    private var wraps: Bool { repeatMode == .all || queueEnd == .restart }
+    /// The end of the queue leads back to its start (the covers beside the current one follow this, D1).
+    var wraps: Bool { repeatMode == .all || queueEnd == .restart }
 
     func setQueueEnd(_ value: QueueEnd) {
         objectWillChange.send()
@@ -179,6 +193,12 @@ final class PlayerController: ObservableObject {
     /// Any source (stream, saved file, prepared buffer): a song that is "playing" but has not started.
     private var startWatch: Task<Void, Never>?
     private var startRetried = false
+    /// A slow start that is still receiving audio is given more time instead of being started over.
+    private var startExtensions = 0
+    /// A call holds the audio session: the tapped song waits for it instead of showing an error.
+    private var waitingForSession = false
+    /// Since when, for which load: asking again stops after ten minutes, the end of the call still starts it.
+    private var heldSince: (load: UUID, date: Date)?
     private var seekToken = UUID()
     // One muted, paused buffer shared by the queue and the visible suggestion.
     private struct Standby {
@@ -208,10 +228,17 @@ final class PlayerController: ObservableObject {
     /// The next song is scheduled on the host clock to start where this one ends.
     private var stitching = false
     private var stitchTask: Task<Void, Never>?
+    /// Mixer: the taps of the pair whose curves are armed but not handed over yet, and of the song mixing in.
+    private var armedMix: (leaving: EqualizerAudioTap, coming: EqualizerAudioTap)?
+    private var mixedIn: EqualizerAudioTap?
+    /// Ends a mix whose coming song never got going, so that the queue cannot stand still at a song's end.
+    private var mixWatch: Task<Void, Never>?
+    private var recentMixes: [MixStyle] = []
     private var prepareTask: Task<Void, Never>?
     private var preparingID: String?
     private var radioRequest = UUID()
     private var sleepTask: Task<Void, Never>?
+    private var volumeReturn: Task<Void, Never>?
     private var order: [Int]?
     @Published private(set) var shuffled = false
     @Published private(set) var sleepMinutes = 0
@@ -287,8 +314,13 @@ final class PlayerController: ObservableObject {
         })
         restoreState()
         Self.shared = self
+        syncMark()
         NowPlaying.registerCommands(for: self)
         publishState()
+    }
+
+    private func syncMark() {
+        NowPlayingMark.shared.set(videoID: current?.videoId, isPlaying: isPlaying)
     }
 
     // MARK: Audio session
@@ -308,9 +340,14 @@ final class PlayerController: ObservableObject {
             Task { @MainActor in self?.pause(reason: "route") }
         })
         sessionObservers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
-            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-                  AVAudioSession.InterruptionType(rawValue: raw) == .began else { return }
-            // The system already paused us. On .ended we deliberately do nothing: no auto-resume after calls/Siri.
+            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
+            if AVAudioSession.InterruptionType(rawValue: raw) == .ended {
+                // Only a song tapped during the call starts; music paused by the call stays paused.
+                Task { @MainActor in self?.sessionFreed() }
+                return
+            }
+            guard AVAudioSession.InterruptionType(rawValue: raw) == .began else { return }
+            // The system already paused us. On .ended only a song tapped during the call starts: no auto-resume.
             guard PlayerController.shouldPause(forInterruption: note.userInfo) else { return }
             Task { @MainActor in self?.pause(reason: "interruption") }
         })
@@ -345,7 +382,27 @@ final class PlayerController: ObservableObject {
         if integrated {
             startup?.event("Session activation")
             do { try AVAudioSession.sharedInstance().setActive(true) }
+            catch let error where Self.heldByCall(error) {
+                // A call: wait for its end (the timeline shows loading), no error card.
+                if heldSince?.load != loadGeneration {
+                    heldSince = (loadGeneration, Date())
+                    Diag.log("sessionBusy", ["code": "\((error as NSError).code)"])
+                }
+                waitingForSession = true
+                refreshClock()
+                if let since = heldSince?.date, Date().timeIntervalSince(since) > 600 { return }
+                // A call that was already on when the song was tapped sends no "interruption ended": ask again.
+                let generation = loadGeneration
+                Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(2))
+                    guard let self, self.waitingForSession, self.loadGeneration == generation else { return }
+                    self.waitingForSession = false
+                    self.startIfReady()
+                }
+                return
+            }
             catch { report(track, T("Не вдалося відтворити")); return }
+            heldSince = nil
         }
         if integrated { refreshLatency() }
         startup?.event("Play requested")
@@ -425,14 +482,22 @@ final class PlayerController: ObservableObject {
         startWatch?.cancel()
         let generation = loadGeneration
         let from = position
+        let loaded = loadedAhead()
         // Streams have their own monitor (retry after 15 s): this one only catches what it misses.
         let wait = dependencies?.startTimeout ?? (streaming ? 30 : 10)
         startWatch = Task { [weak self] in
             do { try await Task.sleep(nanoseconds: UInt64(wait * 1e9)) } catch { return }
             guard let self, !Task.isCancelled, self.loadGeneration == generation, self.isPlaying,
-                  self.failure == nil, self.recoveryTask == nil, !self.resolving,
+                  self.failure == nil, self.recoveryTask == nil, !self.resolving, !self.waitingForSession,
                   !Self.startConfirmed(playing: self.player.timeControlStatus == .playing,
                                        time: self.player.currentTime().seconds, from: from) else { return }
+            // Audio still arrives (a slow network): starting over would only make the wait longer.
+            if Self.stillLoading(before: loaded, now: self.loadedAhead()), self.startExtensions < 3 {
+                self.startExtensions += 1
+                Diag.log("slowStart", ["tag": Diag.tag(track.videoId), "loaded": "\(self.loadedAhead())"])
+                self.watchStart(track)
+                return
+            }
             Diag.log("stuckStart", ["tag": Diag.tag(track.videoId), "streaming": "\(self.streaming)",
                                     "eq": "\(self.waitingForEQ)", "seek": "\(self.pendingSeek != nil)",
                                     "item": "\(self.player.currentItem?.status.rawValue ?? -1)",
@@ -445,6 +510,28 @@ final class PlayerController: ObservableObject {
                 self.loadCurrent(autoplay: true, startAt: self.position, retry: true)
             }
         }
+    }
+
+    /// Seconds of audio the current item holds.
+    private func loadedAhead() -> Double {
+        let end = player.currentItem?.loadedTimeRanges.last?.timeRangeValue.end.seconds ?? 0
+        return end.isFinite ? end : 0
+    }
+
+    nonisolated static func stillLoading(before: Double, now: Double) -> Bool { now - before >= 0.5 }
+
+    /// The session refuses to start while a call holds it (insufficient priority): not a broken song.
+    nonisolated static func heldByCall(_ error: Error) -> Bool {
+        let code = (error as NSError).code
+        return code == AVAudioSession.ErrorCode.insufficientPriority.rawValue
+            || code == AVAudioSession.ErrorCode.cannotInterruptOthers.rawValue
+    }
+
+    /// The call is over (the interruption ended): a song the person tapped during it starts now.
+    private func sessionFreed() {
+        guard waitingForSession else { return }
+        waitingForSession = false
+        startIfReady()
     }
 
     private func streamFailure(_ track: Track, allowRetry: Bool = false) {
@@ -569,6 +656,9 @@ final class PlayerController: ObservableObject {
             letSleep()
         }
         position = seconds
+        if sleepAfterSong, duration > 0, SleepFade.enabled {
+            setSleepScale(SleepFade.scale(remaining: duration - seconds, window: SleepFade.song))
+        }
         if isPlaying, length.overran(seconds) {
             overruns += 1
             Diag.log("overrun", ["tag": Diag.tag(current?.videoId), "position": "\(Int(seconds))",
@@ -606,7 +696,8 @@ final class PlayerController: ObservableObject {
         recoveryTask = nil
         startWatch?.cancel()
         startWatch = nil
-        if !retry { recovery = StreamRecovery(); startRetried = false }
+        if !retry { recovery = StreamRecovery(); startRetried = false; startExtensions = 0 }
+        waitingForSession = false
         streaming = false
         playingID = nil
         length = PlayerLength(isYouTube: false)
@@ -667,7 +758,7 @@ final class PlayerController: ObservableObject {
             if PhonePolicy.offline || !autoplay {
                 isBuffering = false
                 isPlaying = false
-                if autoplay { report(track, "У приватному режимі доступні тільки збережені пісні.") }
+                if autoplay { report(track, T("У приватному режимі доступні тільки збережені пісні.")) }
                 publishState()
                 return
             }
@@ -813,7 +904,7 @@ final class PlayerController: ObservableObject {
         let promoted = player.currentItem === item
         Diag.log("start", ["tag": Diag.tag(track.videoId), "source": promoted ? "standby" : url.isFileURL ? "file" : "network"]
             .merging(Diag.title(track.title)) { old, _ in old })
-        if fadeIn != nil && promoted { player.volume = 0 } else { player.volume = 1; fadeIn = nil }
+        if fadeIn != nil && promoted { applyVolume(player, 0, track: track) } else { applyVolume(player, 1, track: track); fadeIn = nil }
         #if DEBUG
         usedPreparedAudio = promoted
         #endif
@@ -1035,16 +1126,31 @@ final class PlayerController: ObservableObject {
 
     /// Albums (and songs the fade does not fit) join with no gap: the buffered next song is started on the host
     /// clock exactly where this one ends.
-    private func planStitch() {
+    private func planStitch(mixing: Bool = true) {
         guard isPlaying, started, !resolving, transitionPoint == nil, !stitching, pendingSeek == nil,
               let item = player.currentItem, let current, index + 1 < queue.count else { return }
         let next = queue[index + 1]
         let length = tailEnd ?? duration
+        let sameAlbum = current.album != nil && current.album == next.album
         guard let nextID = next.videoId, let standby, standby.id == nextID,
-              standby.player.currentItem?.status == .readyToPlay, standby.player.status == .readyToPlay,
-              position < length - TransitionPlan.lead - 0.2,
-              TransitionPlan.kind(sameAlbum: current.album != nil && current.album == next.album,
-                                  fadeSeconds: UserDefaults.standard.double(forKey: "phone.transition"),
+              standby.player.currentItem?.status == .readyToPlay, standby.player.status == .readyToPlay else { return }
+        if mixing, MixSettings.active, !sleepAfterSong,
+           let overlap = MixSettings.overlap(sameAlbum: sameAlbum, gapless: TransitionPlan.gapless,
+                                             seconds: MixSettings.seconds, length: length, position: position,
+                                             externalRoute: externalRoute, repeatOne: repeatMode == .one,
+                                             canMix: PhonePolicy.canMix) {
+            scheduleMix(.soft(length: length, seconds: overlap), item: item, next: next, nextID: nextID)
+            // Saved songs can be listened to first; a better fitting style then takes the plain overlap's place.
+            if MixSettings.styles, let mine = (item.asset as? AVURLAsset)?.url, mine.isFileURL, standby.url.isFileURL {
+                listen(to: mine, and: standby.url, item: item, next: next, nextID: nextID, length: length,
+                       seconds: overlap)
+            }
+            return
+        }
+        guard position < length - TransitionPlan.lead - 0.2,
+              TransitionPlan.kind(sameAlbum: sameAlbum,
+                                  // With the mixer on, whatever it does not overlap is joined without a gap.
+                                  fadeSeconds: MixSettings.active ? 0 : UserDefaults.standard.double(forKey: "phone.transition"),
                                   length: length, nextReady: true, externalRoute: externalRoute,
                                   repeatOne: repeatMode == .one, gapless: TransitionPlan.gapless) == .stitch else { return }
         let point = NSValue(time: CMTime(seconds: length - TransitionPlan.lead, preferredTimescale: 600))
@@ -1064,7 +1170,7 @@ final class PlayerController: ObservableObject {
         Diag.log("transition", ["tag": Diag.tag(nextID), "kind": "stitch"])
         waiting.automaticallyWaitsToMinimizeStalling = false
         waiting.isMuted = false
-        waiting.volume = 1
+        applyVolume(waiting, 1, track: next)
         waiting.setRate(1, time: .invalid, atHostTime: host)
         stitching = true
         let generation = loadGeneration
@@ -1086,6 +1192,143 @@ final class PlayerController: ObservableObject {
             self.loadCurrent(autoplay: true)
             self.player.automaticallyWaitsToMinimizeStalling = true
         }
+    }
+
+    private func scheduleMix(_ plan: MixPlan, item: AVPlayerItem, next: Track, nextID: String) {
+        if let transitionPoint { player.removeTimeObserver(transitionPoint) }
+        let point = NSValue(time: CMTime(seconds: max(0, plan.begin - MixSettings.lead), preferredTimescale: 600))
+        transitionPoint = player.addBoundaryTimeObserver(forTimes: [point], queue: .main) { [weak self] in
+            Task { @MainActor in self?.startMix(item, next: next, nextID: nextID, plan: plan) }
+        }
+    }
+
+    private func listen(to mine: URL, and theirs: URL, item: AVPlayerItem, next: Track, nextID: String,
+                        length: Double, seconds: Double) {
+        mixTask?.cancel()
+        let recent = recentMixes
+        mixTask = Task { [weak self] in
+            let work = Task.detached(priority: .utility) { () -> MixPlan? in
+                guard let a = MixAnalysis.zone(of: mine, tail: true, seconds: MixSettings.tailSeconds),
+                      let b = MixAnalysis.zone(of: theirs, tail: false, seconds: MixSettings.headSeconds)
+                else { return nil }
+                return MixChooser.choose(a: a, b: b, length: length, seconds: seconds, recent: recent)
+            }
+            let plan = await withTaskCancellationHandler(operation: { await work.value }, onCancel: { work.cancel() })
+            guard let self, let plan, !Task.isCancelled, !self.stitching, self.transitionPoint != nil,
+                  self.player.currentItem === item, self.index + 1 < self.queue.count,
+                  self.queue[self.index + 1] == next,
+                  self.position < plan.begin - MixSettings.lead - 0.2 else { return }
+            self.scheduleMix(plan, item: item, next: next, nextID: nextID)
+        }
+    }
+
+    /// Both songs get their curves in the samples themselves; the coming one starts on the host clock at the
+    /// moment the leaving one begins to fade. Anything missing: the songs are joined as without the mixer.
+    private func startMix(_ item: AVPlayerItem, next: Track, nextID: String, plan: MixPlan) {
+        guard isPlaying, !externalRoute, !sleepAfterSong, player.currentItem === item, pendingSeek == nil,
+              repeatMode != .one, index + 1 < queue.count, queue[index + 1] == next else { return }
+        guard let standby, standby.id == nextID, let coming = standby.player.currentItem,
+              coming.status == .readyToPlay, standby.player.status == .readyToPlay else {
+            // Not buffered in time: the ordinary crossfade, planned for later, still gets its chance.
+            cancelTransition()
+            if current?.isRemote == true { planStreamTransition(item) } else { planTransition(item) }
+            return
+        }
+        cancelTransition()
+        // A tap that has not passed any sound lately would not fade the song: then there is no overlap at all.
+        guard let a = Equalizer.shared.tap(for: item), let b = Equalizer.shared.tap(for: coming),
+              a.mix.lastRenderedTime >= 0, abs(a.mix.lastRenderedTime - item.currentTime().seconds) < 5 else {
+            Diag.log("transition", ["tag": Diag.tag(nextID), "kind": "noTap"])
+            planStitch(mixing: false)
+            return
+        }
+        a.mix.arm(plan.a)
+        b.mix.arm(plan.b)
+        armedMix = (a, b)
+        stitching = true
+        let generation = loadGeneration
+        let waiting = standby.player
+        waiting.automaticallyWaitsToMinimizeStalling = false
+        watchMix(item, plan: plan, length: tailEnd ?? duration, generation: generation)
+        stitchTask = Task { [weak self] in
+            // Rewound and prerolled again, so that no sound prepared before the curve was armed is heard.
+            _ = await waiting.seek(to: CMTime(seconds: plan.bEntry, preferredTimescale: 48000),
+                                   toleranceBefore: .zero, toleranceAfter: .zero)
+            guard !Task.isCancelled else { return }
+            let ready = await waiting.preroll(atRate: 1)
+            guard !Task.isCancelled, let self, self.stitching, self.loadGeneration == generation else { return }
+            guard ready else { self.cancelStitch(); return }
+            let now = CMClockGetTime(CMClockGetHostTimeClock())
+            let host = TransitionPlan.stitchHostTime(nowHost: now, position: item.currentTime().seconds,
+                                                     length: plan.start)
+            waiting.isMuted = false
+            self.applyVolume(waiting, 1, track: next)
+            waiting.setRate(1, time: .invalid, atHostTime: host)
+            let wait = max(0, CMTimeGetSeconds(CMTimeSubtract(host, now))) + 0.02
+            do { try await Task.sleep(nanoseconds: UInt64(wait * 1e9)) } catch { return }
+            guard self.stitching else { return }
+            guard self.loadGeneration == generation, self.index + 1 < self.queue.count,
+                  self.queue[self.index + 1] == next else { self.cancelStitch(); return }
+            Diag.log("transition", ["tag": Diag.tag(nextID), "kind": plan.style.rawValue,
+                                    "seconds": "\(plan.tail)"])
+            self.recentMixes = Array((self.recentMixes + [plan.style]).suffix(2))
+            self.handOver(tail: plan.tail, coming: b)
+        }
+    }
+
+    /// The old song's end is ignored while the next one is being started; if that start hangs (seek or preroll
+    /// that never answers), the mix is dropped and the queue goes on the ordinary way.
+    private func watchMix(_ item: AVPlayerItem, plan: MixPlan, length: Double, generation: UUID) {
+        mixWatch?.cancel()
+        let due = max(0, plan.start - item.currentTime().seconds) + 1.5
+        mixWatch = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: UInt64(due * 1e9)) } catch { return }
+            guard let self, self.stitching, self.loadGeneration == generation, self.player.currentItem === item,
+                  self.isPlaying else { return }
+            let ended = item.currentTime().seconds >= length - 0.5
+            Diag.log("transition", ["tag": Diag.tag(self.current?.videoId), "kind": "stuckMix"])
+            self.cancelStitch()
+            if ended { self.finishedCurrent() }
+        }
+    }
+
+    /// The queue moves to the song that has started; the old one plays out its fade beside it.
+    private func handOver(tail: Double, coming: EqualizerAudioTap) {
+        stitching = false
+        stitchTask = nil
+        mixWatch?.cancel()
+        mixWatch = nil
+        armedMix = nil
+        let old = player
+        let leaving = current
+        if let timeObserver { old.removeTimeObserver(timeObserver); self.timeObserver = nil }
+        controlObservation = nil
+        player = AVPlayer()
+        observePlayer()
+        index += 1
+        loadCurrent(autoplay: true)
+        player.automaticallyWaitsToMinimizeStalling = true
+        applyVolume(old, 1, track: leaving)
+        outgoing = old
+        mixedIn = coming
+        fade = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: UInt64((tail + 0.3) * 1e9)) } catch { return }
+            guard let self, self.outgoing === old else { return }
+            old.pause()
+            self.outgoing = nil
+            self.mixedIn?.mix.arm(nil)
+            self.mixedIn = nil
+            self.fade = nil
+            self.applyVolume(self.player, 1, track: self.current)
+        }
+    }
+
+    /// The mixer was switched in Settings.
+    func mixChanged() {
+        stopFade()
+        clearPreloading()
+        if integrated { Equalizer.shared.refresh() }
+        if isPlaying, started { prepareNext() }
     }
 
     private var warmed = false
@@ -1122,7 +1365,10 @@ final class PlayerController: ObservableObject {
     /// Learns the addresses of the first four visible songs, one at a time (a few KB each, cached 5 h).
     private func learnAddresses(_ songs: [Song], after delay: Double = 0) {
         guard dependencies == nil, !PhonePolicy.energySaving else { return }
-        let ids = songs.filter { !$0.isVideo }.prefix(isPlaying ? 2 : 4).compactMap { $0.track.videoId }
+        // A known address saves ~0.7 s on the tap (diagnostics 23.12: 1693 vs 2415 ms). While music plays, only on
+        // Wi-Fi: a few KB each, cached for hours.
+        let ids = songs.filter { !$0.isVideo }.prefix(isPlaying && !PhoneResources.shared.unmetered ? 2 : 4)
+            .compactMap { $0.track.videoId }
             .filter { OfflineAudio.file($0) == nil }
         guard !ids.isEmpty else { return }
         visibleTask?.cancel()
@@ -1185,7 +1431,10 @@ final class PlayerController: ObservableObject {
         }
         AheadCache.shared.prefetch(upcoming(2))
         if !sleepAfterSong, let item = player.currentItem, item.status == .readyToPlay {
-            if current?.isRemote == true { planStreamTransition(item) } else { planTransition(item) }
+            // The mixer overlaps YouTube songs itself; a pair it cannot take keeps the ordinary crossfade.
+            if !(MixSettings.active && index + 1 < queue.count && queue[index + 1].videoId != nil) {
+                if current?.isRemote == true { planStreamTransition(item) } else { planTransition(item) }
+            }
             planStitch()
         }
         let next = repeatMode == .one ? current : (index + 1 < queue.count ? queue[index + 1] : (wraps ? queue.first : nil))
@@ -1199,11 +1448,16 @@ final class PlayerController: ObservableObject {
     private func cancelStitch() {
         stitchTask?.cancel()
         stitchTask = nil
+        mixWatch?.cancel()
+        mixWatch = nil
         guard stitching else { return }
         stitching = false
         standby?.player.pause()
         standby?.player.automaticallyWaitsToMinimizeStalling = true
         standby?.player.currentItem?.seek(to: .zero, completionHandler: nil)
+        armedMix?.leaving.mix.arm(nil)
+        armedMix?.coming.mix.arm(nil)
+        armedMix = nil
     }
 
     private func cancelTransition() {
@@ -1214,8 +1468,28 @@ final class PlayerController: ObservableObject {
         transitionPoint = nil
     }
 
+    /// The sleep timer's share of the volume; 1 outside its last seconds.
+    private var sleepScale: Float = 1
+    #if DEBUG
+    var outputVolume: Float { player.volume }
+    #endif
+
+    /// The one place a player's volume is set.
+    private func applyVolume(_ target: AVPlayer, _ volume: Float, track: Track?) {
+        target.volume = volume * sleepScale
+    }
+
+    private func setSleepScale(_ scale: Float) {
+        guard scale != sleepScale else { return }
+        sleepScale = scale
+        // A rising crossfade picks the new share up at its next step. (`fade` itself stays set after it ends.)
+        if fadeIn == nil { applyVolume(player, 1, track: current) }
+    }
+
     private func stopFade() {
-        player.volume = 1
+        applyVolume(player, 1, track: current)
+        mixedIn?.mix.arm(nil)
+        mixedIn = nil
         fadeIn = nil
         fade?.cancel()
         outgoing?.pause()
@@ -1245,6 +1519,7 @@ final class PlayerController: ObservableObject {
                 self.cancelTransition()
                 Diag.log("transition", ["tag": Diag.tag(nextID), "kind": "crossfade", "seconds": "\(seconds)"])
                 let old = self.player
+                let leaving = self.current
                 if let observer = self.timeObserver { old.removeTimeObserver(observer) }
                 self.controlObservation = nil
                 self.player = AVPlayer()
@@ -1255,7 +1530,7 @@ final class PlayerController: ObservableObject {
                 self.fadeIn = seconds
                 // A buffer attaches at once inside loadCurrent (volume 1, fadeIn was nil): start it silent here.
                 // Always: a prerolled player may already report .playing; the fade below raises it.
-                self.player.volume = 0
+                self.applyVolume(self.player, 0, track: self.current)
                 self.outgoing = old
                 self.fade = Task { [weak self] in
                     for _ in 0..<100 {
@@ -1268,8 +1543,10 @@ final class PlayerController: ObservableObject {
                     for step in 1...steps {
                         do { try await Task.sleep(nanoseconds: UInt64(seconds * 1e9 / Double(steps))) } catch { return }
                         let t = Double(step) / Double(steps)
-                        old.volume = Float(cos(t * .pi / 2))
-                        self?.player.volume = Float(sin(t * .pi / 2))
+                        if let self {
+                            self.applyVolume(old, Float(cos(t * .pi / 2)), track: leaving)
+                            self.applyVolume(self.player, Float(sin(t * .pi / 2)), track: self.current)
+                        }
                     }
                     old.pause()
                     self?.outgoing = nil
@@ -1307,6 +1584,7 @@ final class PlayerController: ObservableObject {
                           abs(item.currentTime().seconds - (length - seconds)) < 0.12 else { return }
                     self.cancelTransition()
                     let old = self.player
+                    let leaving = self.current
                     if let observer = self.timeObserver { old.removeTimeObserver(observer) }
                     self.controlObservation = nil
                     self.player = AVPlayer()
@@ -1323,7 +1601,7 @@ final class PlayerController: ObservableObject {
                         guard self?.player.timeControlStatus == .playing else { self?.stopFade(); return }
                         for step in 1...24 {
                             do { try await Task.sleep(nanoseconds: UInt64(seconds * 1e9 / 24)) } catch { return }
-                            old.volume = 1 - Float(step) / 24
+                            self?.applyVolume(old, 1 - Float(step) / 24, track: leaving)
                         }
                         old.pause()
                         self?.outgoing = nil
@@ -1469,6 +1747,7 @@ final class PlayerController: ObservableObject {
             sleepAfterSong = false
             if repeatMode != .one, hasNext { index = index + 1 < queue.count ? index + 1 : 0 }
             pause(reason: "sleepTimer")
+            sleepScale = 1
             loadCurrent(autoplay: false)
         } else if repeatMode == .one {
             loadCurrent(autoplay: true)
@@ -1576,9 +1855,18 @@ final class PlayerController: ObservableObject {
     func playSongs(_ songs: [Song], startAt start: Int, shuffled: Bool = false, tasteSeeds: [String] = []) {
         var tracks = songs.map(\.track)
         var startIndex = start
-        if shuffled { tracks = RussianFilter.shared.allowed(songs).map(\.track).shuffled(); startIndex = 0 }
+        if shuffled { tracks = shuffledTracks(RussianFilter.shared.allowed(songs).map(\.track)); startIndex = 0 }
         play(tracks, startAt: startIndex)
         self.tasteSeeds = tasteSeeds
+    }
+
+    private var recentPlays: [String] { MusicLibrary.shared.plays.suffix(30).map(\.song) }
+
+    private func shuffledTracks(_ tracks: [Track]) -> [Track] {
+        guard ShuffleSpread.enabled, !tracks.isEmpty else { return tracks.shuffled() }
+        let recent = recentPlays
+        let order = ShuffleSpread.order(tracks, first: ShuffleSpread.start(tracks, recent: recent), recent: recent)
+        return order.map { tracks[$0] }
     }
 
     /// The "Play" button of a whole list: starts with the first song the filter allows.
@@ -1623,6 +1911,7 @@ final class PlayerController: ObservableObject {
         }
         letSleep()
         started = false
+        waitingForSession = false
         radioTask?.cancel()
         radioRequest = UUID()
         stopFade()
@@ -1681,7 +1970,7 @@ final class PlayerController: ObservableObject {
     /// The previous song itself, without the "more than 3 s in: start over" rule of the button (cover swipe).
     func previousTrack() {
         if index > 0 { show(index - 1) }
-        else if repeatMode == .all, queue.count > 1 { show(queue.count - 1) }
+        else if wraps, queue.count > 1 { show(queue.count - 1) }
     }
 
     /// Moves to another song of the queue and keeps playing or staying paused.
@@ -1779,6 +2068,7 @@ final class PlayerController: ObservableObject {
 
     func setSleepTimer(_ minutes: Int) {
         sleepTask?.cancel()
+        restoreSleepVolume()
         if sleepAfterSong {
             sleepAfterSong = false
             prepareNext()
@@ -1789,9 +2079,40 @@ final class PlayerController: ObservableObject {
         sleepTask = Task { [weak self] in
             while !Task.isCancelled {
                 let remaining = end.timeIntervalSinceNow
-                if remaining <= 0 { self?.sleepMinutes = 0; self?.pause(reason: "sleepTimer"); return }
-                self?.sleepMinutes = Int(ceil(remaining / 60))
-                do { try await Task.sleep(nanoseconds: UInt64(min(60, remaining) * 1e9)) } catch { return }
+                if self?.sleepStep(remaining: remaining) != false { return }
+                // Once a second through the fade, otherwise once a minute.
+                let lead = remaining - SleepFade.timer
+                let pause = lead > 0 ? min(60, lead) : min(1, remaining)
+                do { try await Task.sleep(nanoseconds: UInt64(pause * 1e9)) } catch { return }
+            }
+        }
+    }
+
+    /// One wake of the timer; true once it has ended.
+    @discardableResult
+    func sleepStep(remaining: Double) -> Bool {
+        if remaining <= 0 {
+            sleepMinutes = 0
+            pause(reason: "sleepTimer")
+            // The next Play is at full volume.
+            setSleepScale(1)
+            return true
+        }
+        sleepMinutes = Int(ceil(remaining / 60))
+        setSleepScale(SleepFade.enabled ? SleepFade.scale(remaining: remaining, window: SleepFade.timer) : 1)
+        return false
+    }
+
+    /// A timer called off in the middle of its fade: the volume comes back in 0.3 s.
+    private func restoreSleepVolume() {
+        volumeReturn?.cancel()
+        let from = sleepScale
+        guard from < 1 else { return }
+        guard isPlaying else { return setSleepScale(1) }
+        volumeReturn = Task { [weak self] in
+            for step in 1...6 {
+                do { try await Task.sleep(nanoseconds: 50_000_000) } catch { return }
+                self?.setSleepScale(from + (1 - from) * Float(step) / 6)
             }
         }
     }
@@ -1806,7 +2127,9 @@ final class PlayerController: ObservableObject {
             for (i, original) in order.enumerated() { queue[original] = old[i] }
             resetShuffle()
         } else {
-            let permutation = [index] + queue.indices.filter { $0 != index }.shuffled()
+            let permutation = ShuffleSpread.enabled && queue.indices.contains(index)
+                ? ShuffleSpread.order(queue, first: index, recent: recentPlays)
+                : [index] + queue.indices.filter { $0 != index }.shuffled()
             queue = permutation.map { old[$0] }
             order = permutation
             index = 0
@@ -1983,7 +2306,13 @@ final class PlayerController: ObservableObject {
 
     func move(from offsets: IndexSet, to destination: Int) {
         resetShuffle()
-        autoplayFrom = nil
+        // One song moved by hand: the «Автоплей» line stays, and the song joins the side it lands on.
+        if let from = autoplayFrom, offsets.count == 1, let source = offsets.first {
+            autoplayFrom = QueueReorder.boundary(from, source: source,
+                                                 target: destination > source ? destination - 1 : destination)
+        } else {
+            autoplayFrom = nil
+        }
         let currentID = current?.id
         let currentIndex = index
         var order = Array(queue.indices)
@@ -2056,7 +2385,7 @@ final class PlayerController: ObservableObject {
 
     func saveState() {
         lastSaved = Date()
-        guard stateWritable, !privateQueue, !PhonePolicy.offline, let file = stateFile else { return }
+        guard Resume.enabled, stateWritable, !privateQueue, !PhonePolicy.offline, let file = stateFile else { return }
         let changed = queueDirty
         queueDirty = false
         if changed { revision = UUID() }
@@ -2089,6 +2418,8 @@ final class PlayerController: ObservableObject {
         stateWritable = true
         guard !PhonePolicy.offline, let file = stateFile else { return }
         writer.sync {}
+        // Switched off: nothing comes back, and nothing is left on disk.
+        guard Resume.enabled else { return forgetSavedState() }
         var state: SavedState
         do {
             guard let saved = try Storage.read(SavedState.self, from: file) else { return }
@@ -2117,5 +2448,34 @@ final class PlayerController: ObservableObject {
         length = lengthOfCurrent()
         duration = length.shown // length-apply
         position = sameTrack ? max(0, state.position) : 0
+        let point = Resume.point(index: index, count: queue.count, position: position, length: duration)
+        if point.index != index {
+            index = point.index
+            length = lengthOfCurrent()
+            duration = length.shown // length-apply
+        }
+        position = point.position
+    }
+
+    /// Removes the remembered queue and position from disk.
+    func forgetSavedState() {
+        guard let file = stateFile else { return }
+        writer.async {
+            try? FileManager.default.removeItem(at: file)
+            try? FileManager.default.removeItem(at: file.appendingPathExtension("position"))
+        }
+        queueDirty = true
+    }
+}
+
+/// «Continue where I left off» (0.7.3, N3).
+enum Resume {
+    static let key = "phone.resume"
+    static var enabled: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
+
+    /// A song that was within 5 s of its end is done: the next one from its start.
+    static func point(index: Int, count: Int, position: Double, length: Double) -> (index: Int, position: Double) {
+        guard length > 5, position > length - 5 else { return (index, position) }
+        return (index + 1 < count ? index + 1 : index, 0)
     }
 }

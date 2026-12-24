@@ -4,13 +4,16 @@ import SwiftUI
 @available(iOS 26.0, *)
 struct PlayerAccessory: View {
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+    var palette = PhonePalette()
     let open: () -> Void
 
     var body: some View {
         MiniPlayer(open: open, accessory: true, inline: placement == .inline)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         // No backing of our own: the system's accessory is already the bar's glass, and a material plus the theme
-        // colour over it made a matte dark slab (IMG_1018). The list is faded under it by the scroll edge effect.
+        // colour over it made a matte dark slab (IMG_0988, IMG_1018). The list is faded under it by the scroll edge effect.
+        // Only the glass slider thickens it, and at 100 % there is nothing here.
+            .background { Capsule().fill(palette.base.opacity(0.8 * palette.opacity)) }
     }
 }
 
@@ -24,6 +27,10 @@ struct MiniPlayer: View {
     var docked = false
     var palette = PhonePalette()
     @AppStorage(PrivateSession.key) private var privateUntil = 0.0
+    @Environment(PlayerTransition.self) private var transition: PlayerTransition?
+    /// A finger is pulling the player up out of this bar.
+    @State private var lifting = false
+    @GestureState private var touching = false
     private var phone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
     private var compact: Bool { phone && (inline || palette.compact) }
 
@@ -34,7 +41,7 @@ struct MiniPlayer: View {
             phoneContent
                 .frame(minHeight: palette.dense ? 52 : 56)
                 .overlay(alignment: .bottom) { progress.padding(.horizontal, 16).padding(.bottom, 1).opacity(0.7) }
-                .phoneGlass(radius: 22, interactive: true)
+                .modifier(DockGlass())
                 .shadow(color: .black.opacity(0.14), radius: 10, y: 3)
         } else if phone {
             if palette.dense {
@@ -59,12 +66,41 @@ struct MiniPlayer: View {
         content
             .padding(.leading, accessory ? 12 : 10).padding(.trailing, accessory ? 8 : 6).padding(.vertical, accessory ? 0 : (compact ? 2 : 4))
             .buttonStyle(.plain)
-            .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
+            .simultaneousGesture(swipe)
+            .onChange(of: touching) { _, now in
+                // The system cancelled the drag, which never calls `onEnded`.
+                if !now { DispatchQueue.main.async { if lifting { lifting = false; transition?.close() } } }
+            }
+    }
+
+    /// Sideways changes the song; upwards the large player follows the finger.
+    private var swipe: some Gesture {
+        DragGesture(minimumDistance: 16)
+            .updating($touching) { _, state, _ in state = true }
+            .onChanged { drag in
                 let delta = drag.translation
-                if abs(delta.width) > abs(delta.height), abs(delta.width) > 45 {
+                guard phone, let transition else { return }
+                if !lifting {
+                    guard delta.height < -16, -delta.height > abs(delta.width) else { return }
+                    transition.still = UIAccessibility.isReduceMotionEnabled
+                    lifting = true
+                }
+                transition.drag(to: -delta.height / max(1, transition.miniFrame.minY))
+            }
+            .onEnded { drag in
+                let delta = drag.translation
+                if lifting {
+                    lifting = false
+                    let far = -delta.height > (transition?.miniFrame.minY ?? 0) * 0.3
+                    if drag.velocity.height < -500 || (far && drag.velocity.height < 200) {
+                        open()
+                    } else {
+                        transition?.close()
+                    }
+                } else if abs(delta.width) > abs(delta.height), abs(delta.width) > 45 {
                     if delta.width < 0 { player.next() } else { player.previous() }
                 } else if delta.height < -40 { open() }
-            })
+            }
     }
 
     private var progress: some View {
@@ -83,6 +119,7 @@ struct MiniPlayer: View {
             Button(action: open) {
                 HStack(spacing: inline ? 6 : 10) {
                     CoverView(track: player.current, size: accessory || compact ? 32 : 40)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { transition?.miniCover = $0 }
                     // By the height there really is: the accessory placement can lag behind the tab bar.
                     ViewThatFits(in: .vertical) {
                         VStack(alignment: .leading, spacing: 2) { titleText; artistText } // optical: two-line label
@@ -111,10 +148,34 @@ struct MiniPlayer: View {
     }
 }
 
-/// Play/pause. It shows the person's intent at once; waiting for data is told quietly by the timeline (BR).
+/// The docked mini player wears the tab bar's glass: the system bar is always the regular kind, so this is too,
+/// with the theme's colour only as far as the glass slider asks (IMG_0988).
+/// A warm phone, «Зменшити прозорість», more contrast, glass switched off and iOS 17–18 keep the app's own surface.
+private struct DockGlass: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.phoneLimited) private var limited
+    @Environment(\.phoneHot) private var hot
+    var palette = PhonePalette()
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *), palette.glass, !solid, contrast != .increased, !hot {
+            let glass = palette.opacity > 0.01 ? Glass.regular.tint(palette.glassTint(minimum: 0)) : Glass.regular
+            content.glassEffect(limited || reduceMotion ? glass : glass.interactive(), in: Capsule())
+        } else {
+            content.phoneGlass(radius: 28, interactive: true)
+        }
+    }
+}
+
+/// Play/pause. It shows the person's intent at once. A start or a stall that takes longer than a moment draws a
+/// turning ring around the button (owner 23.12: «пауза на 0:00» looked like a frozen player).
 struct PlayPauseButton: View {
     @EnvironmentObject private var player: PlayerController
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let size: CGFloat
+    @State private var loading = false
 
     var body: some View {
         Button { player.togglePlayPause() } label: {
@@ -123,11 +184,43 @@ struct PlayPauseButton: View {
                 .contentTransition(.symbolEffect(.replace))
                 .animation(PM.quick, value: player.isPlaying)
                 .frame(width: size * 2, height: size * 2)
+                .overlay {
+                    if loading { LoadingRing(diameter: size * 2, reduceMotion: reduceMotion).transition(.opacity) }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .task(id: player.isPlaying && player.isBuffering) {
+            guard player.isPlaying && player.isBuffering else {
+                if loading { withAnimation(PM.quick) { loading = false } }
+                return
+            }
+            // A quick start shows nothing; only a wait the person would notice.
+            try? await Task.sleep(for: .milliseconds(600))
+            if !Task.isCancelled { withAnimation(PM.quick) { loading = true } }
+        }
         .accessibilityLabel(player.isPlaying ? T("Пауза") : T("Відтворити"))
         .accessibilityValue(player.isBuffering ? T("Буферизація…") : "")
+    }
+}
+
+/// A thin arc that turns while audio is loading; with Reduce Motion a still, faint ring.
+struct LoadingRing: View {
+    let diameter: CGFloat
+    let reduceMotion: Bool
+    @State private var turned = false
+
+    var body: some View {
+        Circle()
+            .trim(from: 0, to: reduceMotion ? 1 : 0.28)
+            .stroke(.primary.opacity(reduceMotion ? 0.25 : 0.7), style: StrokeStyle(lineWidth: max(2, diameter / 28), lineCap: .round))
+            .frame(width: diameter, height: diameter)
+            .rotationEffect(.degrees(turned ? 360 : 0))
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { turned = true }
+            }
+            .accessibilityHidden(true)
     }
 }
 

@@ -8,6 +8,8 @@ struct PhonePager<Page: View, Accessory: View>: View {
     var palette = PhonePalette()
     @Binding var page: Int
     let items: [(title: String, symbol: String)]
+    /// There is a song, so there is a mini player.
+    var song = false
     @ViewBuilder let content: (Int) -> Page
     @ViewBuilder let accessory: () -> Accessory
 
@@ -32,24 +34,42 @@ struct PhonePager<Page: View, Accessory: View>: View {
     /// never calls `onEnded`, and the capsule stayed between two tabs (F33, A4).
     @GestureState private var touching = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.snowSeen) private var seen
+    /// The tab that has snow: it follows `page` only once the pages stand still.
+    @State private var snowPage = 0
+    /// While Home is arranged the tabs hold still and the dock steps back (HM2).
+    @ObservedObject var homeEdit = HomeEditRequest.shared
 
     var body: some View {
         ZStack(alignment: .bottom) {
             pages
             VStack(spacing: PD.tight) {
-                accessory()
-                // On iOS 26 the bar is the system's own: the glass, the lens and its drag are what the owner
-                // liked in Classic navigation, while the pages still swipe under it (F37-S). The system bar
-                // brings its own side margins.
+                // On iOS 26 the bar and the mini player over it are the system's own (IMG_1017): a lone bar hugs
+                // its captions, and only a tab view with a bottom accessory gives it the mini player's width.
                 if #available(iOS 26.0, *) {
-                    LensTabBar(progress: progress, page: page, items: items, tint: palette.tint, inset: sink,
-                               select: tap)
+                    SystemDock(progress: progress, page: page, items: items, tint: palette.tint, song: song,
+                               select: tap, accessory: accessory())
+                        .frame(height: 49 + sink + (song ? SystemDock<Accessory>.accessoryRoom : 0))
+                        // Under 100 % on the glass slider the theme gathers under the system's capsule, which the
+                        // system itself cannot make denser.
+                        .background(alignment: .bottom) {
+                            Capsule().fill(palette.base.opacity(0.8 * palette.opacity))
+                                .frame(height: 62)
+                                .padding(.horizontal, PD.margin)
+                                .padding(.bottom, max(0, sink - 13))
+                                .allowsHitTesting(false)
+                        }
                         .padding(.horizontal, -PD.margin)
                 } else {
+                    accessory()
                     bar
                 }
             }
             .padding(.horizontal, PD.margin)
+            .opacity(homeEdit.active ? 0.45 : 1)
+            // While Home is arranged the dock takes a touch and does nothing with it: passing it through opened
+            // the sheet of whatever section lay under the dimmed bar.
+            .overlay { if homeEdit.active { Color.clear.contentShape(Rectangle()).onTapGesture {} } }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("phone.dock")
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
@@ -61,9 +81,11 @@ struct PhonePager<Page: View, Accessory: View>: View {
             // What scrolls under the dock fades into the theme: page text was read through both glasses and ran
             // into the captions (F35.1, IMG_0979).
             .background(alignment: .top) {
+                // Light: the glass does the blurring. At 0.85–0.94 the mini player sat on a dark slab (IMG_0988).
+                // It follows the glass slider.
                 LinearGradient(stops: [.init(color: palette.base.opacity(0), location: 0),
-                                       .init(color: palette.base.opacity(0.85), location: 0.35),
-                                       .init(color: palette.base.opacity(0.94), location: 1)],
+                                       .init(color: palette.base.opacity(0.2 + 0.6 * palette.opacity), location: 0.35),
+                                       .init(color: palette.base.opacity(0.35 + 0.6 * palette.opacity), location: 1)],
                                startPoint: .top, endPoint: .bottom)
                     .padding(.top, -40)
                     .ignoresSafeArea(edges: .bottom)
@@ -72,6 +94,11 @@ struct PhonePager<Page: View, Accessory: View>: View {
             .ignoresSafeArea(.keyboard, edges: .bottom)
             // Down into the home indicator's area, where the system bar keeps its own room.
             .padding(.bottom, -sink)
+        }
+        // Settings asked for Home's edit mode: the pages pushed over the tabs go.
+        .onReceive(homeEdit.$count.dropFirst()) { _ in
+            for index in pushed { resets[index, default: 0] += 1 }
+            pushed = []
         }
     }
 
@@ -85,6 +112,25 @@ struct PhonePager<Page: View, Accessory: View>: View {
     }
 
     private func strip(_ size: CGSize) -> some View {
+        ScrollViewReader { proxy in
+            scroll(size, proxy)
+        }
+    }
+
+    /// The pages stopped between two tabs: they finish the way to the nearer one.
+    private func settle(_ proxy: ScrollViewProxy) {
+        guard let nearest = PagerDrag.unfinished(progress.value, count: items.count), !homeEdit.active else { return }
+        // A tap on a far tab names where the pages are going; otherwise the nearer one. `position` lags behind a
+        // moving strip, so it is believed only when it is more than a tab away.
+        var target = nearest
+        if let position, abs(CGFloat(position) - progress.value) > 1 { target = position }
+        progress.swiping = false
+        withAnimation(PM.standard) { proxy.scrollTo(target, anchor: .leading) }
+        position = target
+        if page != target { page = target }
+    }
+
+    private func scroll(_ size: CGSize, _ proxy: ScrollViewProxy) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
                 ForEach(items.indices, id: \.self) { index in
@@ -92,6 +138,8 @@ struct PhonePager<Page: View, Accessory: View>: View {
                         if mounted.contains(index) { stack(index) } else { PhoneBackdrop() }
                     }
                     .frame(width: size.width, height: size.height)
+                    // Only the tab in front has snow.
+                    .environment(\.snowSeen, seen && index == snowPage)
                     .id(index)
                 }
             }
@@ -99,24 +147,35 @@ struct PhonePager<Page: View, Accessory: View>: View {
         }
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $position)
-        .scrollDisabled(pushed.contains(page))
+        .scrollDisabled(pushed.contains(page) || homeEdit.active)
         .onScrollGeometryChange(for: CGFloat.self) { geometry in
             geometry.contentOffset.x / max(1, geometry.containerSize.width)
         } action: { _, value in
             progress.value = value
+            let nearest = min(max(0, Int(value.rounded())), items.count - 1)
+            if progress.under != nearest { progress.under = nearest }
             // A let-go capsule waits where it is until the pages reach it; no timer (F33.5).
             if horizontal == nil, let held = progress.drag, abs(value - held) < 0.01 { progress.drag = nil }
-            let low = max(0, Int(value.rounded(.down))), high = max(0, Int(value.rounded(.up)))
-            let near: Set<Int> = [min(low, items.count - 1), min(high, items.count - 1)]
-            if !mounted.isSuperset(of: near) { mounted.formUnion(near) }
+            // Watch for pages that stand still between two tabs: a swipe cut short by another gesture, a tap on
+            // the bar or a rebuilt screen. A finger resting there is given longer.
+            progress.rest?.cancel()
+            guard PagerDrag.unfinished(value, count: items.count) != nil else { return }
+            progress.rest = Task { @MainActor in
+                // Two seconds: a busy phone may stall a glide for a moment, and that glide must not be taken back.
+                try? await Task.sleep(for: .seconds(2))
+                if progress.finger { try? await Task.sleep(for: .seconds(2)) }
+                if !Task.isCancelled { settle(proxy) }
+            }
         }
         .onAppear {
             // The tab chosen before the pager came (Classic navigation switched off on another tab).
             mounted.insert(page)
+            snowPage = page
             if position != page { position = page }
         }
         // The tab changes once the pages stand still: changing it mid-swipe rebuilt the screen under the finger.
         .onScrollPhaseChange { _, phase in
+            progress.finger = phase == .interacting || phase == .tracking
             if phase == .interacting {
                 cancelDrag()
                 progress.swiping = true
@@ -124,12 +183,19 @@ struct PhonePager<Page: View, Accessory: View>: View {
             if phase == .idle {
                 progress.swiping = false
                 if let position, position != page { page = position }
+                snowPage = page
                 if horizontal == nil { progress.drag = nil }
+                settle(proxy)
+                mounted.formUnion([max(0, page - 1), page, min(items.count - 1, page + 1)])
             }
         }
         // Every page is built right after launch, not under the first swipe.
         .task {
             try? await Task.sleep(for: .milliseconds(600))
+            // Never while the pages move: a page built mid-glide can leave them standing between two tabs.
+            while !Task.isCancelled && (progress.finger || progress.swiping) {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
             if !Task.isCancelled { mounted = Set(items.indices) }
         }
         .onChange(of: page) { _, value in
@@ -140,7 +206,8 @@ struct PhonePager<Page: View, Accessory: View>: View {
 
     private func stack(_ index: Int) -> some View {
         NavigationStack {
-            content(index)
+            StablePage(index: index, content: content)
+                .equatable()
                 // The dock's height goes to UIKit: a SwiftUI `safeAreaInset` on a NavigationStack does not reach
                 // the pages inside it, so their last rows stayed under the mini player (F2).
                 .background(BarMargins(dock: barHeight > 0 ? barHeight + PD.gap : 0, active: page == index))
@@ -241,18 +308,43 @@ struct PhonePager<Page: View, Accessory: View>: View {
     }
 }
 
+/// A tab's root is built once and then follows only its own state. Without this every end of a swipe changed
+/// the tab in `RootView`, and all three pages were computed again while the pages were still landing.
+private struct StablePage<Content: View>: View, Equatable {
+    let index: Int
+    let content: (Int) -> Content
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.index == rhs.index }
+
+    var body: some View { content(index) }
+}
+
 @available(iOS 18.0, *)
 @Observable final class PagerProgress {
     /// Pages scrolled from the first one: 0 on the first tab, 1.5 halfway between the second and the third.
     var value: CGFloat = 0
+    /// The tab mostly on screen. Kept apart from `value`: the system bar reads only this, so it is not redrawn
+    /// on every frame of a swipe.
+    var under = 0
     /// Where a finger on the bar holds the highlight, in tabs.
     var drag: CGFloat?
     var lifted = false
     /// True while the pages move under a finger (and until they settle).
     var swiping = false
+    /// A finger is on the pages.
+    @ObservationIgnored var finger = false
+    /// Waits to see whether pages left between two tabs stay there.
+    @ObservationIgnored var rest: Task<Void, Never>?
 }
 
 enum PagerDrag {
+    /// The tab the pages should finish at when they stand at `value` tabs; nil on a whole tab. Past the ends
+    /// (the bounce) is the system's own business.
+    static func unfinished(_ value: CGFloat, count: Int) -> Int? {
+        guard count > 0, value > 0, value < CGFloat(count - 1), abs(value - value.rounded()) > 0.01 else { return nil }
+        return Int(value.rounded())
+    }
+
     /// The place of a finger on the bar in tabs: 0 is the middle of the first one.
     static func position(x: CGFloat, width: CGFloat, count: Int) -> CGFloat {
         guard width > 0, count > 0 else { return 0 }
@@ -331,85 +423,69 @@ private struct CreditPush: ViewModifier {
 /// The system bar's lens goes over to the next tab halfway through a swipe, not when the pages stop (F37). A tap
 /// moves the pages too, and there the chosen tab stays put.
 @available(iOS 26.0, *)
-private struct LensTabBar: View {
+/// The system's tab view with empty tabs, standing over the pages at the bottom: its glass bar, the lens with its
+/// drag and the accessory's capsule are the ones of «Класична навігація», while the pages still swipe under them.
+@available(iOS 26.0, *)
+private struct SystemDock<Accessory: View>: View {
+    /// What the accessory and the gap under it take above the bar.
+    static var accessoryRoom: CGFloat { 56 }
+
     let progress: PagerProgress
     let page: Int
     let items: [(title: String, symbol: String)]
     let tint: Color
-    let inset: CGFloat
+    let song: Bool
     let select: (Int) -> Void
+    let accessory: Accessory
 
     var body: some View {
-        let under = min(max(0, Int(progress.value.rounded())), items.count - 1)
-        SystemTabBar(selected: progress.swiping ? under : page, items: items, tint: tint, inset: inset, select: select)
+        if #available(iOS 26.1, *) {
+            tabs.tabViewBottomAccessory(isEnabled: song) { accessory }
+        } else {
+            tabs.tabViewBottomAccessory { if song { accessory } }
+        }
+    }
+
+    private var tabs: some View {
+        TabView(selection: Binding(get: { progress.swiping ? progress.under : page }, set: { select($0) })) {
+            ForEach(items.indices, id: \.self) { index in
+                Color.clear
+                    .background(ClearAbove())
+                    .tabItem { Label(items[index].title, systemImage: items[index].symbol) }
+                    .tag(index)
+            }
+        }
+        .tint(tint)
+        .tabBarMinimizeBehavior(.never)
     }
 }
 
-private struct SystemTabBar: UIViewRepresentable {
-    let selected: Int
-    let items: [(title: String, symbol: String)]
-    let tint: Color
-    /// The system tab bar's height already holds the home indicator's area (49 + 34 pt), so the dock reaches the
-    /// screen's edge; standing above the safe area counted that room twice and the bar hung 55 pt up (IMG_0979).
-    let inset: CGFloat
-    let select: (Int) -> Void
+/// The tab view paints its empty pages; everything from here up to its controller is made clear so that the
+/// app's pages are seen behind the glass.
+private struct ClearAbove: UIViewRepresentable {
+    final class Probe: UIView {
+        override func didMoveToWindow() { super.didMoveToWindow(); clear() }
+        override func layoutSubviews() { super.layoutSubviews(); clear() }
 
-    final class Coordinator: NSObject, UITabBarDelegate {
-        var select: (Int) -> Void = { _ in }
-        func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) { select(item.tag) }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeUIView(context: Context) -> UITabBar {
-        let bar = WideTabBar()
-        bar.items = items.indices.map { index in
-            let item = UITabBarItem(title: items[index].title, image: UIImage(systemName: items[index].symbol), tag: index)
-            item.accessibilityIdentifier = "tab.\(index)"
-            return item
-        }
-        bar.delegate = context.coordinator
-        return bar
-    }
-
-    func updateUIView(_ bar: UITabBar, context: Context) {
-        context.coordinator.select = select
-        bar.tintColor = UIColor(tint)
-        for (index, item) in (bar.items ?? []).enumerated() where index < items.count { item.title = items[index].title }
-        if let all = bar.items, all.indices.contains(selected), bar.selectedItem !== all[selected] {
-            bar.selectedItem = all[selected]
+        private func clear() {
+            var view = superview
+            for _ in 0..<12 {
+                guard let current = view, !(current is UIWindow) else { return }
+                if current.backgroundColor != .clear { current.backgroundColor = .clear }
+                if current.next is UITabBarController { return }
+                view = current.superview
+            }
         }
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITabBar, context: Context) -> CGSize? {
-        let width = proposal.width ?? 320
-        // One height in every state: the system's answer depends on whether the bar is in a window yet, and a
-        // changing one made the dock jump.
-        let system = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
-        return CGSize(width: width, height: inset > 0 ? 49 + inset : system)
+    func makeUIView(context: Context) -> Probe {
+        let view = Probe()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        return view
     }
-}
 
-/// The system bar alone hugs its captions and stood narrower than the mini player (IMG_1017): its three tabs
-/// share the width between the mini player's edges.
-private final class WideTabBar: UITabBar {
-    override func layoutSubviews() {
-        #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-PMTabFill") {
-            itemPositioning = .fill
-            super.layoutSubviews()
-            return
-        }
-        #endif
-        let count = CGFloat(items?.count ?? 0)
-        // The glass platter is the items, overlapping by 8 pt, inside 4 pt of rim.
-        let wide = count > 0 ? (bounds.width - 2 * PD.margin + 8) / count : 0
-        if wide > 0, itemPositioning != .centered || abs(itemWidth - wide) > 0.5 {
-            itemPositioning = .centered
-            itemWidth = wide
-        }
-        super.layoutSubviews()
-    }
+    func updateUIView(_ view: Probe, context: Context) {}
 }
 
 enum PhoneWindow {

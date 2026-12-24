@@ -10,7 +10,9 @@ struct RootView: View {
     @AppStorage("phone.tasteComplete") private var complete = false
     @AppStorage(I18n.defaultsKey) private var language = I18n.defaultLanguage
     @State private var showNowPlaying = false
-    @Namespace private var playerZoom
+    @State private var transition = PlayerTransition()
+    /// How many times Settings asked for Home's edit mode: the system tabs start over from their first pages.
+    @State private var asked = 0
     @State private var selection = RootView.startTab
     @AppStorage("phone.classicTabs") private var classicTabs = false
     var palette = PhonePalette()
@@ -31,6 +33,8 @@ struct RootView: View {
 
     var body: some View {
         navigation
+        .diagTrace(tab: "\(selection)", player: showNowPlaying)
+        .environment(transition)
         .onReceive(RussianFilter.shared.$revision.dropFirst()) { _ in
             player.applyContentFilter()
             HomeFeed.shared.refilter()
@@ -47,11 +51,9 @@ struct RootView: View {
             PhoneTastePicker().modifier(PhonePower()).environment(\.dynamicTypeSize, type).interactiveDismissDisabled()
                 .scrollIndicators(.hidden, axes: .vertical)
         }
-        .fullScreenCover(isPresented: $showNowPlaying) {
-            NowPlayingView().environment(\.dynamicTypeSize, type).tint(phone ? palette.tint : nil).modifier(PhonePower())
-                .scrollIndicators(.hidden, axes: .vertical)
-                .modifier(ZoomDestination(id: "player", namespace: playerZoom))
-                .modifier(PlaybackFailureAlert(enabled: true))
+        // The iPad keeps the system cover; on the phone the player is a layer (below).
+        .fullScreenCover(isPresented: Binding(get: { !phone && showNowPlaying }, set: { showNowPlaying = $0 })) {
+            largePlayer
         }
         .sheet(item: Binding(get: { showNowPlaying ? nil : music.addToPlaylist }, set: { music.addToPlaylist = $0 })) { pick in AddToPlaylistSheet(songs: pick.songs) }
         .phoneToast(Binding(get: { downloads.lastError }, set: { downloads.lastError = $0 }), lift: miniLift)
@@ -62,6 +64,45 @@ struct RootView: View {
             }
         }
         .modifier(PlaybackFailureAlert(enabled: !showNowPlaying, lift: miniLift))
+        .accessibilityHidden(phone && showNowPlaying)
+        // Under the player the tabs' snow stops; the player has its own.
+        .environment(\.snowSeen, !(phone && showNowPlaying))
+        .overlay {
+            if phone {
+                PlayerHost(model: transition) {
+                    largePlayer
+                        .environment(\.playerClose) { showNowPlaying = false }
+                        .accessibilityAction(.escape) { showNowPlaying = false }
+                }
+            }
+        }
+        .environment(transition)
+        .onChange(of: showNowPlaying) { _, open in
+            guard phone else { return }
+            transition.still = reduceMotion
+            if open { transition.open() } else { transition.close() }
+        }
+        // Home's edit mode (HM1): Settings opens it on the Home tab; leaving that screen any way counts as "Done".
+        .onReceive(HomeEditRequest.shared.$count.dropFirst()) { count in
+            selection = .home
+            asked = count
+        }
+        .onChange(of: selection) { _, tab in if tab != .home { HomeEditSession.shared.finish() } }
+        .onChange(of: showNowPlaying) { _, shown in if shown { HomeEditSession.shared.finish() } }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            HomeEditSession.shared.finish()
+        }
+    }
+
+    private var largePlayer: some View {
+        NowPlayingView().environment(\.dynamicTypeSize, type).tint(phone ? palette.tint : nil).modifier(PhonePower())
+            .scrollIndicators(.hidden, axes: .vertical)
+            .modifier(PlaybackFailureAlert(enabled: true))
+    }
+
+    /// The mini player tells the large one where to grow from.
+    private func anchored<Content: View>(_ content: Content) -> some View {
+        content.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { transition.miniFrame = $0 }
     }
 
     /// How far notices rise so that they stand above the mini player, not on it.
@@ -80,7 +121,7 @@ struct RootView: View {
     @ViewBuilder private var navigation: some View {
         if phone, !classicTabs, #available(iOS 18.0, *) {
             PhonePager(page: page, items: [(T("Головна"), "house.fill"), (T("Медіатека"), "music.note.list"),
-                                           (T("Пошук"), "magnifyingglass")]) { index in
+                                           (T("Пошук"), "magnifyingglass")], song: player.current != nil) { index in
                 switch index {
                 case 1: LibraryView()
                 case 2: SearchView()
@@ -88,26 +129,28 @@ struct RootView: View {
                 }
             } accessory: {
                 if player.current != nil {
-                    MiniPlayer(open: { showNowPlaying = true }, docked: true)
-                        .modifier(ZoomSource(id: "player", namespace: playerZoom))
+                    // iOS 26 draws the capsule itself (the system's accessory); older systems get our own.
+                    if #available(iOS 26.0, *) {
+                        anchored(PlayerAccessory { showNowPlaying = true })
+                    } else {
+                        anchored(MiniPlayer(open: { showNowPlaying = true }, docked: true))
+                    }
                 }
             }
         } else if phone, #available(iOS 26.1, *) {
             tabs
                 .tabBarMinimizeBehavior(reduceMotion || type.isAccessibilitySize ? .never : .onScrollDown)
                 .tabViewBottomAccessory(isEnabled: player.current != nil) {
-                    PlayerAccessory { showNowPlaying = true }
-                        .modifier(ZoomSource(id: "player", namespace: playerZoom))
+                    anchored(PlayerAccessory { showNowPlaying = true })
                 }
         } else if phone, #available(iOS 26.0, *) {
             tabs.tabViewBottomAccessory {
-                if player.current != nil { PlayerAccessory { showNowPlaying = true }
-                        .modifier(ZoomSource(id: "player", namespace: playerZoom)) }
+                if player.current != nil { anchored(PlayerAccessory { showNowPlaying = true }) }
             }
         } else {
             VStack(spacing: 0) {
                 tabs.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
-                if player.current != nil { MiniPlayer { showNowPlaying = true } }
+                if player.current != nil { anchored(MiniPlayer { showNowPlaying = true }) }
             }
             .background { if phone { PhoneBackdrop() } }
         }
@@ -147,11 +190,18 @@ struct RootView: View {
             }
     }
 
+    private func turnTab(_ step: Int) {
+        let next = min(2, max(0, page.wrappedValue + step))
+        if next != page.wrappedValue { page.wrappedValue = next }
+    }
+
     private func tab<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         NavigationStack {
             // One registration per tab stack: Library pages open albums and artists too.
             content().phoneSurface(root: true).musicDestinations()
+                .background { if phone { TabSwipe(turn: turnTab) } }
         }
+        .id(asked)
     }
 }
 
@@ -208,8 +258,8 @@ private struct PlaybackFailureAlert: ViewModifier {
         let id = failure.track.videoId
         let youtube = !PhonePolicy.offline ? id.flatMap { PlaylistShare.isID($0) ? URL(string: "https://www.youtube.com/watch?v=" + $0) : nil } : nil
         let reason = !failure.needsLogin ? failure.message
-            : StreamResolver.ageCheck(failure.message) ? "YouTube просить підтвердити вік. Відкрийте пісню в YouTube."
-            : "YouTube просить увійти. Спробуйте вбудований плеєр або відкрийте оригінал."
+            : StreamResolver.ageCheck(failure.message) ? T("YouTube просить підтвердити вік. Відкрийте пісню в YouTube.")
+            : T("YouTube просить увійти. Спробуйте вбудований плеєр або відкрийте оригінал.")
         return PlaybackIssueCard(track: failure.track, reason: reason, canRetry: !failure.needsLogin, youtube: youtube,
                                  skip: { if player.loadGeneration == failure.id { player.skipFailed() } },
                                  retry: { if player.loadGeneration == failure.id { player.resume() } },

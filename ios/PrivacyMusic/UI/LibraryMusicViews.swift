@@ -49,7 +49,7 @@ struct PlaylistsView: View {
         .contentMargins(.top, PD.tight, for: .scrollContent)
         .navigationTitle(T("Плейлисти")).phonePageTitle()
         .scrollDismissesKeyboard(.interactively)
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: phoneText("Плейлист, пісня або виконавець", "Playlist, song or artist"))
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: T("Плейлист, пісня або виконавець"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -147,7 +147,7 @@ struct UserPlaylistView: View {
         let playlist = id == nil ? music.likedPlaylist : id.flatMap(music.playlist)
         Group {
             if let playlist { content(playlist) }
-            else { PhoneEmptyState(phoneText("Плейлист недоступний", "Playlist unavailable"), symbol: "music.note.list") }
+            else { PhoneEmptyState(T("Плейлист недоступний"), symbol: "music.note.list") }
         }
         .navigationTitle(UIDevice.current.userInterfaceIdiom != .phone || titleHidden ? playlist?.name ?? "" : "")
         .scrollDismissesKeyboard(.interactively)
@@ -174,10 +174,10 @@ struct UserPlaylistView: View {
             Section {
                 if songs.isEmpty {
                     if list.songs.isEmpty {
-                        Text(id == nil ? phoneText("Натисніть серце в плеєрі, щоб додати пісню сюди.", "Tap the heart in the player to add songs here.")
-                             : phoneText("Щоб додати пісню, утримуйте її назву та виберіть «Додати до плейлиста».", "Press and hold a song title and choose Add to playlist."))
+                        Text(id == nil ? T("Натисніть серце в плеєрі, щоб додати пісню сюди.")
+                             : T("Щоб додати пісню, утримуйте її назву та виберіть «Додати до плейлиста»."))
                             .foregroundStyle(.secondary)
-                    } else { PhoneEmptyState(phoneText("Немає збігів", "No matches"), symbol: "magnifyingglass") }
+                    } else { PhoneEmptyState(T("Немає збігів"), symbol: "magnifyingglass") }
                 }
                 ForEach(PlaylistRow.rows(songs)) { row in
                     Button {
@@ -220,7 +220,7 @@ struct UserPlaylistView: View {
             exportedFile = nil
             if case .failure = result { exportFailed = true }
         }
-        .alert(phoneText("Не вдалося експортувати плейлист", "Could not export the playlist"), isPresented: $exportFailed) {
+        .alert(T("Не вдалося експортувати плейлист"), isPresented: $exportFailed) {
             Button(T("Закрити"), role: .cancel) {}
         }
         .fullScreenCover(isPresented: $showArtwork) {
@@ -290,7 +290,7 @@ struct UserPlaylistView: View {
             .accessibilityLabel(T("Сортування"))
             Spacer(minLength: PD.tight)
             Button { offline.toggle() } label: {
-                Label(phoneText("Офлайн", "Offline"), systemImage: offline ? "checkmark" : "arrow.down.circle")
+                Label(T("Офлайн"), systemImage: offline ? "checkmark" : "arrow.down.circle")
                     .font(.subheadline)
             }
             .buttonStyle(PMCapsule(prominent: offline, small: true))
@@ -299,7 +299,7 @@ struct UserPlaylistView: View {
     }
 
     private func created(_ list: UserPlaylist) -> String {
-        phoneText("Створено {0}", "Created {0}", Date(timeIntervalSince1970: Double(list.created) / 1000)
+        T("Створено {0}", Date(timeIntervalSince1970: Double(list.created) / 1000)
             .formatted(Date.FormatStyle(date: .long, time: .omitted)
                 .locale(Locale(identifier: I18n.current == "zh" ? "zh-Hans" : I18n.current))))
     }
@@ -329,7 +329,7 @@ struct UserPlaylistView: View {
             Text(T("Пісень: {0}", list.songs.count) + (list.seconds > 0 ? " · " + formatTime(list.seconds) : ""))
                 .font(.subheadline).foregroundStyle(.secondary)
             if list.created > 0 {
-                Text(phoneText("Створено {0}", "Created {0}", Date(timeIntervalSince1970: Double(list.created) / 1000)
+                Text(T("Створено {0}", Date(timeIntervalSince1970: Double(list.created) / 1000)
                     .formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(Locale(identifier: I18n.current == "zh" ? "zh-Hans" : I18n.current))))).font(.caption).foregroundStyle(.secondary)
             }
             HStack(spacing: PD.gap) {
@@ -369,7 +369,7 @@ struct UserPlaylistView: View {
             exportedFile = BackupDocument(data)
             exporting = true
         } label: {
-            Label(phoneText("Експорт плейлиста (.json)", "Export playlist (.json)"), systemImage: "square.and.arrow.up")
+            Label(T("Експорт плейлиста (.json)"), systemImage: "square.and.arrow.up")
         }.disabled(p.songs.isEmpty)
         ShareLink(item: PlaylistShare.asText(name: p.name, songs: p.songs)) { Label(T("Текстом"), systemImage: "text.alignleft") }
         if p.created > 0 {
@@ -511,11 +511,11 @@ struct ImportPlaylistSheet: View {
                     Section {
                         Button(T("Вибрати файл плейлиста")) { picking = true }.disabled(working)
                         if let pending {
-                            Button(phoneText("Знайти в YouTube Music · {0}", "Find on YouTube Music · {0}", pending.ids.count)) { resolve(pending) }
+                            Button(T("Знайти в YouTube Music · {0}", pending.ids.count)) { resolve(pending) }
                                 .disabled(working)
                         }
                     } footer: {
-                        Text(phoneText("Виберіть .pmplaylist.json або файл .m3u, .m3u8 чи .txt з HTTPS-посиланнями на пісні YouTube. Локальні шляхи пропускаються.", "Choose a .pmplaylist.json file or an .m3u, .m3u8 or .txt file containing HTTPS links to YouTube songs. Local paths are skipped."))
+                        Text(T("Виберіть .pmplaylist.json або файл .m3u, .m3u8 чи .txt з HTTPS-посиланнями на пісні YouTube. Локальні шляхи пропускаються."))
                     }.phoneRows()
                     if working { PhoneLoading(rows: 2) }
                     if let error { Text(error).foregroundStyle(.red) }
@@ -553,10 +553,10 @@ struct ImportPlaylistSheet: View {
                 } else if ["m3u", "m3u8", "txt"].contains(url.pathExtension.lowercased()),
                           let text = String(data: data, encoding: .utf8) {
                     let ids = PlaylistText.videoIDs(text)
-                    if ids.isEmpty { error = phoneText("У файлі немає посилань на пісні YouTube", "No YouTube song links in the file") }
+                    if ids.isEmpty { error = T("У файлі немає посилань на пісні YouTube") }
                     else { pending = (url.deletingPathExtension().lastPathComponent, ids) }
                 } else {
-                    error = phoneText("Для копії медіатеки відкрийте «Резервні копії». Тут можна імпортувати один плейлист.", "To restore a library, open Backups. You can import a single playlist here.")
+                    error = T("Для копії медіатеки відкрийте «Резервні копії». Тут можна імпортувати один плейлист.")
                 }
             } catch { self.error = error.userMessage }
         }
@@ -586,7 +586,7 @@ struct ImportPlaylistSheet: View {
                     let page = try await YTMusic.shared.browse("VL" + list)
                     let songs = try await YTMusic.shared.playlistSongs(list)
                     let all = songs.isEmpty ? page.songs : songs
-                    if all.isEmpty { error = phoneText("У плейлисті немає доступних пісень", "No playable tracks in this playlist") }
+                    if all.isEmpty { error = T("У плейлисті немає доступних пісень") }
                     else { found = (page.header?.title ?? "", page.header?.description ?? "", all) }
                 } else {
                     error = T("Невідоме посилання")

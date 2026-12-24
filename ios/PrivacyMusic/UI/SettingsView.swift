@@ -180,9 +180,9 @@ struct SettingsView: View {
                 }
             }.phoneRows()
             Section(T("Приватність")) {
-                Text(T("Без аналітики, реклами й сервісів Google. Запити йдуть лише до YouTube як гість, без акаунта й cookies. Медіатека, лайки й статистика залишаються на цьому пристрої (або на вашому комп'ютері, якщо ввімкнено «Пристрої поруч»)."))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                NavigationLink { PrivacyServicesView() } label: {
+                    Label(T("Що бачать інші сервіси"), systemImage: "hand.raised")
+                }
             }.phoneRows()
             Section(T("Про застосунок")) {
                 LabeledContent("Privacy Music", value: T("Версія {0}", appVersion))
@@ -254,20 +254,23 @@ enum SettingsPage: CaseIterable {
     var items: [String] {
         switch self {
         case .sound: return [T("Якість у Wi‑Fi"), T("Якість у мобільній мережі"), T("Якість завантажень"), T("Еквалайзер")]
-        case .playback: return [T("Плавний перехід"), T("Без пауз в альбомах"), T("Скорочувати тишу в кінці файлів"), T("Коли черга закінчилась"),
+        case .playback: return [T("Плавний перехід"), T("Мікс переходів"), T("Стиль переходів"), T("Без пауз в альбомах"), T("Скорочувати тишу в кінці файлів"), T("Коли черга закінчилась"),
                                 T("Сердечко зберігає в"), T("Таймер сну"), T("Швидкий старт"), T("Енергозбереження"),
+                                T("Менше повторів у перемішуванні"), T("Продовжувати з того місця"), T("Плавно стишувати в кінці"),
                                 T("Плеєр YouTube для онлайн-пісень")]
-        case .lyrics: return [T("Синхронізовані тексти (LRCLIB)"), T("Відкривати текст автоматично"), T("Поступове підсвічування"), T("Оцінювати час без міток")]
+        case .lyrics: return [T("Синхронізовані тексти (LRCLIB)"), T("Відкривати текст автоматично"), T("Поступове підсвічування"), T("Оцінювати час без міток"),
+                              T("Переклад тексту")]
         case .appearance: return [T("Теми й кольори"), T("Фон плеєра"), T("Форма обкладинки"), T("Розмір тексту пісні"),
-                                  T("Іконка застосунку"), T("Класична навігація"), T("Тактильний відгук")]
+                                  T("Іконка застосунку"), T("Класична навігація"), T("Тактильний відгук"), T("Сніг")]
         case .home: return [T("Змінити Головну"), T("Плитки"), T("Розділи"), T("Стартова вкладка")]
         case .language: return [T("Мова інтерфейсу")]
         case .offline: return [T("Офлайн-музика"), T("Кеш"), T("Завантажувати вподобані"),
-                               T("Завантажувати через мобільну мережу"), T("Економити мобільні дані")]
+                               T("Завантажувати через мобільну мережу"), T("Економити мобільні дані"),
+                               T("Звільнити місце")]
         case .recommendations: return [T("Без російської музики"), T("Регіон каталогу"), T("Не цікавить"),
                                        T("Почати персоналізацію заново")]
         case .computer: return [T("Комп'ютер"), T("Резервні копії")]
-        case .privacy: return [T("Приватний сеанс"), T("Повна приватність"), T("Приховувати назву й обкладинку"), T("Не зберігати пошук"),
+        case .privacy: return [T("Що бачать інші сервіси"), T("Приватний сеанс"), T("Повна приватність"), T("Приховувати назву й обкладинку"), T("Не зберігати пошук"),
                                T("Збирати статистику"), T("Очистити історію прослуховування")]
         case .about: return [T("Ліцензії відкритого коду"), T("Діагностика")]
         }
@@ -333,9 +336,22 @@ struct PlaybackOptions: View {
     @AppStorage("phone.trimTail") private var trimTail = true
     @AppStorage("phone.gapless") private var gapless = true
     @AppStorage("phone.transition") private var duration = 0.0
+    @AppStorage(MixSettings.onKey) private var mix = true
+    @AppStorage(MixSettings.styleKey) private var mixStyle = "auto"
     @AppStorage("phone.eco") private var eco = false
     @AppStorage("phone.official") private var official = false
+    @AppStorage(ShuffleSpread.key) private var spread = true
+    @AppStorage(Resume.key) private var resume = true
+    @AppStorage(SleepFade.key) private var sleepFade = true
     var palette = PhonePalette()
+
+    /// A switch with its «і».
+    private func explained(_ title: String, _ text: String, _ isOn: Binding<Bool>) -> some View {
+        PhoneRow(title) {
+            InfoTip(title: title, text: text)
+            Toggle(title, isOn: isOn).labelsHidden().tint(palette.tint)
+        }
+    }
 
     var body: some View {
         PhonePage(title: T("Відтворення")) {
@@ -346,8 +362,18 @@ struct PlaybackOptions: View {
                     .padding(.horizontal, 16).padding(.bottom, PD.gap)
                     .accessibilityLabel(T("Плавний перехід"))
                 PhoneDivider()
-                PhoneToggleRow(title: T("Без пауз в альбомах"), subtitle: T("Пісні одного альбому йдуть без плавного переходу"),
-                               isOn: $gapless)
+                PhoneToggleRow(title: T("Мікс переходів"), isOn: $mix,
+                               tip: InfoTip(title: T("Мікс переходів"),
+                                            text: T("Перехід малюється в самому звуці, і наступна пісня вступає точно вчасно. Його довжину задає плавний перехід.")))
+                PhoneDivider()
+                if mix {
+                    PhoneChoiceLine(title: T("Стиль переходів"), selection: $mixStyle,
+                                    options: [PhoneOption("auto", T("Авто")), PhoneOption("soft", T("Лише м'які"))])
+                    PhoneDivider()
+                }
+                PhoneToggleRow(title: T("Без пауз в альбомах"), isOn: $gapless,
+                               tip: InfoTip(title: T("Без пауз в альбомах"),
+                                            text: T("Пісні одного альбому йдуть без плавного переходу")))
                 PhoneDivider()
                 PhoneToggleRow(title: T("Скорочувати тишу в кінці файлів"), isOn: $trimTail)
             }
@@ -355,6 +381,12 @@ struct PlaybackOptions: View {
                 PhoneChoiceLine(title: T("Коли черга закінчилась"), selection: $queueEnd,
                                 options: [PhoneOption("similar", T("Схожі пісні")), PhoneOption("restart", T("Почати спочатку")),
                                           PhoneOption("stop", T("Зупинитись"))])
+                PhoneDivider()
+                explained(T("Менше повторів у перемішуванні"),
+                          T("Виконавець не повторюється в чотирьох піснях поспіль, а щойно прослухане грає пізніше."), $spread)
+                PhoneDivider()
+                explained(T("Продовжувати з того місця"),
+                          T("Після перезапуску черга й місце в пісні чекають на паузі."), $resume)
                 PhoneDivider()
                 // A playlist that no longer exists shows as "Liked songs", which is what the heart does then.
                 PhoneChoiceLine(title: T("Сердечко зберігає в"), selection: Binding(
@@ -371,20 +403,33 @@ struct PlaybackOptions: View {
                                     + [PhoneOption(-1, T("До кінця пісні"))],
                                 text: player.sleepAfterSong ? T("До кінця пісні")
                                     : (player.sleepMinutes > 0 ? T("{0} хв", player.sleepMinutes) : nil))
+                PhoneDivider()
+                explained(T("Плавно стишувати в кінці"),
+                          T("Перед паузою за таймером гучність поступово спадає."), $sleepFade)
             }
             PhoneCard(title: T("Заряд і трафік")) {
-                PhoneToggleRow(title: T("Швидкий старт"), subtitle: T("Наступна пісня готується заздалегідь"), isOn: $preheat)
+                PhoneToggleRow(title: T("Швидкий старт"), isOn: $preheat,
+                               tip: InfoTip(title: T("Швидкий старт"),
+                                            text: T("Застосунок заздалегідь отримує адресу й початок наступної пісні, тому вона стартує швидше."),
+                                            privacy: T("YouTube бачить, які пісні застосунок готує наперед.")))
                     .disabled(official || eco)
                 PhoneDivider()
-                PhoneToggleRow(title: T("Енергозбереження"), subtitle: T("Без підготовки пісень і важких ефектів"), isOn: $eco)
+                PhoneToggleRow(title: T("Енергозбереження"), isOn: $eco,
+                               tip: InfoTip(title: T("Енергозбереження"), text: T("Без підготовки пісень і важких ефектів")))
             }
             PhoneCard {
                 // Stays visible: data leaves the phone.
                 PhoneToggleRow(title: T("Плеєр YouTube для онлайн-пісень"), subtitle: T("YouTube бачить, що ви дивитесь."),
-                               isOn: $official)
+                               isOn: $official,
+                               tip: InfoTip(title: T("Плеєр YouTube"),
+                                            text: T("Пісня грає у вікні самого YouTube, а не в плеєрі застосунку."),
+                                            privacy: T("Те саме, що вбудований плеєр на будь-якому сайті. Він може звертатися й до інших серверів Google.")))
             }
         }
         .onChange(of: official) { _, _ in player.clearPreloading() }
+        .onChange(of: mix) { _, _ in player.mixChanged() }
+        .onChange(of: mixStyle) { _, _ in player.mixChanged() }
+        .onChange(of: resume) { _, enabled in if enabled { player.saveState() } else { player.forgetSavedState() } }
         .onChange(of: preheat) { _, enabled in if !enabled { player.clearPreloading() } }
         .onChange(of: queueEnd) { _, value in
             player.setQueueEnd(PlayerController.QueueEnd(rawValue: value) ?? .similar)
@@ -402,22 +447,39 @@ struct LyricsOptions: View {
     @AppStorage("phone.lyrics.progressive") private var progressive = false
     @AppStorage("phone.lrclib") private var lrclib = false
     @AppStorage("phone.lyrics.auto") private var automatic = false
+    @AppStorage(LyricsTranslation.key) private var translate = false
+    var palette = PhonePalette()
 
     var body: some View {
         PhonePage(title: T("Тексти пісень")) {
             PhoneCard {
                 PhoneToggleRow(title: T("Синхронізовані тексти (LRCLIB)"),
-                               subtitle: T("Вимкнено: тексти лише з YouTube Music. Увімкнено: назва й виконавець надсилаються на lrclib.net"),
-                               isOn: $lrclib)
+                               subtitle: T("Назва й виконавець ідуть на lrclib.net"),
+                               isOn: $lrclib,
+                               tip: InfoTip(title: T("Синхронізовані тексти (LRCLIB)"),
+                                            text: T("Відкрита спільна база текстів із часовими мітками.") + "\n\n"
+                                                + T("Вимкнено: тексти лише з YouTube Music. Увімкнено: назва й виконавець надсилаються на lrclib.net"),
+                                            privacy: T("Назва, виконавець, тривалість пісні та IP-адреса.")))
             }
             PhoneCard {
                 PhoneToggleRow(title: T("Відкривати текст автоматично"),
-                               subtitle: T("Плеєр відкривається з текстом, якщо він є"), isOn: $automatic)
+                               isOn: $automatic,
+                               tip: InfoTip(title: T("Відкривати текст автоматично"),
+                                            text: T("Плеєр відкривається з текстом, якщо він є")))
             }
             PhoneCard {
                 PhoneToggleRow(title: T("Поступове підсвічування"), isOn: $progressive)
                 PhoneDivider()
                 PhoneToggleRow(title: T("Оцінювати час без міток"), isOn: $estimated)
+            }
+            if #available(iOS 18.0, *) {
+                PhoneCard {
+                    PhoneRow(T("Переклад тексту")) {
+                        InfoTip(title: T("Переклад тексту"),
+                                text: T("Переклад робить iPhone. Перший раз iOS може завантажити мовний пакет від Apple."))
+                        Toggle(T("Переклад тексту"), isOn: $translate).labelsHidden().tint(palette.tint)
+                    }
+                }
             }
         }
         .onChange(of: lrclib) { _, _ in Task { await LRCLib.shared.clear() } }
@@ -426,13 +488,11 @@ struct LyricsOptions: View {
 
 struct HomeOptions: View {
     @AppStorage(Customize.startTabKey) private var startTab = "home"
-    @EnvironmentObject private var music: MusicLibrary
-    @State private var editing = false
 
     var body: some View {
         PhonePage(title: T("Головна")) {
             PhoneCard {
-                Button { editing = true } label: { PhoneRow(T("Змінити Головну"), chevron: true) }
+                Button { HomeEditRequest.shared.ask() } label: { PhoneRow(T("Змінити Головну"), chevron: true) }
                     .buttonStyle(PhoneRowStyle())
                 PhoneDivider()
                 PhoneChoiceLine(title: T("Стартова вкладка"), selection: $startTab,
@@ -440,20 +500,6 @@ struct HomeOptions: View {
                                           PhoneOption("search", T("Пошук"))])
             }
         }
-        .fullScreenCover(isPresented: $editing) {
-            HomeEditor(automatic: automatic).phoneSheet()
-        }
-    }
-
-    /// Stands in for Home's automatic tiles while nothing was arranged.
-    private var automatic: [HomeTile] {
-        var tiles: [HomeTile] = []
-        if !music.liked.isEmpty { tiles.append(HomeTile(kind: .liked)) }
-        if !Downloads.shared.songs.isEmpty { tiles.append(HomeTile(kind: .downloads)) }
-        tiles += music.playlists.sorted { $0.modified > $1.modified }.prefix(4).map {
-            HomeTile(kind: .playlist, ref: $0.id, title: $0.name)
-        }
-        return tiles
     }
 }
 
@@ -479,11 +525,19 @@ struct RecommendationOptions: View {
                 }
             }
             PhoneCard {
+                PhoneRow(T("Рекомендації")) {
+                    InfoTip(title: T("Рекомендації"),
+                            text: T("Добірки будуються з того, що ви слухали й уподобали."),
+                            privacy: T("Історія для рекомендацій — щонайбільше 90 днів на цьому iPhone.")).inRow
+                }
+                PhoneDivider()
                 PhoneChoiceLine(title: T("Регіон каталогу"),
-                                subtitle: T("Стандартний регіон не використовує регіон iPhone. У мережі YouTube бачить IP-адресу."),
+                                subtitle: T("YouTube бачить IP-адресу"),
                                 selection: $region,
                                 options: [PhoneOption("global", T("Стандартний (США)")), PhoneOption("device", T("З iPhone"))]
-                                    + regions.map { PhoneOption($0, Locale.current.localizedString(forRegionCode: $0) ?? $0) })
+                                    + regions.map { PhoneOption($0, Locale.current.localizedString(forRegionCode: $0) ?? $0) },
+                                tip: InfoTip(title: T("Регіон каталогу"),
+                                             text: T("Стандартний регіон не використовує регіон iPhone. У мережі YouTube бачить IP-адресу.")))
                     .disabled(offline)
             }
             PhoneCard {
@@ -550,25 +604,33 @@ struct PrivacyOptions: View {
     var body: some View {
         PhonePage(title: T("Приватність")) {
             PhoneCard {
-                PhoneToggleRow(title: T("Повна приватність"),
-                               subtitle: T("Лише файли й кеш на iPhone. Без запитів до YouTube, нових записів історії та збереження черги. Дані треку приховані на екрані блокування. Зв’язок із комп’ютером вимкнеться."),
-                               isOn: $offline)
+                PhoneLinkRow(title: T("Що бачать інші сервіси")) { PrivacyServicesView() }
+                    .accessibilityIdentifier("settings.services")
             }
             PhoneCard {
+                PhoneToggleRow(title: T("Повна приватність"), isOn: $offline,
+                               tip: InfoTip(title: T("Повна приватність"),
+                                            text: T("Лише файли й кеш на iPhone. Без запитів до YouTube, нових записів історії та збереження черги. Дані треку приховані на екрані блокування. Зв’язок із комп’ютером вимкнеться.")))
+                PhoneDivider()
                 PhoneChoiceLine(title: T("Приватний сеанс"),
-                                subtitle: T("Прослухане не потрапляє в історію, статистику й рекомендації"),
                                 selection: Binding(
                                     get: { !PrivateSession.active(privateUntil) ? 0 : privateUntil < 0 ? -1 : 3600 },
                                     set: { privateUntil = PrivateSession.until(choice: $0) }),
                                 options: [PhoneOption(0, T("Вимкнено")), PhoneOption(3600, T("1 година")),
-                                          PhoneOption(-1, T("До вимкнення"))])
+                                          PhoneOption(-1, T("До вимкнення"))],
+                                tip: InfoTip(title: T("Приватний сеанс"),
+                                             text: T("Прослухане не потрапляє в історію, статистику й рекомендації")))
             }
             PhoneCard {
-                PhoneToggleRow(title: T("Приховувати назву й обкладинку"), subtitle: T("На екрані блокування"), isOn: $hidden)
+                PhoneToggleRow(title: T("Приховувати назву й обкладинку"), isOn: $hidden,
+                               tip: InfoTip(title: T("Приховувати назву й обкладинку"),
+                                            text: T("Замість пісні на екрані блокування й у банері видно лише «Privacy Music».")))
                 PhoneDivider()
                 PhoneToggleRow(title: T("Не зберігати пошук"), isOn: $noSearch)
                 PhoneDivider()
-                PhoneToggleRow(title: T("Збирати статистику"), isOn: $music.statsOn)
+                PhoneToggleRow(title: T("Збирати статистику"), isOn: $music.statsOn,
+                               tip: InfoTip(title: T("Статистика"),
+                                            text: T("Статистика зберігається на iPhone, зашифрована.")))
             }
             .disabled(offline)
             PhoneCard {

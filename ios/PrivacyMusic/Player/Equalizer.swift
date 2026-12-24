@@ -25,10 +25,16 @@ enum RouteKey {
 /// for non-flat curves), so changes are heard at once, for streamed and downloaded songs and files alike.
 @MainActor
 final class Equalizer: ObservableObject {
-    static let shared = Equalizer()
+    static let shared = Equalizer(mixTaps: { MixSettings.active })
     static let freqs = EqualizerFilter.frequencies
     static let flat = EqualizerFilter.flat
     /// Built-in presets; names are Ukrainian source strings shown through T(). Same values as the other apps.
+    /// The screens show `T(name)`; scripts/sync_i18n.py copies only literals, so the names are listed here too.
+    static var presetNames: [String] {
+        [T("Рівно"), T("Більше басів"), T("Менше басів"), T("Вокал"), T("Високі"), T("Рок"), T("Поп"),
+         T("Електронна"), T("Акустика"), T("Тихо вночі")]
+    }
+
     static let presets: [(String, [Float])] = [
         ("Рівно", flat),
         ("Більше басів", [6, 5, 4, 2, 0, 0, 0, 0, 0, 0]),
@@ -63,7 +69,16 @@ final class Equalizer: ObservableObject {
     private let currentRoute: () -> (key: String, name: String)
     private var routeObserver: NSObjectProtocol?
 
-    init(defaults: UserDefaults = .standard, currentRoute: @escaping () -> (key: String, name: String) = RouteKey.current) {
+    /// The transition mixer works inside the same tap, so it needs one even when the curve is flat.
+    private let mixTaps: () -> Bool
+    private let taps = NSMapTable<AVPlayerItem, EqualizerAudioTap>.weakToWeakObjects()
+
+    /// The processor installed (or being installed) on an item.
+    func tap(for item: AVPlayerItem) -> EqualizerAudioTap? { taps.object(forKey: item) }
+
+    init(defaults: UserDefaults = .standard, currentRoute: @escaping () -> (key: String, name: String) = RouteKey.current,
+         mixTaps: @escaping () -> Bool = { false }) {
+        self.mixTaps = mixTaps
         self.defaults = defaults
         self.currentRoute = currentRoute
         route = currentRoute()
@@ -124,10 +139,11 @@ final class Equalizer: ObservableObject {
     func prepare(_ item: AVPlayerItem, song: String) {
         waiting?.install.cancel()
         waiting = nil
-        guard let gains = state.songs[song] ?? (generalOn ? generalGains : nil),
-              gains.contains(where: { abs($0) > 0.05 }) else { return }
+        let gains = state.songs[song] ?? (generalOn ? generalGains : nil)
+        guard Self.audible(gains) || mixTaps() else { return }
         let tap = EqualizerAudioTap()
         tap.set(gains)
+        taps.setObject(tap, forKey: item)
         let task = Task { await Self.attach(to: item, processor: tap) }
         waiting = (ObjectIdentifier(item), tap, task)
     }
@@ -148,14 +164,20 @@ final class Equalizer: ObservableObject {
             if !ready { install = next.install }
         }
         apply()
-        return ready ? nil : install
+        // A tap that is only there for the mixer changes nothing yet: the song does not wait for it.
+        return ready || !Self.audible(effectiveGains) ? nil : install
     }
+
+    private static func audible(_ gains: [Float]?) -> Bool { gains?.contains { abs($0) > 0.05 } ?? false }
+
+    /// The mixer was switched: the playing item gets or loses its tap.
+    func refresh() { apply() }
 
     private func apply() {
         let g = effectiveGains
         processor?.set(g)
         guard let item = boundItem else { return }
-        guard let g, g.contains(where: { abs($0) > 0.05 }) else {
+        guard Self.audible(g) || mixTaps() else {
             install?.cancel()
             install = nil
             if item.audioMix != nil { item.audioMix = nil }
@@ -165,6 +187,7 @@ final class Equalizer: ObservableObject {
         let tap = EqualizerAudioTap()
         tap.set(g)
         processor = tap
+        taps.setObject(tap, forKey: item)
         install = Task { [weak self] in
             await Self.attach(to: item, processor: tap)
             if !Task.isCancelled { self?.install = nil }
@@ -249,14 +272,16 @@ final class Equalizer: ObservableObject {
             prepare: { tap, _, format in EqualizerAudioTap.storage(in: tap)?.takeUnretainedValue().prepare(format.pointee) },
             unprepare: { tap in EqualizerAudioTap.storage(in: tap)?.takeUnretainedValue().unprepare() },
             process: { tap, frames, _, buffers, framesOut, flagsOut in
-                guard MTAudioProcessingTapGetSourceAudio(tap, frames, buffers, flagsOut, nil, framesOut) == noErr else {
+                var range = CMTimeRange.invalid
+                guard MTAudioProcessingTapGetSourceAudio(tap, frames, buffers, flagsOut, &range, framesOut) == noErr else {
                     framesOut.pointee = 0
                     return
                 }
                 guard framesOut.pointee > 0, framesOut.pointee <= frames else { framesOut.pointee = 0; return }
                 let restart = flagsOut.pointee & kMTAudioProcessingTapFlag_StartOfStream != 0
                 EqualizerAudioTap.storage(in: tap)?.takeUnretainedValue().process(
-                    UnsafeMutableAudioBufferListPointer(buffers), frames: Int(framesOut.pointee), restart: restart)
+                    UnsafeMutableAudioBufferListPointer(buffers), frames: Int(framesOut.pointee), restart: restart,
+                    itemTime: range.start.isNumeric ? range.start.seconds : nil)
             })
         var tapOut: MTAudioProcessingTap?
         let status = withExtendedLifetime(processor) {
@@ -270,6 +295,8 @@ final class Equalizer: ObservableObject {
 /// One processor per item. Only the current item receives slider updates.
 final class EqualizerAudioTap: @unchecked Sendable {
     private let filter = EqualizerFilter()
+    /// The transition curves of this item.
+    let mix = MixProcessor()
     private let mailbox = NSLock()
     private var gains: [Float]?
     private var sampleRate = 0.0
@@ -278,6 +305,7 @@ final class EqualizerAudioTap: @unchecked Sendable {
 
     // Written by prepare and used only by this tap's audio callbacks.
     private var channels = 0
+    private var renderRate = 0.0
     private var interleaved = false
 
     static func storage(in tap: MTAudioProcessingTap) -> Unmanaged<EqualizerAudioTap>? {
@@ -304,6 +332,8 @@ final class EqualizerAudioTap: @unchecked Sendable {
             format.mBitsPerChannel == 32 && format.mBytesPerFrame == stride &&
             format.mSampleRate.isFinite && format.mSampleRate > 0
         channels = isFloat32PCM && (1...EqualizerFilter.maxChannels).contains(count) ? count : 0
+        renderRate = channels == 0 ? 0 : format.mSampleRate
+        mix.prepare(rate: renderRate)
 
         mailbox.lock()
         defer { mailbox.unlock() }
@@ -316,7 +346,8 @@ final class EqualizerAudioTap: @unchecked Sendable {
 
     func unprepare() { channels = 0; filter.reset() }
 
-    func process(_ buffers: UnsafeMutableAudioBufferListPointer, frames: Int, restart: Bool = false) {
+    func process(_ buffers: UnsafeMutableAudioBufferListPointer, frames: Int, restart: Bool = false,
+                 itemTime: Double? = nil) {
         guard channels > 0, frames > 0 else { return }
         let width = interleaved ? channels : 1
         guard buffers.count == (interleaved ? 1 : channels) else { return }
@@ -345,6 +376,7 @@ final class EqualizerAudioTap: @unchecked Sendable {
                 filter.processPlanar(samples(data, bytes: buffer.mDataByteSize), frames: frames, channel: channel)
             }
         }
+        mix.process(buffers, frames: frames, rate: renderRate, itemTime: itemTime)
     }
 
     private func samples(_ data: UnsafeMutableRawPointer, bytes: UInt32) -> UnsafeMutableBufferPointer<Float> {

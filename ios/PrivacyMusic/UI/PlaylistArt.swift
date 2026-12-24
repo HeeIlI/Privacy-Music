@@ -100,12 +100,12 @@ struct PlaylistArtPicker: View {
             List {
                 Section {
                     PhotosPicker(selection: $item, matching: .images) {
-                        Label(phoneText("Вибрати з Фото", "Choose from Photos"), systemImage: "photo.on.rectangle")
+                        Label(T("Вибрати з Фото"), systemImage: "photo.on.rectangle")
                     }
                     if songs.count >= 4 {
                         Button { choose(Array(songs.prefix(4))) } label: {
                             HStack {
-                                Label(phoneText("Колаж", "Collage"), systemImage: "square.grid.2x2")
+                                Label(T("Колаж"), systemImage: "square.grid.2x2")
                                 Spacer()
                                 ForEach(songs.prefix(4), id: \.thumbnail) { song in
                                     RemoteImage(url: YTParser.resize(song.thumbnail, 120), thumbnail: true).frame(width: 30, height: 30)
@@ -113,11 +113,11 @@ struct PlaylistArtPicker: View {
                             }
                         }
                     }
-                    Button { save(nil) } label: { Label(phoneText("Стандартна обкладинка", "Default artwork"), systemImage: "arrow.uturn.backward") }
+                    Button { save(nil) } label: { Label(T("Стандартна обкладинка"), systemImage: "arrow.uturn.backward") }
                 }.phoneRows()
                 if let failure { Text(failure).foregroundStyle(.red) }
                 if !songs.isEmpty {
-                    Section(phoneText("З пісень плейлиста", "From playlist tracks")) {
+                    Section(T("З пісень плейлиста")) {
                         ForEach(songs, id: \.thumbnail) { song in
                             Button { choose([song]) } label: {
                                 HStack {
@@ -134,7 +134,7 @@ struct PlaylistArtPicker: View {
             }
             .disabled(busy)
             .overlay { if busy { ProgressView().padding(PD.gap).background(.regularMaterial, in: Capsule()) } }
-            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: phoneText("Пісня, виконавець або альбом", "Song, artist or album"))
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: T("Пісня, виконавець або альбом"))
             .navigationTitle(T("Змінити обкладинку"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { SheetCloseButton { dismiss() }.disabled(busy) } }
@@ -169,7 +169,7 @@ struct PlaylistArtPicker: View {
         }
     }
 
-    private func failed() { failure = phoneText("Не вдалося прочитати обкладинку", "Could not read artwork") }
+    private func failed() { failure = T("Не вдалося прочитати обкладинку") }
 
     private func save(_ image: UIImage?) {
         do {

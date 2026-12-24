@@ -1,0 +1,139 @@
+import XCTest
+
+/// The short set run after every merge: what must never break. No network; local songs only.
+/// Covered here: every tab by a tap and by a swipe in both navigations, the player and the queue opened and
+/// closed, next and previous, repeating one song.
+final class BasicsUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUpWithError() throws {
+        continueAfterFailure = true
+    }
+
+    private func launch(classic: Bool = false) {
+        app = XCUIApplication()
+        app.launchArguments += ["-phone.tasteComplete", "YES", "-phone.offline", "YES", "-ui_lang", "uk",
+                                // The falling snow starves the simulator (no GPU): UI queries time out.
+                                "-phone.snow", "NO", "-phone.classicTabs", classic ? "YES" : "NO", "-uiTestTones"]
+        app.launch()
+    }
+
+    private let names = ["Головна", "Медіатека", "Пошук"]
+
+    private func tabButton(_ index: Int) -> XCUIElement {
+        let own = app.tab(index)
+        return own.waitForExistence(timeout: 5) ? own : app.tabBars.buttons[names[index]].firstMatch
+    }
+
+    /// Something only that tab's page has. A page beside the screen exists but cannot be touched.
+    private func mark(_ index: Int) -> XCUIElement {
+        switch index {
+        // Only Home has this; the gear is on Library too, and its check passed while Library was still on screen.
+        case 0: return app.buttons["Змінити Головну"].firstMatch
+        case 1: return app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Плейлисти")).firstMatch
+        default: return app.searchFields.firstMatch
+        }
+    }
+
+    /// On screen by its frame. `hittable` raises its own failure while an element has no place yet, which a slow
+    /// simulator shows for seconds after a launch.
+    private func assertShows(_ index: Int, _ how: String, line: UInt = #line) {
+        let element = mark(index)
+        let screen = app.windows.firstMatch.frame
+        let deadline = Date().addingTimeInterval(12)
+        repeat {
+            if element.exists {
+                let frame = element.frame
+                if !frame.isEmpty, frame.minX >= 0, frame.maxX <= screen.maxX + 1 { return }
+            }
+            Thread.sleep(forTimeInterval: 0.3)
+        } while Date() < deadline
+        XCTFail("Після «\(how)» не видно вкладки «\(names[index])»", line: line)
+    }
+
+    private func tapTabs() {
+        assertShows(0, "запуск")
+        for index in [1, 2, 0, 2, 1, 0] {
+            tabButton(index).tap()
+            assertShows(index, "дотик")
+        }
+    }
+
+    func testTabsByTapAndSwipe() {
+        launch()
+        tapTabs()
+        swipeTabs()
+    }
+
+    /// Swipes cut short or interrupted still end on one whole tab.
+    func testPagesNeverStayBetweenTabs() {
+        launch()
+        assertShows(0, "запуск")
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.45))
+        // Let go a little under half way, slowly: back where it was.
+        middle.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.45)),
+                     withVelocity: .slow, thenHoldForDuration: 0.3)
+        assertShows(0, "короткий свайп")
+        // A swipe with a tap on the bar right after it.
+        app.swipeLeft(velocity: .fast)
+        tabButton(2).tap()
+        assertShows(2, "дотик під час свайпу")
+        // Two swipes back to back.
+        app.swipeRight(velocity: .fast)
+        app.swipeRight(velocity: .fast)
+        assertShows(0, "два свайпи поспіль")
+    }
+
+    private func swipeTabs() {
+        for (left, index) in [(true, 1), (true, 2), (false, 1), (false, 0)] {
+            if left { app.swipeLeft() } else { app.swipeRight() }
+            assertShows(index, "свайп")
+        }
+    }
+
+    func testTabsClassicNavigation() {
+        launch(classic: true)
+        tapTabs()
+        swipeTabs()
+    }
+
+    private func tap(_ element: XCUIElement, line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: 6), "Немає \(element)", line: line)
+        element.tap()
+        Thread.sleep(forTimeInterval: 1)
+    }
+
+    private func openPlayerAndBack() {
+        tap(app.staticTexts["Test tone"].firstMatch)
+        XCTAssertTrue(app.buttons["Закрити"].firstMatch.waitForExistence(timeout: 6), "Плеєр не відкрився")
+        // Next and previous: the song named in the player changes.
+        tap(app.buttons["Наступна"].firstMatch)
+        XCTAssertTrue(app.staticTexts["Second tone"].firstMatch.waitForExistence(timeout: 6), "Наступна не перемкнула")
+        tap(app.buttons["Попередня"].firstMatch)
+        XCTAssertTrue(app.staticTexts["Test tone"].firstMatch.waitForExistence(timeout: 6), "Попередня не повернула")
+        // The queue there and back.
+        tap(app.buttons["Черга"].firstMatch)
+        XCTAssertTrue(app.staticTexts["Second tone"].firstMatch.waitForExistence(timeout: 6), "Черга не показує пісень")
+        tap(app.buttons["Черга"].firstMatch)
+        // Repeating one song: the button says so after at most three taps.
+        let one = app.buttons["Повторювати цей трек"].firstMatch
+        for _ in 0..<3 where !one.exists {
+            let next = app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "Повтор вимкнено",
+                                                        "Повторювати чергу / плейлист")).firstMatch
+            tap(next)
+        }
+        XCTAssertTrue(one.exists, "Повтор однієї не вмикається")
+        tap(app.buttons["Закрити"].firstMatch)
+        XCTAssertTrue(tabButton(0).isHittable, "Після закриття плеєра вкладки недоступні")
+    }
+
+    func testPlayerQueueAndNeighbours() {
+        launch()
+        openPlayerAndBack()
+    }
+
+    func testPlayerClassicNavigation() {
+        launch(classic: true)
+        openPlayerAndBack()
+    }
+}

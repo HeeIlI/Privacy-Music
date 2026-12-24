@@ -22,10 +22,12 @@ struct OfflineMusicView: View {
     @State private var done = false
     @State private var fetching: String?
     @State private var error: String?
+    @State private var low = false
 
     var body: some View {
         ScrollView {
             VStack(spacing: PD.gap) {
+                if low { freeSpaceLink(T("Мало місця — звільнити")).phoneGlass(radius: PD.cardRadius) }
                 StorageSection()
                 Picker(T("Що завантажити"), selection: $source) {
                     Text(T("Плейлисти")).tag(Source.playlists)
@@ -53,6 +55,19 @@ struct OfflineMusicView: View {
         .phoneChoiceHost()
         .navigationTitle(T("Офлайн-музика"))
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            let free = await Task.detached(priority: .utility) { Downloads.freeBytes() }.value
+            // 0 means the system did not answer.
+            low = free > 0 && free < FreeSpace.lowBytes
+        }
+    }
+
+    private func freeSpaceLink(_ title: String) -> some View {
+        NavigationLink { FreeSpaceView().phoneBack() } label: {
+            LabeledContent(title) { Image(systemName: "chevron.forward").font(.footnote.bold()).foregroundStyle(.secondary) }
+                .frame(minHeight: PD.hit).padding(.horizontal, low ? PD.margin - PD.gap / 3 : 0)
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: playlists
@@ -354,6 +369,9 @@ struct OfflineMusicView: View {
             }.frame(minHeight: PD.hit)
             NavigationLink { DownloadsView().phoneSurface().phoneBack() } label: {
                 LabeledContent(T("Завантажено"), value: "\(downloads.songs.count)").frame(minHeight: PD.hit)
+            }
+            NavigationLink { FreeSpaceView().phoneBack() } label: {
+                LabeledContent(T("Звільнити місце")) { EmptyView() }.frame(minHeight: PD.hit)
             }
         }
     }

@@ -44,7 +44,10 @@ final class DiagLog: @unchecked Sendable {
         let fields: [String: String]
     }
 
-    static let shared = DiagLog()
+    static let shared = DiagLog(journal: DiagJournal())
+    /// Written to disk at once: the app may not live for another second.
+    private static let urgent: Set<String> = ["fail", "stuckStart", "error", "hang", "freeze", "exit", "crash"]
+    let journal: DiagJournal?
     static let capacity = 2000
     static let titlesKey = "phone.diagTitles"
     static let collectKey = "phone.diagCollect"
@@ -63,7 +66,9 @@ final class DiagLog: @unchecked Sendable {
     private var next = 0
     private var counters: [String: Int] = [:]
 
-    init(salt: String = UUID().uuidString, now: @escaping @Sendable () -> Double = { ProcessInfo.processInfo.systemUptime }) {
+    init(salt: String = UUID().uuidString, journal: DiagJournal? = nil,
+         now: @escaping @Sendable () -> Double = { ProcessInfo.processInfo.systemUptime }) {
+        self.journal = journal
         self.salt = salt
         self.now = now
         started = now()
@@ -77,6 +82,8 @@ final class DiagLog: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         if ring.count < Self.capacity { ring.append(event) } else { ring[next] = event }
         next = (next + 1) % Self.capacity
+        // Song titles never reach the disk.
+        journal?.append(Self.body(kind, fields.filter { $0.key != "title" }), at: Date(), urgent: Self.urgent.contains(kind))
     }
 
     func count(_ key: String, _ amount: Int = 1) {
@@ -105,19 +112,35 @@ final class DiagLog: @unchecked Sendable {
         ring = []
         next = 0
         counters = [:]
+        journal?.clear()
     }
 
     /// An address or an IP that slipped into a value by mistake does not leave the phone.
     static func sanitize(_ value: String) -> String {
         if value.contains("://") || value.contains("watch?v=") || value.contains("videoId=")
             || value.contains("googlevideo")
-            || value.range(of: #"\b\d{1,3}(\.\d{1,3}){3}\b"#, options: .regularExpression) != nil { return "removed" }
+            || value.range(of: #"\b\d{1,3}(\.\d{1,3}){3}\b"#, options: .regularExpression) != nil
+            // IPv6: four groups or more, or the short form with "::" (D3).
+            || value.range(of: #"([0-9a-fA-F]{1,4}:){4,}|[0-9a-fA-F]{0,4}::[0-9a-fA-F]{1,4}"#,
+                           options: .regularExpression) != nil
+            // A channel id (C2.5).
+            || value.range(of: #"UC[A-Za-z0-9_-]{22}"#, options: .regularExpression) != nil { return "removed" }
         return value.replacingOccurrences(of: "\n", with: " ")
     }
 
+    /// A value that is nothing but a video id goes too (C2.5): eleven characters of an id's alphabet with both cases
+    /// and a digit, «-» or «_», which words of the log never are. A title is there by the person's own switch.
+    private static func clean(_ key: String, _ value: String) -> String {
+        let id = #"^(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9_-])[A-Za-z0-9_-]{11}$"#
+        return key != "title" && value.range(of: id, options: .regularExpression) != nil ? "removed" : sanitize(value)
+    }
+
     func line(_ event: Event) -> String {
-        let fields = event.fields.sorted { $0.key < $1.key }.map { "\($0.key)=\(Self.sanitize($0.value))" }
-        return (["+\(Int((event.time - started) * 1000))ms", event.kind] + fields).joined(separator: " ")
+        "+\(Int((event.time - started) * 1000))ms " + Self.body(event.kind, event.fields)
+    }
+
+    private static func body(_ kind: String, _ fields: [String: String]) -> String {
+        ([kind] + fields.sorted { $0.key < $1.key }.map { "\($0.key)=\(clean($0.key, $0.value))" }).joined(separator: " ")
     }
 
     /// Without the switch, names logged while it was on are left out too; with it, the header says so.
@@ -126,7 +149,10 @@ final class DiagLog: @unchecked Sendable {
         let listed = events.map { event -> Event in
             titles ? event : Event(time: event.time, kind: event.kind, fields: event.fields.filter { $0.key != "title" })
         }
-        return (header + (titles ? ["titles=on"] : []) + ["", "[counters]"] + counts + ["", "[events]"] + listed.map(line))
+        let earlier = journal?.earlier() ?? []
+        return (header + (titles ? ["titles=on"] : []) + ["", "[counters]"] + counts
+                + (earlier.isEmpty ? [] : ["", "[earlier launches]"] + earlier)
+                + ["", "[events]"] + listed.map(line))
             .joined(separator: "\n")
     }
 }

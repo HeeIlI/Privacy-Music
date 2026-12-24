@@ -9,6 +9,10 @@ struct CustomizeView: View {
     @AppStorage(Customize.lyricsSizeKey) private var lyricsSize = "m"
     @State private var icon: String?
     @State private var iconFailed = false
+    @AppStorage(SnowSettings.enabledKey) private var snow = false
+    @AppStorage(SnowSettings.levelKey) private var snowLevel = SnowLevel.few.rawValue
+    @AppStorage(SnowSettings.placeKey) private var snowPlace = "all"
+    @AppStorage(SnowSettings.touchedKey) private var snowTouched = false
     var palette = PhonePalette()
 
     private struct Icon: Identifiable {
@@ -49,6 +53,11 @@ struct CustomizeView: View {
             PhoneCard {
                 PhoneToggleRow(title: T("Тактильний відгук"), isOn: $haptics)
             }
+            VStack(alignment: .leading, spacing: PD.tight) {
+                Text(T("Іконки в налаштуваннях")).font(.footnote.weight(.semibold)).foregroundStyle(palette.secondaryText)
+                    .padding(.horizontal, 16).accessibilityAddTraits(.isHeader)
+                SettingsIconPicker()
+            }
             if UIApplication.shared.supportsAlternateIcons {
                 PhoneCard(title: T("Іконка застосунку")) {
                     HStack(spacing: PD.gap) {
@@ -73,9 +82,32 @@ struct CustomizeView: View {
                     .padding(PD.gap)
                 }
             }
+            snowCard
         }
         .onAppear { icon = UIApplication.shared.alternateIconName }
         .alert(T("Не вдалося змінити іконку"), isPresented: $iconFailed) { Button(T("Готово")) {} }
+    }
+
+    private var snowCard: some View {
+        PhoneCard(title: T("Сніг")) {
+            PhoneRow(T("Сніг")) {
+                InfoTip(title: T("Сніг"),
+                        text: T("Сніг малює система, він майже не витрачає батарею і сам зупиняється в режимі енергозбереження"))
+                // A choice made by hand is kept: the season no longer switches it.
+                Toggle(T("Сніг"), isOn: Binding(get: { snow }, set: { snowTouched = true; snow = $0 }))
+                    .labelsHidden().tint(palette.tint)
+            }
+            if snow {
+                PhoneDivider()
+                PhoneChoiceLine(title: T("Інтенсивність"), selection: $snowLevel,
+                                options: [PhoneOption(SnowLevel.few.rawValue, T("Мало")),
+                                          PhoneOption(SnowLevel.medium.rawValue, T("Середньо")),
+                                          PhoneOption(SnowLevel.more.rawValue, T("Більше"))])
+                PhoneDivider()
+                PhoneChoiceLine(title: T("Де"), selection: $snowPlace,
+                                options: [PhoneOption("all", T("Усюди")), PhoneOption("player", T("Лише плеєр"))])
+            }
+        }
     }
 
     private func choose(_ name: String?) {

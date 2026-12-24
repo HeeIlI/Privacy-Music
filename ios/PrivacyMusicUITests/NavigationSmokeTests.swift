@@ -19,7 +19,7 @@ final class NavigationSmokeTests: XCTestCase {
     /// A tab of the app's own bar, or of the system one (classic navigation, iOS 17).
     private func tabButton(_ label: String) -> XCUIElement {
         let index = ["Головна", "Медіатека", "Пошук"].firstIndex(of: label) ?? 0
-        let own = app.buttons["tab.\(index)"].firstMatch
+        let own = app.tab(index)
         if own.waitForExistence(timeout: 10) { return own }
         let system = app.tabBars.buttons[label]
         if !system.exists { print(app.debugDescription) }
@@ -95,6 +95,13 @@ final class NavigationSmokeTests: XCTestCase {
         visit("Відтворення", title: "Відтворення")
         visit("Офлайн і дані", title: "Офлайн-музика")
         visit("Приватність", title: "Приватність")
+        // One level deeper: who sees what (C1).
+        let privacy = button("Приватність")
+        if privacy.waitForExistence(timeout: 4) {
+            privacy.tap()
+            visit("Що бачать інші сервіси", title: "Що бачать інші сервіси")
+            back()
+        }
         visit("Комп'ютер і копії", title: "Синхронізація")
         let sound = button("Звук і якість")
         if !sound.waitForExistence(timeout: 4) { app.swipeDown() }

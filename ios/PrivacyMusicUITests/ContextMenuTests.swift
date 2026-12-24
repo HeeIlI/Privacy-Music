@@ -13,7 +13,7 @@ final class ContextMenuTests: XCTestCase {
         app.launchArguments += ["-phone.tasteComplete", "YES", "-phone.offline", "YES", "-ui_lang", "uk",
                                 "-uiTestPlayer", "-uiTestSeed", "-UIPreferredContentSizeCategoryName", size]
         app.launch()
-        let library = app.buttons["tab.1"].firstMatch
+        let library = app.tab(1)
         XCTAssertTrue(library.waitForExistence(timeout: 20))
         library.tap()
         let liked = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Вподобані")).firstMatch
