@@ -26,6 +26,12 @@ enum InstantFetch {
         return [head...(step - 1)] + ColdFetch.ranges(total: total, after: step)
     }
 
+    /// The longer file costs another player swap: it is left out when the whole file is under 3 s away and will be
+    /// here while the head still plays (with 0.6 s to spare for the join).
+    nonisolated static func offersLonger(wholeIn eta: Double, headLeft: Double) -> Bool {
+        !(eta < min(3, headLeft - 0.6))
+    }
+
     /// The end of the bytes present without a gap from the start.
     nonisolated static func contiguous(_ done: [ClosedRange<Int>]) -> Int {
         var end = 0
@@ -94,6 +100,10 @@ enum InstantFetch {
                 let end = contiguous(done)
                 if !offeredLonger, end < total {
                     offeredLonger = true
+                    let spent = max(0.001, ProcessInfo.processInfo.systemUptime - started)
+                    let rate = Double(end - head.data.count) / spent
+                    guard rate <= 0 || offersLonger(wholeIn: Double(total - end) / rate, headLeft: head.seconds - spent)
+                    else { continue }
                     try handle.seek(toOffset: 0)
                     if let prefix = try handle.read(upToCount: end), let made = Mp4Prefix.make([UInt8](prefix)) {
                         let file = head.dir.appendingPathComponent("longer.m4a")

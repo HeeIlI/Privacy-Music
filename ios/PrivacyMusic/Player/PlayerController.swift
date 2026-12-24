@@ -186,6 +186,8 @@ final class PlayerController: ObservableObject {
         var pending: InstantPending?
         /// Uptime of the tap, for the "sound" line of the report; nil once written or when nothing was to play.
         var tappedAt: Double? = nil
+        /// Times the player item was replaced after the head, for the report.
+        var swaps = 0
     }
     private var instant: InstantState?
     private var instantTask: Task<Void, Never>?
@@ -1068,6 +1070,7 @@ final class PlayerController: ObservableObject {
     private func attach(_ url: URL, track: Track, autoplay: Bool, startAt: Double) {
         let marked = Diag.now()
         defer { Diag.mark("attach", since: marked) }
+        Diag.count("attach")
         let item: AVPlayerItem
         let prepared = standby?.url == url ? standby : nil
         clearPreloading()
@@ -1244,12 +1247,13 @@ final class PlayerController: ObservableObject {
         instantWatch = nil
         if next.whole { instant?.whole = true } else { instant?.playable = next.seconds ?? 0 }
         instant?.ranOut = false
+        instant?.swaps += 1
         resolving = false
         started = false // startIfReady plays again once the new item is ready (and the seek done)
         attach(next.file, track: track, autoplay: isPlaying, startAt: position)
         player.automaticallyWaitsToMinimizeStalling = false
         Diag.log("seam", ["tag": Diag.tag(track.videoId), "to": next.whole ? "whole" : "longer", "kind": "swap",
-                          "at": String(format: "%.2f", position)])
+                          "at": String(format: "%.2f", position), "n": "\(instant?.swaps ?? 0)"])
         if next.whole { finishInstant() }
     }
 
@@ -1275,21 +1279,17 @@ final class PlayerController: ObservableObject {
         incoming.automaticallyWaitsToMinimizeStalling = false
         incoming.allowsExternalPlayback = false
         incoming.isMuted = true
-        if integrated { Equalizer.shared.prepare(item, song: track.videoId ?? track.id) }
+        let tapped = integrated ? Equalizer.shared.prepare(item, song: track.videoId ?? track.id) : nil
         incoming.replaceCurrentItem(with: item)
         seamPlayer = incoming
         seamTask = Task { [weak self] in
-            // The new file is open and its equalizer tap (if any) installed: up to 2 s.
-            var waited = 0
-            while item.status != .readyToPlay || incoming.status != .readyToPlay
-                    || (Equalizer.shared.tap(for: item) != nil && item.audioMix == nil) {
-                guard !Task.isCancelled else { return }
-                guard item.status != .failed, incoming.status != .failed, waited < 100 else {
-                    self?.seamFailed(generation: generation)
-                    return
-                }
-                try? await Task.sleep(nanoseconds: 20_000_000)
-                waited += 1
+            // The new file is open (up to 2 s) and its equalizer tap, if any, installed.
+            let opened = await Self.opened(item, incoming)
+            await tapped?.value
+            guard !Task.isCancelled else { return }
+            guard opened, Equalizer.shared.tap(for: item) == nil || item.audioMix != nil else {
+                self?.seamFailed(generation: generation)
+                return
             }
             for _ in 0..<3 {
                 guard let self, !Task.isCancelled else { return }
@@ -1322,6 +1322,8 @@ final class PlayerController: ObservableObject {
                 let stop = (playing.currentTime().seconds - target.seconds) * 1000
                 // Before the promotion: the whole file's first status callback must see it as the whole file (lengths).
                 if next.whole { self.instant?.whole = true } else { self.instant?.playable = next.seconds ?? 0 }
+                self.instant?.swaps += 1
+                let swaps = self.instant?.swaps ?? 0
                 self.promoteSeam(incoming, item: item, track: track)
                 if next.whole {
                     self.finishInstant()
@@ -1334,7 +1336,7 @@ final class PlayerController: ObservableObject {
                     let jump = Self.seamJump(diff: diff, stop: stop)
                     Diag.log("seam", ["tag": Diag.tag(track.videoId), "to": next.whole ? "whole" : "longer",
                                       "at": String(format: "%.2f", target.seconds), "diff": "\(Int(diff.rounded()))",
-                                      "stop": "\(Int(stop.rounded()))", "jump": "\(jump.ms)", "heard": jump.kind,
+                                      "stop": "\(Int(stop.rounded()))", "jump": "\(jump.ms)", "heard": jump.kind, "n": "\(swaps)",
                                       "lead": "\(Int(lead * 1000))"])
                 }
                 self.advanceInstant()
@@ -1344,7 +1346,19 @@ final class PlayerController: ObservableObject {
         }
     }
 
+    /// Both the item and its player have said whether they can play; false after 2 s without an answer.
+    private static func opened(_ item: AVPlayerItem, _ player: AVPlayer) async -> Bool {
+        let both = item.publisher(for: \.status).combineLatest(player.publisher(for: \.status))
+            .first { $0.0 != .unknown && $0.1 != .unknown }
+            .timeout(.seconds(2), scheduler: DispatchQueue.main)
+        for await (first, second) in both.values { return first == .readyToPlay && second == .readyToPlay }
+        return false
+    }
+
     private func promoteSeam(_ incoming: AVPlayer, item: AVPlayerItem, track: Track) {
+        let marked = Diag.now()
+        defer { Diag.mark("attach", since: marked) }
+        Diag.count("attach")
         let old = player
         if let timeObserver { old.removeTimeObserver(timeObserver); self.timeObserver = nil }
         controlObservation = nil
