@@ -9,21 +9,16 @@ enum MixSettings {
     /// The boundary is planned this long before the overlap: the coming song is rewound and prerolled with its
     /// curve already in place, then started on the host clock.
     static let lead = 2.0
-    /// How much of each song's end and beginning is listened to before a style is picked.
-    static let tailSeconds = 45.0, headSeconds = 30.0
-
     /// Off until the mixer is redone (the owner, 24.12): a switch nobody touched stores nothing, so it is off
     /// for a phone that had it on by default too.
     static var on: Bool { UserDefaults.standard.object(forKey: onKey) as? Bool ?? false }
-    /// The length of the overlap is the «Плавний перехід» slider; at zero there is nothing to mix.
-    static var seconds: Double { UserDefaults.standard.double(forKey: "phone.transition") }
-    static var active: Bool { on && seconds >= 0.5 }
+    /// The length of a mix comes from the songs' bars, not from the «Плавний перехід» slider.
+    static var active: Bool { on }
 
-    /// How long two songs overlap; nil = they are joined or changed as without the mixer.
-    static func overlap(sameAlbum: Bool, gapless: Bool, seconds: Double, length: Double, position: Double,
-                        externalRoute: Bool, repeatOne: Bool, canMix: Bool) -> Double? {
-        guard canMix, !externalRoute, !repeatOne, !(sameAlbum && gapless), seconds >= 0.5,
-              length.isFinite, length > seconds + 5, position < length - seconds - lead - 0.2 else { return nil }
-        return seconds
+    /// Whether this pair may be mixed at all; albums are always joined instead.
+    static func eligible(sameAlbum: Bool, externalRoute: Bool, repeatOne: Bool, canMix: Bool, length: Double,
+                         position: Double) -> Bool {
+        canMix && !externalRoute && !repeatOne && !sameAlbum && length.isFinite
+            && length > MixPlanner.safeSeconds + 5 && position < length - MixPlanner.safeSeconds - lead - 0.2
     }
 }

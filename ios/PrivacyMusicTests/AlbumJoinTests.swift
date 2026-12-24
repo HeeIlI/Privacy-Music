@@ -41,8 +41,8 @@ final class AlbumJoinTests: XCTestCase {
     }
 
     func testAlbumPairIsStitchedAndNeverOverlapped() {
-        XCTAssertNil(MixSettings.overlap(sameAlbum: true, gapless: true, seconds: 8, length: 200, position: 10,
-                                         externalRoute: false, repeatOne: false, canMix: true))
+        XCTAssertFalse(MixSettings.eligible(sameAlbum: true, externalRoute: false, repeatOne: false, canMix: true,
+                                            length: 200, position: 10))
         XCTAssertEqual(TransitionPlan.kind(sameAlbum: true, fadeSeconds: 8, length: 200, nextReady: true,
                                            externalRoute: false, repeatOne: false, gapless: true), .stitch)
     }

@@ -1,5 +1,7 @@
 import Foundation
 
+enum MixStyle: String, Sendable { case soft, beatMix, cut, rise, echo, filterDown }
+
 /// One decided transition between two analysed songs. `a…` are seconds of the leaving song, `bEntry` of the coming one.
 struct MixPlan2: Equatable, Sendable {
     var style: MixStyle
@@ -154,6 +156,17 @@ enum MixPlanner {
                         bEntry: bEntry, aRate: aRate, bRate: bRate, bassSwapAt: overlapping ? swap : nil,
                         bGainDb: gain, beat: beat, a: curves.a, b: curves.b, confidence: confidence,
                         reason: "bars\(bars),intro\(introBars),outro\(outroBars),d\(String(format: "%.1f", difference * 100))")
+    }
+
+    /// Before the songs' maps are there: eight seconds up to where the sound ends.
+    static func fallback(lastSound: Double) -> MixPlan2 {
+        let aStart = max(0, lastSound - safeSeconds)
+        let shape = MixShape(style: .soft, aStart: aStart, aEnd: lastSound, bEntry: 0, aRate: 1, bRate: 1,
+                             beat: 0.5, swap: aStart + (lastSound - aStart) / 2, bGainDb: 0)
+        let curves = MixCurves2.make(shape)
+        return MixPlan2(style: .soft, bars: 0, aStart: aStart, aEnd: lastSound, bStart: aStart, bEntry: 0,
+                        aRate: 1, bRate: 1, bassSwapAt: nil, bGainDb: 0, beat: 0.5, a: curves.a, b: curves.b,
+                        confidence: 0, reason: "noMap")
     }
 
     /// B5: eight seconds from where A really sounds, the coming song audible from the start.
