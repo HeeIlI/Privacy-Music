@@ -21,9 +21,16 @@ struct PhoneMixRows: View {
                         .multilineTextAlignment(.trailing).padding(.trailing, 10)
                 }
             }
+        } else if on, player.mixPending {
+            HStack {
+                PhoneActionRow(title: T("Аналізую…"), symbol: "waveform")
+                ProgressView().padding(.trailing, 10)
+            }
         }
         Button(action: open) { PhoneActionRow(title: T("Налаштувати мікс"), symbol: "slider.horizontal.3") }
             .fullScreenCover(item: $editing) { MixEditor(summary: $0, leaving: player.current) }
+            .onAppear { player.mixWatched(true) }
+            .onDisappear { player.mixWatched(false) }
     }
 }
 
@@ -42,6 +49,16 @@ struct MixSheet: View {
             ScrollView {
                 VStack(spacing: 16) {
                     if on, let next = player.mixNext { card(next) }
+                    else if on, player.mixPending {
+                        PhoneCard(title: T("Наступний перехід")) {
+                            HStack(spacing: 10) {
+                                ProgressView()
+                                Text(T("Аналізую…")).font(.subheadline)
+                                Spacer()
+                            }
+                            .padding(16)
+                        }
+                    }
                     PhoneCard {
                         PhoneToggleRow(title: T("Мікс"), isOn: $on)
                         if on {
@@ -79,6 +96,8 @@ struct MixSheet: View {
         .tint(palette.tint)
         .preferredColorScheme(palette.mode)
         .presentationDetents([.medium, .large])
+        .onAppear { player.mixWatched(true) }
+        .onDisappear { player.mixWatched(false) }
         .fullScreenCover(item: $editing) { MixEditor(summary: $0, leaving: player.current) }
         .onChange(of: on) { _, _ in player.mixChanged() }
         .onChange(of: style) { _, _ in player.mixChanged() }

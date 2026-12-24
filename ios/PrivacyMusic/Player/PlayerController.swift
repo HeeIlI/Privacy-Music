@@ -276,6 +276,11 @@ final class PlayerController: ObservableObject {
     @Published private(set) var shuffled = false
     /// The mix planned for the end of this song, for the menu and the sheet; nil while there is none.
     @Published private(set) var mixNext: MixSummary?
+    /// The next pair's plan is being worked out (or waits for the song's last 150 s): the menu says so.
+    @Published private(set) var mixPending = false
+    /// The mix menu or sheet is on screen: the plan is wanted now.
+    private var mixWatchers = 0
+    func mixWatched(_ on: Bool) { mixWatchers = max(0, mixWatchers + (on ? 1 : -1)) }
     @Published private(set) var sleepMinutes = 0
     /// The sleep timer's "until the end of the song": the next song is loaded and waits.
     @Published private(set) var sleepAfterSong = false
@@ -1383,15 +1388,18 @@ final class PlayerController: ObservableObject {
         let key = current.videoId ?? mine.path
         let recent = recentMixes
         let forced: MixStyle? = MixSettings.styles ? nil : .soft
+        mixPending = true
         mixTask = Task { [weak self] in
+            // A cancelled task leaves the flag to whoever cancelled it.
+            defer { if !Task.isCancelled { self?.mixPending = false } }
             // A song skipped early is never read: the analysis waits for the last 150 seconds (not before the
             // thirtieth). Maps already saved cost nothing and are used at once.
             var saved = await MixAnalysisQueue.shared.knows(nextID)
             if saved { saved = await MixAnalysisQueue.shared.knows(key) }
             while !saved {
                 guard !Task.isCancelled, let self, self.player.currentItem === item else { return }
-                if self.position >= max(30, (self.tailEnd ?? self.duration) - 150) { break }
-                do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { return }
+                if self.mixWatchers > 0 || self.position >= max(30, (self.tailEnd ?? self.duration) - 150) { break }
+                do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
             }
             // The coming song first: its entry is needed whatever the leaving one turns out to be.
             guard let b = await MixAnalysisQueue.shared.map(for: nextID, file: theirs), !Task.isCancelled,
@@ -1732,6 +1740,7 @@ final class PlayerController: ObservableObject {
     private func cancelTransition() {
         cancelStitch()
         if mixNext != nil { mixNext = nil }
+        if mixPending { mixPending = false }
         mixTask?.cancel()
         mixTask = nil
         if let transitionPoint { player.removeTimeObserver(transitionPoint) }

@@ -7666,5 +7666,17 @@
     "pt": "Não há aqui músicas que toquem sem internet",
     "tr": "Burada internetsiz çalan şarkı yok",
     "zh": "这里没有可离线播放的歌曲"
+  },
+  "Аналізую…": {
+    "de": "Analyse läuft…",
+    "en": "Analyzing…",
+    "es": "Analizando…",
+    "fr": "Analyse…",
+    "it": "Analisi…",
+    "ja": "解析中…",
+    "pl": "Analizuję…",
+    "pt": "A analisar…",
+    "tr": "Analiz ediliyor…",
+    "zh": "正在分析…"
   }
 }

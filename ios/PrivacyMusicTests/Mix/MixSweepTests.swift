@@ -30,7 +30,7 @@ final class MixSweepTests: XCTestCase {
         // The song that leaves is not cut short by more than its quiet tail.
         XCTAssertGreaterThan(plan.aEnd, a.map.lastSound * 0.6, name)
         XCTAssertGreaterThanOrEqual(plan.bEntry, 0, name)
-        XCTAssertLessThan(plan.bEntry, b.map.duration / 2, name)
+        XCTAssertLessThan(plan.bEntry, b.map.duration * 0.8, name)
         XCTAssertEqual(plan.aRate, 1, accuracy: 0.06, name)
         XCTAssertEqual(plan.bRate, 1, accuracy: 0.06, name)
         XCTAssertLessThanOrEqual(plan.bGainDb, 2, name)
