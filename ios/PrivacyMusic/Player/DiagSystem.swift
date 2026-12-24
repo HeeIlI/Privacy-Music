@@ -45,6 +45,9 @@ final class DiagSystem: NSObject, MXMetricManagerSubscriber {
     static let shared = DiagSystem()
     private var observers: [NSObjectProtocol] = []
     private var watchdog: DispatchSourceTimer?
+    private var cpuTimer: DispatchSourceTimer?
+    /// Where the running minute began: the clock and the processor time the app had used by then.
+    private var cpuMark: (wall: Double, cpu: Double)?
 
     private nonisolated static var folder: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -71,7 +74,41 @@ final class DiagSystem: NSObject, MXMetricManagerSubscriber {
         }
         // The report's summary takes the hottest state seen, so note where this launch began.
         Diag.log("system", ["thermal": "\(ProcessInfo.processInfo.thermalState.rawValue)"])
+        // The report's header says whether the phone is charging.
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        watchCPU()
         foreground()
+    }
+
+    /// Processor time of the whole app, all threads, in seconds.
+    nonisolated static func cpuSeconds() -> Double {
+        var usage = rusage()
+        guard getrusage(RUSAGE_SELF, &usage) == 0 else { return 0 }
+        func seconds(_ time: timeval) -> Double { Double(time.tv_sec) + Double(time.tv_usec) / 1_000_000 }
+        return seconds(usage.ru_utime) + seconds(usage.ru_stime)
+    }
+
+    /// Once a minute while the app is on screen or plays: how much of a core it took. Without it there is no
+    /// telling whether the app or the modem warms the phone.
+    private func watchCPU() {
+        cpuMark = (ProcessInfo.processInfo.systemUptime, Self.cpuSeconds())
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + 60, repeating: 60, leeway: .seconds(5))
+        timer.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.sampleCPU() } }
+        timer.resume()
+        cpuTimer = timer
+    }
+
+    private func sampleCPU() {
+        let now = (wall: ProcessInfo.processInfo.systemUptime, cpu: Self.cpuSeconds())
+        defer { cpuMark = now }
+        let screen = UIApplication.shared.applicationState == .active
+        let playing = PlayerController.shared?.isPlaying == true
+        // A much longer minute means the app slept through part of it: the share would say nothing.
+        guard let from = cpuMark, now.wall - from.wall > 1, now.wall - from.wall < 90, screen || playing else { return }
+        Diag.log("cpu", ["percent": "\(Int((now.cpu - from.cpu) / (now.wall - from.wall) * 100))",
+                         "thermal": "\(ProcessInfo.processInfo.thermalState.rawValue)",
+                         "playing": "\(playing)", "screen": screen ? "on" : "off"])
     }
 
     /// Pings the main thread once a second while the app is on screen; an answer later than 250 ms is a stall.
@@ -85,7 +122,7 @@ final class DiagSystem: NSObject, MXMetricManagerSubscriber {
         watchdog = timer
     }
 
-    nonisolated static func ping(limit: Double = 0.25) {
+    nonisolated static func ping(limit: Double = 0.25, lag: Double = 0.1) {
         let sent = ProcessInfo.processInfo.systemUptime
         let (generation, stuck) = DiagPing.shared.send(at: sent)
         if let stuck {
@@ -96,7 +133,11 @@ final class DiagSystem: NSObject, MXMetricManagerSubscriber {
         DispatchQueue.main.async {
             guard DiagPing.shared.answer(generation) else { return }
             let delay = ProcessInfo.processInfo.systemUptime - sent
-            guard delay > limit else { return }
+            // Shorter waits are felt too, in a scroll or between songs; they are noted apart from a stall.
+            guard delay > limit else {
+                if delay > lag { Diag.log("lag", ["ms": "\(Int(delay * 1000))", "after": lastAction()]) }
+                return
+            }
             Diag.log("hang", ["ms": "\(Int(delay * 1000))", "after": lastAction()])
             if delay > 3 {
                 MainActor.assumeIsolated { DiagOffer.shared.suggest(T("Застосунок зависав. Надіслати звіт?")) }
@@ -163,6 +204,17 @@ final class DiagSystem: NSObject, MXMetricManagerSubscriber {
         for key in ["phone.lrclib", "phone.transition", "phone.mix.on", "phone.mix.style", "phone.eco", "phone.offline", "phone.preheat", "phone.official"] {
             lines.append("\(key)=\(defaults.object(forKey: key).map { "\($0)" } ?? "default")")
         }
+        // What the price depends on. Switches and counts only: no titles, no ids, no names of the person's own.
+        let equalizer = Equalizer.shared
+        let preset = Equalizer.presets.first { $0.1 == equalizer.generalGains }?.0 ?? "own"
+        lines.append("eq=\(equalizer.generalOn) preset=\(preset) perRoute=\(equalizer.perRoute)")
+        for key in [SnowSettings.enabledKey, SnowSettings.levelKey, SnowSettings.placeKey, "phone.glass", "phone.opacity",
+                    "phone.classicTabs", Customize.backgroundKey, "phone.themeID"] {
+            lines.append("\(key)=\(defaults.object(forKey: key).map { "\($0)" } ?? "default")")
+        }
+        let battery = UIDevice.current.batteryState
+        lines.append("charging=\(battery == .charging || battery == .full)")
+        lines.append("plays=\(MusicLibrary.shared.plays.count) liked=\(MusicLibrary.shared.liked.count) downloads=\(Downloads.shared.songs.count)")
         // Counts by reason only: no titles, no names, not even whether an exception exists.
         let counts = RussianFilter.shared.counts
         lines.append("content-filter " + RussianFilter.Reason.allCases.map { "\($0.rawValue)=\(counts[$0] ?? 0)" }.joined(separator: " "))

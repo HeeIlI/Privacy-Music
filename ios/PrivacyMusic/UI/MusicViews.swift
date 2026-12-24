@@ -98,6 +98,7 @@ struct SongRow: View {
     var artRadius: CGFloat = 6 // the owner's row (F39, A)
 
     var body: some View {
+        let _ = Diag.count("row.body")
         let hidden = filter.blocks(song)
         TrackColumns(title: song.title, subtitle: song.artistText == hideArtist ? "" : song.artistText,
                      duration: showsDuration ? LengthBook.shared.seconds(for: song) : nil,
@@ -486,6 +487,7 @@ struct HomeView: View {
             }
             .padding(.top, 4).padding(.bottom)
         }
+        .diagScroll()
         // Edit mode (HM): its own bar stands where the greeting was, and the choice capsules get their menu.
         .safeAreaInset(edge: .top, spacing: 0) {
             // The cards pass under the bar: the same blur as the other pages' bars, up to the screen's edge.
@@ -703,6 +705,7 @@ struct SearchView: View {
                         }
                     }.padding(.vertical, 22)
                 }
+                .diagScroll()
                 .overlay {
                     if !playlistRequest && results.isEmpty && !(phone && music.playlists.contains { $0.name.localizedCaseInsensitiveContains(submitted) }) {
                         ZStack {
@@ -842,6 +845,7 @@ struct SearchView: View {
                 }
             }.padding(.horizontal, PD.margin).padding(.top, PD.tight)
         }
+        .diagScroll()
         .safeAreaPadding(.bottom, 80)
         .task { genreArt.refreshIfNeeded() }
         .phoneSoftEdges()
