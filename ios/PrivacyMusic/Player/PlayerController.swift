@@ -174,6 +174,8 @@ final class PlayerController: ObservableObject {
     private var loadToken: UUID?
     private var loadTask: Task<Void, Never>?
     private var startup: PlaybackDiagnostics?
+    /// When the current item was handed to the player (cold-start diagnostics only).
+    private var attachedAt: Double?
     private var monitor: Task<Void, Never>?
     private var timing = PlaybackTiming()
     /// FIX-lengths: everything the player knows about the current song's length. `duration` is its `shown`.
@@ -926,6 +928,7 @@ final class PlayerController: ObservableObject {
             item = makeItem(url)
         }
         let promoted = player.currentItem === item
+        attachedAt = promoted ? nil : CACurrentMediaTime()
         Diag.log("start", ["tag": Diag.tag(track.videoId), "source": promoted ? "standby" : url.isFileURL ? "file" : "network"]
             .merging(Diag.title(track.title)) { old, _ in old })
         if fadeIn != nil && promoted { applyVolume(player, 0, track: track) } else { applyVolume(player, 1, track: track); fadeIn = nil }
@@ -1737,6 +1740,12 @@ final class PlayerController: ObservableObject {
     private func itemStatusChanged(_ item: AVPlayerItem, track: Track) {
         switch item.status {
         case .readyToPlay:
+            if let since = attachedAt {
+                attachedAt = nil
+                let bytes = item.accessLog()?.events.reduce(Int64(0)) { $0 + max(0, $1.numberOfBytesTransferred) } ?? 0
+                Diag.log("ready", ["tag": Diag.tag(track.videoId), "ms": "\(Int((CACurrentMediaTime() - since) * 1000))",
+                                   "path": streaming ? "stream" : "file", "bytes": "\(bytes)", "eq": "\(item.audioMix != nil)"])
+            }
             restrictedSkips = 0
             restrictedStarts = []
             triedSlot = nil

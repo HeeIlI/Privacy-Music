@@ -172,7 +172,8 @@ actor StreamResolver {
         if !joined, let s = resolved.stages {
             Diag.log("resolve", ["tag": Diag.tag(videoId), "client": s.client, "urgent": "\(urgent)",
                                  "setup": "\(Int(s.setup * 1000))", "catalog": "\(Int(s.catalog * 1000))",
-                                 "wait": "\(Int(s.wait * 1000))", "window": "\(s.window)"])
+                                 "wait": "\(Int(s.wait * 1000))", "window": "\(s.window)",
+                                 "processing": "\(Int(s.processing * 1000))"])
         }
         try Task.checkCancellation()
         guard running[key]?.id == generation, !PhonePolicy.offline else { throw CancellationError() }
