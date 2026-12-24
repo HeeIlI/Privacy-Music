@@ -34,6 +34,8 @@ struct PrivacyMusicApp: App {
         #endif
         // The list of names is read once, off the main thread, not by the first row that asks (P12).
         Task.detached(priority: .userInitiated) { _ = RussianFilter.shared }
+        // Likewise the loudness book: the first song would otherwise read its file on the main thread.
+        Task.detached(priority: .userInitiated) { _ = LoudnessBook.shared }
         let library = LibraryStore()
         // Created right away (not lazily by StateObject): a Live Activity button can launch the app in the
         // background, and its intent needs the controller before any window exists.
