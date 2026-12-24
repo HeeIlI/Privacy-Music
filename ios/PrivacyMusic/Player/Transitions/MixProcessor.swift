@@ -12,13 +12,25 @@ final class MixProcessor: @unchecked Sendable {
     // Used only by the audio callbacks.
     private var automation: MixAutomation?
     private var current = MixParams.neutral
-    private var high = MixBiquad(), low = MixBiquad(), shelf = MixBiquad()
+    /// The filters' state: one block, 16 values each, taken once so that the audio thread never touches an array.
+    private let states: UnsafeMutablePointer<Float>
+    private var high: MixBiquad, low: MixBiquad, shelf: MixBiquad
     private var echo: [Float] = []
     private var echoFrames = 0
     private var echoAt = 0
     private var echoLeft = 0
     private static let chunk = 64
     private static let channelLimit = 8
+
+    init() {
+        states = .allocate(capacity: 3 * MixBiquad.stateCount)
+        states.initialize(repeating: 0, count: 3 * MixBiquad.stateCount)
+        high = MixBiquad(z: states)
+        low = MixBiquad(z: states + MixBiquad.stateCount)
+        shelf = MixBiquad(z: states + 2 * MixBiquad.stateCount)
+    }
+
+    deinit { states.deallocate() }
 
     /// nil returns to the untouched sound (within one block of audio).
     func arm(_ automation: MixAutomation?) {
@@ -89,6 +101,9 @@ final class MixProcessor: @unchecked Sendable {
 
         let gainStep = (target.gain - previous.gain) / Float(count)
         let dryStep = (target.dry - previous.dry) / Float(count)
+        // Copies on the stack: reaching into the object for every sample costs more than the filtering.
+        let high = self.high, low = self.low, shelf = self.shelf
+        let highOn = high.on, lowOn = low.on, shelfOn = shelf.on
         var channelBase = 0
         for buffer in buffers {
             let width = max(1, Int(buffer.mNumberChannels))
@@ -103,9 +118,9 @@ final class MixProcessor: @unchecked Sendable {
                     guard channel < Self.channelLimit else { continue }
                     let index = (start + offset) * width + c
                     var x = samples[index]
-                    x = high.process(x, channel: channel)
-                    x = low.process(x, channel: channel)
-                    x = shelf.process(x, channel: channel)
+                    if highOn { x = high.process(x, channel: channel) }
+                    if lowOn { x = low.process(x, channel: channel) }
+                    if shelfOn { x = shelf.process(x, channel: channel) }
                     var y = x * dry
                     if echoing {
                         let write = (echoAt + offset) % echoFrames
@@ -140,11 +155,17 @@ final class MixProcessor: @unchecked Sendable {
 struct MixBiquad {
     enum Kind { case highPass, lowPass, lowShelf }
     private var b0: Float = 1, b1: Float = 0, b2: Float = 0, a1: Float = 0, a2: Float = 0
-    private var z = [Float](repeating: 0, count: 16)
-    private var on = false
+    static let stateCount = 16
+    /// Two values a channel, in the owner's block of memory: copies of the filter share them.
+    private let z: UnsafeMutablePointer<Float>
+    private(set) var on = false
+    private var lastValue: Float = 0
+    private var lastRate = 0.0
+
+    init(z: UnsafeMutablePointer<Float>) { self.z = z }
 
     mutating func reset() {
-        for i in z.indices { z[i] = 0 }
+        for i in 0..<Self.stateCount { z[i] = 0 }
         on = false
     }
 
@@ -154,7 +175,11 @@ struct MixBiquad {
             if on { reset() }
             return
         }
+        // Most blocks ask for what the filter already is.
+        if on && value == lastValue && rate == lastRate { return }
         on = true
+        lastValue = value
+        lastRate = rate
         let frequency = kind == .lowShelf ? 150 : Double(value)
         let w = 2 * Double.pi * min(max(frequency, 10) / rate, 0.45)
         let cosine = cos(w), alpha = sin(w) / (2 * 0.7071)
@@ -179,8 +204,8 @@ struct MixBiquad {
         a1 = Float(d1 / d0); a2 = Float(d2 / d0)
     }
 
-    @inline(__always) mutating func process(_ x: Float, channel: Int) -> Float {
-        guard on else { return x }
+    /// Only when `on`.
+    @inline(__always) func process(_ x: Float, channel: Int) -> Float {
         let i = channel * 2
         let y = b0 * x + z[i]
         z[i] = b1 * x - a1 * y + z[i + 1]
