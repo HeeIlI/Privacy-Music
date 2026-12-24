@@ -109,7 +109,7 @@ struct StatsView: View {
         .navigationTitle(T("Статистика")).phonePageTitle()
         .phoneSurface()
         .task(id: TaskKey(days: days, count: music.plays.count)) {
-            let plays = music.plays, songs = music.songs, days = days
+            let plays = music.plays, songs = music.songs, days = self.days
             let result = await Task.detached(priority: .userInitiated) {
                 Diag.timed("calc.stats") { Self.calc(plays: plays, songs: songs, days: days) }
             }.value

@@ -122,7 +122,7 @@ final class HomeFeed: ObservableObject {
     /// is it done on the spot: Home must not come up empty and fill in under the finger a moment later.
     private func rank() {
         ranking += 1
-        let inputs = inputs, mixes = mixes, round = inputs.rotation + pickRound, now = Date()
+        let inputs = self.inputs, mixes = self.mixes, round = inputs.rotation + pickRound, now = Date()
         guard !picks.isEmpty else {
             show(Self.ranked(inputs, mixes: mixes, round: round, now: now))
             return
