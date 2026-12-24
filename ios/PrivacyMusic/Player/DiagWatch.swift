@@ -119,6 +119,19 @@ final class DiagHitch: NSObject {
     private var late = 0.0
     private var label = ""
     private var slow = 0
+    private var began = 0.0
+    private var worstAt = 0
+    /// What ran on the main thread since the last frame: how often, and for how long where it was timed.
+    private var frame: [String: (times: Int, ms: Double)] = [:]
+    private var worstFrame = ""
+
+    func note(_ name: String, since: Double) {
+        guard link != nil else { return }
+        var entry = frame[name] ?? (0, 0)
+        entry.times += 1
+        if since > 0 { entry.ms += (Diag.now() - since) * 1000 }
+        frame[name] = entry
+    }
 
     func watch(_ place: String, seconds: Double = 1.5) {
         guard UIApplication.shared.applicationState == .active else { return }
@@ -129,7 +142,11 @@ final class DiagHitch: NSObject {
         slow = 0
         worst = 0
         late = 0
+        frame = [:]
+        worstFrame = ""
+        worstAt = 0
         last = CACurrentMediaTime()
+        began = last
         expected = 1.0 / 60
         let link = CADisplayLink(target: self, selector: #selector(step(_:)))
         link.add(to: .main, forMode: .common)
@@ -140,9 +157,15 @@ final class DiagHitch: NSObject {
         let gap = link.timestamp - last
         if gap > expected * 1.5 && gap > 0.025 {
             late += gap - expected
-            worst = max(worst, gap)
+            if gap > worst {
+                worst = gap
+                worstAt = Int((last - began) * 1000)
+                worstFrame = frame.sorted { $0.key < $1.key }
+                    .map { "\($0.key):\($0.value.times)x\(Int($0.value.ms))" }.joined(separator: ",")
+            }
             if gap > 0.05 { slow += 1 }
         }
+        frame = [:]
         last = link.timestamp
         expected = link.targetTimestamp - link.timestamp
         if link.timestamp >= until { stop() }
@@ -153,7 +176,8 @@ final class DiagHitch: NSObject {
         link?.invalidate()
         link = nil
         if worst > 0.05 {
-            Diag.log("hitch", ["where": label, "worst_ms": "\(Int(worst * 1000))", "late_ms": "\(Int(late * 1000))", "over50": "\(slow)"])
+            Diag.log("hitch", ["where": label, "worst_ms": "\(Int(worst * 1000))", "late_ms": "\(Int(late * 1000))", "over50": "\(slow)",
+                               "at_ms": "\(worstAt)", "in": worstFrame.isEmpty ? "-" : worstFrame])
         }
     }
 }

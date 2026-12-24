@@ -41,6 +41,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
     @ObservedObject var homeEdit = HomeEditRequest.shared
 
     var body: some View {
+        let _ = Diag.mark("pager")
         ZStack(alignment: .bottom) {
             pages
             VStack(spacing: PD.tight) {

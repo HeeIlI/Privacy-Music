@@ -70,6 +70,7 @@ struct PhonePlayer: View {
     private var closed: Bool { transition?.closed == true }
 
     var body: some View {
+        let _ = Diag.mark("player")
         // The planner's measure of what a hidden player costs.
         let _ = closed ? Diag.count("player.hiddenBody") : ()
         return PlayerColumnLayout(panel: panel != nil) {

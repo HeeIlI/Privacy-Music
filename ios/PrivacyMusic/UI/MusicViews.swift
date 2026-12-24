@@ -643,6 +643,7 @@ struct SearchView: View {
     @State private var loading = false
 
     var body: some View {
+        let _ = Diag.mark("search")
         Group {
             if submitted.isEmpty && phone {
                 phoneSuggestions

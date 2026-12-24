@@ -15,6 +15,16 @@ enum Diag {
         #endif
     }
 
+    /// A step on the main thread: the next late frame names it. Names are fixed words.
+    @MainActor static func mark(_ name: String, since: Double = 0) {
+        #if PM_DIAGNOSTICS
+        DiagHitch.shared.note(name, since: since)
+        #endif
+    }
+
+    /// The clock for `mark(_:since:)`.
+    static func now() -> Double { ProcessInfo.processInfo.systemUptime }
+
     /// An anonymous stand-in for a song, stable only within one launch.
     static func tag(_ id: String?) -> String {
         #if PM_DIAGNOSTICS

@@ -526,6 +526,8 @@ final class MusicLibrary: ObservableObject {
 
     @discardableResult
     private func persistPrivateData(clearing: Bool = false, queries: [String]? = nil) -> Bool {
+        let marked = Diag.now()
+        defer { Diag.mark("stats", since: marked) }
         statsFlush?.cancel(); statsFlush = nil
         guard !statsUnavailable else { return false }
         do {

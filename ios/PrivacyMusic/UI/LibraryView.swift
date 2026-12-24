@@ -12,6 +12,7 @@ struct LibraryView: View {
     @EnvironmentObject private var downloads: Downloads
 
     var body: some View {
+        let _ = Diag.mark("library")
         Group {
             if UIDevice.current.userInterfaceIdiom == .phone {
                 phoneLibrary

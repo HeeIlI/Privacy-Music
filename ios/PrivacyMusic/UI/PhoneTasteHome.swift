@@ -57,6 +57,7 @@ struct PhoneTasteHome: View {
     var reload: () -> Void = {}
 
     var body: some View {
+        let _ = Diag.mark("home")
         let blocked = Set(taste.hidden.map(\.id))
         let request = Request(profile: taste.profileID, offline: offline,
                               region: region, artists: taste.artists, refresh: refresh + retry)

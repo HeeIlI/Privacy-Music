@@ -48,6 +48,7 @@ private struct RootContent: View {
     }
 
     var body: some View {
+        let _ = Diag.mark("root")
         navigation
         .diagTrace(tab: "\(selection)", player: showNowPlaying)
         .environment(transition)

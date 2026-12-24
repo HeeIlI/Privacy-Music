@@ -389,7 +389,9 @@ final class PlayerController: ObservableObject {
     /// locking the phone while the address is being looked up suspended the app and paused the song.
     private func holdAwake() {
         guard integrated else { return }
+        let marked = Diag.now()
         try? AVAudioSession.sharedInstance().setActive(true) // a failure is reported by startIfReady
+        Diag.mark("session", since: marked)
         guard startTask == .invalid else { return }
         startTask = UIApplication.shared.beginBackgroundTask(withName: "start") { [weak self] in
             MainActor.assumeIsolated { self?.letSleep() }
@@ -407,6 +409,8 @@ final class PlayerController: ObservableObject {
               let track = current, player.currentItem?.status == .readyToPlay else { return }
         if integrated {
             startup?.event("Session activation")
+            let marked = Diag.now()
+            defer { Diag.mark("start", since: marked) }
             do { try AVAudioSession.sharedInstance().setActive(true) }
             catch let error where Self.heldByCall(error) {
                 // A call: wait for its end (the timeline shows loading), no error card.
@@ -703,6 +707,8 @@ final class PlayerController: ObservableObject {
 
     private func loadCurrent(autoplay: Bool, startAt: Double = 0, retry: Bool = false, fresh: Bool = true,
                              avoiding: String? = nil) {
+        let marked = Diag.now()
+        defer { Diag.mark("load", since: marked) }
         loadGeneration = UUID()
         started = false
         waitingForEQ = false
@@ -947,6 +953,8 @@ final class PlayerController: ObservableObject {
 
     /// Puts a ready item into the player (a local file, or a YouTube Music song once its address is known).
     private func attach(_ url: URL, track: Track, autoplay: Bool, startAt: Double) {
+        let marked = Diag.now()
+        defer { Diag.mark("attach", since: marked) }
         let item: AVPlayerItem
         let prepared = standby?.url == url ? standby : nil
         clearPreloading()
@@ -1788,6 +1796,8 @@ final class PlayerController: ObservableObject {
     }
 
     private func itemStatusChanged(_ item: AVPlayerItem, track: Track) {
+        let marked = Diag.now()
+        defer { Diag.mark("status", since: marked) }
         switch item.status {
         case .readyToPlay:
             if let since = attachedAt {
@@ -2485,6 +2495,8 @@ final class PlayerController: ObservableObject {
     /// Tells the system Now Playing (lock screen, Control Center, AirPods, CarPlay) and the Live Activity what is
     /// playing. Called on track changes, play/pause, seeks and queue edits only, never per second.
     func publishState() {
+        let marked = Diag.now()
+        defer { Diag.mark("publish", since: marked) }
         guard integrated else { return }
         let advancing = isPlaying && !isBuffering && pendingSeek == nil && player.timeControlStatus == .playing
         nowPlaying.update(track: current, isPlaying: advancing, position: position, duration: duration,
