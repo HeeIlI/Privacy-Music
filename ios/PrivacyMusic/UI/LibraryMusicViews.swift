@@ -132,6 +132,8 @@ struct UserPlaylistView: View {
     @State private var renaming = false
     @State private var query = ""
     @State private var offline = false
+    /// Every song that plays without the network: downloads, the trip and the songs saved ahead.
+    @State private var playable: Set<String>?
     @State private var order = PlaylistSongOrder.original
     @State private var editingCover = false
     @State private var editMode: EditMode = .inactive
@@ -157,7 +159,7 @@ struct UserPlaylistView: View {
 
     private func content(_ list: UserPlaylist) -> some View {
         let downloaded = Set(downloads.songs.map(\.id))
-        let indices = order.indices(list, query: query, offline: offline ? downloaded : nil)
+        let indices = order.indices(list, query: query, offline: offline ? playable ?? downloaded : nil)
         let songs = indices.map { list.songs[$0] }
         let movable = id != nil && order == .original && query.isEmpty && !offline
         return List {
@@ -177,6 +179,8 @@ struct UserPlaylistView: View {
                         Text(id == nil ? T("Натисніть серце в плеєрі, щоб додати пісню сюди.")
                              : T("Щоб додати пісню, утримуйте її назву та виберіть «Додати до плейлиста»."))
                             .foregroundStyle(.secondary)
+                    } else if offline && query.isEmpty {
+                        PhoneEmptyState(T("Тут немає пісень, що грають без інтернету"), symbol: "wifi.slash")
                     } else { PhoneEmptyState(T("Немає збігів"), symbol: "magnifyingglass") }
                 }
                 ForEach(PlaylistRow.rows(songs)) { row in
@@ -203,6 +207,15 @@ struct UserPlaylistView: View {
         .environment(\.editMode, $editMode)
         .onAppear { if UIDevice.current.userInterfaceIdiom == .phone { player.preheat(songs) } }
         .coversAhead(songs)
+        // Looking for the files touches the disk: once per change, never in body.
+        .task(id: "\(offline) \(downloads.songs.count) \(list.songs.count)") {
+            guard offline else { playable = nil; return }
+            let ids = list.songs.map(\.id)
+            let found = await Task.detached(priority: .userInitiated) {
+                Set(ids.filter { OfflineAudio.file($0) != nil })
+            }.value
+            if !Task.isCancelled { playable = found }
+        }
         .toolbar {
             if editMode == .active { ToolbarItem(placement: .confirmationAction) { Button(T("Готово")) { editMode = .inactive } } }
             ToolbarItem(placement: .primaryAction) {

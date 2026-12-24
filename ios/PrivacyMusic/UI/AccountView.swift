@@ -15,6 +15,11 @@ struct AccountView: View {
     @Environment(\.dynamicTypeSize) private var type
     /// The banner has scrolled under the bar: the bar gets its backing and the nick.
     @State private var collapsed = false
+    /// iOS 26 fades rows under the bar itself; older systems need the bar's own backing.
+    private var softBar: Bool {
+        if #available(iOS 26.0, *) { return true }
+        return false
+    }
     @State private var profiles = false
     /// Achievements already celebrated on this profile.
     @State private var fresh: Set<String> = []
@@ -44,7 +49,7 @@ struct AccountView: View {
         }
         .ignoresSafeArea(.container, edges: .top)
         .phoneHeroEdges()
-        .toolbarBackground(collapsed ? .visible : .hidden, for: .navigationBar)
+        .toolbarBackground(collapsed && !softBar ? .visible : .hidden, for: .navigationBar)
         .phoneSurface()
         .navigationTitle(collapsed ? nick : "")
         .navigationBarTitleDisplayMode(.inline)

@@ -101,7 +101,7 @@ enum Net {
         else { throw Blocked(host: "?") }
         try await cooldowns.check(url.host?.lowercased() ?? "")
         try Task.checkCancellation()
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await answer(request, for: purpose)
         try Task.checkCancellation()
         guard !PhonePolicy.offline else { throw CancellationError() }
         guard let http = response as? HTTPURLResponse, let final = http.url, allowed(final, for: purpose)
@@ -112,6 +112,23 @@ enum Net {
         guard http.statusCode == 200 || (purpose == .media && http.statusCode == 206) else { throw HTTPError(code: http.statusCode) }
         guard data.count <= (purpose == .media ? 2_000_000 : 16_777_216) else { throw URLError(.dataLengthExceedsMaximum) }
         return (data, http)
+    }
+
+    /// A weak mobile link drops single requests: the catalogue (search, pages) asks once more, quietly.
+    static func worthRepeating(_ error: Error) -> Bool {
+        guard let code = (error as? URLError)?.code else { return false }
+        return [.notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotConnectToHost, .cannotFindHost,
+                .dnsLookupFailed, .secureConnectionFailed].contains(code)
+    }
+
+    private static func answer(_ request: URLRequest, for purpose: Purpose) async throws -> (Data, URLResponse) {
+        do { return try await session.data(for: request) }
+        catch {
+            guard purpose == .catalogue, worthRepeating(error) else { throw error }
+            try await Task.sleep(nanoseconds: 800_000_000)
+            guard !PhonePolicy.offline else { throw error }
+            return try await session.data(for: request)
+        }
     }
 
     static func data(_ request: URLRequest, for purpose: Purpose = .catalogue) async throws -> Data {

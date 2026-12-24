@@ -386,11 +386,16 @@ struct LoadError: View {
     let retry: () -> Void
     var body: some View {
         let missing = message == T("Нічого не вдалося знайти")
-        let offline = !missing && !PhoneResources.shared.online
+        // The request's own verdict: the path monitor called a weak LTE link "no network".
+        let offline = message == T("Немає з'єднання з мережею")
         PhoneEmptyState(title: missing ? message : offline ? T("Немає з'єднання з мережею") : T("Не вдалося завантажити"),
                         symbol: missing ? "magnifyingglass" : offline ? "wifi.slash" : "exclamationmark.arrow.triangle.2.circlepath",
                         message: missing || offline ? nil : message) {
             Button(T("Спробувати ще раз"), action: retry).phoneAction()
+        }
+        // The network came back: ask again without waiting for the button.
+        .onReceive(NotificationCenter.default.publisher(for: PhoneResources.changed)) { _ in
+            if offline && PhoneResources.shared.online { retry() }
         }
     }
 }

@@ -78,7 +78,8 @@ final class PhoneResources: @unchecked Sendable {
 
     func update(constrained: Bool? = nil, background: Bool? = nil, expensive: Bool? = nil, route: String? = nil) {
         let (changed, check) = lock.withLock { () -> (Bool, Bool) in
-            let old = (self.constrained, self.background)
+            // The network coming or going counts too: under Low Data Mode nothing else changes then.
+            let old = (self.constrained, self.background, self.route.isEmpty)
             if let constrained { self.constrained = constrained }
             if let background { self.background = background }
             if let expensive { self.expensive = expensive }
@@ -87,7 +88,7 @@ final class PhoneResources: @unchecked Sendable {
                 self.route = route
                 if move.seen(route, now: Date()), !checking { checking = true; check = true }
             }
-            return (old != (self.constrained, self.background), check)
+            return (old != (self.constrained, self.background, self.route.isEmpty), check)
         }
         if changed {
             DispatchQueue.main.async { NotificationCenter.default.post(name: Self.changed, object: nil) }
@@ -172,8 +173,11 @@ extension Error {
     var userMessage: String {
         if let url = self as? URLError {
             switch url.code {
-            case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff:
+            case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff:
                 return T("Немає з'єднання з мережею")
+            case .networkConnectionLost, .timedOut, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed,
+                 .secureConnectionFailed:
+                return T("Зв'язок із YouTube перервався.")
             default: break
             }
         }

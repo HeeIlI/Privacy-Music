@@ -208,13 +208,13 @@ struct OfflineMusicView: View {
                 downloads.download(selected)
                 marked = []
             } label: {
-                Text(T("Завантажити {0} · {1} МБ", selected.count, megabytes))
+                // Always drawn: a hidden button left a hole between the search field and the first song.
+                Text(selected.isEmpty ? T("Завантажити") : T("Завантажити {0} · {1} МБ", selected.count, megabytes))
                     .contentTransition(.numericText())
                     .font(.headline).frame(maxWidth: .infinity)
             }
             .phoneAction(prominent: true)
             .disabled(selected.isEmpty || blocked)
-            .phoneReveal(!selected.isEmpty)
             if shown.isEmpty {
                 Text(T("Нічого не знайдено")).font(.footnote).foregroundStyle(.secondary).transition(.phoneFade)
             }
