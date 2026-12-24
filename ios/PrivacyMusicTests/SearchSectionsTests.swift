@@ -33,4 +33,10 @@ final class SearchSectionsTests: XCTestCase {
         let plays = [PlayRecord(song: "s", at: 1, ms: 40_000), PlayRecord(song: "missing", at: 2, ms: 40_000)]
         XCTAssertEqual(SearchSections.topChannels(plays: plays, songs: ["s": song]), ["UC1"])
     }
+
+    func testNewReleasesAskFiveArtistsAtATime() {
+        let channels = (1...7).map { "UC\($0)" }
+        XCTAssertEqual(SearchSections.turns(channels), [Array(channels[0..<5]), ["UC6", "UC7"]])
+        XCTAssertTrue(SearchSections.turns([]).isEmpty)
+    }
 }
