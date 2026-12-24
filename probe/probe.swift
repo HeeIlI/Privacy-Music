@@ -39,7 +39,9 @@ for path in CommandLine.arguments.dropFirst() {
                                        toleranceBefore: .zero, toleranceAfter: .zero)
         player.play()
         try? await Task.sleep(nanoseconds: 3_000_000_000)
-        print("PROBE \(url.lastPathComponent) precise=\(precise) asset=\(duration) track=\(range?.duration.seconds ?? -1)"
+        let why = item.error.map { "\(($0 as NSError).domain) \(($0 as NSError).code) \((($0 as NSError).userInfo[NSUnderlyingErrorKey] as? NSError)?.code ?? 0)" } ?? "-"
+        let playable = (try? await asset.load(.isPlayable)) ?? false
+        print("PROBE \(url.lastPathComponent) error=\(why) playable=\(playable) precise=\(precise) asset=\(duration) track=\(range?.duration.seconds ?? -1)"
               + " samples=\(all) part=\(part) status=\(item.status.rawValue) item=\(itemDuration) sought=\(sought)"
               + " time=\(player.currentTime().seconds) ended=\(ended)")
         player.pause()
