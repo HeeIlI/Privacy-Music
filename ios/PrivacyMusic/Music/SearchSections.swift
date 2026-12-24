@@ -77,7 +77,10 @@ final class SearchSections: ObservableObject {
         return age >= 0 && age < life
     }
 
-    private static func file(_ name: String) -> URL {
+    /// A decoded file on its way back from the background: only values inside.
+    private struct Read<Value>: @unchecked Sendable { let value: Value? }
+
+    private nonisolated static func file(_ name: String) -> URL {
         Storage.imageCache.deletingLastPathComponent().appendingPathComponent("search-\(name).json")
     }
 
@@ -85,8 +88,13 @@ final class SearchSections: ObservableObject {
     private func load<Value: Codable>(_ name: String, life: TimeInterval, show: (Value) -> Void,
                                       fetch: () async -> Value?) async {
         let key = Self.key
-        let saved = (try? Data(contentsOf: Self.file(name)))
-            .flatMap { try? JSONDecoder().decode(Saved<Value>.self, from: $0) }
+        let file = Self.file(name)
+        // Read and decoded off the main thread: it came as the page was sliding in.
+        let saved = await Task.detached(priority: .userInitiated) {
+            Read(value: (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Saved<Value>.self, from: $0) })
+        }.value.value
+        Diag.mark("search.load")
+        guard key == Self.key else { return }
         if let saved, saved.key == key {
             show(saved.value)
             if Self.fresh(saved.date, life: life) { return }
@@ -96,8 +104,11 @@ final class SearchSections: ObservableObject {
         defer { busy.remove(name) }
         guard let value = await fetch(), key == Self.key else { return }
         show(value)
-        if let data = try? JSONEncoder().encode(Saved(key: key, date: Date(), value: value)) {
-            try? data.write(to: Self.file(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        let fresh = Read(value: Saved(key: key, date: Date(), value: value))
+        Task.detached(priority: .utility) {
+            if let entry = fresh.value, let data = try? JSONEncoder().encode(entry) {
+                try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            }
         }
     }
 
