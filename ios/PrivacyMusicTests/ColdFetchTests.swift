@@ -17,7 +17,7 @@ final class ColdFetchTests: XCTestCase {
     }
 
     func testSlowFirstPartPredictsTheRest() {
-        XCTAssertEqual(ColdFetch.restSeconds(head: 500_000, seconds: 1, total: 4_000_000), 7, accuracy: 0.001)
+        XCTAssertEqual(ColdFetch.restSeconds(head: 500_000, seconds: 1, total: 4_000_000), 3.5, accuracy: 0.001)
         XCTAssertEqual(ColdFetch.restSeconds(head: 400_000, seconds: 1, total: 400_000), 0)
     }
 

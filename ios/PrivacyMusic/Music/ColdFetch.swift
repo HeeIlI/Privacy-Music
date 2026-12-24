@@ -17,10 +17,11 @@ enum ColdFetch {
     struct TooLarge: Error {}
     struct TooSlow: Error {}
 
-    /// Seconds the rest of the file would take at the speed of the first part.
+    /// Seconds the rest of the file would take. The first part's time holds the connection setup too, and the other
+    /// parts run side by side on an open one: taken as twice its speed (not four times, they share the radio).
     nonisolated static func restSeconds(head: Int, seconds: Double, total: Int) -> Double {
         guard head > 0, total > head else { return 0 }
-        return seconds * Double(total - head) / Double(head)
+        return seconds * Double(total - head) / Double(head) / 2
     }
 
     /// Byte ranges after the first part (inclusive bounds), each at most `part` bytes.
