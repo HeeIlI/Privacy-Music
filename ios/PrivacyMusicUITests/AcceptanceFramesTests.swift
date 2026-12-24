@@ -274,6 +274,25 @@ final class AcceptanceFramesTests: XCTestCase {
         }
     }
 
+    /// IMG_1040: a choice menu open over the switches, in a dark and a light theme.
+    func testChoiceMenuFrames() {
+        for (theme, tag) in [("shovk", "dark"), ("perly", "light")] {
+            launch("UICTContentSizeCategoryL", extra: ["-phone.themeID", theme])
+            app.tab(0).tap()
+            let gear = app.navigationBars.buttons["Налаштування"].firstMatch
+            XCTAssertTrue(gear.waitForExistence(timeout: 10))
+            gear.tap()
+            XCTAssertTrue(open("Відтворення"))
+            let style = app.buttons["choice.Стиль переходів"].firstMatch
+            for _ in 0..<4 where !(style.exists && style.isHittable) { app.swipeUp() }
+            XCTAssertTrue(style.waitForExistence(timeout: 5))
+            style.tap()
+            Thread.sleep(forTimeInterval: 1)
+            snapshot("IMG1040-menu-\(tag)")
+            app.terminate()
+        }
+    }
+
     /// 0977: an album page. The one test here that needs YouTube.
     func testAlbumPage() {
         launch(offline: false)
