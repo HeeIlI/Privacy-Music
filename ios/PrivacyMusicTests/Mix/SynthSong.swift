@@ -58,7 +58,7 @@ struct SynthSong {
             let start = Double(index) * 4 * beat
             let (step, minor) = steps[index % 4]
             let root = 261.63 * pow(2, Double((key + step) % 12) / 12)
-            let loud: Float = part == .chorus ? 1.4 : part == .verse ? 1 : 0.7
+            let loud: Float = part == .chorus ? 1.5 : part == .verse ? 1 : 0.6
             for note in [0, minor ? 3 : 4, 7] {
                 let frequency = root * pow(2, Double(note) / 12)
                 add(start, 4 * beat) { t in 0.05 * loud * tone(frequency, t) * Float(min(1, t / 0.02)) }
@@ -77,7 +77,7 @@ struct SynthSong {
                 truth.beats.append(time)
                 guard drums else { continue }
                 let accent: Float = b == 0 ? 1.15 : 1
-                add(time, 0.08) { t in 0.45 * accent * tone(60, t) * Float(exp(-t / 0.03)) }
+                add(time, 0.08) { t in 0.45 * loud * accent * tone(60, t) * Float(exp(-t / 0.03)) }
                 let bass = root / 4
                 add(time, beat * 0.8) { t in
                     0.15 * loud * tone(bass, t) * Float(min(1, t / 0.005) * max(0, 1 - t / (beat * 0.8)))

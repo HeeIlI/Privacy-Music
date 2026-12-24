@@ -1,0 +1,317 @@
+import Foundation
+
+/// Builds a song's map from its features. Pure, so that every step can be held against synthetic songs.
+enum TrackAnalyzer {
+    static func map(_ features: AudioFeatures) -> TrackMap? {
+        let tempo = BeatTracker.track(features)
+        let sound = soundRange(features.fine)
+        guard let sound else { return nil }
+        let beats = tempo.beats.filter { $0 >= sound.first - 0.05 && $0 <= sound.last }
+        let perBeat = BeatFeatures(features: features, beats: beats)
+        let downbeat = DownbeatFinder.find(perBeat)
+        let bars = makeBars(features: features, perBeat: perBeat, beats: beats, phase: downbeat.phase)
+        let phrases = PhraseFinder.find(bars.map(\.vector))
+        let plain = bars.map(\.bar)
+        let sections = SectionLabeler.label(bars: plain, chroma: bars.map(\.chroma), peaks: phrases.peaks)
+        return TrackMap(duration: features.duration, firstSound: sound.first, lastSound: sound.last, // length-ok: the analysed sound
+                        beats: beats, downbeatPhase: downbeat.phase, bpm: tempo.bpm,
+                        beatConfidence: tempo.confidence, downbeatConfidence: downbeat.confidence,
+                        phraseStarts: phrases.starts, sections: sections, bars: plain,
+                        loudness: Loudness.integrated(features.weighted), key: KeyFinder.find(features.chroma),
+                        vocalsKnown: features.voice != nil, endsWithFade: fades(features.fine, sound.last))
+    }
+
+    static func decibels(_ value: Float) -> Float { 20 * log10(max(value, 1e-6)) }
+
+    /// The first and last 50 ms blocks louder than −50 dB.
+    static func soundRange(_ fine: [Float]) -> (first: Double, last: Double)? {
+        let step = Double(AudioFeatures.fineHop) / AudioFeatures.rate
+        let size = max(1, Int(0.05 / step))
+        var first: Int?, last = 0
+        var start = 0
+        while start + size <= fine.count {
+            let energy = fine[start..<(start + size)].reduce(0) { $0 + $1 * $1 } / Float(size)
+            if energy.squareRoot() > 0.00316 {
+                if first == nil { first = start }
+                last = start + size
+            }
+            start += size
+        }
+        guard let first else { return nil }
+        return (Double(first) * step, Double(last) * step)
+    }
+
+    /// The last eight seconds go down evenly by 9 dB or more.
+    static func fades(_ fine: [Float], _ lastSound: Double) -> Bool {
+        let step = Double(AudioFeatures.fineHop) / AudioFeatures.rate
+        let second = Int(1 / step), end = min(fine.count, Int(lastSound / step))
+        guard second > 0, end >= 8 * second else { return false }
+        let levels = (0..<8).map { i -> Float in
+            let from = end - (8 - i) * second
+            let energy = fine[from..<(from + second)].reduce(0) { $0 + $1 * $1 } / Float(second)
+            return decibels(energy.squareRoot())
+        }
+        let falls = zip(levels, levels.dropFirst()).allSatisfy { $1 <= $0 + 1.5 }
+        return falls && levels[0] - levels[7] >= 9
+    }
+
+    struct BarData {
+        var bar: TrackMap.Bar
+        var chroma: [Float]
+        /// Chroma, bands and loudness: what bars are compared by.
+        var vector: [Float]
+    }
+
+    private static func makeBars(features: AudioFeatures, perBeat: BeatFeatures, beats: [Double], phase: Int) -> [BarData] {
+        var result: [BarData] = []
+        var i = phase
+        while i + 2 <= beats.count {
+            let start = beats[i]
+            let end = i + 4 < beats.count ? beats[i + 4] : min(features.duration, start + Double(4) * (beats[i + 1] - start)) // length-ok: a bar
+            let from = max(0, AudioFeatures.frame(at: start))
+            let to = min(features.rms.count, AudioFeatures.frame(at: end))
+            guard to > from else { break }
+            let count = Float(to - from)
+            let energy = (features.rms[from..<to].reduce(0) { $0 + $1 * $1 } / count).squareRoot()
+            let bass = (features.low[from..<to].reduce(0) { $0 + $1 * $1 } / count).squareRoot()
+            var band = [Float](repeating: 0, count: 8)
+            for n in from..<to { for k in 0..<8 { band[k] += features.band[n][k] } }
+            band = band.map { $0 / count }
+            let chroma = BeatFeatures.chroma(features, from: start, to: end)
+            var vocal: Float = -1
+            if let voice = features.voice {
+                vocal = voice.filter { ($0.start + $0.end) / 2 >= start && ($0.start + $0.end) / 2 < end }
+                    .map(\.confidence).max() ?? 0
+            }
+            let level = decibels(energy)
+            result.append(BarData(bar: .init(start: start, energy: level, bass: decibels(bass), vocal: vocal),
+                                  chroma: chroma, vector: chroma + band + [level]))
+            i += 4
+        }
+        return result
+    }
+}
+
+/// What happens on each beat.
+struct BeatFeatures {
+    var low: [Float] = []
+    var flux: [Float] = []
+    var chroma: [[Float]] = []
+
+    init(low: [Float], flux: [Float], chroma: [[Float]]) {
+        self.low = low
+        self.flux = flux
+        self.chroma = chroma
+    }
+
+    init(features: AudioFeatures, beats: [Double]) {
+        for (i, beat) in beats.enumerated() {
+            let frame = AudioFeatures.frame(at: beat)
+            let near = max(0, frame - 3)..<max(0, min(features.flux.count, frame + 6))
+            low.append(near.map { features.low[$0] }.max() ?? 0)
+            flux.append(near.map { features.flux[$0] }.max() ?? 0)
+            let end = i + 1 < beats.count ? beats[i + 1] : beat + 0.5
+            chroma.append(Self.chroma(features, from: beat, to: end))
+        }
+    }
+
+    /// The mean chroma of the frames whose window lies inside the stretch.
+    static func chroma(_ features: AudioFeatures, from: Double, to: Double) -> [Float] {
+        var sum = [Float](repeating: 0, count: 12)
+        let perFrame = Double(AudioFeatures.hop * AudioFeatures.chromaStep) / AudioFeatures.rate
+        let half = Double(AudioFeatures.window) / 2 / AudioFeatures.rate
+        let first = max(0, Int((from / perFrame).rounded(.up)))
+        let last = min(features.chroma.count, Int(max(0, to - 2 * half) / perFrame) + 1)
+        guard last > first else { return sum }
+        for n in first..<last { for k in 0..<12 { sum[k] += features.chroma[n][k] } }
+        return sum.map { $0 / Float(last - first) }
+    }
+
+    static func distance(_ a: [Float], _ b: [Float]) -> Float { 1 - similarity(a, b) }
+
+    static func similarity(_ a: [Float], _ b: [Float]) -> Float {
+        var dot: Float = 0, one: Float = 0, two: Float = 0
+        for i in 0..<min(a.count, b.count) {
+            dot += a[i] * b[i]
+            one += a[i] * a[i]
+            two += b[i] * b[i]
+        }
+        let size = (one * two).squareRoot()
+        return size > 1e-9 ? dot / size : 0
+    }
+}
+
+/// Which of every four beats is the first of the bar: the loudest low end, attack and change of chord.
+enum DownbeatFinder {
+    static let gain: Float = 1
+
+    static func find(_ beats: BeatFeatures) -> (phase: Int, confidence: Float) {
+        let count = beats.low.count
+        guard count >= 12 else { return (0, 0) }
+        let meanLow = max(1e-6, beats.low.reduce(0, +) / Float(count))
+        let meanFlux = max(1e-6, beats.flux.reduce(0, +) / Float(count))
+        let scores = (0..<4).map { phase -> Float in
+            var sum: Float = 0, bars: Float = 0
+            // From the second bar on, so that every phase has a beat before its downbeat.
+            for i in stride(from: phase + 4, to: count, by: 4) {
+                sum += beats.low[i] / meanLow + 0.6 * beats.flux[i] / meanFlux
+                    + 1.2 * BeatFeatures.distance(beats.chroma[i - 1], beats.chroma[i])
+                bars += 1
+            }
+            return bars > 0 ? sum / bars : 0
+        }
+        return (scores.indices.max { scores[$0] < scores[$1] } ?? 0, confidence(scores))
+    }
+
+    /// PLAN-ios-mix2 A4: how far the winner stands out of the spread, damped when the four hardly differ.
+    static func confidence(_ scores: [Float]) -> Float {
+        let sorted = scores.sorted(by: >)
+        guard sorted.count == 4 else { return 0 }
+        let spread = sorted[0] - sorted[3]
+        let mean = sorted.reduce(0, +) / 4
+        guard spread > 1e-6, mean > 1e-6 else { return 0 }
+        return max(0, min(1, gain * (sorted[0] - sorted[1]) / spread * min(1, spread / (0.15 * mean))))
+    }
+}
+
+/// Where phrases begin: a checkerboard novelty over the bars' self-similarity, on a four-bar grid.
+enum PhraseFinder {
+    static func novelty(_ vectors: [[Float]]) -> [Float] {
+        let count = vectors.count
+        guard count > 2, let width = vectors.first?.count else { return [Float](repeating: 0, count: count) }
+        var normal = vectors
+        for k in 0..<width {
+            let mean = vectors.reduce(0) { $0 + $1[k] } / Float(count)
+            let deviation = (vectors.reduce(0) { $0 + ($1[k] - mean) * ($1[k] - mean) } / Float(count)).squareRoot()
+            // A measure that hardly moves must not be blown up into a difference.
+            for i in 0..<count { normal[i][k] = (vectors[i][k] - mean) / max(deviation, 0.5 * max(abs(mean), 0.1)) }
+        }
+        func apart(_ a: Int, _ b: Int) -> Float {
+            var sum: Float = 0
+            for k in 0..<width { sum += (normal[a][k] - normal[b][k]) * (normal[a][k] - normal[b][k]) }
+            return (sum / Float(width)).squareRoot()
+        }
+        return (0..<count).map { bar in
+            let past = max(0, bar - 4)..<bar, next = bar..<min(count, bar + 4)
+            guard !past.isEmpty, next.count > 1 else { return 0 }
+            var across: Float = 0, within: Float = 0, pairs: Float = 0
+            for a in past { for b in next { across += apart(a, b) } }
+            across /= Float(past.count * next.count)
+            for side in [past, next] {
+                for a in side { for b in side where a < b { within += apart(a, b); pairs += 1 } }
+            }
+            return max(0, across - (pairs > 0 ? within / pairs : 0))
+        }
+    }
+
+    static func find(_ vectors: [[Float]]) -> (starts: [Int], peaks: [Int]) {
+        let count = vectors.count
+        guard count > 0 else { return ([], []) }
+        let values = novelty(vectors)
+        let top = values.max() ?? 0
+        var peaks: [Int] = []
+        if top > 0 {
+            for i in 1..<max(1, count) where values[i] >= 0.3 * top {
+                let around = max(0, i - 2)...min(count - 1, i + 2)
+                if around.allSatisfy({ values[$0] < values[i] || ($0 >= i && values[$0] == values[i]) }) { peaks.append(i) }
+            }
+        }
+        func onGrid(_ from: Int) -> Float { stride(from: from, to: count, by: 4).reduce(Float(0)) { $0 + values[$1] } }
+        let offset = (0..<4).max { onGrid($0) < onGrid($1) } ?? 0
+        let grid = Array(stride(from: offset, to: count, by: 4))
+        let snapped = peaks.compactMap { peak -> Int? in
+            guard let line = grid.min(by: { abs($0 - peak) < abs($1 - peak) }), abs(line - peak) <= 1 else { return nil }
+            return line
+        }
+        let starts = Set(grid + snapped + [0, max(0, count - 1)]).sorted()
+        return (starts, Array(Set(snapped)).sorted())
+    }
+}
+
+enum SectionLabeler {
+    static func label(bars: [TrackMap.Bar], chroma: [[Float]], peaks: [Int]) -> [TrackMap.Section] {
+        guard !bars.isEmpty else { return [] }
+        let edges = Set([0] + peaks.filter { $0 > 0 && $0 < bars.count } + [bars.count]).sorted()
+        let ranges = zip(edges, edges.dropFirst()).map { $0..<$1 }
+        let sorted = bars.map(\.energy).sorted()
+        let median = sorted[sorted.count / 2]
+        let energy = ranges.map { range in range.reduce(0) { $0 + bars[$1].energy } / Float(range.count) }
+        let colour = ranges.map { range -> [Float] in
+            var sum = [Float](repeating: 0, count: 12)
+            for bar in range { for k in 0..<min(12, chroma[bar].count) { sum[k] += chroma[bar][k] } }
+            return sum
+        }
+        var kinds = ranges.indices.map { i -> TrackMap.Section.Kind in
+            let repeats = ranges.indices.contains { $0 != i && BeatFeatures.similarity(colour[i], colour[$0]) >= 0.85 }
+            if energy[i] >= median + 2 && repeats { return .chorus }
+            if i > 0 && i < ranges.count - 1 && energy[i] <= median - 6 { return .breakdown }
+            return .body
+        }
+        let voiced = ranges[0].contains { bars[$0].vocal >= 0.5 }
+        let known = bars[0].vocal >= 0
+        if kinds[0] != .chorus && (energy[0] < median || (known && !voiced)) { kinds[0] = .intro }
+        if let chorus = kinds.lastIndex(of: .chorus), chorus + 1 < ranges.count,
+           ranges[(chorus + 1)...].reduce(0, { $0 + $1.count }) >= 2 {
+            for i in (chorus + 1)..<ranges.count { kinds[i] = .outro }
+        }
+        return ranges.indices.map { .init(firstBar: ranges[$0].lowerBound, barCount: ranges[$0].count, kind: kinds[$0]) }
+    }
+}
+
+/// A simplified BS.1770: K-weighted 400 ms blocks, gated at −70 and 10 dB under the mean.
+enum Loudness {
+    static func integrated(_ weighted: [Float]) -> Float {
+        let block = max(1, Int(0.4 * AudioFeatures.framesPerSecond))
+        var blocks: [Float] = []
+        var start = 0
+        while start + block <= weighted.count {
+            blocks.append(weighted[start..<(start + block)].reduce(0, +) / Float(block))
+            start += max(1, block / 4)
+        }
+        func level(_ power: Float) -> Float { -0.691 + 10 * log10(max(power, 1e-10)) }
+        let audible = blocks.filter { level($0) > -70 }
+        guard !audible.isEmpty else { return -70 }
+        let mean = level(audible.reduce(0, +) / Float(audible.count))
+        let loud = audible.filter { level($0) > mean - 10 }
+        return level(loud.reduce(0, +) / Float(max(1, loud.count)))
+    }
+}
+
+/// Krumhansl–Kessler profiles against the whole song's chroma.
+enum KeyFinder {
+    private static let major: [Float] = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88]
+    private static let minor: [Float] = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17]
+
+    static func find(_ chroma: [[Float]]) -> Int? {
+        var sum = [Float](repeating: 0, count: 12)
+        for frame in chroma { for k in 0..<12 { sum[k] += frame[k] } }
+        func centred(_ values: [Float]) -> [Float] {
+            let mean = values.reduce(0, +) / Float(values.count)
+            return values.map { $0 - mean }
+        }
+        let heard = centred(sum)
+        let scores = (0..<24).map { key -> Float in
+            let profile = key < 12 ? major : minor
+            let turned = (0..<12).map { profile[($0 - key % 12 + 12) % 12] }
+            return BeatFeatures.similarity(heard, centred(turned))
+        }
+        let order = scores.indices.sorted { scores[$0] > scores[$1] }
+        guard scores[order[0]] - scores[order[1]] >= 0.05 else { return nil }
+        return order[0]
+    }
+}
+
+/// Keys that sound well over each other, as DJs' Camelot wheel has it.
+enum Camelot {
+    /// 1…12 on the wheel: C major is 8, and a minor key shares its number with its relative major.
+    static func number(_ key: Int) -> Int {
+        let major = key < 12 ? key : (key - 12 + 3) % 12
+        return (major * 7 + 7) % 12 + 1
+    }
+
+    static func compatible(_ a: Int, _ b: Int) -> Bool {
+        let one = number(a), two = number(b)
+        let steps = min((one - two + 12) % 12, (two - one + 12) % 12)
+        return (a < 12) == (b < 12) ? steps <= 1 : steps == 0
+    }
+}
