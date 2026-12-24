@@ -82,7 +82,7 @@ actor StreamResolver {
     /// answer always held 5 s, so every cold tap waited the whole 0.35 s hedge for visionOS).
     private var windowed: [String: Date] = [:]
     private func isWindowed(_ client: Client) -> Bool { (windowed[client.key] ?? .distantPast) > Date() }
-    /// A tap's order: clients without a recent window first, the rest keep their relative order.
+    /// The order without a refused address: clients without a recent window first, the rest keep their relative order.
     nonisolated static func urgentOrder(_ clients: [Client], windowed: Set<String>) -> [Client] {
         clients.filter { !windowed.contains($0.key) } + clients.filter { windowed.contains($0.key) }
     }
@@ -516,16 +516,19 @@ actor StreamResolver {
     /// and, after `hedge` seconds or at once if it fails, the second one too, and keeps the answer that plays soonest.
     private func best(_ videoId: String, quality: String, urgent: Bool, avoiding: String?) async throws -> Answer {
         let ordered = order(avoiding: avoiding)
+        // A client with a recent window goes last for background lookups too: a TV request sitting out its 5 s was
+        // still in flight when the same song was tapped, so it was asked twice (24.12, ec466d).
+        let clients = avoiding != nil ? ordered
+            : Self.urgentOrder(ordered, windowed: Set(Client.all.filter { isWindowed($0) }.map(\.key)))
         // After a refused address the other client is asked first and alone: no race with the refused one.
         if !urgent || avoiding != nil {
             var last: Error = Failure(message: T("YouTube не віддав цю пісню."))
-            for client in ordered {
+            for client in clients {
                 do { return try await ask(client, videoId, quality: quality) }
                 catch { if Self.kind(of: error) == .cancelled { throw error }; last = error }
             }
             throw last
         }
-        let clients = Self.urgentOrder(ordered, windowed: Set(Client.all.filter { isWindowed($0) }.map(\.key)))
         let hedge: UInt64 = 350_000_000
         return try await withThrowingTaskGroup(of: Answer?.self) { group in
             var failures: [Error] = []
