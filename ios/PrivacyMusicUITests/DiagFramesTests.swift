@@ -55,8 +55,6 @@ final class DiagFramesTests: XCTestCase {
         row.tap()
         XCTAssertTrue(app.navigationBars["Діагностика"].waitForExistence(timeout: 6))
         snapshot("summary-top")
-        app.swipeUp(velocity: .slow)
-        snapshot("summary-more")
         // The button may already be on screen: scroll only while it is under the mini player or not built yet.
         let share = app.buttons["diag.share"].firstMatch
         for _ in 0..<4 where !(share.exists && share.isHittable) { app.swipeUp(velocity: .slow) }

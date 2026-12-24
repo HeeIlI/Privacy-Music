@@ -200,6 +200,10 @@ final class PlayerController: ObservableObject {
     /// Both players are scheduled on the host clock: the old one stopping is not buffering.
     private var seaming = false
     private var onPrefix: Bool { instant.map { !$0.whole } ?? false }
+    /// The start that has not been heard yet (diagnostics).
+    private(set) var trace: StartTrace?
+    /// The last start was stopped before it was heard: going on with it is a start of its own.
+    private var unheard = false
     /// When the current item was handed to the player (cold-start diagnostics only).
     private var attachedAt: Double?
     private var monitor: Task<Void, Never>?
@@ -520,6 +524,7 @@ final class PlayerController: ObservableObject {
                     Diag.log("sessionBusy", ["code": "\((error as NSError).code)"])
                 }
                 waitingForSession = true
+                trace?.held = true
                 refreshClock()
                 if let since = heldSince?.date, Date().timeIntervalSince(since) > 600 { return }
                 // A call that was already on when the song was tapped sends no "interruption ended": ask again.
@@ -571,7 +576,7 @@ final class PlayerController: ObservableObject {
         guard waiting != isBuffering else { return }
         isBuffering = waiting
         if pendingSeek == nil, let now = player.currentItem?.currentTime().seconds, now.isFinite {
-            if !waiting && now > position { noteFirstProgress() }
+            if !waiting && now > position { noteFirstProgress(); noteSound(now) }
             position = max(0, now)
         }
         publishState()
@@ -827,6 +832,7 @@ final class PlayerController: ObservableObject {
             noteInstantSound(played: seconds)
             followListen()
             short.add(seconds - position)
+            noteSound(seconds)
             countListening(delta: seconds - position)
             letSleep()
         }
@@ -848,10 +854,32 @@ final class PlayerController: ObservableObject {
         }
     }
 
+    // MARK: Song starts (diagnostics)
+
+    private func beginTrace(_ by: String) {
+        unheard = false
+        trace = StartTrace(by: by, began: Diag.now(), tag: Diag.tag(current?.videoId), from: position)
+        Diag.startBegan()
+    }
+
+    private func endTrace(_ result: StartTrace.Result, played: Double = 0, _ extra: [String: String] = [:]) {
+        guard let done = trace else { return }
+        trace = nil
+        Diag.log("song", done.fields(result, at: Diag.now(), played: played).merging(extra) { old, _ in old })
+        Diag.startEnded()
+    }
+
+    /// The song's clock stands at `seconds` while it plays: past the starting place, the start has been heard.
+    func noteSound(_ seconds: Double) {
+        guard let trace, isPlaying, seconds > trace.from + 0.01 else { return }
+        endTrace(.ok, played: (seconds - trace.from) / Double(max(startRate, 0.5)))
+    }
+
     // MARK: Loading items
 
     private func loadCurrent(autoplay: Bool, startAt: Double = 0, retry: Bool = false, fresh: Bool = true,
-                             avoiding: String? = nil) {
+                             avoiding: String? = nil, by: String = "tap") {
+        if !retry { endTrace(.skipped); unheard = false }
         let marked = Diag.now()
         defer { Diag.mark("load", since: marked) }
         loadGeneration = UUID()
@@ -910,6 +938,14 @@ final class PlayerController: ObservableObject {
             saveState()
             publishState()
             return
+        }
+        if !retry {
+            // A mix and a gapless join are already sounding when the queue moves on: nothing to time.
+            if by == "mix" || by == "gapless" {
+                Diag.log("song", ["by": by, "src": "ready", "result": "ok", "tag": Diag.tag(track.videoId)])
+            } else {
+                beginTrace(by)
+            }
         }
         // Lock screen and Dynamic Island name the new song at once, not after its address is found.
         publishState()
@@ -1039,6 +1075,7 @@ final class PlayerController: ObservableObject {
                             self.resolving = false
                             self.streaming = false
                             self.instant = InstantState(id: track.id, dir: head.dir, playable: head.seconds, tappedAt: tappedAt)
+                            self.trace?.source = "instant"
                             self.attach(head.file, track: track, autoplay: self.isPlaying, startAt: self.position)
                             self.player.automaticallyWaitsToMinimizeStalling = false // the seam stops it on the host clock
                             self.followInstant(source.url, id: playID, head: head)
@@ -1072,6 +1109,7 @@ final class PlayerController: ObservableObject {
                                                    "net": PhoneResources.shared.unmetered ? "wifi" : "cell"])
                             self.resolving = false
                             self.streaming = false
+                            if self.trace?.source == "-" { self.trace?.source = "fetched" }
                             self.attach(fetched.file, track: track, autoplay: self.isPlaying, startAt: self.position)
                             return
                         }
@@ -1166,7 +1204,9 @@ final class PlayerController: ObservableObject {
             item = makeItem(url)
         }
         let promoted = player.currentItem === item
+        if trace?.source == "-" { trace?.source = promoted ? "ready" : url.isFileURL ? "file" : "stream" }
         attachedAt = promoted ? nil : CACurrentMediaTime()
+        if !url.isFileURL { Diag.count("net.avplayer") }
         Diag.log("start", ["tag": Diag.tag(track.videoId), "source": promoted ? "standby" : url.isFileURL ? "file" : "network"]
             .merging(Diag.title(track.title)) { old, _ in old })
         if fadeIn != nil && promoted { applyVolume(player, 0, track: track) } else { applyVolume(player, 1, track: track); fadeIn = nil }
@@ -1801,7 +1841,7 @@ final class PlayerController: ObservableObject {
             self.stitching = false
             self.stitchTask = nil
             self.index += 1
-            self.loadCurrent(autoplay: true)
+            self.loadCurrent(autoplay: true, by: "gapless")
             self.player.automaticallyWaitsToMinimizeStalling = true
         }
     }
@@ -1963,7 +2003,7 @@ final class PlayerController: ObservableObject {
         player = AVPlayer()
         observePlayer()
         index += 1
-        loadCurrent(autoplay: true)
+        loadCurrent(autoplay: true, by: "mix")
         // The start of the promoted song must not put it back to its own tempo in one step.
         startRate = Float(rate)
         player.automaticallyWaitsToMinimizeStalling = true
@@ -2267,7 +2307,7 @@ final class PlayerController: ObservableObject {
                 self.player = AVPlayer()
                 self.observePlayer()
                 self.index += 1
-                self.loadCurrent(autoplay: true)
+                self.loadCurrent(autoplay: true, by: "crossfade")
                 self.overlap(from: old, leaving: leaving, seconds: seconds)
             }
         }
@@ -2339,7 +2379,7 @@ final class PlayerController: ObservableObject {
                     self.player = AVPlayer()
                     self.observePlayer()
                     self.index += 1
-                    self.loadCurrent(autoplay: true)
+                    self.loadCurrent(autoplay: true, by: "crossfade")
                     self.overlap(from: old, leaving: leaving, seconds: seconds)
                 }
             }
@@ -2476,6 +2516,7 @@ final class PlayerController: ObservableObject {
     }
 
     private func report(_ track: Track, _ message: String, login: Bool = false) {
+        endTrace(.fail, ["why": message])
         pause(reason: "failure")
         endInstant()
         player.replaceCurrentItem(with: nil)
@@ -2507,10 +2548,10 @@ final class PlayerController: ObservableObject {
             sleepScale = 1
             loadCurrent(autoplay: false)
         } else if repeatMode == .one {
-            loadCurrent(autoplay: true)
+            loadCurrent(autoplay: true, by: "repeat")
         } else if hasNext {
             index = index + 1 < queue.count ? index + 1 : 0
-            loadCurrent(autoplay: true)
+            loadCurrent(autoplay: true, by: "auto")
         } else {
             // End of the queue: stop at the start of the last track, and close the Live Activity.
             loadCurrent(autoplay: false)
@@ -2671,9 +2712,10 @@ final class PlayerController: ObservableObject {
     func resume() {
         guard current != nil, !isPlaying else { return }
         if player.currentItem == nil || player.currentItem?.status == .failed || failure != nil {
-            loadCurrent(autoplay: true, startAt: position)
+            loadCurrent(autoplay: true, startAt: position, by: "resume")
             return
         }
+        if unheard { beginTrace("resume") }
         isPlaying = true
         holdAwake()
         monitorProgress()
@@ -2693,6 +2735,10 @@ final class PlayerController: ObservableObject {
     func pause(reason: String) {
         if isPlaying {
             Diag.log("pause", ["reason": reason, "started": "\(started)", "resolving": "\(resolving)"])
+        }
+        if trace != nil {
+            endTrace(.stopped, ["why": reason])
+            unheard = true
         }
         letSleep()
         session.reset()
@@ -2732,7 +2778,7 @@ final class PlayerController: ObservableObject {
         Diag.log("skip", ["by": "user", "tag": Diag.tag(current?.videoId)])
         let wasPlaying = isPlaying
         index = index + 1 < queue.count ? index + 1 : 0
-        loadCurrent(autoplay: wasPlaying)
+        loadCurrent(autoplay: wasPlaying, by: "next")
     }
 
     /// "Next" on the last song while the similar ones are still loading: waits for them (at most 6 s).
@@ -2821,6 +2867,7 @@ final class PlayerController: ObservableObject {
             }
         }
         position = target
+        trace?.from = target
         pendingSeek = target
         let generation = loadGeneration
         let token = UUID()
@@ -2867,7 +2914,7 @@ final class PlayerController: ObservableObject {
         failure = nil
         if hasNext {
             index = index + 1 < queue.count ? index + 1 : 0
-            loadCurrent(autoplay: true)
+            loadCurrent(autoplay: true, by: "next")
         } else {
             player.replaceCurrentItem(with: nil)
             position = 0
@@ -3034,7 +3081,7 @@ final class PlayerController: ObservableObject {
         triedSlot = nil
         triedVersions = []
         index = index + 1 < queue.count ? index + 1 : 0
-        loadCurrent(autoplay: true)
+        loadCurrent(autoplay: true, by: "next")
     }
 
     /// Too many songs in a row needed a sign-in: stop instead of going round the queue.
@@ -3059,7 +3106,11 @@ final class PlayerController: ObservableObject {
     func playAlternative(_ song: Song, for track: Track) {
         guard current?.id == track.id else { return }
         queue[index] = song.track
-        loadCurrent(autoplay: true)
+        // Another version of the same song is still the same start, timed from the tap.
+        let waited = trace
+        trace = nil
+        loadCurrent(autoplay: true, by: waited?.by ?? "tap")
+        if let waited { trace?.began = waited.began }
     }
 
     // MARK: Queue editing
