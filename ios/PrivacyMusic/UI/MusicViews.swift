@@ -414,12 +414,9 @@ extension View {
 
 struct HomeView: View {
     @ObservedObject private var taste = PhoneTaste.shared
-    @State private var refresh = 0
     @State private var shelves: [Shelf] = []
     @State private var error: String?
     @State private var loading = false
-    /// A pulled refresh that is still loading: shown as a row of its own, never over the tiles.
-    @State private var refreshing = ProcessInfo.processInfo.arguments.contains("-uiTestRefreshing")
     @ObservedObject var editing = HomeEditRequest.shared
     /// The YouTube Music shelves stay folded until asked for, so Home starts with what is yours.
     @State private var showMore = false
@@ -441,22 +438,6 @@ struct HomeView: View {
             }
         }
         .navigationTitle(UIDevice.current.userInterfaceIdiom == .phone ? greeting : T("Головна"))
-        .refreshable {
-            // A pull while the page is being edited changed the covers under the person's hands.
-            guard !editing.active else { return }
-            refresh += 1
-            // Back at once: a tab or a page opened while the system's spinner was still there left it frozen over
-            // the tiles for good (IMG_1052: a pull, then the gear). A slow load gets a row of its own instead.
-            Task { @MainActor in
-                let row = Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(600))
-                    if !Task.isCancelled { refreshing = true }
-                }
-                await load(force: true)
-                row.cancel()
-                refreshing = false
-            }
-        }
         .task { if shelves.isEmpty { await load() } }
     }
 
@@ -474,11 +455,8 @@ struct HomeView: View {
     private var phoneHome: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: palette.dense ? 20 : 28) {
-                if refreshing {
-                    ProgressView().frame(maxWidth: .infinity).accessibilityLabel(T("Завантаження"))
-                        .accessibilityIdentifier("home.refreshing").transition(.phoneFade)
-                }
-                PhoneTasteHome(refresh: refresh, openSearch: openSearch, openLibrary: openLibrary)
+                // No pull to refresh: the system's spinner stayed frozen over the tiles (IMG_1052). ↻ on the picks does it.
+                PhoneTasteHome(refresh: 0, openSearch: openSearch, openLibrary: openLibrary)
 
                 if !editing.active, !HomeSection.hidden(hiddenSections).contains(HomeSection.youtube),
                    !shelves.isEmpty || loading || error != nil {
@@ -546,7 +524,7 @@ struct HomeView: View {
         }
     }
 
-    /// Shows the saved shelves at once and asks the network only when they are old or the person pulled.
+    /// Shows the saved shelves at once and asks the network only when they are old or a retry was tapped.
     /// Shelves already on screen are not swapped under the person: the fresh ones show at the next launch.
     private func load(force: Bool = false) async {
         let key = HomeShelves.key
