@@ -197,11 +197,11 @@ private struct LibraryChipLabel: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
-        HStack(spacing: 9) {
+        HStack(spacing: 8) {
             if let cover {
                 CoverView(track: cover, size: height, corner: 0)
             } else {
-                Image(systemName: icon).font(.title3).foregroundStyle(palette.tint).frame(width: height, height: height)
+                Image(systemName: icon).font(.title3).foregroundStyle(palette.tint).frame(width: height * 0.75, height: height)
             }
             Text(title).font(.subheadline.weight(.bold)).lineLimit(2).minimumScaleFactor(0.85)
             Spacer(minLength: 0)

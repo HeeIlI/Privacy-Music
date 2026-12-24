@@ -277,6 +277,7 @@ struct LibraryGroupPage: View {
     var body: some View {
         List {
             Section {
+                if tracks.isEmpty { PhoneEmptyState(T("Поки немає даних"), symbol: "music.note") }
                 if let id = browseID {
                     NavigationLink { BrowsePageView(browseId: id).phoneSurface().phoneBack() } label: {
                         Label(title, systemImage: "music.note.house")

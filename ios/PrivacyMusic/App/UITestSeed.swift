@@ -18,6 +18,8 @@ enum UITestSeed {
                                  description: "Спокійні пісні для вечора, коли не хочеться нічого вибирати вручну.")
         _ = music.createPlaylist("Зал", songs: Array(songs.prefix(6)))
         _ = music.createPlaylist("Ранок", songs: Array(songs.suffix(6)))
+        // A short history, so the Library has its first section.
+        for song in songs.prefix(5) { _ = music.startPlay(song) }
     }
 }
 #endif
