@@ -90,6 +90,25 @@ final class PlayerController: ObservableObject {
     /// Songs for which an automatic alternative was already tried (at most three per session).
     /// Restricted songs skipped in a row, so a queue of them stops instead of spinning.
     private var restrictedSkips = 0
+    /// Versions already tried for the song now in this place of the queue (the original and its replacements):
+    /// a replacement that needs a sign-in too must never bring an earlier one back (A↔B loop, 24.12).
+    private var triedVersions: Set<String> = []
+    private var triedSlot: Int?
+    /// Starts that hit a sign-in during the last minute, across the whole queue.
+    private var restrictedStarts: [Date] = []
+    /// At most this many replacements for one song.
+    nonisolated static let replacementsPerSong = 2
+    /// This many sign-in failures within a minute stop playback, whatever the queue holds.
+    nonisolated static let restrictedStartsPerMinute = 6
+
+    /// Whether another replacement may be looked for, given the versions already tried for one place.
+    nonisolated static func mayReplace(tried: Int) -> Bool { tried <= replacementsPerSong }
+
+    /// Keeps only the failures of the last minute, adds `now`, and says whether playback must stop.
+    nonisolated static func tooManyRestricted(_ starts: inout [Date], now: Date) -> Bool {
+        starts = starts.filter { now.timeIntervalSince($0) < 60 } + [now]
+        return starts.count >= restrictedStartsPerMinute
+    }
 
     /// Repeat: off → the whole queue → this track (same order as on Android and the computer).
     enum RepeatMode: Int { case off, all, one }
@@ -1080,6 +1099,7 @@ final class PlayerController: ObservableObject {
     /// The next song in the queue needs a sign-in: swap in its other version before its turn comes.
     private func substituteNext(id: String) async {
         let position = index + 1
+        await AlternativeFinder.shared.noteRestricted(id)
         guard queue.indices.contains(position), queue[position].videoId == id,
               let found = await AlternativeFinder.shared.find(queue[position]),
               queue.indices.contains(position), position == index + 1, queue[position].videoId == id else { return }
@@ -1713,6 +1733,8 @@ final class PlayerController: ObservableObject {
         switch item.status {
         case .readyToPlay:
             restrictedSkips = 0
+            triedSlot = nil
+            triedVersions = []
             startup?.ready()
             length.container = dependencies?.container?(item) ?? MediaLength.container(item)
             if let id = track.videoId {
@@ -1787,6 +1809,9 @@ final class PlayerController: ObservableObject {
         guard tracks.indices.contains(start) else { return }
         radioRequest = UUID()
         restrictedSkips = 0
+        restrictedStarts = []
+        triedSlot = nil
+        triedVersions = []
         resetShuffle()
         // Hidden songs are left out of the queue, so no automatic step can reach them.
         let kept = RussianFilter.shared.queue(tracks, keeping: start)
@@ -2197,15 +2222,23 @@ final class PlayerController: ObservableObject {
     /// The current song needs a sign-in: play its other version, or move on with a quiet line about it.
     private func replaceRestricted(_ track: Track) {
         isBuffering = isPlaying
+        if triedSlot != index { triedSlot = index; triedVersions = [] }
+        if let id = track.videoId { triedVersions.insert(id) }
+        if Self.tooManyRestricted(&restrictedStarts, now: Date()) { stopRestricted(); return }
+        guard Self.mayReplace(tried: triedVersions.count) else { skipRestricted(); return }
         let generation = loadGeneration
         let alternative = dependencies?.alternative
         let isTest = dependencies != nil
+        let tried = triedVersions
         Task { [weak self] in
-            let found: Song?
+            if !isTest, let id = track.videoId { await AlternativeFinder.shared.noteRestricted(id) }
+            var found: Song?
             if let alternative { found = await alternative(track) }
-            else { found = isTest ? nil : await AlternativeFinder.shared.find(track) }
+            else { found = isTest ? nil : await AlternativeFinder.shared.find(track, excluding: tried) }
+            // Never a version already tried here, whoever offered it.
+            if let candidate = found, tried.contains(candidate.id) { found = nil }
             guard let self, self.loadGeneration == generation, self.current?.id == track.id else { return }
-            Diag.log("substitute", ["tag": Diag.tag(track.videoId), "found": "\(found != nil)"])
+            Diag.log("substitute", ["tag": Diag.tag(track.videoId), "found": "\(found != nil)", "tried": "\(tried.count)"])
             if let found {
                 self.playAlternative(found, for: track)
                 self.showNotice(T("Грає інша версія цієї пісні"))
@@ -2216,7 +2249,7 @@ final class PlayerController: ObservableObject {
     }
 
     private func skipRestricted() {
-        showNotice(T("YouTube не віддав цю пісню."))
+        showNotice(T("Ця пісня відкривається лише після входу в YouTube, іншої версії немає. Грає наступна."))
         restrictedSkips += 1
         guard isPlaying, hasNext, restrictedSkips < 5 else {
             pause()
@@ -2224,8 +2257,20 @@ final class PlayerController: ObservableObject {
             publishState()
             return
         }
+        triedSlot = nil
+        triedVersions = []
         index = index + 1 < queue.count ? index + 1 : 0
         loadCurrent(autoplay: true)
+    }
+
+    /// Too many songs in a row needed a sign-in: stop instead of going round the queue.
+    private func stopRestricted() {
+        Diag.log("substitute", ["stopped": "\(restrictedStarts.count)"])
+        pause(reason: "restricted")
+        isBuffering = false
+        restrictedStarts = []
+        showNotice(T("Кілька пісень поспіль YouTube віддає лише після входу. Відтворення зупинено."))
+        publishState()
     }
 
     /// A quiet line above the mini player for a few seconds.
@@ -2248,6 +2293,8 @@ final class PlayerController: ObservableObject {
     func jump(to i: Int) {
         guard queue.indices.contains(i) else { return }
         index = i
+        triedSlot = nil
+        triedVersions = []
         loadCurrent(autoplay: true)
         if isPlaying { resolveAhead() }
     }
