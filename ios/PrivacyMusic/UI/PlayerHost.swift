@@ -44,11 +44,13 @@ import SwiftUI
         let current = token
         shown = false
         closingFromTop = progress > 0.95
+        // Only from the still, open player: under a finger the tabs are drawn already, and waiting froze it.
+        let hidden = !moving && progress >= 1
         moving = !still
         // Two frames first: the tabs under the open player are not drawn (RootView), and moving at once showed a
         // half-empty page without the mini player and the bar.
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(34))
+            if hidden { try? await Task.sleep(for: .milliseconds(34)) }
             self.run(to: 0, current)
         }
     }

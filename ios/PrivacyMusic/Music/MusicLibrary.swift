@@ -470,6 +470,7 @@ final class MusicLibrary: ObservableObject {
     func retryStats() -> Bool {
         guard statsUnavailable, canSaveLibrary, let contents = try? vault.load() else { return false }
         plays = contents.plays; songs = contents.songs; searches = contents.searches
+        PlayLog.shared.version &+= 1 // another log, maybe of the same length
         activePlay = nil
         statsUnavailable = false
         statsFailure = nil
@@ -488,6 +489,7 @@ final class MusicLibrary: ObservableObject {
             try vault.save(.init())
         } catch { return false }
         plays = []; songs = [:]; searches = []
+        PlayLog.shared.version &+= 1
         activePlay = nil
         statsUnavailable = false
         return true
