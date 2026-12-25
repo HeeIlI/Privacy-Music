@@ -443,6 +443,8 @@ struct LyricsOptions: View {
     @AppStorage("phone.lrclib") private var lrclib = false
     @AppStorage("phone.lyrics.auto") private var automatic = false
     @AppStorage(LyricsTranslation.key) private var translate = false
+    @AppStorage("phone.wordLyrics") private var wordLyrics = false
+    @AppStorage("phone.wordAlign") private var wordAlign = false
     var palette = PhonePalette()
 
     var body: some View {
@@ -455,6 +457,12 @@ struct LyricsOptions: View {
                                             text: T("Відкрита спільна база текстів із часовими мітками.") + "\n\n"
                                                 + T("Вимкнено: тексти лише з YouTube Music. Увімкнено: назва й виконавець надсилаються на lrclib.net"),
                                             privacy: T("Назва, виконавець, тривалість пісні та IP-адреса.")))
+                PhoneDivider()
+                PhoneToggleRow(title: T("Текст слово в слово (Better Lyrics, NetEase)"),
+                               isOn: $wordLyrics,
+                               tip: InfoTip(title: T("Текст слово в слово (Better Lyrics, NetEase)"),
+                                            text: T("Час кожного слова, як в Apple Music. Увімкнено: назва, виконавець, альбом і тривалість пісні надсилаються на api.betterlyrics.org і music.163.com"),
+                                            privacy: T("Назва, виконавець, альбом, тривалість пісні та IP-адреса.")))
             }
             PhoneCard {
                 PhoneToggleRow(title: T("Відкривати текст автоматично"),
@@ -467,6 +475,12 @@ struct LyricsOptions: View {
                 PhoneDivider()
                 PhoneToggleRow(title: T("Оцінювати час без міток"), isOn: $estimated)
             }
+            PhoneCard {
+                PhoneToggleRow(title: T("Слова за співом (на iPhone)"),
+                               isOn: $wordAlign,
+                               tip: InfoTip(title: T("Слова за співом (на iPhone)"),
+                                            text: T("iPhone сам знаходить, коли звучить кожне слово. Без інтернету, лише для пісень, які повністю збережені на телефоні, один раз на пісню і лише коли телефон не теплий.")))
+            }
             if #available(iOS 18.0, *) {
                 PhoneCard {
                     PhoneRow(T("Переклад тексту")) {
@@ -478,6 +492,7 @@ struct LyricsOptions: View {
             }
         }
         .onChange(of: lrclib) { _, _ in Task { await LRCLib.shared.clear() } }
+        .onChange(of: wordLyrics) { _, _ in Task { await WordLyricsSource.shared.clear() } }
     }
 }
 

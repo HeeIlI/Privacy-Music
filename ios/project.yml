@@ -22,6 +22,12 @@ settings:
     CODE_SIGN_IDENTITY: ""
     DEVELOPMENT_TEAM: ""
 
+packages:
+  # Runs the Whisper tiny model for word-by-word lyrics (MIT). Model and tokenizer come from the bundle only.
+  WhisperKit:
+    url: https://github.com/argmaxinc/WhisperKit
+    exactVersion: 1.2.0
+
 targets:
   PrivacyMusic:
     type: application
@@ -31,6 +37,7 @@ targets:
         excludes:
           - "Resources/i18n/**"
           - "Resources/ejs/**"
+          - "Resources/WordModel/**"
           - "Info.plist"
       # yt-dlp's public-domain solver for YouTube's player puzzles (run in JavaScriptCore), copied as ejs/*.js.
       - path: PrivacyMusic/Resources/ejs
@@ -38,6 +45,10 @@ targets:
         buildPhase: resources
       # Folder reference: generated at build time by scripts/sync_i18n.py, copied as i18n/<lang>.json.
       - path: PrivacyMusic/Resources/i18n
+        type: folder
+        buildPhase: resources
+      # Folder reference: Whisper tiny from scripts/fetch_word_model.sh, copied as WordModel/ (already compiled).
+      - path: PrivacyMusic/Resources/WordModel
         type: folder
         buildPhase: resources
       # Live Activity types and its App Intents, compiled into the app and the widget extension.
@@ -48,6 +59,8 @@ targets:
       # Lyrics translation (iOS 18): weak, so that iOS 17 still starts.
       - sdk: Translation.framework
         weak: true
+      - package: WhisperKit
+        product: WhisperKit
     preBuildScripts:
       - name: Sync i18n strings
         script: python3 "${SRCROOT}/scripts/sync_i18n.py"

@@ -277,6 +277,7 @@ struct PhonePlayerLyrics: View {
     /// The text of the recording that actually plays (an album clip is played as its audio).
     private static func memoryKey(_ listed: String) -> String {
         (AudioVersions.shared.known(listed) ?? listed) + (LRCLib.enabled ? "+lrclib" : "")
+            + (WordLyricsSource.enabled ? "+words" : "")
     }
 
     private var offset: Double { Double(tenths + routeTenths) / 10 }
@@ -334,7 +335,10 @@ struct PhonePlayerLyrics: View {
                 } catch { fileError = true }
             }
         }
-        .task(id: attempt) { await loadLyrics() }
+        .task(id: attempt) {
+            await loadLyrics()
+            await applyWordTimes()
+        }
         .onAppear { routeTenths = LyricRouteOffset.load(LyricRouteOffset.current) }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)
             .receive(on: DispatchQueue.main)) { _ in routeTenths = LyricRouteOffset.load(LyricRouteOffset.current) }
@@ -375,19 +379,50 @@ struct PhonePlayerLyrics: View {
         return (try? await online(track, listed: listed, id: id, player: player)) != nil
     }
 
-    /// Synced YouTube (same recording) → synced LRCLIB → plain YouTube → plain LRCLIB.
+    /// Word by word (Better Lyrics, NetEase; opt-in) → synced YouTube (same recording) → synced LRCLIB →
+    /// plain YouTube → plain LRCLIB.
     @MainActor private static func online(_ track: Track, listed: String, id: String,
                                           player: PlayerController) async throws -> PhoneLyrics? {
         // Opening and closing the panel must not ask for the same text again (F3).
         let key = memoryKey(listed)
         if let hit = memory[key] { return hit }
-        let none = key + (LRCLib.enabled ? "+lrclib" : "")
+        let none = key + (LRCLib.enabled ? "+lrclib" : "") + (WordLyricsSource.enabled ? "+words" : "")
         if absent.contains(none) { return nil }
         var youtube: PhoneLyrics?
         var youtubeError: Error?
+        // Asked alongside YouTube, and only when the person turned it on.
+        let askWords = WordLyricsSource.enabled && !PhonePolicy.offline
+        let artists = (track.artists ?? []).map(\.name)
+        let known = player.duration > 0 ? player.duration : LengthBook.shared.seconds(for: track)
+        let title = track.title, album = track.album
+        let singers = artists.isEmpty ? [track.displayArtist] : artists
+        var byWord: Task<PhoneLyrics?, Never>?
+        if askWords {
+            byWord = Task {
+                await WordLyricsSource.shared.lyrics(id: id, title: title, artists: singers, album: album,
+                                                     duration: known)
+            }
+        }
         do { youtube = try await PhoneLyrics.load(id) } catch { youtubeError = error }
         var result = youtube
-        if youtube?.estimated != false, LRCLib.enabled, !Task.isCancelled {
+        // Synced text already in hand is not held back by a slow word service.
+        var patience: Task<Void, Never>?
+        if youtube?.estimated == false, let byWord {
+            patience = Task {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                if !Task.isCancelled { byWord.cancel() }
+            }
+        }
+        let asked = byWord
+        let worded = await withTaskCancellationHandler {
+            await asked?.value
+        } onCancel: {
+            asked?.cancel()
+        }
+        patience?.cancel()
+        if let words = worded, words.hasWords, !words.mismatch(duration: player.duration) {
+            result = words
+        } else if youtube?.estimated != false, LRCLib.enabled, !Task.isCancelled {
             let length = player.duration > 0 ? player.duration : LengthBook.shared.seconds(for: track)
             let found = await LRCLib.shared.lyrics(id: id, title: track.title, artist: track.displayArtist,
                                                    album: track.album, duration: length)
@@ -399,11 +434,22 @@ struct PhonePlayerLyrics: View {
             memory[key] = result
             if absent.count >= 500 { absent.removeAll() }
             if result == nil { absent.insert(none) }
-            Diag.log("lyrics", ["source": result?.source.isEmpty == false ? (result?.source == "LRCLIB" ? "lrclib" : "youtube") : "none",
+            Diag.log("lyrics", ["source": Self.sourceName(result),
                                 "timing": result.map { $0.hasWords ? "words" : $0.estimated ? "none" : "lines" } ?? "none",
                                 "mismatch": "\(result?.mismatch(duration: player.duration) == true)"])
         }
         return result
+    }
+
+    /// For the diagnostics report: the service, never the song.
+    private static func sourceName(_ lyrics: PhoneLyrics?) -> String {
+        switch lyrics?.source {
+        case nil, "": return "none"
+        case "LRCLIB": return "lrclib"
+        case "Better Lyrics": return "betterlyrics"
+        case "NetEase": return "netease"
+        default: return "youtube"
+        }
     }
 
     @MainActor private func loadLyrics() async {
@@ -447,6 +493,37 @@ struct PhonePlayerLyrics: View {
                 if !Task.isCancelled { lyrics = result }
             }
         } catch { if !Task.isCancelled { failed = true } }
+    }
+
+    /// A text timed by line only gets its words from the saved song itself (on the phone, once per song). The
+    /// highlighting just becomes more exact, so nothing is animated.
+    @MainActor private func applyWordTimes() async {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uiTestLyrics") { return }
+        #endif
+        guard UserDefaults.standard.bool(forKey: WordAlignQueue.enabledKey), !Task.isCancelled,
+              let text = lyrics, !text.hasWords, !text.estimated, !text.mismatch(duration: player.duration),
+              !ProcessInfo.processInfo.isLowPowerModeEnabled, let listed = track.videoId else { return }
+        // The recording that plays (an album clip is played as its audio): the same one the text is for.
+        let id = AudioVersions.shared.known(listed) ?? listed
+        guard let file = OfflineAudio.file(id) else { return }
+        let key = WordTimeStore.key(videoId: id, lines: text.lines)
+        var times = WordTimeStore().times(for: key)
+        if times == nil {
+            let length = LengthBook.shared.seconds(for: track) ?? (player.duration > 0 ? player.duration : nil)
+            times = await WordAlignQueue.shared.times(for: key, lines: text.lines, file: file, expectedLength: length)
+        }
+        guard let times, times.lines.count == text.lines.count, !Task.isCancelled,
+              player.current?.id == track.id else { return }
+        let lines = text.lines.enumerated().map { index, line -> PhoneLyrics.Line in
+            var filled = line
+            let words = WordAlignMath.split(line.text)
+            if let starts = times.lines[index], starts.count == words.count {
+                filled.words = zip(words, starts).map { PhoneLyrics.Word(text: $0.0, start: $0.1) }
+            }
+            return filled
+        }
+        lyrics = PhoneLyrics(lines: lines, source: text.source)
     }
 
     private var timed: Bool {

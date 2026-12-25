@@ -7,3 +7,6 @@ build/
 DerivedData/
 xcuserdata/
 PrivacyMusicWidgets/Info.plist
+# Fetched by scripts/fetch_word_model.sh
+PrivacyMusic/Resources/WordModel/*
+!PrivacyMusic/Resources/WordModel/LICENSES.txt
