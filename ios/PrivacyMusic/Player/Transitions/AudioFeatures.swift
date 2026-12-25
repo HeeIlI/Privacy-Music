@@ -243,7 +243,7 @@ extension AudioFeatures {
         var extractor = FeatureExtractor()
         var voices = VocalEnds()
         // The voice search is the dearest part: a phone that is already warm goes without it.
-        let listening = ProcessInfo.processInfo.thermalState == .nominal
+        let listening = PhonePolicy.voiceAllowed(.now)
         while let buffer = output.copyNextSampleBuffer() {
             if Task.isCancelled { reader.cancelReading(); _ = extractor.finish(); return nil }
             guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }

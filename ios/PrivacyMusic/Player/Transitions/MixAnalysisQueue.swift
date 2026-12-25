@@ -9,10 +9,7 @@ actor MixAnalysisQueue {
 
     init(store: TrackMapStore = TrackMapStore()) { self.store = store }
 
-    private static var cool: Bool {
-        let thermal = ProcessInfo.processInfo.thermalState
-        return thermal == .nominal && !ProcessInfo.processInfo.isLowPowerModeEnabled
-    }
+    private static var cool: Bool { PhonePolicy.analysisAllowed(.now) }
 
     /// Whether the song's map is already saved: then asking for it costs nothing.
     func knows(_ key: String) -> Bool { store.map(for: key) != nil }
