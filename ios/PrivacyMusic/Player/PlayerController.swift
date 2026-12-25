@@ -1927,7 +1927,11 @@ final class PlayerController: ObservableObject {
                   let a = await MixAnalysisQueue.shared.map(for: key, file: mine) else { return }
             // Models that answer wrongly on this phone: only the plain overlap, not the old mixer's styles.
             var healthy = false
-            if MixSettings.engine4 { healthy = await Task.detached { MixHealth.healthy() }.value }
+            if MixSettings.engine4 {
+                await ModelGate.shared.enter()
+                healthy = await Task.detached { MixHealth.healthy() }.value
+                await ModelGate.shared.leave()
+            }
             let style: MixStyle? = MixSettings.engine4 && !healthy ? .soft : forced
             guard let automatic = MixPlanner.plan(a: a, b: b, style: style, recent: recent) else { return }
             // What the person changed about this pair in the editor.
@@ -2442,6 +2446,7 @@ final class PlayerController: ObservableObject {
     private func setSleepScale(_ scale: Float) {
         guard scale != sleepScale else { return }
         sleepScale = scale
+        bridgePlayer?.volume = scale
         // A rising crossfade picks the new share up at its next step. (`fade` itself stays set after it ends.)
         if fadeIn == nil { applyVolume(player, 1, track: current) }
     }

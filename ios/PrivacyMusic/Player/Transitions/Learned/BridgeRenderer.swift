@@ -38,7 +38,12 @@ enum BridgeRenderer {
         let span = spans(plan)
         let needsStems = plan.style != .soft
         func part(_ url: URL, _ from: Double, _ to: Double) async -> Stems? {
-            if needsStems { return await VocalSplitter.split(url, from: from, length: to - from) }
+            if needsStems {
+                await ModelGate.shared.enter()
+                let stems = Task.isCancelled ? nil : await VocalSplitter.split(url, from: from, length: to - from)
+                await ModelGate.shared.leave()
+                return stems
+            }
             let start = max(0, from)
             guard let pcm = await MixSound.read(url, from: start, length: to - start, rate: rate, channels: 2) else { return nil }
             return Stems(voice: [Float](repeating: 0, count: pcm.count), music: pcm, start: start)

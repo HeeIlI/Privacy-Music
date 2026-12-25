@@ -30,7 +30,10 @@ actor MixAnalysisQueue {
             // The phone may have warmed up while the song before was being read.
             guard Self.cool, !Task.isCancelled else { return nil }
             let began = Date()
-            guard let map = await Self.analyse(file), !Task.isCancelled else { return nil }
+            await ModelGate.shared.enter()
+            let analysed = Task.isCancelled ? nil : await Self.analyse(file)
+            await ModelGate.shared.leave()
+            guard let map = analysed, !Task.isCancelled else { return nil }
             store.save(map, for: key)
             let spent = Int(Date().timeIntervalSince(began) * 1000)
             Diag.log("mixMap", ["tag": Diag.tag(key), "ms": "\(spent)", "src": map.source])

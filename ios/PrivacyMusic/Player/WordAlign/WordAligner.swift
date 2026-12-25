@@ -27,7 +27,10 @@ actor WordAligner {
         loadMilliseconds = 0
         triedLines = 0
         stepsWithNaN = 0
-        guard let kit = await loaded(), let tokenizer = kit.tokenizer,
+        await ModelGate.shared.enter()
+        let model = Task.isCancelled ? nil : await loaded()
+        await ModelGate.shared.leave()
+        guard let kit = model, let tokenizer = kit.tokenizer,
               let samples = await AudioPCM.read16k(file) else { return nil }
         let length = Double(samples.count) / AudioPCM.rate
         // Some containers claim twice their length; a file still being written is shorter.
@@ -59,14 +62,21 @@ actor WordAligner {
             guard !prefix.isEmpty, prefix.count <= 100 else { continue }
             let probe = ProbeFilter(WordTokenProbe(prefix: prefix, noTimestamps: tokenizer.specialTokens.noTimestampsToken,
                                                    vocabulary: tokenizer.specialTokens.endToken))
-            kit.textDecoder.logitsFilters = [probe]
             let options = DecodingOptions(task: .transcribe, language: language, temperature: 0,
                                           temperatureFallbackCount: 0, sampleLength: 4, usePrefillPrompt: true,
                                           detectLanguage: false, skipSpecialTokens: true, withoutTimestamps: true,
                                           wordTimestamps: true, prefixTokens: prefix, compressionRatioThreshold: nil,
                                           logProbThreshold: nil, noSpeechThreshold: nil)
+            // The filter is set inside the gate: nothing else decodes while this line does.
+            await ModelGate.shared.enter()
+            if Task.isCancelled {
+                await ModelGate.shared.leave()
+                return nil
+            }
             triedLines += 1
+            kit.textDecoder.logitsFilters = [probe]
             let answered = try? await kit.transcribe(audioArray: Array(samples[from..<to]), decodeOptions: options)
+            await ModelGate.shared.leave()
             stepsWithNaN += probe.probe.stepsWithNaN
             guard let answers = answered,
                   let probabilities = probe.probe.probabilities,
