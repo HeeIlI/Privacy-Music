@@ -283,7 +283,6 @@ final class PlayerController: ObservableObject {
     }
     #endif
     private var tailTask: Task<Void, Never>?
-    private var silenceTask: Task<Void, Never>?
     /// The next song is scheduled on the host clock to start where this one ends.
     private var stitching = false
     private var stitchTask: Task<Void, Never>?
@@ -362,7 +361,6 @@ final class PlayerController: ObservableObject {
     func shutdown() {
         pause()
         tailTask?.cancel()
-        silenceTask?.cancel()
         sleepTask?.cancel()
         statusObservation = nil
         controlObservation = nil
@@ -903,7 +901,6 @@ final class PlayerController: ObservableObject {
         stopFade()
         cancelTransition()
         tailTask?.cancel()
-        silenceTask?.cancel()
         recoveryTask?.cancel()
         recoveryTask = nil
         startWatch?.cancel()
@@ -2395,34 +2392,6 @@ final class PlayerController: ObservableObject {
         }
     }
 
-    /// F29: a saved file that goes on in silence to its end. The song ends where the sound does, also for the last
-    /// song of the queue and inside an album, and that length is remembered.
-    private func checkSilentEnd(_ item: AVPlayerItem, track: Track) {
-        guard UIDevice.current.userInterfaceIdiom == .phone, !PhonePolicy.deferExtras,
-              UserDefaults.standard.object(forKey: "phone.trimTail") as? Bool != false,
-              let url = (item.asset as? AVURLAsset)?.url, url.isFileURL, !track.isBundled else { return }
-        if let id = track.videoId, LengthBook.shared.trusted(id)?.audibleEnd != nil { return }
-        silenceTask = Task { [weak self] in
-            let scan = Task.detached(priority: .utility) { QuietTail.silentFrom(url: url) }
-            let found = await withTaskCancellationHandler(operation: { await scan.value }, onCancel: { scan.cancel() })
-            guard let end = found, !Task.isCancelled, let self, self.player.currentItem === item,
-                  end < self.duration else { return }
-            if let id = track.videoId, LengthBook.shared.noteSilence(id, from: end)?.audibleEnd == end {
-                self.length.truth = LengthBook.shared.trusted(id)
-            } else if track.videoId.flatMap({ LengthBook.shared.trusted($0) }) != nil {
-                // The silence is within a second of YouTube's own number: that number stays, with its transitions.
-                return
-            } else {
-                // No YouTube number to shorten: this play ends at the silence, nothing is remembered.
-                self.length.truth = SongLength(seconds: end, origin: .legacy)
-            }
-            Diag.log("length", ["tag": Diag.tag(track.videoId), "path": "file", "rule": "silence", "applied": "\(end)"])
-            self.tailTask?.cancel()
-            self.applyLength(item)
-            if self.position >= end, self.isPlaying { self.finishedCurrent() }
-        }
-    }
-
     private func lengthOfCurrent() -> PlayerLength {
         PlayerLength(truth: current?.videoId.flatMap { LengthBook.shared.trusted($0) },
                      listed: current.flatMap { LengthBook.shared.seconds(for: $0) }, isYouTube: current?.videoId != nil)
@@ -2455,27 +2424,70 @@ final class PlayerController: ObservableObject {
         }
     }
 
-    private func checkTail(_ item: AVPlayerItem, track: Track) {
-        guard PhonePolicy.canMix, UIDevice.current.userInterfaceIdiom == .phone, hasNext, repeatMode != .one,
+    /// One read of a saved file's end per start of a song, for two things: the quiet tail where the next song may
+    /// begin, and (F29) the silence a file goes on in after its sound, which shortens the song itself.
+    private func checkEnd(_ item: AVPlayerItem, track: Track) {
+        guard UIDevice.current.userInterfaceIdiom == .phone,
               UserDefaults.standard.object(forKey: "phone.trimTail") as? Bool != false,
               let url = (item.asset as? AVURLAsset)?.url, url.isFileURL, !track.isBundled else { return }
-        let next = queue[index + 1 < queue.count ? index + 1 : 0]
-        // Inside an album the silence is part of the record, unless the file itself is clearly inflated.
-        if AlbumBook.shared.same(track, next) {
-            guard let real = self.length.truth?.shown, let container = self.length.container, container > real + 1 else { return }
+        // A silence already found and remembered is not looked for again.
+        let wantsLength = !PhonePolicy.deferExtras
+            && track.videoId.flatMap({ LengthBook.shared.trusted($0) })?.audibleEnd == nil
+        var wantsTail = PhonePolicy.canMix && hasNext && repeatMode != .one
+        if wantsTail, AlbumBook.shared.same(track, queue[index + 1 < queue.count ? index + 1 : 0]) {
+            // Inside an album the silence is part of the record, unless the file itself is clearly inflated.
+            wantsTail = (self.length.truth?.shown).flatMap { real in self.length.container.map { $0 > real + 1 } } ?? false
         }
-        let length = duration
+        guard wantsLength || wantsTail else { return }
+        #if DEBUG
+        endScans += 1
+        #endif
+        let measured = duration, checksTail = wantsTail
         tailTask = Task { [weak self] in
-            let scan = Task.detached(priority: .utility) { QuietTail.end(of: url, duration: length) }
-            let end = await withTaskCancellationHandler(operation: { await scan.value }, onCancel: { scan.cancel() })
-            guard let end, !Task.isCancelled, let self, self.player.currentItem === item,
-                  self.duration > end, self.position < end, self.hasNext else { return }
-            // Move on to the next song at the start of the silence; the shown length stays the song's own.
-            item.forwardPlaybackEndTime = CMTime(seconds: end, preferredTimescale: 600)
-            self.tailEnd = end
-            if self.started { self.prepareNext() }
+            let scan = Task.detached(priority: .utility) { QuietTail.scan(url, within: wantsLength ? nil : 12) }
+            let read = await withTaskCancellationHandler(operation: { await scan.value }, onCancel: { scan.cancel() })
+            guard let read, !Task.isCancelled, let self, self.player.currentItem === item else { return }
+            // The tail first: the length it is measured against is still the one the scan started with.
+            if checksTail, let end = QuietTail.tail(read, duration: measured) { self.moveOn(at: end, item: item) }
+            if wantsLength, let end = QuietTail.silence(read) { self.shorten(to: end, item: item, track: track) }
         }
     }
+
+    /// Move on to the next song at the start of the silence; the shown length stays the song's own.
+    private func moveOn(at end: Double, item: AVPlayerItem) {
+        guard duration > end, position < end, hasNext else { return }
+        item.forwardPlaybackEndTime = CMTime(seconds: end, preferredTimescale: 600)
+        tailEnd = end
+        if started { prepareNext() }
+    }
+
+    /// The song ends where the sound does, also for the last song of the queue and inside an album, and that length
+    /// is remembered.
+    private func shorten(to end: Double, item: AVPlayerItem, track: Track) {
+        guard end < duration else { return }
+        if let id = track.videoId, LengthBook.shared.noteSilence(id, from: end)?.audibleEnd == end {
+            length.truth = LengthBook.shared.trusted(id)
+        } else if track.videoId.flatMap({ LengthBook.shared.trusted($0) }) != nil {
+            // The silence is within a second of YouTube's own number: that number stays, with its transitions.
+            return
+        } else {
+            // No YouTube number to shorten: this play ends at the silence, nothing is remembered.
+            length.truth = SongLength(seconds: end, origin: .legacy)
+        }
+        Diag.log("length", ["tag": Diag.tag(track.videoId), "path": "file", "rule": "silence", "applied": "\(end)"])
+        applyLength(item)
+        if position >= end, isPlaying { finishedCurrent() }
+    }
+
+    #if DEBUG
+    private(set) var endScans = 0
+    var debugTailEnd: Double? { tailEnd }
+    /// Tests run without the system's integration, where the check does not start by itself.
+    func debugCheckEnd() {
+        guard let item = player.currentItem, let track = current else { return }
+        checkEnd(item, track: track)
+    }
+    #endif
 
     private func itemStatusChanged(_ item: AVPlayerItem, track: Track) {
         let marked = Diag.now()
@@ -2514,8 +2526,7 @@ final class PlayerController: ObservableObject {
             }
             startIfReady()
             guard integrated, !onPrefix else { return }
-            checkTail(item, track: track)
-            checkSilentEnd(item, track: track)
+            checkEnd(item, track: track)
             if track.videoId != nil, length.truth == nil { fetchStatedLength(track, item: item) }
         case .failed:
             streamFailure(track, allowRetry: true)

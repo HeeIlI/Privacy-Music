@@ -86,4 +86,43 @@ final class PlayerLengthTests: XCTestCase {
         XCTAssertEqual(player.duration, 4, accuracy: 0.01)
         XCTAssertNil(LengthBook.shared.get(id))
     }
+
+    /// Twenty seconds of tone, then twenty of silence, as a saved file.
+    private func silentTailed() throws -> URL {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent("tailed.caf")
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 8000, channels: 1))
+        let writer = try AVAudioFile(forWriting: url, settings: format.settings)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 320_000))
+        buffer.frameLength = 320_000
+        let samples = try XCTUnwrap(buffer.floatChannelData)[0]
+        for i in 0..<320_000 { samples[i] = i < 160_000 ? 0.2 * sin(Float(i) * 0.3) : 0 }
+        try writer.write(from: buffer)
+        return url
+    }
+
+    func testOneReadShortensTheSongAndSetsItsTail() async throws {
+        let player = makePlayer(url: try silentTailed(), downloaded: true, container: 40)
+        player.play([track(UUID().uuidString, duration: nil), track(UUID().uuidString, duration: nil)], startAt: 0)
+        try await ready(player)
+        player.debugCheckEnd()
+        for _ in 0..<500 {
+            if player.duration < 30 { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertEqual(player.duration, 20.4, accuracy: 0.5)
+        XCTAssertEqual(try XCTUnwrap(player.debugTailEnd), 20.4, accuracy: 0.5)
+        XCTAssertEqual(player.endScans, 1)
+    }
+
+    func testARememberedSilenceIsNotReadAgain() async throws {
+        let id = UUID().uuidString
+        LengthBook.shared.note(id, 40, .catalogue)
+        LengthBook.shared.noteSilence(id, from: 20.4)
+        let player = makePlayer(url: try silentTailed(), downloaded: true, container: 40)
+        player.play([track(id, duration: nil)], startAt: 0)
+        try await ready(player)
+        player.debugCheckEnd()
+        XCTAssertEqual(player.endScans, 0)
+    }
 }
