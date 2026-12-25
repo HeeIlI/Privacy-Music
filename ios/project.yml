@@ -32,6 +32,8 @@ targets:
           - "Resources/i18n/**"
           - "Resources/ejs/**"
           - "Info.plist"
+          # PROBE ONLY: coremlc rejects this package; left out to compile and test everything else.
+          - "Resources/MixModels/BeatThisSmall.mlpackage"
       # yt-dlp's public-domain solver for YouTube's player puzzles (run in JavaScriptCore), copied as ejs/*.js.
       - path: PrivacyMusic/Resources/ejs
         type: folder
