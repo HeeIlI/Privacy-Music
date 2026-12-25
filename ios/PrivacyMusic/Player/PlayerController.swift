@@ -2286,9 +2286,21 @@ final class PlayerController: ObservableObject {
 
     /// Moves to another song of the queue and keeps playing or staying paused.
     func show(_ i: Int) {
-        guard queue.indices.contains(i), i != index else { return }
+        guard let wasPlaying = select(i) else { return }
+        load(selected: i, wasPlaying: wasPlaying)
+    }
+
+    /// The first half of `show`: the song changes on screen, nothing is loaded yet. Says whether music was playing.
+    func select(_ i: Int) -> Bool? {
+        guard queue.indices.contains(i), i != index else { return nil }
         let wasPlaying = isPlaying
         index = i
+        return wasPlaying
+    }
+
+    /// The second half: loads the selected song, unless another one was picked meanwhile.
+    func load(selected i: Int, wasPlaying: Bool) {
+        guard index == i else { return }
         loadCurrent(autoplay: wasPlaying)
         if isPlaying { resolveAhead() }
     }
