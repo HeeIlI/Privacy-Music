@@ -2004,19 +2004,11 @@ final class PlayerController: ObservableObject {
         mixWatch = nil
         armedMix = nil
         armedRate = 1
-        let old = player
-        let leaving = current
-        if let timeObserver { old.removeTimeObserver(timeObserver); self.timeObserver = nil }
-        controlObservation = nil
-        player = AVPlayer()
-        observePlayer()
-        index += 1
-        loadCurrent(autoplay: true, by: "mix")
+        let (old, leaving) = promote(by: "mix")
         // The start of the promoted song must not put it back to its own tempo in one step.
         startRate = Float(rate)
         player.automaticallyWaitsToMinimizeStalling = true
         applyVolume(old, 1, track: leaving)
-        outgoing = old
         mixedIn = coming
         fade = Task { [weak self] in
             do { try await Task.sleep(nanoseconds: UInt64((tail + 0.3) * 1e9)) } catch { return }
@@ -2029,6 +2021,21 @@ final class PlayerController: ObservableObject {
             self.applyVolume(self.player, 1, track: self.current)
         }
         if rate != 1 { easeTempo(beat: beat) }
+    }
+
+    /// The queue moves to the next song; the old player stays beside it as `outgoing` until its fade releases it.
+    private func promote(by: String) -> (old: AVPlayer, leaving: Track?) {
+        let old = player
+        let leaving = current
+        if let timeObserver { old.removeTimeObserver(timeObserver); self.timeObserver = nil }
+        controlObservation = nil
+        player = AVPlayer()
+        observePlayer()
+        index += 1
+        loadCurrent(autoplay: true, by: by)
+        // After loadCurrent: it stops any fade, and with it whatever is outgoing.
+        outgoing = old
+        return (old, leaving)
     }
 
     /// Back to the song's own tempo, a quarter of a percent a beat: too slowly to be heard.
@@ -2309,14 +2316,7 @@ final class PlayerController: ObservableObject {
                       standby.player.currentItem?.status == .readyToPlay else { return }
                 self.cancelTransition()
                 Diag.log("transition", ["tag": Diag.tag(nextID), "kind": "crossfade", "seconds": "\(seconds)"])
-                let old = self.player
-                let leaving = self.current
-                if let observer = self.timeObserver { old.removeTimeObserver(observer) }
-                self.controlObservation = nil
-                self.player = AVPlayer()
-                self.observePlayer()
-                self.index += 1
-                self.loadCurrent(autoplay: true, by: "crossfade")
+                let (old, leaving) = self.promote(by: "crossfade")
                 self.overlap(from: old, leaving: leaving, seconds: seconds)
             }
         }
@@ -2331,7 +2331,6 @@ final class PlayerController: ObservableObject {
         // A buffer attaches at once inside loadCurrent (volume 1, fadeIn was nil): start it silent here. Always:
         // a prerolled player may already report .playing.
         applyVolume(player, 0, track: current)
-        outgoing = old
         fade = Task { [weak self] in
             for _ in 0..<100 {
                 guard !Task.isCancelled, self?.outgoing === old else { return }
@@ -2381,14 +2380,7 @@ final class PlayerController: ObservableObject {
                           FileManager.default.fileExists(atPath: target.path),
                           abs(item.currentTime().seconds - (length - seconds)) < 0.12 else { return }
                     self.cancelTransition()
-                    let old = self.player
-                    let leaving = self.current
-                    if let observer = self.timeObserver { old.removeTimeObserver(observer) }
-                    self.controlObservation = nil
-                    self.player = AVPlayer()
-                    self.observePlayer()
-                    self.index += 1
-                    self.loadCurrent(autoplay: true, by: "crossfade")
+                    let (old, leaving) = self.promote(by: "crossfade")
                     self.overlap(from: old, leaving: leaving, seconds: seconds)
                 }
             }
@@ -2490,13 +2482,7 @@ final class PlayerController: ObservableObject {
     /// The crossfade as its timers start it, without waiting for a song's last seconds.
     func debugRunCrossfade(seconds: Double) {
         cancelTransition()
-        let old = player, leaving = current
-        if let observer = timeObserver { old.removeTimeObserver(observer) }
-        controlObservation = nil
-        player = AVPlayer()
-        observePlayer()
-        index += 1
-        loadCurrent(autoplay: true, by: "crossfade")
+        let (old, leaving) = promote(by: "crossfade")
         overlap(from: old, leaving: leaving, seconds: seconds)
     }
     var debugTailEnd: Double? { tailEnd }
