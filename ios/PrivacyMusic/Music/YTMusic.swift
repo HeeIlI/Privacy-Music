@@ -56,6 +56,9 @@ actor YTMusic {
             return try await browse(albumId)
         }
         LengthBook.shared.learn(page.shelves.flatMap(\.items).compactMap(\.song))
+        for (song, shown, why) in LengthBook.shared.mismatches(page.shelves.flatMap(\.items).compactMap(\.song)) {
+            Diag.log("length", ["tag": Diag.tag(song.id), "rule": why, "listed": "\(song.duration ?? 0)", "shown": "\(Int(shown))"]) // length-ok: diagnostics
+        }
         return ArtistNames.shared.apply(page, channel: browseId)
     }
 

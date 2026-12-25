@@ -102,6 +102,27 @@ final class LengthBook: @unchecked Sendable {
         return seconds(id: id, listed: track.duration) // length-ok: listed hint
     }
 
+    /// Diagnostics only: rows of one list that will show another number than they carry, and why: a number the
+    /// player stated, a silent end, or one id listed with two numbers.
+    func mismatches(_ songs: [Song]) -> [(Song, Double, String)] {
+        var first: [String: Int] = [:]
+        var twice = Set<String>()
+        for song in songs {
+            guard let own = song.duration else { continue } // length-ok: the row's own number is what is compared
+            if let earlier = first[song.id] { if abs(earlier - own) > 2 { twice.insert(song.id) } } else { first[song.id] = own }
+        }
+        return songs.compactMap { song in
+            guard let own = song.duration else { return nil } // length-ok: the row's own number is what is compared
+            let shown = seconds(for: song) ?? Double(own)
+            let differs = abs(shown - Double(own)) > 2
+            let known = get(song.id)
+            if differs, known?.audibleEnd != nil { return (song, shown, "silence") }
+            if differs, known?.origin == .stated { return (song, shown, "stated") }
+            if twice.contains(song.id), differs || first[song.id] != own { return (song, shown, "dupId") }
+            return nil
+        }
+    }
+
     /// Known from YouTube itself (not a hint, not a legacy guess).
     func trusted(_ id: String) -> SongLength? { get(id).flatMap { $0.origin >= .catalogue ? $0 : nil } }
 
