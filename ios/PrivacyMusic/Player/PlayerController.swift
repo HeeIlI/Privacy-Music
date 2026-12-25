@@ -283,6 +283,8 @@ final class PlayerController: ObservableObject {
     }
     #endif
     private var tailTask: Task<Void, Never>?
+    /// The phone stopped allowing read-ahead while a file's end was being read: no quiet tail for this read.
+    private var tailDropped = false
     /// The next song is scheduled on the host clock to start where this one ends.
     private var stitching = false
     private var stitchTask: Task<Void, Never>?
@@ -1620,7 +1622,8 @@ final class PlayerController: ObservableObject {
         if !PhonePolicy.canBufferAhead {
             cancelTransition()
             stopFade()
-            tailTask?.cancel()
+            // Only the tail: the same read also finds the song's length, which goes on.
+            tailDropped = true
             CoverMemory.clear()
         }
         if let timeObserver { player.removeTimeObserver(timeObserver) }
@@ -2443,12 +2446,13 @@ final class PlayerController: ObservableObject {
         endScans += 1
         #endif
         let measured = duration, checksTail = wantsTail
+        tailDropped = false
         tailTask = Task { [weak self] in
             let scan = Task.detached(priority: .utility) { QuietTail.scan(url, within: wantsLength ? nil : 12) }
             let read = await withTaskCancellationHandler(operation: { await scan.value }, onCancel: { scan.cancel() })
             guard let read, !Task.isCancelled, let self, self.player.currentItem === item else { return }
             // The tail first: the length it is measured against is still the one the scan started with.
-            if checksTail, let end = QuietTail.tail(read, duration: measured) { self.moveOn(at: end, item: item) }
+            if checksTail, !self.tailDropped, let end = QuietTail.tail(read, duration: measured) { self.moveOn(at: end, item: item) }
             if wantsLength, let end = QuietTail.silence(read) { self.shorten(to: end, item: item, track: track) }
         }
     }
