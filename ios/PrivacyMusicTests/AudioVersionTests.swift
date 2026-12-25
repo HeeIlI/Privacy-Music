@@ -53,6 +53,12 @@ final class AudioVersionTests: XCTestCase {
         let clip = [Song(id: "v", title: "Last Christmas (Official Video)", videoType: omv)]
         let audio = [Song(id: "a", title: "Last Christmas", videoType: atv)]
         XCTAssertEqual(AudioVersion.replace(clip, with: audio).map(\.id), ["a"])
+        // Guests named in only one of the two titles do not part them.
+        for (video, sound) in [("Song (feat. X) (Official Video)", "Song"), ("Song (Official Video)", "Song (feat. X)")] {
+            let row = [Song(id: "v", title: video, videoType: omv)]
+            let other = [Song(id: "a", title: sound, videoType: atv)]
+            XCTAssertEqual(AudioVersion.replace(row, with: other).map(\.id), ["a"], video)
+        }
     }
 
     func testSongSavedWithoutATypeStillDecodes() throws {
