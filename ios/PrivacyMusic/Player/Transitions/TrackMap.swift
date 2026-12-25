@@ -36,7 +36,7 @@ struct TrackMap: Codable, Sendable, Equatable {
     /// "model" = Beat This and Open-Unmix, "dsp" = the old analysis.
     var source = "dsp"
     /// Voice level of each bar, dB against the song's own voice level (0 = as loud as its singing): the first bars
-    /// (of the first 60 s) and the last ones (of the last 60 s). Empty when unknown.
+    /// (of the first 120 s) and the last ones (of the last 90 s). Empty when unknown.
     var voiceHead: [Float] = []
     var voiceTail: [Float] = []
     /// The index in `bars` of the first bar of `voiceTail`.
@@ -44,6 +44,13 @@ struct TrackMap: Codable, Sendable, Equatable {
     /// Bar loudness of the whole mix in the first bars, dB, and the song's median bar loudness without its ends.
     var levelHead: [Float] = []
     var bodyLevel: Float = 0
+    /// Per bar of the head and of the tail: 12 unnormalised pitch-class sums (C…B) of the music without the voice.
+    var chromaHead: [[Float]] = []
+    var chromaTail: [[Float]] = []
+    /// Per bar of the tail: the quietest half second of the music without the voice, dB (finds stops).
+    var musicLowTail: [Float] = []
+    /// How much of the music leaks into the separated voice, dB against the singing; −60 = not heard or not measured.
+    var voiceBleed: Float = -60
 
     /// The tempo where a song is mixed into, and where it is left.
     var entryTempo: Double { tempoIn > 0 ? tempoIn : bpm }

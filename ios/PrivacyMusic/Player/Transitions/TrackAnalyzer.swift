@@ -159,12 +159,16 @@ enum TrackAnalyzer {
                        chroma: chroma, vector: chroma + band + [level])
     }
 
-    /// The windows whose voice the model listens to: the first 60 s of sound and the last 60 s of it; one window
-    /// for a short song. The end is counted from the last sound, so that a file that claims too long a length
-    /// does not put the window into silence.
+    /// The windows the splitter listens to: the first 120 s of sound and the last 90 s of it; one window for a
+    /// song they would cover anyway. The end is counted from the last sound, so that a file that claims too long a
+    /// length does not put the window into silence.
+    static let headSeconds = 120.0, tailSeconds = 90.0
+
     static func voiceWindows(_ map: TrackMap) -> [(from: Double, length: Double)] {
-        if map.lastSound - map.firstSound < 130 { return [(map.firstSound, map.lastSound - map.firstSound + 0.5)] }
-        return [(map.firstSound, 60), (map.lastSound - 60, 60.5)]
+        if map.lastSound - map.firstSound < headSeconds + tailSeconds {
+            return [(map.firstSound, map.lastSound - map.firstSound + 0.5)]
+        }
+        return [(map.firstSound, headSeconds), (map.lastSound - tailSeconds, tailSeconds + 0.5)]
     }
 
     /// The map with the voice of its first and last bars. `head` and `tail` are the same for a short song.
@@ -176,8 +180,8 @@ enum TrackAnalyzer {
         func edges(_ range: Range<Int>) -> [Double] {
             range.map { starts[$0] } + [range.upperBound < starts.count ? starts[range.upperBound] : lastEnd]
         }
-        let headCount = starts.filter { $0 < map.firstSound + 60 }.count
-        let tailFirst = starts.firstIndex { $0 >= map.lastSound - 60 } ?? starts.count
+        let headCount = starts.filter { $0 < map.firstSound + headSeconds }.count
+        let tailFirst = starts.firstIndex { $0 >= map.lastSound - tailSeconds } ?? starts.count
         let whole = head.start == tail.start && head.voice.count == tail.voice.count
         let both = whole ? head.voice : head.voice + tail.voice
         let reference = VocalSplitter.level(both[...])
@@ -190,6 +194,15 @@ enum TrackAnalyzer {
         result.levelHead = map.bars.prefix(headCount).map(\.energy)
         let body = map.bars.filter { $0.start > 30 && $0.start < map.lastSound - 30 }.map(\.energy).sorted()
         result.bodyLevel = body.isEmpty ? (map.bars.map(\.energy).sorted()[map.bars.count / 2]) : body[body.count / 2]
+        result.chromaHead = headCount > 0 ? StemMeasures.chroma(head, edges: edges(0..<headCount)) : []
+        if tailFirst < starts.count {
+            result.chromaTail = StemMeasures.chroma(tail, edges: edges(tailFirst..<starts.count))
+            result.musicLowTail = StemMeasures.quietest(tail, edges: edges(tailFirst..<starts.count))
+        } else {
+            result.chromaTail = []
+            result.musicLowTail = []
+        }
+        result.voiceBleed = StemMeasures.bleed(head)
         for i in result.bars.indices { result.bars[i].vocal = -1 }
         for (i, level) in result.voiceHead.enumerated() { result.bars[i].vocal = level > -12 ? 1 : 0 }
         for (i, level) in result.voiceTail.enumerated() { result.bars[tailFirst + i].vocal = level > -12 ? 1 : 0 }

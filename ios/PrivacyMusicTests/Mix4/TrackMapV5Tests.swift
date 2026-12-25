@@ -44,10 +44,13 @@ final class TrackMapV5Tests: XCTestCase {
             voice[frame * 2] = value
             voice[frame * 2 + 1] = value
         }
-        let stems = Stems(voice: voice, music: [], start: 0)
+        let stems = Stems(voice: voice, music: voice, start: 0)
         let voiced = TrackAnalyzer.voiced(map, head: stems, tail: stems)
         XCTAssertTrue(voiced.vocalsKnown)
-        XCTAssertEqual(voiced.voiceHead.count, voiced.bars.filter { $0.start < map.firstSound + 60 }.count)
+        XCTAssertEqual(voiced.voiceHead.count, voiced.bars.filter { $0.start < map.firstSound + 120 }.count)
+        XCTAssertEqual(voiced.chromaHead.count, voiced.voiceHead.count)
+        XCTAssertEqual(voiced.chromaTail.count, voiced.voiceTail.count)
+        XCTAssertEqual(voiced.musicLowTail.count, voiced.voiceTail.count)
         XCTAssertEqual(voiced.levelHead.count, voiced.voiceHead.count)
         for i in 8..<16 { XCTAssertGreaterThan(voiced.voiceHead[i], -12) }
         for i in 0..<8 { XCTAssertLessThan(voiced.voiceHead[i], -20) }
