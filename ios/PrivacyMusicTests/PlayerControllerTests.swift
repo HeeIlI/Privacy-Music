@@ -135,6 +135,8 @@ final class PlayerControllerTests: XCTestCase {
         let player = try await playingPair()
         player.debugRunCrossfade(seconds: 1)
         player.setSleepTimer(1)
+        // The timer's own first wake (a minute left, full volume) has to pass before the test's step.
+        try await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertFalse(player.sleepStep(remaining: 10))
         XCTAssertLessThanOrEqual(player.outputVolume, 0.5)
         try await eventually("the fade ends") { player.debugOutgoing == nil }
