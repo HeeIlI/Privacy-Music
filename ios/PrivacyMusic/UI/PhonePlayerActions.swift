@@ -199,12 +199,12 @@ struct PhonePlayerActions: View {
                         PhoneAudioRouteRow()
                     }
                 }
-                .padding(.horizontal, 20).padding(.top, 4)
+                .padding(.horizontal, PD.margin).padding(.top, 4)
                 .buttonStyle(.plain)
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 PhonePlayerHeading(track: track, open: { open($0) })
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, PD.margin)
                     .padding(.top, 22).padding(.bottom, 10)
                     .background(palette.base)
             }

@@ -16,6 +16,9 @@ struct RemoteImage: View {
     var thumbnail = false
     /// No rounded corners, for a picture that runs to the screen edges.
     var sharp = false
+    /// A small copy of the same picture, shown blurred until the big one is here (L1).
+    var preview: String? = nil
+    @State private var small: (String, UIImage)?
     @Environment(\.scenePhase) private var phase
     @AppStorage("phone.offline") private var offline = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -36,10 +39,13 @@ struct RemoteImage: View {
                     Image(uiImage: image).resizable().scaledToFill().transition(.opacity)
                 } else if url == nil || failure?.key == imageKey {
                     PhoneArtFallback(seed: url ?? "")
+                } else if let preview, small?.0 == preview, let image = small?.1 {
+                    Image(uiImage: image).resizable().scaledToFill().blur(radius: 16, opaque: true)
+                        .transition(.opacity)
                 }
             }
             // Only a cover that arrives later fades in; one already in memory is there in the first frame.
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: picture?.0)
+            .animation(reduceMotion ? nil : preview == nil ? .easeOut(duration: 0.18) : PM.standard, value: picture?.0)
         .contentShape(Rectangle())
         .clipShape(round ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: sharp ? 0 : PD.rowArtRadius, style: .continuous)))
         .task(id: phase == .background ? nil : imageKey.map { $0 + (offline ? "#disk" : "") }) {
@@ -60,6 +66,11 @@ struct RemoteImage: View {
                 guard !Task.isCancelled, !offline else { break }
             }
             if !Task.isCancelled { failure = (key, Date()) }
+        }
+        .task(id: preview) {
+            guard let preview, picture?.0 != imageKey, let file = await ImageCache.shared.load(preview),
+                  let image = await CoverMemory.picture(preview, local: file), !Task.isCancelled else { return }
+            small = (preview, image)
         }
         .accessibilityHidden(true)
     }
@@ -566,7 +577,7 @@ struct HomeTrackShelf: View {
                             HomeTrackButton(track: track, queue: tracks, index: index)
                         }
                     }
-                    .padding(.horizontal)
+                    .padding(.horizontal, PD.margin)
                 }
             }
         }
@@ -680,7 +691,7 @@ struct SearchView: View {
                         if phone && (!results.isEmpty || playlistRequest) { filterBar }
                         if phone && (filter == .all || filter == .playlists) {
                             ForEach(music.playlists.filter { $0.name.localizedCaseInsensitiveContains(submitted) }) { list in
-                                localPlaylist(list).padding(.horizontal)
+                                localPlaylist(list).padding(.horizontal, PD.margin)
                             }
                         }
                         if playlistRequest && results.isEmpty {
@@ -697,7 +708,7 @@ struct SearchView: View {
                             let songs = items.compactMap(\.song)
                             ForEach(items) { item in
                                 ItemLink(item: item, queue: songs) { ItemRow(item: item) }
-                                    .padding(.horizontal)
+                                    .padding(.horizontal, PD.margin)
                             }
                         }
                         if filteredCount > 0 {
@@ -783,7 +794,7 @@ struct SearchView: View {
                     }
                     .buttonStyle(.plain).accessibilityAddTraits(filter == option ? .isSelected : [])
                 }
-            }.padding(.horizontal)
+            }.padding(.horizontal, PD.margin)
             }
         }
     }
@@ -820,9 +831,11 @@ struct SearchView: View {
                     // Personal first, general lower (F22.2).
                     VStack(alignment: .leading, spacing: 0) {
                         ReleasesSection()
-                        MoodsSection()
+                        MoodsSection(spacing: palette.dense ? 14 : 20)
                     }
+                    // The title stands as close to its tiles as the titles of the sections above.
                     Text(T("Жанри")).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                        .padding(.bottom, PD.gap - (palette.dense ? 14 : 20))
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: PD.gap), GridItem(.flexible(), spacing: PD.gap)],
                               spacing: PD.gap) {
                         ForEach(PhoneGenre.names, id: \.self) { genre in
@@ -980,7 +993,7 @@ struct BrowsePageView: View {
             if let page {
                 if UIDevice.current.userInterfaceIdiom == .phone, let header = page.header, header.kind == .artist {
                     VStack(alignment: .leading, spacing: PD.section) {
-                        VStack(alignment: .leading, spacing: PD.gap) {
+                        VStack(alignment: .leading, spacing: PD.tight) {
                             artistHero(header)
                             artistActions(header, songs: visible(page.songs.filter { !$0.isVideo }))
                         }
@@ -1119,7 +1132,8 @@ struct BrowsePageView: View {
         return Color.clear
             .frame(height: height)
             .overlay {
-                RemoteImage(url: YTParser.resize(picture, width: 1200, height: Int(1200 * height / max(1, pageWidth))), sharp: true)
+                RemoteImage(url: YTParser.resize(picture, width: 1200, height: Int(1200 * height / max(1, pageWidth))), sharp: true,
+                            preview: YTParser.resize(picture, width: 120, height: Int(120 * height / max(1, pageWidth))))
             }
             .clipped()
             // The clock and the back button stay readable over a light photo (AH8).
@@ -1137,8 +1151,9 @@ struct BrowsePageView: View {
                         .lineLimit(dynamicType >= .xLarge ? 3 : 2).minimumScaleFactor(0.8)
                         .accessibilityAddTraits(.isHeader)
                     ArtistBondLine(artist: artist(header), subtitle: header.secondSubtitle, faded: collapse > 0.6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.horizontal, PD.margin).padding(.bottom, PD.tight * 2)
+                .padding(.horizontal, PD.margin)
                 .opacity(min(1, max(0, (0.9 - collapse) / 0.3)))
             }
     }
@@ -1155,7 +1170,7 @@ struct BrowsePageView: View {
                     .dynamicTypeSize(...DynamicTypeSize.xLarge)
                     .foregroundStyle(palette.onTint)
                     .padding(.horizontal, PD.margin)
-                    .frame(minWidth: PD.action * 3, minHeight: PD.action)
+                    .frame(maxWidth: .infinity, minHeight: PD.action)
                     .background(palette.tint, in: Capsule())
             }
             .disabled(idle)
@@ -1169,7 +1184,6 @@ struct BrowsePageView: View {
             .accessibilityLabel(selected ? T("Відписатися") : T("Підписатися"))
             .accessibilityAddTraits(selected ? .isSelected : [])
             .sensoryFeedback(.impact(weight: .light), trigger: selected) { _, _ in Haptics.on }
-            Spacer(minLength: 0)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, PD.margin)
@@ -1243,7 +1257,7 @@ struct BrowsePageView: View {
                     .buttonStyle(.pmSecondary)
             }
             .disabled(starting || (songs.isEmpty && h.playlistId == nil && h.radioPlaylistId == nil))
-            .padding(.horizontal)
+            .padding(.horizontal, PD.margin)
             if let description = h.description, !description.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(description).font(.subheadline).foregroundStyle(.secondary)
@@ -1253,7 +1267,7 @@ struct BrowsePageView: View {
                         Button(expanded ? T("Згорнути") : T("Більше")) { expanded.toggle() }
                             .font(.subheadline.bold()).frame(minHeight: 44)
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, PD.margin)
             }
         }
         .frame(maxWidth: .infinity)
@@ -1267,7 +1281,7 @@ struct BrowsePageView: View {
                                 canPlay: !(songs.isEmpty && h.playlistId == nil && h.radioPlaylistId == nil), starting: starting,
                                 play: { play(h, songs: songs, shuffled: false) },
                                 shuffle: { play(h, songs: songs, shuffled: true) }) {
-            RemoteImage(url: YTParser.resize(h.thumbnail, 800))
+            RemoteImage(url: YTParser.resize(h.thumbnail, 800), preview: YTParser.resize(h.thumbnail, 120))
         }
     }
 
@@ -1297,7 +1311,7 @@ struct BrowsePageView: View {
                 } label: { SongRow(song: s, index: numbered ? i : nil) }.buttonStyle(.plain)
             }
         }
-        .padding(.horizontal)
+        .padding(.horizontal, PD.margin)
         .coversAhead(songs)
     }
 

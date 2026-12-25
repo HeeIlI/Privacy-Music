@@ -44,7 +44,7 @@ struct SettingsView: View {
         }
         .padding(.leading, 16).padding(.trailing, query.isEmpty ? 16 : 0)
         .frame(minHeight: PD.hit)
-        .phoneGlass(radius: 16, minTint: 0.4)
+        .phoneGlass(radius: PD.panelRadius, minTint: 0.4)
     }
 
     @ViewBuilder private var sections: some View {
@@ -656,7 +656,7 @@ struct LicensesView: View {
     var palette = PhonePalette()
 
     var body: some View {
-        PhonePage(title: T("Ліцензії відкритого коду")) {
+        PhonePage(title: T("Ліцензії відкритого коду"), lazy: true) {
             ForEach(OpenSourceLicense.all) { item in
                 PhoneCard(title: item.id + " · " + item.license) {
                     Text(verbatim: item.notice)

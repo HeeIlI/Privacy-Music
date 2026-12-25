@@ -92,7 +92,7 @@ struct PhoneTasteHome: View {
                         }
                         // The choice from the first launch is changed in Settings only; Home just offers a retry when it gave nothing.
                         if !taste.artists.isEmpty && !offline && !loading && choices.allSatisfy({ $0.songs.isEmpty }) {
-                            Button(T("Спробувати ще раз")) { retry += 1 }.padding(.horizontal).transition(.phoneFade)
+                            Button(T("Спробувати ще раз")) { retry += 1 }.padding(.horizontal, PD.margin).transition(.phoneFade)
                         }
                     case .picks:
                         if picks.count > 1 { quickPicks(picks) }

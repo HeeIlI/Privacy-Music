@@ -218,7 +218,7 @@ struct AccountView: View {
             if music.statsUnavailable {
                 StatsUnavailableRow()
                     .padding(PD.gap + 4).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(PhoneCardFill(radius: PD.heroRadius))
+                    .background(PhoneCardFill(radius: PD.panelRadius))
             } else {
                 tiles
                 topArtists
@@ -255,7 +255,7 @@ struct AccountView: View {
             }
         }
         .padding(.vertical, PD.gap + 2)
-        .phoneGlass(radius: 16, minTint: 0.4)
+        .phoneGlass(radius: PD.panelRadius, minTint: 0.4)
     }
 
     private func figure(_ value: String, _ title: String) -> some View {
@@ -329,16 +329,23 @@ struct AccountView: View {
                     }
                     .padding(.bottom, 8) // optical: the name clears the «№1»
                 // Two lines are held at large text; a single word shrinks instead of breaking in the middle.
-                Text(verbatim: " ").font(.subheadline.weight(.semibold))
-                    .lineLimit(large ? 2 : 1, reservesSpace: true)
-                    .frame(maxWidth: .infinity)
-                    .overlay(alignment: .top) {
+                ZStack(alignment: .top) {
+                    // The same height for every artist in the strip, whatever the name takes.
+                    VStack(spacing: 2) { // optical: name and ring
+                        Text(verbatim: " ").font(.subheadline.weight(.semibold))
+                            .lineLimit(large ? 2 : 1, reservesSpace: true)
+                        Text(verbatim: " ").font(.caption)
+                    }
+                    .hidden()
+                    VStack(spacing: 2) { // optical: name and ring
                         Text(verbatim: found.shownName).font(.subheadline.weight(.semibold))
                             .lineLimit(large && found.shownName.contains(" ") ? 2 : 1)
                             .multilineTextAlignment(.center).allowsTightening(true).minimumScaleFactor(0.75)
+                        Text(below ?? " ").font(.caption).foregroundStyle(palette.secondaryText).lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
-                Text(below ?? " ").font(.caption).foregroundStyle(palette.secondaryText).lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                }
+                .frame(maxWidth: .infinity)
             }
             .frame(width: 96)
         }
@@ -372,7 +379,7 @@ struct AccountView: View {
                 }
                 .padding(.horizontal, 14).padding(.vertical, 6)
                 .frame(minHeight: 52)
-                .phoneGlass(radius: 18, minTint: 0.4)
+                .phoneGlass(radius: PD.panelRadius, minTint: 0.4)
                 .contentShape(Rectangle())
             }
             .padding(.top, 14 - PD.tight) // 14 pt under the strip
@@ -398,7 +405,7 @@ struct AccountView: View {
                     }
                 }
                 .padding(.vertical, PD.tight)
-                .background(PhoneCardFill(radius: PD.heroRadius))
+                .background(PhoneCardFill(radius: PD.panelRadius))
             }
             .buttonStyle(.plain)
         }
@@ -428,7 +435,7 @@ struct AccountView: View {
                         .padding(.leading, 30)
                 }
                 .padding(PD.gap)
-                .background(PhoneCardFill(radius: PD.heroRadius))
+                .background(PhoneCardFill(radius: PD.panelRadius))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(T("Коли ви слухаєте"))
             }
@@ -509,7 +516,7 @@ struct AccountView: View {
                         }
                 }
             }
-            .phoneGlass(radius: 20, minTint: 0.4)
+            .phoneGlass(radius: PD.panelRadius, minTint: 0.4)
         }
         .task(id: list.filter(\.earned).map(\.id)) { celebrate(list.filter(\.earned).map(\.id)) }
         .sensoryFeedback(.success, trigger: fresh) { _, new in Haptics.on && !new.isEmpty }
@@ -652,7 +659,7 @@ struct ProfileEditor: View {
             }
         }
         .padding(.horizontal, PD.gap + 4).frame(minHeight: PD.trackRow)
-        .background(PhoneCardFill(radius: PD.heroRadius))
+        .background(PhoneCardFill(radius: PD.panelRadius))
         .id(revision)
     }
 
@@ -666,7 +673,7 @@ struct ProfileEditor: View {
             Text(verbatim: "\(text.wrappedValue.count)/\(limit)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }
         .padding(PD.gap + 4).frame(minHeight: PD.trackRow)
-        .background(PhoneCardFill(radius: PD.heroRadius))
+        .background(PhoneCardFill(radius: PD.panelRadius))
     }
 
     private var colours: some View {
@@ -695,7 +702,7 @@ struct ProfileEditor: View {
             }
         }
         .padding(PD.gap + 4).frame(maxWidth: .infinity, alignment: .leading)
-        .background(PhoneCardFill(radius: PD.heroRadius))
+        .background(PhoneCardFill(radius: PD.panelRadius))
     }
 
     private func save() {
@@ -787,7 +794,7 @@ struct ProfileShareSheet: View {
                             toggle(T("Топ пісень"), $parts.song)
                         }
                     }
-                    .background(PhoneCardFill(radius: PD.heroRadius))
+                    .background(PhoneCardFill(radius: PD.panelRadius))
                     if let image {
                         ShareLink(item: image, preview: SharePreview(card.nick ?? store.currentName, image: image)) {
                             Label(T("Поділитися"), systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)

@@ -9,6 +9,8 @@ struct StorageSection: View {
     @ObservedObject private var cache = TripCache.shared
     @AppStorage(CacheSettings.limitKey) private var limit = 430
     @AppStorage(CacheSettings.autoKey) private var autoDays = 0
+    /// The sizes of the last measurement: the next visit starts from them, not from zeros (L4).
+    @MainActor private static var last: [StorageCategory: Int] = [:]
     @State private var sizes: [StorageCategory: Int] = [:]
     @State private var free = 0
     @State private var measured = false
@@ -78,6 +80,11 @@ struct StorageSection: View {
                     .onChange(of: autoDays) { _, _ in UserDefaults.standard.set(Date(), forKey: CacheSettings.stampKey) }
             }
         }
+        .onAppear {
+            guard !measured, !Self.last.isEmpty else { return }
+            sizes = Self.last
+            measured = true
+        }
         .task(id: "\(cache.busy)|\(downloads.songs.count)") { await refresh() }
         .confirmationDialog(T("Видалити всі завантаження?"), isPresented: $confirm, titleVisibility: .visible) {
             Button(T("Очистити"), role: .destructive) { Task { await purge() } }
@@ -103,7 +110,12 @@ struct StorageSection: View {
                     .rotationEffect(.degrees(-90))
             }
             VStack(spacing: 2) {
-                Text(sizeText(Int64(total))).font(.title.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.6)
+                if measured {
+                    Text(sizeText(Int64(total))).font(.title.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.6)
+                        .contentTransition(.numericText())
+                } else {
+                    ProgressView()
+                }
                 Text(T("Сховище")).font(.footnote).foregroundStyle(palette.secondaryText)
             }
             .padding(PD.margin)
@@ -128,28 +140,36 @@ struct StorageSection: View {
                     Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(color(category))
                     // The share sits under the name, so the name has the whole width (F7.3).
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(category.title).lineLimit(2).multilineTextAlignment(.leading)
-                        // "0%" says nothing.
-                        if total > 0, size > 0 {
-                            Text(verbatim: "\(size * 100 / total)%").font(.footnote).foregroundStyle(palette.secondaryText)
-                        }
+                        Text(category.title).lineLimit(1).minimumScaleFactor(0.75)
+                        // "0%" says nothing, but its line stays: every row is one height.
+                        Text(verbatim: "\(total > 0 ? size * 100 / total : 0)%").font(.footnote)
+                            .foregroundStyle(palette.secondaryText)
+                            .opacity(total > 0 && size > 0 ? 1 : 0).accessibilityHidden(size == 0)
                     }
                     Spacer(minLength: PD.tight)
-                    Text(sizeText(Int64(size))).font(.body.monospacedDigit()).lineLimit(1).fixedSize()
+                    if measured {
+                        Text(sizeText(Int64(size))).font(.body.monospacedDigit()).lineLimit(1).fixedSize().contentTransition(.numericText())
+                    } else {
+                        ProgressView()
+                    }
                 }
                 .frame(minHeight: PD.trackRow)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(on ? .isSelected : [])
-            if category == .downloads {
-                NavigationLink { LargestDownloads().phoneSurface().phoneBack() } label: {
-                    Image(systemName: "chevron.forward").font(.footnote.bold()).foregroundStyle(.secondary)
-                        .frame(width: PD.hit, height: PD.hit).contentShape(Rectangle())
+            // Every row keeps the chevron's place, so the sizes stand in one column.
+            ZStack {
+                if category == .downloads {
+                    NavigationLink { LargestDownloads().phoneSurface().phoneBack() } label: {
+                        Image(systemName: "chevron.forward").font(.footnote.bold()).foregroundStyle(.secondary)
+                            .opticalWidth(PD.gap)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(T("Найбільші завантаження"))
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(T("Найбільші завантаження"))
             }
+            .frame(width: PD.gap)
         }
     }
 
@@ -157,16 +177,19 @@ struct StorageSection: View {
         VStack(alignment: .leading, spacing: PD.gap) { content() }
             .padding(PD.margin - PD.gap / 3)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .phoneGlass(radius: PD.cardRadius)
+            .phoneGlass(radius: PD.panelRadius)
     }
 
     private func refresh() async {
         let result = await Task.detached(priority: .utility) {
             (StorageUsage.measure(), Int(Downloads.freeBytes()))
         }.value
-        sizes = result.0
+        withAnimation(PM.standard) {
+            sizes = result.0
+            measured = true
+        }
         free = result.1
-        measured = true
+        Self.last = result.0
     }
 
     private func purge() async {

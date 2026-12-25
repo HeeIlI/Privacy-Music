@@ -289,7 +289,7 @@ struct PhoneSettings: View {
             .frame(minHeight: PD.hit)
         }
         .padding(16)
-        .phoneGlass(radius: 16, minTint: 0.4)
+        .phoneGlass(radius: PD.panelRadius, minTint: 0.4)
     }
 
     private func slider(_ title: String, _ value: Binding<Double>) -> some View {
@@ -316,7 +316,7 @@ struct PhoneSettings: View {
             PhoneDivider()
             PhoneToggleRow(title: T("Колір плеєра від обкладинки"), isOn: palette.$ambient)
         }
-        .phoneGlass(radius: 16, minTint: 0.4)
+        .phoneGlass(radius: PD.panelRadius, minTint: 0.4)
     }
 
     private var extras: some View {

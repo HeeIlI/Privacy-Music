@@ -95,7 +95,7 @@ struct MixEditor: View {
             title(summary.next, T("вступає"))
             panel(plan)
         }
-        .padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 4)
+        .padding(.horizontal, PD.margin).padding(.top, 6).padding(.bottom, 4)
         .foregroundStyle(Look.text)
         // The stack has to reach the safe edges, or the backdrop stops there and leaves black strips.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
