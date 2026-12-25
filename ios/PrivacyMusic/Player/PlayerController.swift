@@ -191,11 +191,15 @@ final class PlayerController: ObservableObject {
         var tappedAt: Double? = nil
         /// Times the player item was replaced after the head, for the report.
         var swaps = 0
+        /// Bytes of sound per second of this file.
+        var audio = 16_250.0
     }
     private var instant: InstantState?
     private var instantTask: Task<Void, Never>?
     private var instantPace: InstantFetch.Pace?
     private var instantWatch: Task<Void, Never>?
+    /// Asks for a longer prefix while the song waits for bytes.
+    private var instantAsk: Task<Void, Never>?
     /// The join of the prefix with a longer file on a second player, and what it is joining.
     private var seamTask: Task<Void, Never>?
     private var seamPlayer: AVPlayer?
@@ -861,6 +865,10 @@ final class PlayerController: ObservableObject {
             letSleep()
         }
         position = seconds
+        if onPrefix, let playable = instant?.playable {
+            instantPace?.setPosition(seconds)
+            if isPlaying, playable - seconds < InstantPolicy.seamAt { askLonger() }
+        }
         if sleepAfterSong, duration > 0, SleepFade.enabled {
             setSleepScale(SleepFade.scale(remaining: duration - seconds, window: SleepFade.song))
         }
@@ -1088,15 +1096,22 @@ final class PlayerController: ObservableObject {
                         self.startup?.event("Instant head")
                         var reason = ""
                         do {
-                            let head = try await InstantFetch.head(source, id: playID)
+                            var head = try await InstantFetch.head(source, id: playID)
                             guard self.loadToken == token else { self.staleResultsIgnored += 1; return }
                             Diag.log("instant", ["tag": Diag.tag(videoId), "step": "head", "ms": "\(head.ms)",
                                                  "bytes": "\(head.data.count)", "seconds": String(format: "%.1f", head.seconds),
                                                  "cached": "\(head.cached)",
                                                  "net": PhoneResources.shared.unmetered ? "wifi" : "cell"])
+                            // On a slow link the first part comes before the first sound, or the song would stop at once.
+                            let rate = NetPace.shared.rate ?? Double(head.data.count) / max(0.05, Double(head.ms) / 1000)
+                            if !head.cached, !InstantPolicy.mayStart(rate: rate, headLeft: head.seconds, rtt: NetPace.shared.rtt) {
+                                head = try await InstantFetch.extended(head, url: source.url, rate: rate)
+                                guard self.loadToken == token else { self.staleResultsIgnored += 1; return }
+                            }
                             self.resolving = false
                             self.streaming = false
-                            self.instant = InstantState(id: track.id, dir: head.dir, playable: head.seconds, tappedAt: tappedAt)
+                            self.instant = InstantState(id: track.id, dir: head.dir, playable: head.seconds, tappedAt: tappedAt,
+                                                        audio: head.audio)
                             self.trace?.source = "instant"
                             self.attach(head.file, track: track, autoplay: self.isPlaying, startAt: self.position)
                             self.player.automaticallyWaitsToMinimizeStalling = false // the seam stops it on the host clock
@@ -1389,9 +1404,27 @@ final class PlayerController: ObservableObject {
         guard let state = instant, !state.whole, let next = state.pending, seamTask == nil else { return }
         guard current?.id == state.id else { endInstant(); return }
         // A longer prefix that does not reach the place we wait at is no use: wait for the whole file.
-        if !next.whole, state.ranOut, (next.seconds ?? 0) < position + 0.3 { return }
+        // After a stop the sound comes back only with a few seconds ahead, or it would stop again at once.
+        if !next.whole, state.ranOut,
+           (next.seconds ?? 0) < position + InstantPolicy.resumeAhead(rate: NetPace.shared.rate ?? state.audio,
+                                                                      rtt: NetPace.shared.rtt) { return }
         instant?.pending = nil
         if !isPlaying || !started || state.ranOut || pendingSeek != nil { swapInstant(to: next) } else { seamInstant(to: next) }
+    }
+
+    /// A longer prefix from what is on disk by now, at most one ask in 0.4 s. While the song waits at the end of a
+    /// prefix, a longer one that was still too short is asked again.
+    private func askLonger() {
+        guard let state = instant, !state.whole, let store = state.store, seamTask == nil,
+              state.pending == nil || (state.ranOut && state.pending?.whole != true) else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - state.askedAt >= 0.4 else { return }
+        instant?.askedAt = now
+        let generation = loadGeneration
+        Task { [weak self] in
+            guard let made = try? await store.longest() else { return }
+            self?.instantEvent(.longer(file: made.file, seconds: made.seconds), generation: generation)
+        }
     }
 
     /// Paused, not started yet, or waiting at the end of a prefix: the new file simply takes the old one's place.
@@ -1399,6 +1432,8 @@ final class PlayerController: ObservableObject {
         guard let track = current else { return }
         instantWatch?.cancel()
         instantWatch = nil
+        instantAsk?.cancel()
+        instantAsk = nil
         if next.whole { instant?.whole = true } else { instant?.playable = next.seconds ?? 0 }
         instant?.ranOut = false
         instant?.swaps += 1
@@ -1567,6 +1602,7 @@ final class PlayerController: ObservableObject {
         instant?.ranOut = true
         instantPace?.hurry()
         position = instant.map { Self.prefixEnd($0.playable) } ?? position
+        instantPace?.setPosition(position)
         resolving = true // the watchers and the ring show waiting, as for an address
         isBuffering = isPlaying
         Diag.log("instant", ["tag": Diag.tag(track.videoId), "step": "ranOut", "at": String(format: "%.1f", position)])
@@ -1586,6 +1622,14 @@ final class PlayerController: ObservableObject {
             self.resolving = false
             self.abandonInstant("timeout")
         }
+        instantAsk?.cancel()
+        instantAsk = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.loadGeneration == generation, self.instant?.ranOut == true else { return }
+                self.askLonger()
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+        }
     }
 
     /// The whole file plays (or the song is left): the prefix files go.
@@ -1594,6 +1638,8 @@ final class PlayerController: ObservableObject {
         instant = nil
         instantWatch?.cancel()
         instantWatch = nil
+        instantAsk?.cancel()
+        instantAsk = nil
         player.automaticallyWaitsToMinimizeStalling = true
         let dir = state.dir
         Task.detached(priority: .utility) { // the players have let go of the prefix files by then
@@ -2365,9 +2411,9 @@ final class PlayerController: ObservableObject {
         // A mix under way runs for many seconds; queue changes are checked again before it hands over.
         guard !(stitching && (armedMix != nil || bridgePlayer != nil)) else { return }
         cancelTransition()
-        extendIfNeeded()
-        // The next song and the transitions are planned once the whole file plays.
+        // The next song, the transitions and the radio's continuation wait until the whole file plays.
         if onPrefix { return }
+        extendIfNeeded()
         guard isPlaying, started, !resolving, repeatMode != .one else { clearPreloading(); return }
         resolveAhead()
         if let dependencies {
@@ -3122,6 +3168,7 @@ final class PlayerController: ObservableObject {
                 player.pause()
                 cancelTransition()
                 instant?.ranOut = true
+                instantPace?.setPosition(target)
                 instantPace?.hurry()
                 resolving = isPlaying // resume() sets it again
                 isBuffering = isPlaying
