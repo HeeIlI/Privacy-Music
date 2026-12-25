@@ -8,9 +8,9 @@ import SwiftUI
 final class GenreArt: ObservableObject {
     static let shared = GenreArt()
     @Published private(set) var covers: [String: String]
-    private let key = "search.genreAlbumArt.v2"
-    private let stampKey = "search.genreAlbumArt.v2.dates"
-    private let renewalKey = "search.genreAlbumArt.v2.renewed"
+    private let key = "search.genreArtist.v1"
+    private let stampKey = "search.genreArtist.v1.dates"
+    private let renewalKey = "search.genreArtist.v1.renewed"
     private var running = false
     private let defaults: UserDefaults
     /// The cover's address for a genre, and the download of that picture into the image cache.
@@ -23,6 +23,10 @@ final class GenreArt: ObservableObject {
         self.defaults = defaults
         self.cover = cover
         self.keep = keep
+        // Pictures picked from search results by earlier builds must not come back.
+        for old in ["search.genreAlbumArt.v2", "search.genreAlbumArt.v2.dates", "search.genreAlbumArt.v2.renewed"] {
+            defaults.removeObject(forKey: old)
+        }
         covers = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
     }
 
@@ -91,13 +95,33 @@ final class GenreArt: ObservableObject {
         defaults.set(stamps, forKey: stampKey)
     }
 
-    /// An album's or a song's cover from the genre's results. Playlist covers have the genre's name painted on them,
-    /// and the tile wrote it a second time over the top (F35.5).
+    /// Real, well-known performers of each genre, checked by hand; none of them Russian. Their official artist photos
+    /// are the only pictures on the tiles: covers picked from search results brought generated art and painted titles.
+    nonisolated static let artists: [String: [String]] = [
+        "Pop": ["Dua Lipa", "Olivia Rodrigo"], "Rock": ["Arctic Monkeys", "Foo Fighters"],
+        "Hip-Hop": ["Kendrick Lamar", "Travis Scott"], "R&B": ["SZA", "The Weeknd"],
+        "Indie": ["Tame Impala", "Phoebe Bridgers"], "K-Pop": ["BLACKPINK", "Stray Kids"],
+        "Jazz": ["Miles Davis", "Norah Jones"], "Lo-Fi": ["Joji", "Tom Misch"],
+        "Dance": ["Calvin Harris", "David Guetta"], "Metal": ["Metallica", "Iron Maiden"],
+        "Soul": ["Amy Winehouse", "Aretha Franklin"], "Techno": ["Charlotte de Witte", "Amelie Lens"],
+        "Ambient": ["Brian Eno", "Nils Frahm"], "Acoustic": ["Ed Sheeran", "Passenger"],
+        "Chill": ["Khalid", "Jack Johnson"], "Workout": ["Eminem", "Imagine Dragons"],
+    ]
+
+    /// The photo from that very artist's own page; nothing when there is no exact match, and the tile stays a colour.
+    nonisolated static func photo(of name: String, in shelves: [Shelf]) -> String? {
+        for case .artist(let artist) in shelves.flatMap(\.items) where ArtistName.key(artist.name) == ArtistName.key(name) {
+            if let picture = artist.thumbnail { return YTParser.resize(picture, 360) ?? picture }
+        }
+        return nil
+    }
+
     nonisolated static func search(_ genre: String) async -> String? {
-        guard let shelves = try? await YTMusic.shared.search(genre) else { return nil }
-        let items = shelves.flatMap(\.items)
-        let pick = items.first { if case .album = $0 { return true }; return false }
-            ?? items.first { $0.song != nil }
-        return pick?.thumbnail.map { YTParser.resize($0, 360) ?? $0 }
+        for name in artists[genre] ?? [] {
+            // In English: a localised channel name («Біллі Ейліш») would not match.
+            guard let shelves = try? await YTMusic.shared.search(name, language: "en") else { return nil }
+            if let picture = photo(of: name, in: shelves) { return picture }
+        }
+        return nil
     }
 }

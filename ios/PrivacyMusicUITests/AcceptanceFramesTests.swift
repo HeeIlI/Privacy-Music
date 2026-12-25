@@ -228,6 +228,38 @@ final class AcceptanceFramesTests: XCTestCase {
         }
     }
 
+    /// The owner's screenshots of 25.12: the player's title block, Search's section gaps and genre photos, and the
+    /// artist page's header. Online: the photos and the artist page come from YouTube Music.
+    func testShotsFrames() {
+        for (size, tag) in [("UICTContentSizeCategoryL", "l"), ("UICTContentSizeCategoryXL", "xl")] {
+            launch(size, offline: false, extra: ["-phone.themeID", "bordo"])
+            let mini = app.staticTexts["Test tone"].firstMatch
+            XCTAssertTrue(mini.waitForExistence(timeout: 15))
+            mini.tap()
+            XCTAssertTrue(app.buttons["Черга"].firstMatch.waitForExistence(timeout: 10))
+            snapshot("shots-player-" + tag)
+            app.terminate()
+
+            launch(size, offline: false, extra: ["-phone.themeID", "bordo"])
+            app.tab(2).tap()
+            Thread.sleep(forTimeInterval: 8)
+            pages("shots-search-" + tag)
+            for _ in 0..<5 { app.swipeDown(velocity: .fast) }
+            let field = app.searchFields.firstMatch
+            if field.waitForExistence(timeout: 5) {
+                field.tap()
+                field.typeText("The Weeknd\n")
+                let artist = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "слухач")).firstMatch
+                if artist.waitForExistence(timeout: 20) {
+                    artist.tap()
+                    Thread.sleep(forTimeInterval: 8)
+                    snapshot("shots-artist-" + tag)
+                }
+            }
+            app.terminate()
+        }
+    }
+
     func testProfile() {
         launch()
         let account = app.navigationBars.descendants(matching: .any)["Акаунт"].firstMatch

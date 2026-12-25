@@ -22,6 +22,8 @@ final class PlayerColumnTests: XCTestCase {
     func testTimelineAndTransportStayOneBlock() {
         for size in [CGSize(width: 375, height: 647), CGSize(width: 393, height: 759), CGSize(width: 430, height: 839)] {
             let frames = PlayerColumn.frames(size: size, heights: heights)
+            XCTAssertEqual(frames.used[2] - frames.used[1], 2, accuracy: 0.01)
+            XCTAssertLessThanOrEqual(frames.used[1], 24)
             XCTAssertEqual(frames.used[3], 16)
             XCTAssertEqual(frames.used[4], 28)
         }
