@@ -36,6 +36,15 @@ enum MixModels {
         return slot
     }
 
+    /// Gives the memory back (a memory warning, or the mixer switched off); the next use loads them again.
+    /// Never waits: a model being loaded stays.
+    static func unload() {
+        guard lock.try() else { return }
+        defer { lock.unlock() }
+        beatsModel = nil
+        vocalsModel = nil
+    }
+
     /// Whether the learned analysis can run at all (both models present).
     static var available: Bool { url("BeatThisSmall") != nil && url("VocalsUMXHQ") != nil }
 }

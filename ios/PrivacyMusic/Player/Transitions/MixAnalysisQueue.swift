@@ -48,7 +48,9 @@ actor MixAnalysisQueue {
     /// analysis) does not run, and the splitter measures the voice instead.
     private static func analyse(_ file: URL) async -> TrackMap? {
         // A phone whose models answer wrongly keeps the old analysis.
-        let learned = MixHealth.healthy() ? await LearnedBeats.analyse(file) : nil
+        // A very long file keeps it too: the model needs the whole song in memory.
+        let long = await AudioPCM.duration(file).map(AudioPCM.tooLong) ?? false
+        let learned = !long && MixHealth.healthy() ? await LearnedBeats.analyse(file) : nil
         guard !Task.isCancelled,
               let features = await AudioFeatures.read(file, listening: learned == nil),
               let map = TrackAnalyzer.map(features, learned: learned) else { return nil }

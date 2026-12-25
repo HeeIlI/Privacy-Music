@@ -432,6 +432,10 @@ final class PlayerController: ObservableObject {
             // Headphones (wired or Bluetooth) went away: never continue on the speaker.
             Task { @MainActor in self?.pause(reason: "route") }
         })
+        sessionObservers.append(center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
+            MixModels.unload()
+            Task { await WordAligner.shared.unload() }
+        })
         sessionObservers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
             // The audio server started over: the session is no longer ours to assume.
             Task { @MainActor in self?.session.reset() }
@@ -1927,10 +1931,15 @@ final class PlayerController: ObservableObject {
                   let a = await MixAnalysisQueue.shared.map(for: key, file: mine) else { return }
             // Models that answer wrongly on this phone: only the plain overlap, not the old mixer's styles.
             var healthy = false
+            // A verdict already reached needs no turn at the gate: this pair's plan must not wait behind a model.
             if MixSettings.engine4 {
-                await ModelGate.shared.enter()
-                healthy = await Task.detached { MixHealth.healthy() }.value
-                await ModelGate.shared.leave()
+                if let known = MixHealth.known {
+                    healthy = known
+                } else {
+                    await ModelGate.shared.enter()
+                    healthy = await Task.detached { MixHealth.healthy() }.value
+                    await ModelGate.shared.leave()
+                }
             }
             let style: MixStyle? = MixSettings.engine4 && !healthy ? .soft : forced
             guard let automatic = MixPlanner.plan(a: a, b: b, style: style, recent: recent) else { return }
@@ -2220,6 +2229,7 @@ final class PlayerController: ObservableObject {
 
     /// The mixer was switched in Settings.
     func mixChanged() {
+        if !MixSettings.on { MixModels.unload() }
         stopFade()
         clearPreloading()
         if integrated { Equalizer.shared.refresh() }

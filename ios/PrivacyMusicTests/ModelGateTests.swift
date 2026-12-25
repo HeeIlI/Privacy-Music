@@ -37,3 +37,18 @@ final class ModelGateTests: XCTestCase {
         XCTAssertEqual(done, 8)
     }
 }
+
+final class ModelLimitsTests: XCTestCase {
+    func testAnHourLongSetIsNotReadWholeForTheModels() {
+        XCTAssertFalse(AudioPCM.tooLong(899))
+        XCTAssertTrue(AudioPCM.tooLong(3600))
+        // A header that says nothing usable does not switch the models off.
+        XCTAssertFalse(AudioPCM.tooLong(.nan))
+        XCTAssertFalse(AudioPCM.tooLong(0))
+    }
+
+    func testAVerdictOnceReachedIsReadWithoutRunningTheModels() {
+        let verdict = MixHealth.healthy()
+        XCTAssertEqual(MixHealth.known, verdict)
+    }
+}

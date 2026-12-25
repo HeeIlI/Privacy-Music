@@ -5,7 +5,19 @@ import Foundation
 enum AudioPCM {
     static let rate = 16_000.0
 
-    /// nil when the file has no readable sound, or the work was cancelled.
+    /// The models hear a whole file at once: past this length (an hour-long set) iOS would end the app for its
+    /// memory, so such a file is left alone.
+    static let longest = 900.0
+
+    static func tooLong(_ seconds: Double) -> Bool { seconds.isFinite && seconds > longest }
+
+    /// What the file's header says; nil when it cannot be read.
+    static func duration(_ url: URL) async -> Double? {
+        guard let time = try? await AVURLAsset(url: url).load(.duration), time.seconds.isFinite else { return nil }
+        return time.seconds
+    }
+
+    /// nil when the file has no readable sound, is too long, or the work was cancelled.
     static func read16k(_ url: URL) async -> [Float]? {
         let asset = AVURLAsset(url: url)
         guard let track = try? await asset.loadTracks(withMediaType: .audio).first,
@@ -23,11 +35,16 @@ enum AudioPCM {
         guard reader.canAdd(output) else { return nil }
         reader.add(output)
         guard reader.startReading() else { return nil }
+        let seconds = await duration(url) ?? 0
+        guard !tooLong(seconds) else { return nil }
         var all: [Float] = []
+        // One allocation: a growing array holds its old and new copy at once.
+        all.reserveCapacity(Int(max(0, seconds) * rate) + Int(rate))
         while let buffer = output.copyNextSampleBuffer() {
             if Task.isCancelled { reader.cancelReading(); return nil }
             guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
             let length = CMBlockBufferGetDataLength(block)
+            guard length >= MemoryLayout<Float>.size else { continue }
             var samples = [Float](repeating: 0, count: length / MemoryLayout<Float>.size)
             let status = samples.withUnsafeMutableBytes {
                 CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: $0.count, destination: $0.baseAddress!)

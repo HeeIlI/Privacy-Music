@@ -13,6 +13,13 @@ enum MixHealth {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var verdict: Bool?
 
+    /// The verdict already reached, without waiting; nil: none yet, or the check is running right now.
+    static var known: Bool? {
+        guard lock.try() else { return nil }
+        defer { lock.unlock() }
+        return verdict
+    }
+
     /// Off the main thread: the first call runs both models.
     static func healthy() -> Bool {
         lock.lock()
