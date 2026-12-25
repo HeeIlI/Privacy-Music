@@ -30,12 +30,22 @@ import SwiftUI
     func open() {
         token += 1
         let current = token
+        let fresh = !mounted
         mounted = true
         shown = true
         closingFromTop = false
         moving = !still
-        // One frame later: the player is built and measured before it starts to move.
-        DispatchQueue.main.async { self.run(to: 1, current) }
+        // One frame later: the player is built and measured before it starts to move. Built anew (first opening,
+        // or back from the background) it takes several frames: the motion waits until it is on screen, or it
+        // would jump into its middle.
+        if fresh {
+            Task { @MainActor in
+                await TwoFrames.wait()
+                self.run(to: 1, current)
+            }
+        } else {
+            DispatchQueue.main.async { self.run(to: 1, current) }
+        }
     }
 
     func close() {
