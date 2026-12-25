@@ -10,13 +10,23 @@ struct WorkState: Equatable {
     var lowPower = false
     var thermal = ProcessInfo.ThermalState.nominal
     var background = false
+    /// The app's own saving switch.
+    var eco = false
+    /// «Економити мобільні дані» on a network that costs money.
+    var dataSaving = false
+    /// Offline, the official player, or preparing ahead switched off.
+    var resolveOff = false
 
     static var now: WorkState {
         WorkState(cellular: !PhoneResources.shared.unmetered && !PhoneResources.shared.constrainedNetwork,
                   constrained: PhoneResources.shared.constrainedNetwork,
                   lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
-                  thermal: ProcessInfo.processInfo.thermalState,
-                  background: PhoneResources.shared.inactive)
+                  thermal: PhonePolicy.thermalState,
+                  background: PhoneResources.shared.inactive,
+                  eco: UserDefaults.standard.bool(forKey: "phone.eco"),
+                  dataSaving: StreamQuality.saving,
+                  resolveOff: PhonePolicy.offline || UserDefaults.standard.bool(forKey: "phone.official")
+                      || UserDefaults.standard.object(forKey: "phone.preheat") as? Bool == false)
     }
 }
 
