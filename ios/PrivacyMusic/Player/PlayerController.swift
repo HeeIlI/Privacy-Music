@@ -1448,7 +1448,7 @@ final class PlayerController: ObservableObject {
                 // Too close to the end of this prefix: let it run out, the new file then takes its place.
                 guard target.seconds < (self.instant?.playable ?? 0) - 0.1 else { self.seamFailed(generation: generation); return }
                 guard await incoming.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero),
-                      await incoming.preroll(atRate: 1) else { continue }
+                      incoming.status == .readyToPlay, await incoming.preroll(atRate: 1) else { continue }
                 guard !Task.isCancelled else { return }
                 guard self.isPlaying, self.player.currentItem === playing else { self.seamFailed(generation: generation); return }
                 let clock = CMClockGetHostTimeClock()
@@ -2005,6 +2005,8 @@ final class PlayerController: ObservableObject {
             _ = await waiting.seek(to: CMTime(seconds: comingStart, preferredTimescale: 48000),
                                    toleranceBefore: .zero, toleranceAfter: .zero)
             guard !Task.isCancelled else { return }
+            // A preroll of a player that is no longer ready raises.
+            guard waiting.status == .readyToPlay else { self?.cancelStitch(); return }
             let ready = await waiting.preroll(atRate: 1)
             guard !Task.isCancelled, let self, self.stitching, self.loadGeneration == generation else { return }
             let position = item.currentTime().seconds
@@ -2109,6 +2111,8 @@ final class PlayerController: ObservableObject {
             _ = await waiting.seek(to: CMTime(seconds: plan.bEntry, preferredTimescale: 48000),
                                    toleranceBefore: .zero, toleranceAfter: .zero)
             guard !Task.isCancelled else { return }
+            // A preroll of a player that is no longer ready raises.
+            guard waiting.status == .readyToPlay else { self?.cancelStitch(); return }
             let ready = await waiting.preroll(atRate: Float(plan.bRate))
             guard !Task.isCancelled, let self, self.stitching, self.loadGeneration == generation else { return }
             guard ready else { self.cancelStitch(); return }
