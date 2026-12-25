@@ -425,7 +425,6 @@ struct PlaybackOptions: View {
         .onChange(of: official) { _, _ in player.clearPreloading() }
         .sheet(isPresented: $mixSheet) { MixSheet().phoneSheet() }
         .onChange(of: resume) { _, enabled in if enabled { player.saveState() } else { player.forgetSavedState() } }
-        .onChange(of: preheat) { _, enabled in if !enabled { player.clearPreloading() } }
         .onChange(of: instant) { _, enabled in if !enabled { Task { await HeadCache.shared.clear() } } }
         .onChange(of: queueEnd) { _, value in
             player.setQueueEnd(PlayerController.QueueEnd(rawValue: value) ?? .similar)
