@@ -35,7 +35,7 @@ enum VocalSplitter {
         let samples = pcm.count / 2
         guard samples > fft / 2 else { return ([Float](repeating: 0, count: pcm.count), pcm) }
         let transform = try Transform()
-        let padded = [transform.pad(pcm, channel: 0), transform.pad(pcm, channel: 1)]
+        var padded = [transform.pad(pcm, channel: 0), transform.pad(pcm, channel: 1)]
         let frames = 1 + samples / hop
         var out = [[Float]](repeating: [Float](repeating: 0, count: samples + fft), count: 2)
         var norm = [Float](repeating: 0, count: samples + fft)
@@ -84,6 +84,8 @@ enum VocalSplitter {
             }
             start += done
         }
+        // Let go before the results are made: minutes of sound are tens of megabytes each.
+        padded = []
         var voice = [Float](repeating: 0, count: pcm.count), music = voice
         for channel in 0..<2 {
             for i in 0..<samples {
@@ -92,6 +94,7 @@ enum VocalSplitter {
                 voice[i * 2 + channel] = value
                 music[i * 2 + channel] = pcm[i * 2 + channel] - value
             }
+            out[channel] = []
         }
         return (voice, music)
     }

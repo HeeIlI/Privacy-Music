@@ -119,6 +119,59 @@ final class BridgeRendererTests: XCTestCase {
         }
     }
 
+    /// What is heard at both joints: the song under its tap's curve plus the faded file. It must be the song.
+    func testNoStepWhereTheSongsAndTheBridgeMeet() throws {
+        let a = stems(voice: tone(440, 0.2), music: tone(220, 0.2))
+        let b = stems(voice: tone(660, 0.2), music: tone(330, 0.2))
+        for style in [MixStyle4.mashupWords, .mashupMusic, .voiceOverBeat, .beatMix, .acapella, .soft] {
+            let out = try XCTUnwrap(BridgeRenderer.mix(plan: plan(style, voiceA: 1, voiceB: 1, gain: -4), a: a, b: b))
+            let file = BridgeRenderer.faded(out.samples)
+            let frames = file.count / 2
+            XCTAssertEqual(file[0], 0, accuracy: 0.0001)
+            let leaving = BridgeTiming.leaving(aFrom: out.aFrom), coming = BridgeTiming.coming(bTo: out.bTo)
+            let from = Int((out.aFrom * rate).rounded()), to = Int((out.bTo * rate).rounded())
+            for i in -100..<BridgeRenderer.joint {
+                let own = a.voice[(from + i) * 2] + a.music[(from + i) * 2]
+                let gain = leaving.params(at: out.aFrom + Double(i) / rate).gain
+                XCTAssertEqual(own * gain + (i >= 0 ? file[i * 2] : 0), own, accuracy: 0.005, style.rawValue)
+            }
+            for i in -BridgeRenderer.joint..<100 {
+                let own = b.voice[(to + i) * 2] + b.music[(to + i) * 2]
+                let gain = coming.params(at: out.bTo + Double(i) / rate).gain
+                XCTAssertEqual(own * gain + (i < 0 ? file[(frames + i) * 2] : 0), own, accuracy: 0.005, style.rawValue)
+            }
+        }
+    }
+
+    func testBeatsAtOneMomentDoNotCrash() throws {
+        var mix = plan(.beatMix)
+        mix.mapOut = Array(repeating: 10, count: 33)
+        let map = BridgeRenderer.easing(mix, until: 30)
+        XCTAssertTrue((map.out + map.into).allSatisfy(\.isFinite))
+        let a = stems(voice: silence(), music: tone(220, 0.2))
+        _ = BridgeRenderer.mix(plan: mix, a: a, b: a)
+    }
+
+    /// A seek plans the same pair again: the file made before serves; a newer one takes its place.
+    func testAWaitingBridgeIsReusedAndReplaced() throws {
+        let a = URL(fileURLWithPath: "/a"), b = URL(fileURLWithPath: "/b")
+        func made(_ plan: MixPlan4) throws -> Bridge {
+            let file = try XCTUnwrap(BridgeRenderer.write(tone(440, 0.1, seconds: 1)))
+            return Bridge(file: file, aFrom: 9, bTo: 20, handOver: 0.5, seconds: 1, plan: plan)
+        }
+        let one = try made(plan(.beatMix))
+        BridgeRenderer.keep(one, a, b)
+        XCTAssertEqual(BridgeRenderer.saved(one.plan, a, b)?.file, one.file)
+        XCTAssertNil(BridgeRenderer.saved(one.plan, b, a))
+        let two = try made(plan(.soft))
+        BridgeRenderer.keep(two, a, b)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: one.file.path))
+        BridgeRenderer.taken(two.file)
+        XCTAssertNil(BridgeRenderer.saved(two.plan, a, b))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: two.file.path))
+        try FileManager.default.removeItem(at: two.file)
+    }
+
     func testBeatMixKeepsTheBeatsTogether() throws {
         var mix = plan(.beatMix)
         mix.mapIn = beats(4, 60 / 123, 33)

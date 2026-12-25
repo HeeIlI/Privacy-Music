@@ -171,38 +171,76 @@ enum TrackAnalyzer {
         return [(map.firstSound, headSeconds), (map.lastSound - tailSeconds, tailSeconds + 0.5)]
     }
 
-    /// The map with the voice of its first and last bars. `head` and `tail` are the same for a short song.
-    static func voiced(_ map: TrackMap, head: Stems, tail: Stems) -> TrackMap {
-        var result = map
-        guard !map.bars.isEmpty else { return result }
+    /// What one split window says of its bars. The window's sound is let go as soon as this is taken: two windows
+    /// of stems together were hundreds of megabytes.
+    struct VoicePart {
+        var start: Double
+        var samples: Int
+        var energy: Double
+        /// Levels of the bars in decibels, not yet against the song's voice level.
+        var head: [Float] = [], tail: [Float] = []
+        var chromaHead: [[Float]] = [], chromaTail: [[Float]] = []
+        var musicLowTail: [Float] = []
+        var bleed: Float = 0
+    }
+
+    private static func voiceBars(_ map: TrackMap) -> (starts: [Double], headCount: Int, tailFirst: Int) {
         let starts = map.barTimes
+        return (starts, starts.filter { $0 < map.firstSound + headSeconds }.count,
+                starts.firstIndex { $0 >= map.lastSound - tailSeconds } ?? starts.count)
+    }
+
+    /// `head`, `tail`: which ends of the song this window holds.
+    static func part(_ map: TrackMap, _ stems: Stems, head: Bool, tail: Bool) -> VoicePart {
+        var result = VoicePart(start: stems.start, samples: stems.voice.count,
+                               energy: stems.voice.reduce(Double(0)) { $0 + Double($1) * Double($1) })
+        guard !map.bars.isEmpty else { return result }
+        let (starts, headCount, tailFirst) = voiceBars(map)
         let lastEnd = starts[starts.count - 1] + 240 / max(1, map.bpm)
         func edges(_ range: Range<Int>) -> [Double] {
             range.map { starts[$0] } + [range.upperBound < starts.count ? starts[range.upperBound] : lastEnd]
         }
-        let headCount = starts.filter { $0 < map.firstSound + headSeconds }.count
-        let tailFirst = starts.firstIndex { $0 >= map.lastSound - tailSeconds } ?? starts.count
-        let whole = head.start == tail.start && head.voice.count == tail.voice.count
-        let both = whole ? head.voice : head.voice + tail.voice
-        let reference = VocalSplitter.level(both[...])
-        result.voiceHead = VocalSplitter.barLevels(head.voice, start: head.start, bars: edges(0..<headCount),
-                                                   reference: reference)
-        result.voiceTail = tailFirst < starts.count
-            ? VocalSplitter.barLevels(tail.voice, start: tail.start, bars: edges(tailFirst..<starts.count),
-                                      reference: reference) : []
+        if head {
+            result.head = VocalSplitter.barLevels(stems.voice, start: stems.start, bars: edges(0..<headCount),
+                                                  reference: 0)
+            result.chromaHead = headCount > 0 ? StemMeasures.chroma(stems, edges: edges(0..<headCount)) : []
+            result.bleed = StemMeasures.bleed(stems)
+        }
+        if tail, tailFirst < starts.count {
+            result.tail = VocalSplitter.barLevels(stems.voice, start: stems.start, bars: edges(tailFirst..<starts.count),
+                                                  reference: 0)
+            result.chromaTail = StemMeasures.chroma(stems, edges: edges(tailFirst..<starts.count))
+            result.musicLowTail = StemMeasures.quietest(stems, edges: edges(tailFirst..<starts.count))
+        }
+        return result
+    }
+
+    /// The map with the voice of its first and last bars. `head` and `tail` are the same for a short song.
+    static func voiced(_ map: TrackMap, head: Stems, tail: Stems) -> TrackMap {
+        voiced(map, head: part(map, head, head: true, tail: false), tail: part(map, tail, head: false, tail: true))
+    }
+
+    static func voiced(_ map: TrackMap, head: VoicePart, tail: VoicePart) -> TrackMap {
+        var result = map
+        guard !map.bars.isEmpty else { return result }
+        let (_, headCount, tailFirst) = voiceBars(map)
+        let whole = head.start == tail.start && head.samples == tail.samples
+        let count = whole ? head.samples : head.samples + tail.samples
+        let energy = whole ? head.energy : head.energy + tail.energy
+        // The same figure `VocalSplitter.level` gives for both windows' voice laid end to end.
+        let reference = count > 0 ? Float(10 * log10(max(energy / Double(count), 1e-12))) : -99
+        /// -99 marks a bar outside the window.
+        func against(_ level: Float) -> Float { level == -99 ? -99 : level - reference }
+        result.voiceHead = head.head.map(against)
+        result.voiceTail = tail.tail.map(against)
         result.tailFirstBar = tailFirst
         result.levelHead = map.bars.prefix(headCount).map(\.energy)
         let body = map.bars.filter { $0.start > 30 && $0.start < map.lastSound - 30 }.map(\.energy).sorted()
         result.bodyLevel = body.isEmpty ? (map.bars.map(\.energy).sorted()[map.bars.count / 2]) : body[body.count / 2]
-        result.chromaHead = headCount > 0 ? StemMeasures.chroma(head, edges: edges(0..<headCount)) : []
-        if tailFirst < starts.count {
-            result.chromaTail = StemMeasures.chroma(tail, edges: edges(tailFirst..<starts.count))
-            result.musicLowTail = StemMeasures.quietest(tail, edges: edges(tailFirst..<starts.count))
-        } else {
-            result.chromaTail = []
-            result.musicLowTail = []
-        }
-        result.voiceBleed = StemMeasures.bleed(head)
+        result.chromaHead = head.chromaHead
+        result.chromaTail = tail.chromaTail
+        result.musicLowTail = tail.musicLowTail
+        result.voiceBleed = head.bleed
         for i in result.bars.indices { result.bars[i].vocal = -1 }
         for (i, level) in result.voiceHead.enumerated() { result.bars[i].vocal = level > -12 ? 1 : 0 }
         for (i, level) in result.voiceTail.enumerated() { result.bars[tailFirst + i].vocal = level > -12 ? 1 : 0 }
