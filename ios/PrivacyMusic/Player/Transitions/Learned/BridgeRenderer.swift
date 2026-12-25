@@ -11,7 +11,7 @@ struct Bridge: Sendable {
     /// The second of the bridge at which the title and the cover change to B.
     var handOver: Double
     /// The bridge's own length in seconds.
-    var duration: Double
+    var seconds: Double
     var plan: MixPlan4
 }
 
@@ -51,7 +51,7 @@ enum BridgeRenderer {
         Diag.log("mixBridge", ["ms": "\(Int(Date().timeIntervalSince(began) * 1000))", "style": plan.style.rawValue,
                                "thermal": "\(ProcessInfo.processInfo.thermalState.rawValue)"])
         return Bridge(file: file, aFrom: output.aFrom, bTo: output.bTo, handOver: output.handOver,
-                      duration: Double(output.samples.count / 2) / rate, plan: plan)
+                      seconds: Double(output.samples.count / 2) / rate, plan: plan)
     }
 
     /// The parts of the two files a plan needs.
