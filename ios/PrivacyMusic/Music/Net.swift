@@ -134,7 +134,10 @@ enum Net {
               request.httpMethod == "GET" || (request.httpMethod == "POST" && (purpose == .catalogue || purpose == .player))
         else { throw Blocked(host: "?") }
         // The song's next part first: see MediaFirst.
-        if purpose == .artwork || purpose == .lyrics { await MediaFirst.wait() }
+        if purpose == .artwork || purpose == .lyrics {
+            let waited = await MediaFirst.wait()
+            if waited > 50 { Diag.log("net", ["step": "held", "purpose": "\(purpose)", "ms": "\(waited)"]) }
+        }
         try await cooldowns.check(url.host?.lowercased() ?? "")
         try Task.checkCancellation()
         let data: Data, response: URLResponse

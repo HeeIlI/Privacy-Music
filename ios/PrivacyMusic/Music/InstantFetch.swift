@@ -85,7 +85,8 @@ enum InstantFetch {
         await Task.detached(priority: .utility) { AheadCache.trim(to: keep, keeping: [id]) }.value
         let width = ColdFetch.parallel(energySaving: energySaving)
         let headRate = Double(head.data.count) / max(0.05, Double(head.ms) / 1000)
-        try await withThrowingTaskGroup(of: (Int, Data).self, returning: Void.self) { group in
+        try await withThrowingTaskGroup(of: (Int, Data, Int).self, returning: Void.self) { group in
+            var parts = 0
             var offset = head.data.count // the first byte not asked for yet
             var whole: [ClosedRange<Int>] = [] // the parts of "the rest in one go", once that is decided
             var running = 0
@@ -115,13 +116,19 @@ enum InstantFetch {
                     }
                     running += 1
                     group.addTask {
+                        let asked = ProcessInfo.processInfo.systemUptime
                         let data = try await piece(url, range, total: total, pace: pace, sharing: sharing)
-                        return (range.lowerBound, data)
+                        return (range.lowerBound, data, Int((ProcessInfo.processInfo.systemUptime - asked) * 1000))
                     }
                 }
-                guard let (at, data) = try await group.next() else { break }
+                guard let (at, data, ms) = try await group.next() else { break }
                 running -= 1
                 try await store.write(data, at: at)
+                if parts < 8 {
+                    parts += 1
+                    Diag.log("instant", ["tag": Diag.tag(id), "step": "part", "kb": "\(data.count / 1024)", "ms": "\(ms)",
+                                         "left": String(format: "%.1f", left)])
+                }
             }
         }
         try Task.checkCancellation()

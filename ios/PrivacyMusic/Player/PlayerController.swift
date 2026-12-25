@@ -193,6 +193,10 @@ final class PlayerController: ObservableObject {
         var swaps = 0
         /// Bytes of sound per second of this file.
         var audio = 16_250.0
+        /// Stops at the end of a prefix, their length in all, and when the current one began (for the report).
+        var stalls = 0
+        var waited = 0.0
+        var ranOutAt: Double? = nil
     }
     private var instant: InstantState?
     private var instantTask: Task<Void, Never>?
@@ -1102,10 +1106,15 @@ final class PlayerController: ObservableObject {
                             Diag.log("instant", ["tag": Diag.tag(videoId), "step": "head", "ms": "\(head.ms)",
                                                  "bytes": "\(head.data.count)", "seconds": String(format: "%.1f", head.seconds),
                                                  "cached": "\(head.cached)",
+                                                 "rate": "\(Int((NetPace.shared.rate ?? 0) / 1024))",
+                                                 "rtt": "\(Int(NetPace.shared.rtt * 1000))",
+                                                 "hs": String(format: "%.0f", InstantPolicy.headSeconds(rate: NetPace.shared.rate, audio: head.audio)),
                                                  "net": PhoneResources.shared.unmetered ? "wifi" : "cell"])
                             // On a slow link the first part comes before the first sound, or the song would stop at once.
                             let rate = NetPace.shared.rate ?? Double(head.data.count) / max(0.05, Double(head.ms) / 1000)
                             if !head.cached, !InstantPolicy.mayStart(rate: rate, headLeft: head.seconds, rtt: NetPace.shared.rtt) {
+                                Diag.log("instant", ["tag": Diag.tag(videoId), "step": "gate", "rate": "\(Int(rate / 1024))",
+                                                     "head": String(format: "%.1f", head.seconds)])
                                 head = try await InstantFetch.extended(head, url: source.url, rate: rate)
                                 guard self.loadToken == token else { self.staleResultsIgnored += 1; return }
                             }
@@ -1439,6 +1448,13 @@ final class PlayerController: ObservableObject {
         if next.whole { instant?.whole = true } else { instant?.playable = next.seconds ?? 0 }
         instant?.ranOut = false
         instant?.swaps += 1
+        if let since = instant?.ranOutAt {
+            let waited = ProcessInfo.processInfo.systemUptime - since
+            instant?.waited += waited
+            instant?.ranOutAt = nil
+            Diag.log("instant", ["tag": Diag.tag(track.videoId), "step": "resume", "waited": "\(Int(waited * 1000))",
+                                 "ahead": next.whole ? "whole" : String(format: "%.1f", (next.seconds ?? 0) - position)])
+        }
         resolving = false
         started = false // startIfReady plays again once the new item is ready (and the seek done)
         attach(next.file, track: track, autoplay: isPlaying, startAt: position)
@@ -1607,7 +1623,16 @@ final class PlayerController: ObservableObject {
         instantPace?.setPosition(position)
         resolving = true // the watchers and the ring show waiting, as for an address
         isBuffering = isPlaying
-        Diag.log("instant", ["tag": Diag.tag(track.videoId), "step": "ranOut", "at": String(format: "%.1f", position)])
+        instant?.stalls += 1
+        instant?.ranOutAt = ProcessInfo.processInfo.systemUptime
+        if let store = instant?.store {
+            let at = String(format: "%.1f", position), tag = Diag.tag(track.videoId)
+            Task {
+                let kb = await store.contiguous / 1024
+                Diag.log("instant", ["tag": tag, "step": "ranOut", "at": at, "ahead": "\(kb)KB",
+                                     "rate": "\(Int((NetPace.shared.rate ?? 0) / 1024))"])
+            }
+        }
         publishState()
         watchInstant()
         advanceInstant()
@@ -1638,6 +1663,9 @@ final class PlayerController: ObservableObject {
     private func finishInstant() {
         guard let state = instant else { return }
         instant = nil
+        let waited = state.waited + (state.ranOutAt.map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0)
+        Diag.log("instant", ["step": "done", "stalls": "\(state.stalls)", "waited": "\(Int(waited * 1000))",
+                             "seams": "\(state.swaps)", "rate": "\(Int((NetPace.shared.rate ?? 0) / 1024))"])
         instantWatch?.cancel()
         instantWatch = nil
         instantAsk?.cancel()
@@ -3171,6 +3199,7 @@ final class PlayerController: ObservableObject {
                 player.pause()
                 cancelTransition()
                 instant?.ranOut = true
+                instant?.ranOutAt = nil // the person's own seek is not a stop
                 instantPace?.setPosition(target)
                 instantPace?.hurry()
                 resolving = isPlaying // resume() sets it again
@@ -3185,6 +3214,7 @@ final class PlayerController: ObservableObject {
             if state.ranOut {
                 // Back inside the part that is here.
                 instant?.ranOut = false
+                instant?.ranOutAt = nil
                 instantWatch?.cancel()
                 instantWatch = nil
                 resolving = false
