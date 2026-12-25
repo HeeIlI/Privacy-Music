@@ -106,6 +106,10 @@ jobs:
           xcrun simctl list runtimes | tee -a build/logs/xcode-version.txt
           sw_vers | tee -a build/logs/xcode-version.txt
 
+      # Whisper tiny for word-by-word lyrics: pinned revisions, checked by SHA-256, not kept in git.
+      - name: Fetch word model
+        run: bash scripts/fetch_word_model.sh
+
       # The Intel runner has no bottle and compiles XcodeGen for about ten minutes: keep what it built.
       - name: Restore XcodeGen
         id: xcodegen
