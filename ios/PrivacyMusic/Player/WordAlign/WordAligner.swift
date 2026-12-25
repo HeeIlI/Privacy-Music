@@ -58,6 +58,14 @@ actor WordAligner {
                                           detectLanguage: false, skipSpecialTokens: true, withoutTimestamps: true,
                                           wordTimestamps: true, prefixTokens: prefix, compressionRatioThreshold: nil,
                                           logProbThreshold: nil, noSpeechThreshold: nil)
+            let part = Array(samples[from..<to])
+            print("WADBG file samples=\(samples.count) rms=\(sqrt(part.reduce(Float(0)) { $0 + $1 * $1 } / Float(part.count))) peak=\(part.map { abs($0) }.max() ?? 0)")
+            kit.textDecoder.logitsFilters = []
+            do {
+                let plain = try await kit.transcribe(audioArray: part, decodeOptions: DecodingOptions(language: "en", temperatureFallbackCount: 0))
+                print("WADBG plain results=\(plain.count) text=\(plain.map(\.text)) segments=\(plain.flatMap(\.segments).map(\.tokens))")
+            } catch { print("WADBG plain threw \(error)") }
+            kit.textDecoder.logitsFilters = [probe]
             print("WADBG window=\(window) samples=\(samples.count) language=\(language ?? "nil") prefix=\(prefix) tokens=\(tokens)")
             do {
                 let raw = try await kit.transcribe(audioArray: Array(samples[from..<to]), decodeOptions: options)
@@ -66,6 +74,7 @@ actor WordAligner {
                     for w in segment.words ?? [] { print("WADBG word '\(w.word)' \(w.start)-\(w.end) p=\(w.probability)") }
                 }
             } catch { print("WADBG transcribe threw \(error)") }
+            print("WADBG done first")
             print("WADBG probe \(probe.probe)")
             kit.textDecoder.logitsFilters = [ProbeFilter(WordTokenProbe(prefix: prefix, noTimestamps: tokenizer.specialTokens.noTimestampsToken,
                                                                        vocabulary: tokenizer.specialTokens.endToken))]
@@ -127,10 +136,17 @@ actor WordAligner {
 /// Watches the decoder's logits and changes nothing. The decoder calls it from one task, step after step.
 private final class ProbeFilter: LogitsFiltering, @unchecked Sendable {
     private(set) var probe: WordTokenProbe
+    private var said = false
 
     init(_ probe: WordTokenProbe) { self.probe = probe }
 
     func filterLogits(_ logits: MLMultiArray, withTokens tokens: [Int]) -> MLMultiArray {
+        if !said {
+            said = true
+            let all = MLShapedArray<Float>(converting: logits).scalars
+            let finite = all.filter { $0.isFinite }
+            print("WADBG logits type=\(logits.dataType.rawValue) shape=\(logits.shape) strides=\(logits.strides) count=\(all.count) finite=\(finite.count) nan=\(all.filter { $0.isNaN }.count) min=\(finite.min() ?? 0) max=\(finite.max() ?? 0) head=\(all.prefix(6))")
+        }
         probe.observe(tokens: tokens) { MLShapedArray<Float>(converting: logits).scalars }
         return logits
     }
