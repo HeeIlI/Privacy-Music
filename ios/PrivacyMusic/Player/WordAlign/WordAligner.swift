@@ -35,7 +35,9 @@ actor WordAligner {
         let language = WordAlignMath.whisperLanguage(lines.map(\.text))
         var result: [[PhoneLyrics.Word]?] = []
         for (index, line) in lines.enumerated() {
-            guard !Task.isCancelled, ProcessInfo.processInfo.thermalState == .nominal else { return nil }
+            // Not in the background either: an app ended there by iOS would count as a run that never came back.
+            guard !Task.isCancelled, ProcessInfo.processInfo.thermalState == .nominal,
+                  !PhoneResources.shared.inactive else { return nil }
             result.append(nil)
             guard let start = line.start, line.words == nil,
                   !line.text.trimmingCharacters(in: .whitespaces).isEmpty else { continue }

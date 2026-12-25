@@ -25,7 +25,7 @@ actor WordAlignQueue {
 
     private static var cool: Bool {
         let thermal = ProcessInfo.processInfo.thermalState
-        return thermal == .nominal && !ProcessInfo.processInfo.isLowPowerModeEnabled
+        return thermal == .nominal && !ProcessInfo.processInfo.isLowPowerModeEnabled && !PhoneResources.shared.inactive
     }
 
     /// nil: unreadable, cancelled, or the phone is warm.

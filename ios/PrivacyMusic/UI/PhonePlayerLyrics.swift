@@ -394,14 +394,33 @@ struct PhonePlayerLyrics: View {
         let askWords = WordLyricsSource.enabled && !PhonePolicy.offline
         let artists = (track.artists ?? []).map(\.name)
         let known = player.duration > 0 ? player.duration : LengthBook.shared.seconds(for: track)
-        async let byWord: PhoneLyrics? = askWords
-            ? WordLyricsSource.shared.lyrics(id: id, title: track.title,
-                                                   artists: artists.isEmpty ? [track.displayArtist] : artists,
-                                                   album: track.album, duration: known)
-            : nil
+        let title = track.title, album = track.album
+        let singers = artists.isEmpty ? [track.displayArtist] : artists
+        var byWord: Task<PhoneLyrics?, Never>?
+        if askWords {
+            byWord = Task {
+                await WordLyricsSource.shared.lyrics(id: id, title: title, artists: singers, album: album,
+                                                     duration: known)
+            }
+        }
         do { youtube = try await PhoneLyrics.load(id) } catch { youtubeError = error }
         var result = youtube
-        if let words = await byWord, words.hasWords, !words.mismatch(duration: player.duration) {
+        // Synced text already in hand is not held back by a slow word service.
+        var patience: Task<Void, Never>?
+        if youtube?.estimated == false, let byWord {
+            patience = Task {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                if !Task.isCancelled { byWord.cancel() }
+            }
+        }
+        let asked = byWord
+        let worded = await withTaskCancellationHandler {
+            await asked?.value
+        } onCancel: {
+            asked?.cancel()
+        }
+        patience?.cancel()
+        if let words = worded, words.hasWords, !words.mismatch(duration: player.duration) {
             result = words
         } else if youtube?.estimated != false, LRCLib.enabled, !Task.isCancelled {
             let length = player.duration > 0 ? player.duration : LengthBook.shared.seconds(for: track)
