@@ -199,8 +199,9 @@ enum MixPlanner4 {
         let aStart = p.tail[found.i - 8], aEnd = p.tail[found.i], bEntry = p.head[found.j]
         let out = p.a.beats.filter { $0 >= aStart - 0.02 && $0 <= aEnd + 0.02 }
         var into = p.b.beats.filter { $0 >= bEntry - 0.02 }
-        if p.ratio > p.plain * 1.5 { into = doubled(into) }
-        if p.ratio < p.plain / 1.5 { into = halved(into) }
+        // A twice as slow as B takes every second beat of B, and the other way round (mix.py has these swapped).
+        if p.ratio > p.plain * 1.5 { into = halved(into) }
+        if p.ratio < p.plain / 1.5 { into = doubled(into) }
         let count = min(out.count, into.count)
         guard count >= 8, even(Array(out.prefix(count)), Array(into.prefix(count))) else { return nil }
         return MixPlan4(style: style, aStart: aStart, aEnd: aEnd, bEntry: bEntry, gainDb: p.gain, bar: p.bar,

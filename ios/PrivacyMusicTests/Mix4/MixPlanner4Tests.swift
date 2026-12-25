@@ -44,6 +44,15 @@ final class MixPlanner4Tests: XCTestCase {
         XCTAssertEqual(plan.mapOut.count, plan.mapIn.count)
     }
 
+    func testDoubleTempoKeepsTheComingSongAtItsSpeed() throws {
+        for (one, two) in [(95.0, 190.0), (190.0, 95.0)] {
+            let a = Mix4Maps.make(bpm: one, tailSings: Array(1...8))
+            let b = Mix4Maps.make(bpm: two)
+            let plan = try XCTUnwrap(MixPlanner4.plan(a: a, b: b))
+            XCTAssertEqual(plan.mapIn[8] - plan.mapIn[0], plan.mapOut[8] - plan.mapOut[0], accuracy: 0.05)
+        }
+    }
+
     func testTenPercentApartIsAcapella() throws {
         let a = Mix4Maps.make(bpm: 120, tailSings: Array(1...8))
         let b = Mix4Maps.make(bpm: 132)
