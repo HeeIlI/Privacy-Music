@@ -277,6 +277,7 @@ struct PhonePlayerLyrics: View {
     /// The text of the recording that actually plays (an album clip is played as its audio).
     private static func memoryKey(_ listed: String) -> String {
         (AudioVersions.shared.known(listed) ?? listed) + (LRCLib.enabled ? "+lrclib" : "")
+            + (WordLyricsSource.enabled ? "+words" : "")
     }
 
     private var offset: Double { Double(tenths + routeTenths) / 10 }
@@ -375,19 +376,31 @@ struct PhonePlayerLyrics: View {
         return (try? await online(track, listed: listed, id: id, player: player)) != nil
     }
 
-    /// Synced YouTube (same recording) → synced LRCLIB → plain YouTube → plain LRCLIB.
+    /// Word by word (Better Lyrics, NetEase; opt-in) → synced YouTube (same recording) → synced LRCLIB →
+    /// plain YouTube → plain LRCLIB.
     @MainActor private static func online(_ track: Track, listed: String, id: String,
                                           player: PlayerController) async throws -> PhoneLyrics? {
         // Opening and closing the panel must not ask for the same text again (F3).
         let key = memoryKey(listed)
         if let hit = memory[key] { return hit }
-        let none = key + (LRCLib.enabled ? "+lrclib" : "")
+        let none = key + (LRCLib.enabled ? "+lrclib" : "") + (WordLyricsSource.enabled ? "+words" : "")
         if absent.contains(none) { return nil }
         var youtube: PhoneLyrics?
         var youtubeError: Error?
+        // Asked alongside YouTube, and only when the person turned it on.
+        let askWords = WordLyricsSource.enabled && !PhonePolicy.offline
+        let artists = (track.artists ?? []).map(\.name)
+        let known = player.duration > 0 ? player.duration : LengthBook.shared.seconds(for: track)
+        async let byWord: PhoneLyrics? = askWords
+            ? await WordLyricsSource.shared.lyrics(id: id, title: track.title,
+                                                   artists: artists.isEmpty ? [track.displayArtist] : artists,
+                                                   album: track.album, duration: known)
+            : nil
         do { youtube = try await PhoneLyrics.load(id) } catch { youtubeError = error }
         var result = youtube
-        if youtube?.estimated != false, LRCLib.enabled, !Task.isCancelled {
+        if let words = await byWord, words.hasWords, !words.mismatch(duration: player.duration) {
+            result = words
+        } else if youtube?.estimated != false, LRCLib.enabled, !Task.isCancelled {
             let length = player.duration > 0 ? player.duration : LengthBook.shared.seconds(for: track)
             let found = await LRCLib.shared.lyrics(id: id, title: track.title, artist: track.displayArtist,
                                                    album: track.album, duration: length)
@@ -399,11 +412,22 @@ struct PhonePlayerLyrics: View {
             memory[key] = result
             if absent.count >= 500 { absent.removeAll() }
             if result == nil { absent.insert(none) }
-            Diag.log("lyrics", ["source": result?.source.isEmpty == false ? (result?.source == "LRCLIB" ? "lrclib" : "youtube") : "none",
+            Diag.log("lyrics", ["source": Self.sourceName(result),
                                 "timing": result.map { $0.hasWords ? "words" : $0.estimated ? "none" : "lines" } ?? "none",
                                 "mismatch": "\(result?.mismatch(duration: player.duration) == true)"])
         }
         return result
+    }
+
+    /// For the diagnostics report: the service, never the song.
+    private static func sourceName(_ lyrics: PhoneLyrics?) -> String {
+        switch lyrics?.source {
+        case nil, "": return "none"
+        case "LRCLIB": return "lrclib"
+        case "Better Lyrics": return "betterlyrics"
+        case "NetEase": return "netease"
+        default: return "youtube"
+        }
     }
 
     @MainActor private func loadLyrics() async {
