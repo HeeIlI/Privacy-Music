@@ -1,8 +1,8 @@
 import UIKit
 
-/// A tap on the bar turns the page in one frame. What was on screen stays over the new page for a moment and
-/// fades away, slipping a little to the side it leaves by. Only a picture moves: the pages, their scroll
-/// position and the swipe are not touched.
+/// A tap on the bar turns the page in one frame. What was on screen stays over the new page and slides off it,
+/// to the left for a tab further right and the other way round, like a page being turned. With Reduce Motion it
+/// fades instead. Only a picture moves: the pages, their scroll position and the swipe are not touched.
 @MainActor enum TabTapFade {
     private static weak var shown: UIView?
 
@@ -20,9 +20,24 @@ import UIKit
         picture.accessibilityIdentifier = "pager.tapFade"
         window.addSubview(picture)
         shown = picture
-        UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
-            picture.alpha = 0
-            if slide { picture.transform = CGAffineTransform(translationX: forward ? -24 : 24, y: 0) }
+        // The edge that leaves casts a little shade, so that two dark pages do not run into each other.
+        let width = window.bounds.width
+        let shade = CAGradientLayer()
+        shade.colors = [UIColor.black.withAlphaComponent(0.25).cgColor, UIColor.clear.cgColor]
+        shade.startPoint = CGPoint(x: forward ? 0 : 1, y: 0.5)
+        shade.endPoint = CGPoint(x: forward ? 1 : 0, y: 0.5)
+        shade.frame = CGRect(x: forward ? width : -16, y: top, width: 16, height: mask.frame.height)
+        if slide {
+            picture.layer.addSublayer(shade)
+            // The mask takes the shade in too.
+            mask.frame = mask.frame.insetBy(dx: -16, dy: 0)
+        }
+        UIView.animate(withDuration: 0.28, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+            if slide {
+                picture.transform = CGAffineTransform(translationX: forward ? -width : width, y: 0)
+            } else {
+                picture.alpha = 0
+            }
         } completion: { _ in picture.removeFromSuperview() }
     }
 
