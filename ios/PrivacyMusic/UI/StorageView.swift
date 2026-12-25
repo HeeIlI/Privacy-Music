@@ -156,7 +156,7 @@ struct StorageSection: View {
         VStack(alignment: .leading, spacing: PD.gap) { content() }
             .padding(PD.margin - PD.gap / 3)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .phoneGlass(radius: PD.cardRadius)
+            .phoneGlass(radius: PD.panelRadius)
     }
 
     private func refresh() async {

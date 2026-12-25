@@ -329,7 +329,7 @@ private extension View {
     func equalizerCard(_ palette: PhonePalette) -> some View {
         padding(PD.margin - 4)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(PhoneCardFill(palette: palette, radius: PD.cardRadius))
+            .background(PhoneCardFill(palette: palette, radius: PD.panelRadius))
     }
 }
 

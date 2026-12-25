@@ -271,6 +271,7 @@ struct UserPlaylistView: View {
                                         .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < collectionBarBottom }
                                             action: { searchHidden = $0 }
                                 }),
+                                side: 0,
                                 titleHidden: { titleHidden = $0 }) {
             coverButton(list)
         }
@@ -625,6 +626,7 @@ struct DownloadsView: View {
                                      controls: AnyView(CollectionSearchField(text: $query)
                                         .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < collectionBarBottom }
                                             action: { searchHidden = $0 }),
+                                     side: 0,
                                      titleHidden: { titleHidden = $0 }) {
                         RemoteImage(url: YTParser.resize(downloads.songs.first?.thumbnail, 544))
                     }

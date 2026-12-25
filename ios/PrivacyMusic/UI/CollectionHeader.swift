@@ -19,6 +19,9 @@ struct CollectionHeader<Cover: View>: View {
     let shuffle: () -> Void
     /// Sort, offline filter and search, under the buttons.
     var controls: AnyView? = nil
+    /// Side margin of the buttons and the controls: none inside a grouped list, which has its own, so they end
+    /// where the rows' card ends.
+    var side: CGFloat = PD.margin
     /// Tells the page whether the big title has left the screen, so the bar can show it: never both at once.
     var titleHidden: (Bool) -> Void = { _ in }
     @ViewBuilder let cover: () -> Cover
@@ -59,8 +62,8 @@ struct CollectionHeader<Cover: View>: View {
                     .accessibilityAddTraits(.isButton)
                     .padding(.top, 6).padding(.horizontal, PD.margin)
             }
-            buttons.padding(.top, 16).padding(.horizontal, PD.margin)
-            if let controls { controls.padding(.top, 16).padding(.horizontal, PD.margin) }
+            buttons.padding(.top, 16).padding(.horizontal, side)
+            if let controls { controls.padding(.top, 16).padding(.horizontal, side) }
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)

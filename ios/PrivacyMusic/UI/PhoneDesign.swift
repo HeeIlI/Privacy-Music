@@ -1,9 +1,13 @@
 import SwiftUI
 import UIKit
 
-/// One grid for every phone screen: 4-pt steps, 20-pt side margins, concentric corners.
+/// One grid for every phone screen: 4-pt steps, the system's side margin, concentric corners.
 enum PD {
-    static let margin: CGFloat = 20
+    /// What iOS itself gives titles, search fields, bar buttons and grouped lists: 16 pt, or 20 pt on the wide
+    /// phones. Anything else stands 4 pt off them.
+    static let margin: CGFloat = UIScreen.main.bounds.width >= 414 ? 20 : 16
+    /// A panel of rows or facts: one corner on Settings, Account, Statistics, Offline and the equalizer.
+    static let panelRadius: CGFloat = 18
     static let gap: CGFloat = 12
     static let tight: CGFloat = 8
     static let section: CGFloat = 28
@@ -14,7 +18,7 @@ enum PD {
     static let rowArtRadius: CGFloat = 8
     static let heroRadius: CGFloat = 14
     /// The full-screen player's side margin (J11): covers, title, controls and lists share it.
-    static let playerMargin: CGFloat = margin + 4
+    static let playerMargin: CGFloat = 24
     /// Cover on an album or playlist page, and its two equal buttons (J7).
     static let coverHero: CGFloat = 200
     static let action: CGFloat = 44

@@ -566,7 +566,7 @@ struct HomeTrackShelf: View {
                             HomeTrackButton(track: track, queue: tracks, index: index)
                         }
                     }
-                    .padding(.horizontal)
+                    .padding(.horizontal, PD.margin)
                 }
             }
         }
@@ -680,7 +680,7 @@ struct SearchView: View {
                         if phone && (!results.isEmpty || playlistRequest) { filterBar }
                         if phone && (filter == .all || filter == .playlists) {
                             ForEach(music.playlists.filter { $0.name.localizedCaseInsensitiveContains(submitted) }) { list in
-                                localPlaylist(list).padding(.horizontal)
+                                localPlaylist(list).padding(.horizontal, PD.margin)
                             }
                         }
                         if playlistRequest && results.isEmpty {
@@ -697,7 +697,7 @@ struct SearchView: View {
                             let songs = items.compactMap(\.song)
                             ForEach(items) { item in
                                 ItemLink(item: item, queue: songs) { ItemRow(item: item) }
-                                    .padding(.horizontal)
+                                    .padding(.horizontal, PD.margin)
                             }
                         }
                         if filteredCount > 0 {
@@ -783,7 +783,7 @@ struct SearchView: View {
                     }
                     .buttonStyle(.plain).accessibilityAddTraits(filter == option ? .isSelected : [])
                 }
-            }.padding(.horizontal)
+            }.padding(.horizontal, PD.margin)
             }
         }
     }
@@ -1243,7 +1243,7 @@ struct BrowsePageView: View {
                     .buttonStyle(.pmSecondary)
             }
             .disabled(starting || (songs.isEmpty && h.playlistId == nil && h.radioPlaylistId == nil))
-            .padding(.horizontal)
+            .padding(.horizontal, PD.margin)
             if let description = h.description, !description.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(description).font(.subheadline).foregroundStyle(.secondary)
@@ -1253,7 +1253,7 @@ struct BrowsePageView: View {
                         Button(expanded ? T("Згорнути") : T("Більше")) { expanded.toggle() }
                             .font(.subheadline.bold()).frame(minHeight: 44)
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, PD.margin)
             }
         }
         .frame(maxWidth: .infinity)
@@ -1297,7 +1297,7 @@ struct BrowsePageView: View {
                 } label: { SongRow(song: s, index: numbered ? i : nil) }.buttonStyle(.plain)
             }
         }
-        .padding(.horizontal)
+        .padding(.horizontal, PD.margin)
         .coversAhead(songs)
     }
 

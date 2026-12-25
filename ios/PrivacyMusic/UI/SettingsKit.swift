@@ -309,12 +309,12 @@ struct SettingsIconPicker: View {
             // Under the glass modifier, as on the app icons: the page's cards share one glass container, which
             // draws its glass over anything laid on a card afterwards, and no card looked chosen (IMG_1038).
             .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: PD.panelRadius, style: .continuous)
                     .strokeBorder(palette.tint, lineWidth: 3)
                     .opacity(selected ? 1 : 0)
                     .animation(PM.standard, value: selected)
             }
-            .phoneGlass(radius: 16, minTint: 0.4)
+            .phoneGlass(radius: PD.panelRadius, minTint: 0.4)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -449,8 +449,8 @@ struct PhoneCard<Content: View>: View {
                     .padding(.horizontal, 16).accessibilityAddTraits(.isHeader)
             }
             VStack(spacing: 0) { content() }
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .phoneGlass(radius: 16, minTint: 0.4)
+                .clipShape(RoundedRectangle(cornerRadius: PD.panelRadius, style: .continuous))
+                .phoneGlass(radius: PD.panelRadius, minTint: 0.4)
         }
     }
 }
@@ -675,7 +675,7 @@ struct PhonePage<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            stack.padding(.horizontal, 16).padding(.vertical, PD.gap)
+            stack.padding(.horizontal, PD.margin).padding(.vertical, PD.gap)
         }
         .scrollDismissesKeyboard(.immediately)
         .phoneSurface()

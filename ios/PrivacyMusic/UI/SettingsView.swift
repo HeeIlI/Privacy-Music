@@ -44,7 +44,7 @@ struct SettingsView: View {
         }
         .padding(.leading, 16).padding(.trailing, query.isEmpty ? 16 : 0)
         .frame(minHeight: PD.hit)
-        .phoneGlass(radius: 16, minTint: 0.4)
+        .phoneGlass(radius: PD.panelRadius, minTint: 0.4)
     }
 
     @ViewBuilder private var sections: some View {

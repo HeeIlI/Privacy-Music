@@ -79,7 +79,7 @@ struct MixSheet: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 16)
                 }
-                .padding(.horizontal, 20).padding(.vertical, 12)
+                .padding(.horizontal, PD.margin).padding(.vertical, 12)
             }
             .phoneSurface()
             .navigationTitle(T("Мікс переходів"))

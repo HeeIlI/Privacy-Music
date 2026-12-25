@@ -144,7 +144,7 @@ struct StatsView: View {
         VStack(alignment: .leading, spacing: PD.gap) { content() }
             .padding(PD.gap + 4)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(PhoneCardFill(radius: PD.cardRadius))
+            .background(PhoneCardFill(radius: PD.panelRadius))
     }
 
     private func block<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -237,7 +237,7 @@ struct StatsView: View {
                         Spacer(minLength: 0)
                     }
                     .padding(PD.gap + 4)
-                    .background(PhoneCardFill(radius: PD.cardRadius))
+                    .background(PhoneCardFill(radius: PD.panelRadius))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -275,7 +275,7 @@ struct StatsView: View {
                         if i < top.count - 1 { Divider().overlay(palette.hairline).padding(.leading, 84) }
                     }
                 }
-                .background(PhoneCardFill(radius: PD.cardRadius))
+                .background(PhoneCardFill(radius: PD.panelRadius))
             }
         }
     }
@@ -304,7 +304,7 @@ struct StatsView: View {
                     }
                 }
                 .padding(PD.tight)
-                .background(PhoneCardFill(radius: PD.cardRadius))
+                .background(PhoneCardFill(radius: PD.panelRadius))
             }
         }
     }
