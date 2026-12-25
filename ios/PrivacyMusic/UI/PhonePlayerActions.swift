@@ -234,9 +234,10 @@ struct PhonePlayerActions: View {
     private var shortcutTiles: some View {
         HStack(spacing: 8) {
             Button {
-                let player = player, track = track
+                // Other names: a local cannot take its own property's name inside a closure.
+                let controller = player, song = track
                 dismiss()
-                DispatchQueue.main.async { player.playNext(track) }
+                DispatchQueue.main.async { controller.playNext(song) }
             } label: {
                 tile(T("Наступною"), "text.insert")
             }
