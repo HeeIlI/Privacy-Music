@@ -335,7 +335,10 @@ struct PhonePlayerLyrics: View {
                 } catch { fileError = true }
             }
         }
-        .task(id: attempt) { await loadLyrics() }
+        .task(id: attempt) {
+            await loadLyrics()
+            await applyWordTimes()
+        }
         .onAppear { routeTenths = LyricRouteOffset.load(LyricRouteOffset.current) }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)
             .receive(on: DispatchQueue.main)) { _ in routeTenths = LyricRouteOffset.load(LyricRouteOffset.current) }
@@ -471,6 +474,37 @@ struct PhonePlayerLyrics: View {
                 if !Task.isCancelled { lyrics = result }
             }
         } catch { if !Task.isCancelled { failed = true } }
+    }
+
+    /// A text timed by line only gets its words from the saved song itself (on the phone, once per song). The
+    /// highlighting just becomes more exact, so nothing is animated.
+    @MainActor private func applyWordTimes() async {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uiTestLyrics") { return }
+        #endif
+        guard UserDefaults.standard.object(forKey: "phone.wordAlign") as? Bool ?? true, !Task.isCancelled,
+              let text = lyrics, !text.hasWords, !text.estimated, !text.mismatch(duration: player.duration),
+              !ProcessInfo.processInfo.isLowPowerModeEnabled, let listed = track.videoId else { return }
+        // The recording that plays (an album clip is played as its audio): the same one the text is for.
+        let id = AudioVersions.shared.known(listed) ?? listed
+        guard let file = OfflineAudio.file(id) else { return }
+        let key = WordTimeStore.key(videoId: id, lines: text.lines)
+        var times = WordTimeStore().times(for: key)
+        if times == nil {
+            let length = LengthBook.shared.seconds(for: track) ?? (player.duration > 0 ? player.duration : nil)
+            times = await WordAlignQueue.shared.times(for: key, lines: text.lines, file: file, expectedLength: length)
+        }
+        guard let times, times.lines.count == text.lines.count, !Task.isCancelled,
+              player.current?.id == track.id else { return }
+        let lines = text.lines.enumerated().map { index, line in
+            var line = line
+            let words = WordAlignMath.split(line.text)
+            if let starts = times.lines[index], starts.count == words.count {
+                line.words = zip(words, starts).map { PhoneLyrics.Word(text: $0.0, start: $0.1) }
+            }
+            return line
+        }
+        lyrics = PhoneLyrics(lines: lines, source: text.source)
     }
 
     private var timed: Bool {

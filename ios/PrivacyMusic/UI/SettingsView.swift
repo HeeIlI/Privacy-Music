@@ -444,6 +444,7 @@ struct LyricsOptions: View {
     @AppStorage("phone.lyrics.auto") private var automatic = false
     @AppStorage(LyricsTranslation.key) private var translate = false
     @AppStorage("phone.wordLyrics") private var wordLyrics = false
+    @AppStorage("phone.wordAlign") private var wordAlign = true
     var palette = PhonePalette()
 
     var body: some View {
@@ -473,6 +474,12 @@ struct LyricsOptions: View {
                 PhoneToggleRow(title: T("Поступове підсвічування"), isOn: $progressive)
                 PhoneDivider()
                 PhoneToggleRow(title: T("Оцінювати час без міток"), isOn: $estimated)
+            }
+            PhoneCard {
+                PhoneToggleRow(title: T("Слова за співом (на iPhone)"),
+                               isOn: $wordAlign,
+                               tip: InfoTip(title: T("Слова за співом (на iPhone)"),
+                                            text: T("iPhone сам знаходить, коли звучить кожне слово. Без інтернету, лише для пісень, які повністю збережені на телефоні, один раз на пісню і лише коли телефон не теплий.")))
             }
             if #available(iOS 18.0, *) {
                 PhoneCard {
