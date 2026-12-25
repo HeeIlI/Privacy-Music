@@ -61,6 +61,17 @@ final class WordAlignMathTests: XCTestCase {
         XCTAssertEqual(WordAlignMath.probability(of: 3, in: logits, vocabulary: 3), 0)
     }
 
+    func testFedPadsPhrasesAsTheExperimentDid() {
+        let plain = WordAlignMath.fed(["one ", "two"], tokens: [[1], [2]], padding: [9])
+        XCTAssertEqual(plain.tokens, [1, 2])
+        XCTAssertEqual(plain.spoken, [true, true])
+        let phrases = WordAlignMath.fed(["one, ", "two ", "three."], tokens: [[1, 5], [2], [3, 6]], padding: [9])
+        XCTAssertEqual(phrases.tokens, [9, 1, 5, 9, 2, 3, 6])
+        XCTAssertEqual(phrases.spoken, [false, true, true, false, true, true, true])
+        let already = WordAlignMath.fed(["so... ", "no"], tokens: [[1, 9], [2]], padding: [9])
+        XCTAssertEqual(already.tokens, [9, 1, 9, 2])
+    }
+
     func testWordProbabilities() {
         XCTAssertEqual(WordAlignMath.wordProbabilities([0.2, 0.4, 0.9], counts: [2, 1])?[0] ?? 0, 0.3, accuracy: 1e-9)
         XCTAssertNil(WordAlignMath.wordProbabilities([0.2], counts: [2]))

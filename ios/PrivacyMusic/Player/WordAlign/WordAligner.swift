@@ -45,7 +45,9 @@ actor WordAligner {
             let tokens = split.map { word in
                 tokenizer.encode(text: " " + word.trimmingCharacters(in: .whitespaces)).filter { $0 < begin }
             }
-            let prefix = tokens.flatMap { $0 }
+            let padding = tokenizer.encode(text: WordAlignMath.gapPadding).filter { $0 < begin }
+            let fed = WordAlignMath.fed(split, tokens: tokens, padding: padding)
+            let prefix = fed.tokens
             // The decoder keeps at most 112 tokens of a prefix.
             guard !prefix.isEmpty, prefix.count <= 100 else { continue }
             let probe = ProbeFilter(WordTokenProbe(prefix: prefix, noTimestamps: tokenizer.specialTokens.noTimestampsToken,
@@ -58,7 +60,8 @@ actor WordAligner {
                                           logProbThreshold: nil, noSpeechThreshold: nil)
             guard let answers = try? await kit.transcribe(audioArray: Array(samples[from..<to]), decodeOptions: options),
                   let probabilities = probe.probe.probabilities,
-                  let byWord = WordAlignMath.wordProbabilities(probabilities, counts: tokens.map(\.count))
+                  let byWord = WordAlignMath.wordProbabilities(zip(probabilities, fed.spoken).filter { $0.1 }.map { $0.0 },
+                                                              counts: tokens.map(\.count))
             else { continue }
             let heard = answers.flatMap { $0.segments.flatMap { $0.words ?? [] } }.map {
                 WordAlignMath.Timed(word: $0.word, start: Double($0.start) + window.lowerBound,

@@ -41,6 +41,30 @@ enum WordAlignMath {
         return words
     }
 
+    /// The experiment's aligner (stable-ts 2.19 `align`: presplit and gap_padding " ...") put this before a line with
+    /// punctuation and after each word ending with it. The threshold was measured on those probabilities.
+    static let gapPadding = " ..."
+    private static let phraseEnds = Set("\"'.。,，!！?？:：”)]}、")
+
+    /// What the model is fed for a line: the words' tokens with the padding between phrases, and for each fed token
+    /// whether it belongs to a word.
+    static func fed(_ words: [String], tokens: [[Int]], padding: [Int]) -> (tokens: [Int], spoken: [Bool]) {
+        let ends = words.indices.filter { words[$0].last(where: { !$0.isWhitespace }).map(phraseEnds.contains) ?? false }
+        let starts: Set<Int> = ends.isEmpty ? [] : Set([0] + ends.map { $0 + 1 })
+        var result: [Int] = []
+        var spoken: [Bool] = []
+        for (index, word) in tokens.enumerated() {
+            if starts.contains(index), !padding.isEmpty, !word.starts(with: padding),
+               index == 0 || !tokens[index - 1].reversed().starts(with: padding.reversed()) {
+                result += padding
+                spoken += padding.map { _ in false }
+            }
+            result += word
+            spoken += word.map { _ in true }
+        }
+        return (result, spoken)
+    }
+
     /// Letters and digits only, lower case (as squash on Android).
     static func squash(_ s: String) -> String {
         s.filter { $0.isLetter || $0.isNumber }.lowercased()
