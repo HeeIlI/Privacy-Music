@@ -77,7 +77,7 @@ jobs:
         part: ${{ fromJSON(inputs.only && inputs.ipaOnly && '["unit","only","ipa"]' || inputs.only && '["only"]' || inputs.ipaOnly && '["ipa"]' || inputs.audit && '["audit"]' || inputs.live && '["unit"]' || '["unit","frames","layout","rest","ipa"]') }}
     # Forks use the Intel image (same macOS 26 and Xcode 26.6): Apple silicon runners there were not assigned for
     # lack of capacity ("The job was not acquired by Runner of type hosted").
-    runs-on: ${{ github.repository_owner == 'CEOofFameIndustry' && 'macos-26' || 'macos-26-intel' }}
+    runs-on: macos-26
     # The Intel runner needs 36 to 47 minutes for the unit tests and the IPA (installing XcodeGen alone can take 7).
     timeout-minutes: ${{ inputs.live && 165 || 100 }}
     defaults:
