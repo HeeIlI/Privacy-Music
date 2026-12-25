@@ -35,8 +35,16 @@ enum BridgeRenderer {
     // MARK: rendering to a file
 
     static func render(plan: MixPlan4, a: TrackMap, b: TrackMap, aFile: URL, bFile: URL) async -> Bridge? {
+        // A seek or a change in the queue plans the same pair again: its bridge is already there.
+        if let made = saved(plan, aFile, bFile) { return made }
+        let window = times(plan)
+        guard window.start.isFinite, window.end.isFinite, window.bTo.isFinite else { return nil }
         let span = spans(plan)
         let needsStems = plan.style != .soft
+        // A hot phone keeps the plain overlap: the splitter is the dearest thing here.
+        if needsStems, ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue {
+            return nil
+        }
         func part(_ url: URL, _ from: Double, _ to: Double) async -> Stems? {
             if needsStems {
                 await ModelGate.shared.enter()
@@ -52,11 +60,58 @@ enum BridgeRenderer {
         guard let first = await part(aFile, span.a.lowerBound, span.a.upperBound), !Task.isCancelled,
               let second = await part(bFile, span.b.lowerBound, span.b.upperBound), !Task.isCancelled,
               let output = mix(plan: plan, a: first, b: second) else { return nil }
-        guard let file = write(output.samples) else { return nil }
+        guard let file = write(faded(output.samples)) else { return nil }
         Diag.log("mixBridge", ["ms": "\(Int(Date().timeIntervalSince(began) * 1000))", "style": plan.style.rawValue,
                                "thermal": "\(ProcessInfo.processInfo.thermalState.rawValue)"])
-        return Bridge(file: file, aFrom: output.aFrom, bTo: output.bTo, handOver: output.handOver,
-                      seconds: Double(output.samples.count / 2) / rate, plan: plan)
+        let bridge = Bridge(file: file, aFrom: output.aFrom, bTo: output.bTo, handOver: output.handOver,
+                            seconds: Double(output.samples.count / 2) / rate, plan: plan)
+        keep(bridge, aFile, bFile)
+        return bridge
+    }
+
+    /// The file's own ends: it rises over A's curve falling and falls over B's rising (`BridgeTiming`), so that
+    /// each pair adds up to the song itself.
+    static func faded(_ samples: [Float]) -> [Float] {
+        var result = samples
+        let frames = samples.count / 2
+        let length = min(Int((BridgeTiming.fade * rate).rounded()), frames / 2)
+        for i in 0..<length {
+            let gain = Float(i) / Float(length)
+            for c in 0..<2 {
+                result[i * 2 + c] *= gain
+                result[(frames - length + i) * 2 + c] *= 1 - gain
+            }
+        }
+        return result
+    }
+
+    // MARK: the one bridge waiting to be heard
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var waiting: (bridge: Bridge, a: URL, b: URL)?
+
+    static func saved(_ plan: MixPlan4, _ a: URL, _ b: URL) -> Bridge? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let made = waiting, made.bridge.plan == plan, made.a == a, made.b == b,
+              FileManager.default.fileExists(atPath: made.bridge.file.path) else { return nil }
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: made.bridge.file.path)
+        return made.bridge
+    }
+
+    /// A newer bridge takes the place of one that was never played, whose file goes.
+    static func keep(_ bridge: Bridge, _ a: URL, _ b: URL) {
+        lock.lock()
+        defer { lock.unlock() }
+        if let old = waiting, old.bridge.file != bridge.file { try? FileManager.default.removeItem(at: old.bridge.file) }
+        waiting = (bridge, a, b)
+    }
+
+    /// The file is being played: whoever plays it removes it.
+    static func taken(_ file: URL) {
+        lock.lock()
+        defer { lock.unlock() }
+        if waiting?.bridge.file == file { waiting = nil }
     }
 
     /// The parts of the two files a plan needs.
@@ -108,8 +163,13 @@ enum BridgeRenderer {
         guard out.count >= 2, into.count == out.count else { return ([plan.aStart, end], [plan.bEntry, plan.bEntry + end - plan.aStart]) }
         func median(_ values: [Double]) -> Double { values.sorted()[values.count / 2] }
         let lastOut = Array(out.suffix(9)), lastIn = Array(into.suffix(9))
+        let before = (into[1] - into[0]) / (out[1] - out[0])
         let rateEnd = median(zip(lastIn.dropFirst(), lastIn).map { $0 - $1 })
             / median(zip(lastOut.dropFirst(), lastOut).map { $0 - $1 })
+        // Two beats at one moment would divide by zero: B then runs at its own speed.
+        guard rateEnd.isFinite, rateEnd > 0, before.isFinite else {
+            return ([plan.aStart, end], [plan.bEntry, plan.bEntry + end - plan.aStart])
+        }
         var resultOut = out, resultIn = into
         var time = out[out.count - 1], place = into[into.count - 1]
         let steps = 64
@@ -121,7 +181,6 @@ enum BridgeRenderer {
             resultOut.append(time)
             resultIn.append(place)
         }
-        let before = (into[1] - into[0]) / (out[1] - out[0])
         resultOut.insert(out[0] - 2, at: 0)
         resultIn.insert(into[0] - 2 * before, at: 0)
         return (resultOut, resultIn)
@@ -132,6 +191,7 @@ enum BridgeRenderer {
     /// nil when the plan has no length.
     static func mix(plan: MixPlan4, a: Stems, b: Stems) -> Output? {
         let window = times(plan)
+        guard window.start.isFinite, window.end.isFinite, window.bTo.isFinite else { return nil }
         let count = Int(((window.end - window.start) * rate).rounded())
         guard count > 4 * joint else { return nil }
         let clock = Clock(start: window.start, count: count)

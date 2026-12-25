@@ -304,6 +304,8 @@ final class PlayerController: ObservableObject {
     private var bridgeTask: Task<Void, Never>?
     /// While the bridge is heard, the queue's own player is silent under it.
     private var bridgeSounding = false
+    /// The songs' own taps while they carry the bridge's joints; nil: the joints are made with volume.
+    private var bridgeTaps: (leaving: EqualizerAudioTap, coming: EqualizerAudioTap)?
     /// The queue is moving to the song the bridge leads into: the bridge keeps playing through it.
     private var handingOver = false
     private var recentMixes: [MixStyle] = []
@@ -1912,7 +1914,8 @@ final class PlayerController: ObservableObject {
         guard let current else { return }
         let key = current.videoId ?? mine.path
         let recent = recentMixes
-        let forced: MixStyle? = MixSettings.styles ? nil : .soft
+        // With the new mixer in the app the old one only ever overlaps plainly: its styles were turned down (24.12).
+        let forced: MixStyle? = MixSettings.styles && !MixSettings.engine4 ? nil : .soft
         mixPending = true
         mixTask = Task { [weak self] in
             // A cancelled task leaves the flag to whoever cancelled it.
@@ -1929,20 +1932,7 @@ final class PlayerController: ObservableObject {
             // The coming song first: its entry is needed whatever the leaving one turns out to be.
             guard let b = await MixAnalysisQueue.shared.map(for: nextID, file: theirs), !Task.isCancelled,
                   let a = await MixAnalysisQueue.shared.map(for: key, file: mine) else { return }
-            // Models that answer wrongly on this phone: only the plain overlap, not the old mixer's styles.
-            var healthy = false
-            // A verdict already reached needs no turn at the gate: this pair's plan must not wait behind a model.
-            if MixSettings.engine4 {
-                if let known = MixHealth.known {
-                    healthy = known
-                } else {
-                    await ModelGate.shared.enter()
-                    healthy = await Task.detached { MixHealth.healthy() }.value
-                    await ModelGate.shared.leave()
-                }
-            }
-            let style: MixStyle? = MixSettings.engine4 && !healthy ? .soft : forced
-            guard let automatic = MixPlanner.plan(a: a, b: b, style: style, recent: recent) else { return }
+            guard let automatic = MixPlanner.plan(a: a, b: b, style: forced, recent: recent) else { return }
             // What the person changed about this pair in the editor.
             let pair = MixOverrides.pair(key, nextID)
             let plan = MixEdit.apply(MixOverrides.shared[pair], to: automatic, a: a, b: b)
@@ -1955,9 +1945,11 @@ final class PlayerController: ObservableObject {
                                       a: a, b: b, aFile: mine, bFile: theirs, pair: pair)
             // The learned mix takes the old one's place once it is rendered; until then, and whenever it cannot be
             // made, the old one stays planned. A pair changed in the editor is left as the person set it.
-            guard healthy, MixOverrides.shared[pair] == nil,
+            // Models that answer wrongly on this phone leave the plain overlap too.
+            guard MixSettings.engine4, MixSettings.styles, MixOverrides.shared[pair] == nil,
                   let learned = MixPlanner4.plan(a: a, b: b),
                   self.position < learned.aStart - 1 - MixSettings.lead - 8,
+                  await PlayerController.modelsHealthy(),
                   let bridge = await BridgeRenderer.render(plan: learned, a: a, b: b, aFile: mine, bFile: theirs),
                   !Task.isCancelled, !self.stitching, self.transitionPoint != nil, self.player.currentItem === item,
                   self.index + 1 < self.queue.count, self.queue[self.index + 1] == next,
@@ -1965,6 +1957,16 @@ final class PlayerController: ObservableObject {
             self.scheduleBridge(bridge, item: item, next: next, nextID: nextID)
             self.mixNext?.learned = learned.style
         }
+    }
+
+    /// The phone's verdict on the models. Only the first check waits for its turn at the gate: a verdict already
+    /// reached must not leave this pair's plan behind another model.
+    private nonisolated static func modelsHealthy() async -> Bool {
+        if let known = MixHealth.known { return known }
+        await ModelGate.shared.enter()
+        let healthy = await Task.detached { MixHealth.healthy() }.value
+        await ModelGate.shared.leave()
+        return healthy
     }
 
     private func scheduleBridge(_ bridge: Bridge, item: AVPlayerItem, next: Track, nextID: String) {
@@ -2000,6 +2002,16 @@ final class PlayerController: ObservableObject {
         heard.allowsExternalPlayback = false
         bridgePlayer = heard
         bridgeFile = bridge.file
+        BridgeRenderer.taken(bridge.file)
+        // Both joints in the samples themselves where both songs have a tap that is passing sound: the main
+        // thread's timing is then not heard. The curves are armed before anything of B is prepared.
+        if let a = Equalizer.shared.tap(for: item), let b = Equalizer.shared.tap(for: coming),
+           item.audioMix != nil, coming.audioMix != nil, a.mix.lastRenderedTime >= 0,
+           abs(a.mix.lastRenderedTime - item.currentTime().seconds) < 5 {
+            a.mix.arm(BridgeTiming.leaving(aFrom: bridge.aFrom))
+            b.mix.arm(BridgeTiming.coming(bTo: bridge.bTo))
+            bridgeTaps = (a, b)
+        }
         watchBridge(item, bridge: bridge, length: tailEnd ?? duration, generation: generation)
         bridgeTask = Task { [weak self] in
             for _ in 0..<30 where heard.status != .readyToPlay || heard.currentItem?.status != .readyToPlay {
@@ -2025,7 +2037,7 @@ final class PlayerController: ObservableObject {
             heard.volume = self.sleepScale
             heard.setRate(1, time: .invalid, atHostTime: host)
             waiting.isMuted = false
-            waiting.volume = 0
+            waiting.volume = self.bridgeTaps == nil ? 0 : self.sleepScale
             waiting.setRate(1, time: .invalid, atHostTime: CMTimeAdd(host, CMTime(seconds: bridge.handOver,
                                                                                   preferredTimescale: 48000)))
             self.mixWatch?.cancel()
@@ -2033,7 +2045,7 @@ final class PlayerController: ObservableObject {
             let wait = max(0, CMTimeGetSeconds(CMTimeSubtract(host, now))) + 0.005
             do { try await Task.sleep(nanoseconds: UInt64(wait * 1e9)) } catch { return }
             guard self.stitching else { return }
-            self.bridgeSounding = true
+            self.bridgeSounding = self.bridgeTaps == nil
             self.applyVolume(self.player, 1, track: self.current)
             let plan = bridge.plan
             Diag.log("transition", ["tag": Diag.tag(nextID), "kind": "mix4-\(plan.style.rawValue)",
@@ -2049,7 +2061,9 @@ final class PlayerController: ObservableObject {
             self.loadCurrent(autoplay: true, by: "mix4")
             self.handingOver = false
             self.player.automaticallyWaitsToMinimizeStalling = true
-            let rest = BridgeTiming.switchAt(length: bridge.seconds) - bridge.handOver - 0.05
+            // With the taps the file fades out by itself and is left to end; with volume B takes over inside it.
+            let over = self.bridgeTaps == nil ? BridgeTiming.switchAt(length: bridge.seconds) : bridge.seconds + 0.2
+            let rest = over - bridge.handOver - 0.05
             do { try await Task.sleep(nanoseconds: UInt64(max(0, rest) * 1e9)) } catch { return }
             self.cancelBridge()
         }
@@ -2080,6 +2094,9 @@ final class PlayerController: ObservableObject {
         if let bridgeFile { try? FileManager.default.removeItem(at: bridgeFile) }
         bridgeFile = nil
         bridgeSounding = false
+        bridgeTaps?.leaving.mix.arm(nil)
+        bridgeTaps?.coming.mix.arm(nil)
+        bridgeTaps = nil
         applyVolume(player, 1, track: current)
     }
 

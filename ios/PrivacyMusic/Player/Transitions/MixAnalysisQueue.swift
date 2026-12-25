@@ -55,14 +55,15 @@ actor MixAnalysisQueue {
               let features = await AudioFeatures.read(file, listening: learned == nil),
               let map = TrackAnalyzer.map(features, learned: learned) else { return nil }
         guard map.source == "model" else { return map }
-        var parts: [Stems] = []
-        for window in TrackAnalyzer.voiceWindows(map) {
+        let windows = TrackAnalyzer.voiceWindows(map)
+        var parts: [TrackAnalyzer.VoicePart] = []
+        for (i, window) in windows.enumerated() {
             guard let stems = await VocalSplitter.split(file, from: window.from, length: window.length) else { break }
-            parts.append(stems)
+            parts.append(TrackAnalyzer.part(map, stems, head: i == 0, tail: i == windows.count - 1))
         }
         // A cancelled analysis is not saved half done.
         guard !Task.isCancelled else { return nil }
-        guard let head = parts.first, parts.count == TrackAnalyzer.voiceWindows(map).count else { return map }
+        guard let head = parts.first, parts.count == windows.count else { return map }
         return TrackAnalyzer.voiced(map, head: head, tail: parts[parts.count - 1])
     }
 
