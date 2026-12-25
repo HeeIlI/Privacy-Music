@@ -2,19 +2,53 @@ import XCTest
 @testable import PrivacyMusic
 
 final class BackgroundLoadTests: XCTestCase {
-    /// The gapless join and the crossfade need the next song whole before the current one ends, and a connection
-    /// lost in the last two minutes must not matter.
-    func testNextSongIsReadWellBeforeTheEnd() {
-        let lead = PlayerController.bufferLead(mix: false)
-        XCTAssertGreaterThanOrEqual(lead, 120)
-        XCTAssertFalse(PlayerController.bufferDue(position: 10, length: 200, lead: lead))
-        XCTAssertTrue(PlayerController.bufferDue(position: 80, length: 200, lead: lead))
-        XCTAssertTrue(PlayerController.bufferDue(position: 0, length: 90, lead: lead))
-        XCTAssertTrue(PlayerController.bufferDue(position: 0, length: 0, lead: lead))
+    private func defaults() -> UserDefaults {
+        let name = "load-" + UUID().uuidString
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        return UserDefaults(suiteName: name)!
     }
 
-    func testMixHasTheNextSongBeforeItsAnalysis() {
-        XCTAssertGreaterThan(PlayerController.bufferLead(mix: true), 150)
+    func testEconomyReadsTheNextSongInTheLastTwoMinutes() {
+        let mode = LoadAhead.economy
+        XCTAssertEqual(mode.songsAhead, 0)
+        XCTAssertFalse(mode.nextIsDue(position: 60, length: 200, mix: false))
+        XCTAssertTrue(mode.nextIsDue(position: 80, length: 200, mix: false))
+        XCTAssertTrue(mode.nextIsDue(position: 40, length: 200, mix: true), "a mix wants it before its analysis")
+        XCTAssertTrue(mode.nextIsDue(position: 0, length: 0, mix: false))
+    }
+
+    func testNormalReadsItAfterThirtySeconds() {
+        let mode = LoadAhead.normal
+        XCTAssertEqual(mode.songsAhead, 1)
+        XCTAssertEqual(mode.settleSeconds, 30)
+        XCTAssertFalse(mode.nextIsDue(position: 29, length: 200, mix: false))
+        XCTAssertTrue(mode.nextIsDue(position: 30, length: 200, mix: false))
+        XCTAssertTrue(mode.nextIsDue(position: 0, length: 100, mix: false), "a short song is never cut close")
+    }
+
+    func testReserveKeepsThreeSongsAtOnce() {
+        XCTAssertEqual(LoadAhead.reserve.songsAhead, 3)
+        XCTAssertEqual(LoadAhead.reserve.settleSeconds, 5)
+        XCTAssertTrue(LoadAhead.reserve.nextIsDue(position: 0, length: 200, mix: false))
+    }
+
+    func testSavingBringsEveryChoiceDownToEconomy() {
+        XCTAssertEqual(LoadAhead.effective(.reserve, saving: true), .economy)
+        XCTAssertEqual(LoadAhead.effective(.normal, saving: true), .economy)
+        XCTAssertEqual(LoadAhead.effective(.off, saving: true), .off)
+        XCTAssertEqual(LoadAhead.effective(.reserve, saving: false), .reserve)
+    }
+
+    func testTheOldSwitchKeepsItsMeaning() {
+        let store = defaults()
+        XCTAssertEqual(LoadAhead.chosen(store), .normal)
+        store.set(false, forKey: LoadAhead.preheatKey)
+        XCTAssertEqual(LoadAhead.chosen(store), .off)
+        LoadAhead.choose(.reserve, store)
+        XCTAssertEqual(LoadAhead.chosen(store), .reserve)
+        XCTAssertEqual(store.object(forKey: LoadAhead.preheatKey) as? Bool, true)
+        LoadAhead.choose(.off, store)
+        XCTAssertEqual(LoadAhead.chosen(store), .off)
     }
 
     func testWindowedSecondClientIsNotRacedAtOnce() {

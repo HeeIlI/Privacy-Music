@@ -5351,18 +5351,6 @@
     "tr": "“Oynatma” bölümünden kapatılır.",
     "zh": "在“播放”中关闭。"
   },
-  "Вимикається: «Швидкий старт» або «Енергозбереження».": {
-    "de": "Ausschalten über „Schnellstart“ oder „Energiesparen“.",
-    "en": "Turned off by “Quick start” or “Energy saving”.",
-    "es": "Se desactiva con «Inicio rápido» o «Ahorro de energía».",
-    "fr": "Se désactive avec « Démarrage rapide » ou « Économie d'énergie ».",
-    "it": "Si disattiva con «Avvio rapido» o «Risparmio energetico».",
-    "ja": "「クイックスタート」または「省電力」でオフにできます。",
-    "pl": "Wyłącza się: „Szybki start” lub „Oszczędzanie energii”.",
-    "pt": "Desative em “Início rápido” ou “Economia de energia”.",
-    "tr": "“Hızlı başlatma” veya “Enerji tasarrufu” ile kapatılır.",
-    "zh": "通过“快速启动”或“节能”关闭。"
-  },
   "Вподобані, плейлисти, еквалайзер і керування музикою — тільки на ваш комп'ютер, із шифруванням.": {
     "de": "Favoriten, Playlists, Equalizer und Steuerung, nur an deinen Computer, verschlüsselt.",
     "en": "Liked songs, playlists, equalizer and playback control, only to your computer, encrypted.",
@@ -8110,5 +8098,137 @@
     "pt": "Rede: {0} pedidos no pior minuto, é demasiado.",
     "tr": "Ağ: en yoğun dakikada {0} istek, bu çok fazla.",
     "zh": "网络：最繁忙的一分钟有 {0} 个请求，过多。"
+  },
+  "Завантажувати наперед": {
+    "de": "Vorab laden",
+    "en": "Load ahead",
+    "es": "Cargar por adelantado",
+    "fr": "Précharger",
+    "it": "Caricare in anticipo",
+    "ja": "先読み",
+    "pl": "Pobieraj z wyprzedzeniem",
+    "pt": "Carregar antecipadamente",
+    "tr": "Önceden yükle",
+    "zh": "提前加载"
+  },
+  "Економно": {
+    "de": "Sparsam",
+    "en": "Saver",
+    "es": "Ahorro",
+    "fr": "Économe",
+    "it": "Risparmio",
+    "ja": "節約",
+    "pl": "Oszczędnie",
+    "pt": "Poupança",
+    "tr": "Tasarruflu",
+    "zh": "省流"
+  },
+  "Звичайно": {
+    "de": "Normal",
+    "en": "Normal",
+    "es": "Normal",
+    "fr": "Normal",
+    "it": "Normale",
+    "ja": "標準",
+    "pl": "Zwykle",
+    "pt": "Normal",
+    "tr": "Normal",
+    "zh": "标准"
+  },
+  "Із запасом": {
+    "de": "Mit Reserve",
+    "en": "Reserve",
+    "es": "Con reserva",
+    "fr": "Avec réserve",
+    "it": "Con scorta",
+    "ja": "多めに",
+    "pl": "Z zapasem",
+    "pt": "Com reserva",
+    "tr": "Yedekli",
+    "zh": "多备"
+  },
+  "Нічого": {
+    "de": "Nichts",
+    "en": "Nothing",
+    "es": "Nada",
+    "fr": "Rien",
+    "it": "Niente",
+    "ja": "なし",
+    "pl": "Nic",
+    "pt": "Nada",
+    "tr": "Hiçbiri",
+    "zh": "不加载"
+  },
+  "Початок наступної, решта під кінець": {
+    "de": "Anfang des nächsten, der Rest gegen Ende",
+    "en": "Start of the next one, the rest near the end",
+    "es": "El inicio de la siguiente, el resto al final",
+    "fr": "Le début du suivant, le reste vers la fin",
+    "it": "L’inizio del successivo, il resto verso la fine",
+    "ja": "次の曲の冒頭、残りは終盤に",
+    "pl": "Początek następnego, reszta pod koniec",
+    "pt": "O início da próxima, o resto perto do fim",
+    "tr": "Sonrakinin başı, kalanı sona doğru",
+    "zh": "先载下一首开头，临近结束再载完"
+  },
+  "Наступна пісня через 30 с": {
+    "de": "Nächster Titel nach 30 s",
+    "en": "Next song after 30 s",
+    "es": "Siguiente canción tras 30 s",
+    "fr": "Morceau suivant après 30 s",
+    "it": "Brano successivo dopo 30 s",
+    "ja": "30秒後に次の曲",
+    "pl": "Następny utwór po 30 s",
+    "pt": "Próxima música após 30 s",
+    "tr": "30 sn sonra sonraki şarkı",
+    "zh": "30 秒后加载下一首"
+  },
+  "3 пісні наперед, і в мобільній мережі": {
+    "de": "3 Titel im Voraus, auch mobil",
+    "en": "3 songs ahead, on mobile data too",
+    "es": "3 canciones por adelantado, también con datos",
+    "fr": "3 morceaux d’avance, aussi en données mobiles",
+    "it": "3 brani in anticipo, anche con dati mobili",
+    "ja": "3曲先まで、モバイル通信でも",
+    "pl": "3 utwory naprzód, też w sieci komórkowej",
+    "pt": "3 músicas à frente, também com dados móveis",
+    "tr": "3 şarkı önden, mobil veride de",
+    "zh": "提前 3 首，移动网络下也加载"
+  },
+  "Пісні не готуються наперед": {
+    "de": "Nichts wird vorbereitet",
+    "en": "Songs are not prepared in advance",
+    "es": "No se prepara nada por adelantado",
+    "fr": "Rien n’est préparé à l’avance",
+    "it": "Nessun brano viene preparato",
+    "ja": "曲を事前に準備しません",
+    "pl": "Utwory nie są przygotowywane",
+    "pt": "Nada é preparado antecipadamente",
+    "tr": "Şarkılar önceden hazırlanmaz",
+    "zh": "不提前准备歌曲"
+  },
+  "«Економно»: лише початок наступної пісні, вся — в останні 2 хвилини поточної; найменше інтернету й нагріву, але без мережі наступна може не заграти. «Звичайно»: наступна вся після 30 секунд поточної. «Із запасом»: 3 наступні пісні, музика переживе метро, але більше трафіку й заряду. В енергозбереженні, при економії даних і на теплому iPhone діє «Економно».": {
+    "de": "„Sparsam“: nur der Anfang des nächsten Titels, der ganze in den letzten 2 Minuten; am wenigsten Daten und Wärme, ohne Netz startet der nächste evtl. nicht. „Normal“: der nächste ganz nach 30 Sekunden. „Mit Reserve“: 3 Titel im Voraus, übersteht die U-Bahn, kostet mehr Daten und Akku. Bei Energiesparen, Datensparen oder warmem iPhone gilt „Sparsam“.",
+    "en": "“Saver”: only the start of the next song, all of it in the last 2 minutes; least data and heat, but without a network the next one may not play. “Normal”: the whole next song after 30 seconds. “Reserve”: 3 songs ahead, music survives the subway but uses more data and battery. Power saving, data saving or a warm iPhone switch to “Saver”.",
+    "es": "«Ahorro»: solo el inicio de la siguiente, entera en los últimos 2 minutos; menos datos y calor, pero sin red puede no sonar. «Normal»: la siguiente entera tras 30 segundos. «Con reserva»: 3 canciones por adelantado, resiste el metro, pero gasta más datos y batería. Con ahorro de energía o datos o el iPhone caliente se usa «Ahorro».",
+    "fr": "« Économe » : seulement le début du suivant, entier dans les 2 dernières minutes ; le moins de données et de chauffe, mais sans réseau il peut ne pas démarrer. « Normal » : le suivant entier après 30 secondes. « Avec réserve » : 3 morceaux d’avance, la musique survit au métro, mais plus de données et de batterie. Économie d’énergie, de données ou iPhone chaud : « Économe ».",
+    "it": "«Risparmio»: solo l’inizio del successivo, tutto negli ultimi 2 minuti; meno dati e calore, ma senza rete potrebbe non partire. «Normale»: il successivo intero dopo 30 secondi. «Con scorta»: 3 brani in anticipo, la musica regge in metro ma usa più dati e batteria. Con risparmio energetico, dati o iPhone caldo vale «Risparmio».",
+    "ja": "「節約」：次の曲は冒頭のみ、全体は最後の2分で。通信と発熱が最小ですが、圏外だと次の曲が再生できない場合があります。「標準」：30秒後に次の曲を全部。「多めに」：3曲先まで。地下鉄でも途切れにくい反面、通信と電池を多く使います。省電力、データ節約、iPhoneが温かいときは「節約」になります。",
+    "pl": "„Oszczędnie”: tylko początek następnego, całość w ostatnich 2 minutach; najmniej danych i ciepła, ale bez sieci może nie zagrać. „Zwykle”: następny w całości po 30 sekundach. „Z zapasem”: 3 utwory naprzód, muzyka przetrwa metro, lecz zużywa więcej danych i baterii. Przy oszczędzaniu energii lub danych i ciepłym iPhonie działa „Oszczędnie”.",
+    "pt": "“Poupança”: só o início da próxima, toda nos últimos 2 minutos; menos dados e calor, mas sem rede pode não tocar. “Normal”: a próxima inteira após 30 segundos. “Com reserva”: 3 músicas à frente, aguenta o metro, mas gasta mais dados e bateria. Com poupança de energia ou de dados ou iPhone quente vale “Poupança”.",
+    "tr": "“Tasarruflu”: sonraki şarkının yalnızca başı, tamamı son 2 dakikada; en az veri ve ısınma, ama ağ yoksa sonraki çalmayabilir. “Normal”: 30 saniye sonra sonraki şarkının tamamı. “Yedekli”: 3 şarkı önden, metroda müzik kesilmez, ama daha çok veri ve pil gider. Enerji ya da veri tasarrufunda ve iPhone ısındığında “Tasarruflu” geçerlidir.",
+    "zh": "“省流”：只加载下一首开头，最后 2 分钟加载完整首；流量和发热最少，但断网时下一首可能无法播放。“标准”：30 秒后加载下一首全曲。“多备”：提前 3 首，地铁里也不断，但更费流量和电量。省电、省流量或 iPhone 发热时按“省流”执行。"
+  },
+  "Вимикається: «Завантажувати наперед» → «Нічого».": {
+    "de": "Ausschalten: „Vorab laden“ → „Nichts“.",
+    "en": "Turn off: “Load ahead” → “Nothing”.",
+    "es": "Se desactiva: «Cargar por adelantado» → «Nada».",
+    "fr": "Se désactive : « Précharger » → « Rien ».",
+    "it": "Si disattiva: «Caricare in anticipo» → «Niente».",
+    "ja": "オフにする：「先読み」→「なし」。",
+    "pl": "Wyłączanie: „Pobieraj z wyprzedzeniem” → „Nic”.",
+    "pt": "Desativa-se em: “Carregar antecipadamente” → “Nada”.",
+    "tr": "Kapatma: “Önceden yükle” → “Hiçbiri”.",
+    "zh": "关闭方式：“提前加载”→“不加载”。"
   }
 }

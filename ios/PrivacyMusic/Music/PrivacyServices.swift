@@ -29,7 +29,7 @@ struct PrivacyService: Identifiable {
             PrivacyService(id: "ahead", title: T("Підготовка наперед"), hosts: ["www.youtube.com", "*.googlevideo.com"],
                            sends: T("YouTube бачить і пісні, які ви, ймовірно, увімкнете."),
                            when: T("Під час слухання."),
-                           control: T("Вимикається: «Швидкий старт» або «Енергозбереження».")),
+                           control: T("Вимикається: «Завантажувати наперед» → «Нічого».")),
             PrivacyService(id: "artwork", title: T("Обкладинки й фото"),
                            hosts: ["i.ytimg.com", "*.googleusercontent.com", "*.ggpht.com"],
                            sends: T("IP-адреса й те, які картинки ви дивитесь."),

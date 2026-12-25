@@ -7,10 +7,10 @@ enum OfflineAudio {
     }
 }
 
-/// The next songs of the queue, saved whole while on Wi‑Fi: they start at once, mix without the network and
+/// The next songs of the queue, saved whole while on Wi‑Fi (with «Із запасом» on mobile data too): they start at once, mix without the network and
 /// survive a short loss of connection. Evictable (Caches), least recently used first, at most the chosen cache limit
 /// (300 MB unless changed).
-/// Follows the "Fast start" switch (phone.preheat) and stops under any energy saving.
+/// How many is the person's «Завантажувати наперед»; it stops under any energy saving.
 @MainActor
 final class AheadCache {
     static let shared = AheadCache()
@@ -19,7 +19,6 @@ final class AheadCache {
     nonisolated static var limit: Int { CacheSettings.audioLimit() }
     private var job: Task<Void, Never>?
     private var wanted: [String] = []
-    nonisolated private static let settle: UInt64 = 5_000_000_000
     /// A song has been saved whole.
     nonisolated static let saved = Notification.Name("AheadCacheSaved")
 
@@ -57,17 +56,23 @@ final class AheadCache {
                                              canBuffer: PhonePolicy.canBufferAhead)
     }
 
-    func prefetch(_ ids: [String], mix: Set<String> = []) {
-        let ids = ids.filter { PlaylistShare.isID($0) && OfflineAudio.file($0) == nil && Self.allowed(mix: mix.contains($0)) }
+    /// The reserve («Із запасом») is chosen to outlive a lost connection, so it also comes over mobile data.
+    nonisolated static func allowed(mix: Bool, reserve: Bool) -> Bool {
+        allowed(mix: mix) || reserve && PhonePolicy.canBufferAhead && PhoneResources.shared.online
+    }
+
+    func prefetch(_ ids: [String], mix: Set<String> = [], reserve: Bool = false, settle: Double = 5) {
+        let ids = ids.filter { PlaylistShare.isID($0) && OfflineAudio.file($0) == nil
+            && Self.allowed(mix: mix.contains($0), reserve: reserve) }
         guard ids != wanted else { return }
         job?.cancel()
         guard !ids.isEmpty else { job = nil; wanted = []; return }
         wanted = ids
         job = Task(priority: .utility) {
             // Only once the place in the queue has stood still: skipping through songs fetched ones never heard.
-            try? await Task.sleep(nanoseconds: Self.settle)
+            try? await Task.sleep(nanoseconds: UInt64(settle * 1_000_000_000))
             for id in ids {
-                guard !Task.isCancelled, Self.allowed(mix: mix.contains(id)) else { return }
+                guard !Task.isCancelled, Self.allowed(mix: mix.contains(id), reserve: reserve) else { return }
                 guard OfflineAudio.file(id) == nil, let file = Self.file(id) else { continue }
                 do {
                     try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)

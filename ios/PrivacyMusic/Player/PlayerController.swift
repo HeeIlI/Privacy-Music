@@ -1652,6 +1652,14 @@ final class PlayerController: ObservableObject {
         preparingID = nil
     }
 
+    /// «Завантажувати наперед» was changed: what the old choice had started is dropped.
+    func loadAheadChanged() {
+        AheadCache.shared.cancel()
+        clearPreloading()
+        if !PhonePolicy.canResolveAhead { Task { await HeadCache.shared.clear() } }
+        if isPlaying, started { prepareNext() }
+    }
+
     func clearPreloading() {
         cancelStitch()
         cancelPreparation()
@@ -1703,15 +1711,18 @@ final class PlayerController: ObservableObject {
             guard !Task.isCancelled, PhonePolicy.canResolveAhead, !self.externalRoute,
                   self.isPlaying == queued, !self.resolving, PhonePolicy.canBufferAhead else { return }
             LengthBook.shared.note(id, resolved.duration, .stated) // length-ok: YouTube states it
-            // With the instant start off a skip would wait for the whole song: it is read at once, as before.
-            if queued, Self.instantOn, !PhoneResources.shared.unmetered {
-                await HeadCache.shared.prefetch(id, source: resolved)
-                while !Self.bufferDue(position: self.position, length: self.tailEnd ?? self.duration,
-                                      lead: Self.bufferLead(mix: MixSettings.active)) {
+            // Until the chosen moment only the head is kept, so that a skipped song costs tens of kilobytes. With the
+            // instant start off a skip would wait for the whole song, so only «Економно» still waits.
+            if queued, Self.instantOn || LoadAhead.now == .economy {
+                if Self.instantOn { await HeadCache.shared.prefetch(id, source: resolved) }
+                while true {
+                    // Skipped to it (or past it): this preparation has no next song any more.
+                    guard !Task.isCancelled, self.isPlaying, self.followingID == id else { return }
+                    if LoadAhead.now.nextIsDue(position: self.position, length: self.tailEnd ?? self.duration,
+                                               mix: MixSettings.active) { break }
                     do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { return }
-                    guard self.isPlaying else { return }
                 }
-                guard !Task.isCancelled, !self.externalRoute, !self.resolving, PhonePolicy.canBufferAhead else { return }
+                guard !self.externalRoute, !self.resolving, PhonePolicy.canBufferAhead else { return }
             }
             self.buffer(id, url: resolved.url, duration: LengthBook.shared.trusted(id)?.seconds)
         }
@@ -1730,13 +1741,10 @@ final class PlayerController: ObservableObject {
         schedulePreparation(found.track, delay: 0, queued: true)
     }
 
-    /// Mobile data: how long before the end of the current song the next one is read whole. Until then only its
-    /// head is kept, so a skipped song costs tens of kilobytes. A mix needs it before its analysis (last 150 s).
-    nonisolated static func bufferLead(mix: Bool) -> Double { mix ? 160 : 120 }
-
-    /// An unknown length is never waited for.
-    nonisolated static func bufferDue(position: Double, length: Double, lead: Double) -> Bool {
-        length <= 0 || length - position <= lead
+    /// The song the queue plays after this one.
+    private var followingID: String? {
+        if repeatMode == .one { return current?.videoId }
+        return (index + 1 < queue.count ? queue[index + 1] : (wraps ? queue.first : nil))?.videoId
     }
 
     private func buffer(_ id: String, url: URL, duration: Double?) {
@@ -2180,13 +2188,14 @@ final class PlayerController: ObservableObject {
     }
 
     private func prefetchAhead() {
-        // One song ahead: with two, a skipped queue fetched songs never heard.
-        var ids = upcoming(1), mix: [String] = []
+        let ahead = LoadAhead.now
+        var ids = ahead.songsAhead > 0 ? upcoming(ahead.songsAhead) : [], mix: [String] = []
         if MixSettings.active, index + 1 < queue.count, !AudioVersions.shared.maySwap(queue[index + 1]) {
             mix = MixSource.wanted(current: current, next: queue[index + 1]) { OfflineAudio.file($0) != nil }
             ids = mix + ids.filter { !mix.contains($0) }
         }
-        AheadCache.shared.prefetch(ids, mix: Set(mix))
+        AheadCache.shared.prefetch(ids, mix: Set(mix), reserve: ahead == .reserve,
+                                   settle: mix.isEmpty ? ahead.settleSeconds : 5)
     }
 
     /// A song of the pair has arrived after the end was planned blind: now its map can say where and how.
