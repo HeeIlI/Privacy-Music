@@ -127,11 +127,11 @@ struct StorageSection: View {
                     Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(color(category))
                     // The share sits under the name, so the name has the whole width (F7.3).
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(category.title).lineLimit(2).multilineTextAlignment(.leading)
-                        // "0%" says nothing.
-                        if total > 0, size > 0 {
-                            Text(verbatim: "\(size * 100 / total)%").font(.footnote).foregroundStyle(palette.secondaryText)
-                        }
+                        Text(category.title).lineLimit(1).minimumScaleFactor(0.75)
+                        // "0%" says nothing, but its line stays: every row is one height.
+                        Text(verbatim: "\(total > 0 ? size * 100 / total : 0)%").font(.footnote)
+                            .foregroundStyle(palette.secondaryText)
+                            .opacity(total > 0 && size > 0 ? 1 : 0).accessibilityHidden(size == 0)
                     }
                     Spacer(minLength: PD.tight)
                     Text(sizeText(Int64(size))).font(.body.monospacedDigit()).lineLimit(1).fixedSize()
@@ -141,14 +141,18 @@ struct StorageSection: View {
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(on ? .isSelected : [])
-            if category == .downloads {
-                NavigationLink { LargestDownloads().phoneSurface().phoneBack() } label: {
-                    Image(systemName: "chevron.forward").font(.footnote.bold()).foregroundStyle(.secondary)
-                        .frame(width: PD.hit, height: PD.hit).contentShape(Rectangle())
+            // Every row keeps the chevron's place, so the sizes stand in one column.
+            ZStack {
+                if category == .downloads {
+                    NavigationLink { LargestDownloads().phoneSurface().phoneBack() } label: {
+                        Image(systemName: "chevron.forward").font(.footnote.bold()).foregroundStyle(.secondary)
+                            .opticalWidth(PD.gap)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(T("Найбільші завантаження"))
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(T("Найбільші завантаження"))
             }
+            .frame(width: PD.gap)
         }
     }
 
