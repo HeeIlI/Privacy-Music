@@ -33,15 +33,34 @@ actor MixAnalysisQueue {
             // The phone may have warmed up while the song before was being read.
             guard Self.cool, !Task.isCancelled else { return nil }
             let began = Date()
-            guard let features = await AudioFeatures.read(file), let map = TrackAnalyzer.map(features) else { return nil }
+            guard let map = await Self.analyse(file), !Task.isCancelled else { return nil }
             store.save(map, for: key)
             let spent = Int(Date().timeIntervalSince(began) * 1000)
-            Diag.log("mixMap", ["tag": Diag.tag(key), "ms": "\(spent)"])
+            Diag.log("mixMap", ["tag": Diag.tag(key), "ms": "\(spent)", "src": map.source])
             return map
         }
         running[key] = (task, 1)
         last = task
         return await wait(for: task, key: key)
+    }
+
+    /// The model's beats first: where they are found, the system's voice classifier (the dearest part of the old
+    /// analysis) does not run, and the splitter measures the voice instead.
+    private static func analyse(_ file: URL) async -> TrackMap? {
+        let learned = await LearnedBeats.analyse(file)
+        guard !Task.isCancelled,
+              let features = await AudioFeatures.read(file, listening: learned == nil),
+              let map = TrackAnalyzer.map(features, learned: learned) else { return nil }
+        guard map.source == "model" else { return map }
+        var parts: [Stems] = []
+        for window in TrackAnalyzer.voiceWindows(map) {
+            guard let stems = await VocalSplitter.split(file, from: window.from, length: window.length) else { break }
+            parts.append(stems)
+        }
+        // A cancelled analysis is not saved half done.
+        guard !Task.isCancelled else { return nil }
+        guard let head = parts.first, parts.count == TrackAnalyzer.voiceWindows(map).count else { return map }
+        return TrackAnalyzer.voiced(map, head: head, tail: parts[parts.count - 1])
     }
 
     /// Waits for the analysis; when the last one who wanted it has given up (the song was skipped), it stops.

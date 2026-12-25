@@ -223,7 +223,8 @@ extension AudioFeatures {
     }
 
     /// nil when the file has no readable sound, or the work was cancelled.
-    static func read(_ url: URL) async -> AudioFeatures? {
+    /// `listening`: whether to look for voices with the system's classifier (not needed when the models run).
+    static func read(_ url: URL, listening wanted: Bool = true) async -> AudioFeatures? {
         let asset = AVURLAsset(url: url)
         guard let track = try? await asset.loadTracks(withMediaType: .audio).first,
               let reader = try? AVAssetReader(asset: asset) else { return nil }
@@ -243,7 +244,7 @@ extension AudioFeatures {
         var extractor = FeatureExtractor()
         var voices = VocalEnds()
         // The voice search is the dearest part: a phone that is already warm goes without it.
-        let listening = ProcessInfo.processInfo.thermalState == .nominal
+        let listening = wanted && ProcessInfo.processInfo.thermalState == .nominal
         while let buffer = output.copyNextSampleBuffer() {
             if Task.isCancelled { reader.cancelReading(); _ = extractor.finish(); return nil }
             guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
