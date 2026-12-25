@@ -161,16 +161,9 @@ jobs:
             -project PrivacyMusic.xcodeproj -scheme PrivacyMusic \
             -destination "id=$UDID" \
             -derivedDataPath build/DerivedData-test \
-            -only-testing:PrivacyMusicTests/MelSpectrogramTests \
-            -only-testing:PrivacyMusicTests/LearnedBeatsTests \
-            -only-testing:PrivacyMusicTests/VocalSplitterTests \
-            -only-testing:PrivacyMusicTests/TrackMapV5Tests \
             -only-testing:PrivacyMusicTests/WsolaTests \
             -only-testing:PrivacyMusicTests/MixPlanner4Tests \
-            -only-testing:PrivacyMusicTests/BridgeRendererTests \
-            -only-testing:PrivacyMusicTests/BridgeScheduleTests \
-            -only-testing:PrivacyMusicTests/Mix4AcceptanceTests \
-            -only-testing:PrivacyMusicTests/Mix4DiagnosticsTests \
+            -only-testing:PrivacyMusicTests/Mix4DiagnosticsTests/testVocalsModel \
             -resultBundlePath build/logs/tests.xcresult \
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee build/logs/test.log

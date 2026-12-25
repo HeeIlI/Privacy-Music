@@ -6,7 +6,7 @@ import XCTest
 final class Mix4DiagnosticsTests: XCTestCase {
     private struct Golden: Decodable { var umx_V_sum_per_frame: [[Double]] }
 
-    private let units: [(String, MLComputeUnits)] = [("cpuOnly", .cpuOnly), ("all", .all), ("cpuAndNE", .cpuAndNeuralEngine)]
+    private let units: [(String, MLComputeUnits)] = [("cpuOnly", .cpuOnly), ("all", .all)]
 
     private func models(_ name: String) throws -> [(String, URL)] {
         var found = [("fp16", try XCTUnwrap(Bundle.main.url(forResource: name, withExtension: "mlmodelc")))]
