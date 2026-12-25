@@ -6,7 +6,7 @@ final class LearnedBeatsTests: XCTestCase {
     private struct Golden: Decodable { var beat_frames: [Int] }
 
     func testGoldenLogits() throws {
-        let model = try XCTUnwrap(MixModels.beats())
+        let model = try Mix4Fixtures.beats()
         let spect = try Mix4Fixtures.floats("beatthis_spect_1500x128_f32")
         let golden = try Mix4Fixtures.floats("beatthis_logits_2x1500_f32")
         XCTAssertEqual(golden.count, 3000)
@@ -30,7 +30,7 @@ final class LearnedBeatsTests: XCTestCase {
     }
 
     func testSyntheticSong() throws {
-        let model = try XCTUnwrap(MixModels.beats())
+        let model = try Mix4Fixtures.beats()
         let spect = MelSpectrogram.compute(Mix4Fixtures.beatWave())
         let result = try LearnedBeats.analyse(spect: spect.values, frames: spect.frames, model: model)
         XCTAssertGreaterThanOrEqual(result.beats.count, 58)
@@ -40,7 +40,7 @@ final class LearnedBeatsTests: XCTestCase {
     }
 
     func testSynthSongTempo() throws {
-        let model = try XCTUnwrap(MixModels.beats())
+        let model = try Mix4Fixtures.beats()
         for bpm in [120.0, 126] {
             // 60 s of bars, brought from the synthetic 11 025 Hz to the model's 22 050 Hz.
             let bars = Int((60 / (240 / bpm)).rounded())

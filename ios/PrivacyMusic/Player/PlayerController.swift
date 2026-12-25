@@ -1904,8 +1904,12 @@ final class PlayerController: ObservableObject {
             }
             // The coming song first: its entry is needed whatever the leaving one turns out to be.
             guard let b = await MixAnalysisQueue.shared.map(for: nextID, file: theirs), !Task.isCancelled,
-                  let a = await MixAnalysisQueue.shared.map(for: key, file: mine),
-                  let automatic = MixPlanner.plan(a: a, b: b, style: forced, recent: recent) else { return }
+                  let a = await MixAnalysisQueue.shared.map(for: key, file: mine) else { return }
+            // Models that answer wrongly on this phone: only the plain overlap, not the old mixer's styles.
+            var healthy = false
+            if MixSettings.engine4 { healthy = await Task.detached { MixHealth.healthy() }.value }
+            let style: MixStyle? = MixSettings.engine4 && !healthy ? .soft : forced
+            guard let automatic = MixPlanner.plan(a: a, b: b, style: style, recent: recent) else { return }
             // What the person changed about this pair in the editor.
             let pair = MixOverrides.pair(key, nextID)
             let plan = MixEdit.apply(MixOverrides.shared[pair], to: automatic, a: a, b: b)
@@ -1918,7 +1922,7 @@ final class PlayerController: ObservableObject {
                                       a: a, b: b, aFile: mine, bFile: theirs, pair: pair)
             // The learned mix takes the old one's place once it is rendered; until then, and whenever it cannot be
             // made, the old one stays planned. A pair changed in the editor is left as the person set it.
-            guard MixSettings.engine4, MixOverrides.shared[pair] == nil,
+            guard healthy, MixOverrides.shared[pair] == nil,
                   let learned = MixPlanner4.plan(a: a, b: b),
                   self.position < learned.aStart - 1 - MixSettings.lead - 8,
                   let bridge = await BridgeRenderer.render(plan: learned, a: a, b: b, aFile: mine, bFile: theirs),

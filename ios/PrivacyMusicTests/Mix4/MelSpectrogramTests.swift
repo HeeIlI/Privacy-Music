@@ -1,8 +1,17 @@
+import CoreML
 import XCTest
 @testable import PrivacyMusic
 
 /// The fixtures of PLAN-ios-mix4 (made by the reference PyTorch models).
 enum Mix4Fixtures {
+    /// The reference beat model in fp32, for the tests only: the app's fp16 copy returns zeros on CI's Intel
+    /// simulator. The phone checks its own copy (`MixHealth`).
+    static func beats() throws -> MLModel {
+        let package = Bundle(for: MelSpectrogramTests.self).bundleURL
+            .appendingPathComponent("Fixtures/mix4/fp32/BeatThisSmall.mlpackage")
+        return try MLModel(contentsOf: MLModel.compileModel(at: package))
+    }
+
     static func url(_ name: String, _ ext: String) throws -> URL {
         try XCTUnwrap(Bundle(for: MelSpectrogramTests.self).url(forResource: name, withExtension: ext,
                                                                   subdirectory: "Fixtures/mix4"),

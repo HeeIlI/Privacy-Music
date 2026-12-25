@@ -163,6 +163,7 @@ jobs:
             -derivedDataPath build/DerivedData-test \
             -skip-testing:PrivacyMusicTests/YouTubeMusicLiveTests \
             -skip-testing:PrivacyMusicUITests \
+            SWIFT_OPTIMIZATION_LEVEL=-O \
             -resultBundlePath build/logs/tests.xcresult \
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee build/logs/test.log

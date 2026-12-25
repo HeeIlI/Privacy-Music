@@ -47,7 +47,8 @@ actor MixAnalysisQueue {
     /// The model's beats first: where they are found, the system's voice classifier (the dearest part of the old
     /// analysis) does not run, and the splitter measures the voice instead.
     private static func analyse(_ file: URL) async -> TrackMap? {
-        let learned = await LearnedBeats.analyse(file)
+        // A phone whose models answer wrongly keeps the old analysis.
+        let learned = MixHealth.healthy() ? await LearnedBeats.analyse(file) : nil
         guard !Task.isCancelled,
               let features = await AudioFeatures.read(file, listening: learned == nil),
               let map = TrackAnalyzer.map(features, learned: learned) else { return nil }
