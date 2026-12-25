@@ -395,7 +395,7 @@ struct PhonePlayerLyrics: View {
         let artists = (track.artists ?? []).map(\.name)
         let known = player.duration > 0 ? player.duration : LengthBook.shared.seconds(for: track)
         async let byWord: PhoneLyrics? = askWords
-            ? await WordLyricsSource.shared.lyrics(id: id, title: track.title,
+            ? WordLyricsSource.shared.lyrics(id: id, title: track.title,
                                                    artists: artists.isEmpty ? [track.displayArtist] : artists,
                                                    album: track.album, duration: known)
             : nil
@@ -496,13 +496,13 @@ struct PhonePlayerLyrics: View {
         }
         guard let times, times.lines.count == text.lines.count, !Task.isCancelled,
               player.current?.id == track.id else { return }
-        let lines = text.lines.enumerated().map { index, line in
-            var line = line
+        let lines = text.lines.enumerated().map { index, line -> PhoneLyrics.Line in
+            var filled = line
             let words = WordAlignMath.split(line.text)
             if let starts = times.lines[index], starts.count == words.count {
-                line.words = zip(words, starts).map { PhoneLyrics.Word(text: $0.0, start: $0.1) }
+                filled.words = zip(words, starts).map { PhoneLyrics.Word(text: $0.0, start: $0.1) }
             }
-            return line
+            return filled
         }
         lyrics = PhoneLyrics(lines: lines, source: text.source)
     }
