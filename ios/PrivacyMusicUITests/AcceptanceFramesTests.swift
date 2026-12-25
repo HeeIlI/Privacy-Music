@@ -301,7 +301,9 @@ final class AcceptanceFramesTests: XCTestCase {
         let more = app.buttons["Додатково"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 8))
         more.tap()
-        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "До виконавця")).firstMatch
+        // The player's artist line under the menu has the same label: the menu's row is the other one.
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND identifier != %@",
+                                                   "До виконавця", "player.artist")).firstMatch
         for _ in 0..<3 where !(row.exists && row.isHittable) { app.swipeUp() }
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.tap()
@@ -346,14 +348,14 @@ final class AcceptanceFramesTests: XCTestCase {
     /// IMG_1040: a choice menu open over the switches, in a dark and a light theme.
     func testChoiceMenuFrames() {
         for (theme, tag) in [("shovk", "dark"), ("perly", "light")] {
-            // The style's menu is there only with the mix switched on.
-            launch("UICTContentSizeCategoryL", extra: ["-phone.themeID", theme, "-phone.mix.on", "YES"])
+            // The transition style moved into the mix sheet; the queue's choice is the menu under the switches.
+            launch("UICTContentSizeCategoryL", extra: ["-phone.themeID", theme])
             app.tab(0).tap()
             let gear = app.navigationBars.buttons["Налаштування"].firstMatch
             XCTAssertTrue(gear.waitForExistence(timeout: 10))
             gear.tap()
             XCTAssertTrue(open("Відтворення"))
-            let style = app.buttons["choice.Стиль переходів"].firstMatch
+            let style = app.buttons["choice.Коли черга закінчилась"].firstMatch
             for _ in 0..<4 where !(style.exists && style.isHittable) { app.swipeUp() }
             XCTAssertTrue(style.waitForExistence(timeout: 5))
             style.tap()
