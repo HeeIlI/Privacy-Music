@@ -62,7 +62,9 @@ struct MelSpectrogram {
                     magnitude[half] = abs(i[0])
                 }
             }
-            vDSP_vsmul(magnitude, 1, &scale, &magnitude, 1, vDSP_Length(bins))
+            magnitude.withUnsafeMutableBufferPointer { m in
+                vDSP_vsmul(m.baseAddress!, 1, &scale, m.baseAddress!, 1, vDSP_Length(bins))
+            }
             vDSP_mmul(magnitude, 1, filters, 1, &band, 1, 1, vDSP_Length(mels), vDSP_Length(bins))
             for m in 0..<mels { result[t * mels + m] = log1pf(1000 * band[m]) }
         }
