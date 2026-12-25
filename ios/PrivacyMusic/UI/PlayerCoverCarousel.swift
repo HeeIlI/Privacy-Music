@@ -19,6 +19,8 @@ enum CoverWindow {
 struct PlayerCoverPage: View {
     let track: Track
     let side: CGFloat
+    /// Whether a clip's release cover may be asked for now; the page only decoded ahead does not ask.
+    var asks = true
     @State private var picture: (String, UIImage)?
     @AppStorage(Customize.coverShapeKey) private var shape = "rounded"
 
@@ -35,7 +37,7 @@ struct PlayerCoverPage: View {
         .accessibilityHidden(true)
         .task(id: track.id) {
             let id = track.id
-            if let image = await Self.load(track), !Task.isCancelled {
+            if let image = await Self.load(track, asks: asks), !Task.isCancelled {
                 withAnimation(PM.quick) { picture = (id, image) }
             }
         }
@@ -48,13 +50,14 @@ struct PlayerCoverPage: View {
         return (release.map { [$0] } ?? []) + YTParser.videoThumbnails(thumbnail)
     }
 
-    static func load(_ track: Track) async -> UIImage? {
+    static func load(_ track: Track, asks: Bool = true) async -> UIImage? {
         var path: URL?
         if !track.isRemote {
             path = track.coverURL
         } else {
+            let release = await ClipCovers.shared.cover(for: track, asks: asks)
             // ImageCache.load answers from disk first and returns nil offline for what is not there.
-            for address in candidates(track, release: nil) where path == nil && !Task.isCancelled {
+            for address in candidates(track, release: release) where path == nil && !Task.isCancelled {
                 path = await ImageCache.shared.load(address)
             }
         }
@@ -156,7 +159,7 @@ struct PlayerCoverCarousel: View {
         let current = page.step == 0
         // The shadow is cast by a plain shape behind: from the picture itself it is worked out again, from the
         // picture's alpha, on every frame the cover moves (P6).
-        let picture = PlayerCoverPage(track: page.track, side: side)
+        let picture = PlayerCoverPage(track: page.track, side: side, asks: page.step == 0 || page.step == 1)
             .background {
                 RoundedRectangle(cornerRadius: shape == "square" ? 0 : PD.heroRadius, style: .continuous)
                     .fill(.black)
