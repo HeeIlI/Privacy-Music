@@ -2479,6 +2479,8 @@ final class PlayerController: ObservableObject {
         }
         Diag.log("length", ["tag": Diag.tag(track.videoId), "path": "file", "rule": "silence", "applied": "\(end)"])
         applyLength(item)
+        // A tail at or past the new end says nothing more, and everything that reads it would count too long a song.
+        if let tail = tailEnd, tail >= end { tailEnd = nil }
         if position >= end, isPlaying { finishedCurrent() }
     }
 
