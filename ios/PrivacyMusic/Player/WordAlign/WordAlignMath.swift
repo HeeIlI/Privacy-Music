@@ -152,6 +152,8 @@ enum WordAlignMath {
         guard highest.isFinite else { return 0 }
         var total = 0.0
         for i in 0..<size { total += Double(exp(logits[i] - highest)) }
+        // A model that computes NaN (seen on the Intel simulator) must not pass for a confident one.
+        guard total.isFinite else { return 0 }
         return Double(exp(logits[token] - highest)) / total
     }
 
