@@ -133,40 +133,46 @@ enum PhonePolicy {
         return ProcessInfo.processInfo.thermalState
     }
 
-    static var energySaving: Bool {
-        let process = ProcessInfo.processInfo
-        return PhoneResources.shared.limited || limited(state: thermalState, forced: UserDefaults.standard.bool(forKey: "phone.eco"),
-                       low: process.isLowPowerModeEnabled)
+    // Each rule is a pure function of the work state; the property asks it about this moment.
+    static func energySaving(_ s: WorkState) -> Bool {
+        s.eco || !WorkBudget.allowed(.ahead, s)
     }
-    static var deferExtras: Bool {
-        let state = thermalState
-        return PhoneResources.shared.inactive || state == .serious || state == .critical
+    static var energySaving: Bool { energySaving(.now) }
+
+    static func deferExtras(_ s: WorkState) -> Bool {
+        !WorkBudget.allowed(.extras, s)
     }
+    static var deferExtras: Bool { deferExtras(.now) }
+
     /// A few KB (one JSON request and a solved address): removes the wait before the next song.
     /// Allowed with the screen locked and on a warm phone — that is exactly when the next song is needed.
-    static var canResolveAhead: Bool {
-        !offline && !UserDefaults.standard.bool(forKey: "phone.official")
-            && UserDefaults.standard.object(forKey: "phone.preheat") as? Bool != false
-            && !PhoneResources.shared.constrainedNetwork
-    }
+    static func canResolveAhead(_ s: WorkState) -> Bool { WorkBudget.allowed(.resolve, s) }
+    static var canResolveAhead: Bool { canResolveAhead(.now) }
 
     /// About 10 s of the next song's audio (≈160 KB, fetched seconds earlier rather than extra).
     /// Low Power Mode does not stop it; only the app's own saving switch and serious heat do.
-    static var canBufferAhead: Bool {
-        // Data saving stops the audio fetched ahead; the next address (a few KB) is still prepared.
-        bufferAllowed(base: canResolveAhead && !StreamQuality.saving, eco: UserDefaults.standard.bool(forKey: "phone.eco"),
-                      state: thermalState)
-    }
+    // Data saving stops the audio fetched ahead; the next address (a few KB) is still prepared.
+    static func canBufferAhead(_ s: WorkState) -> Bool { WorkBudget.allowed(.buffer, s) }
+    static var canBufferAhead: Bool { canBufferAhead(.now) }
 
     static func bufferAllowed(base: Bool, eco: Bool, state: ProcessInfo.ThermalState) -> Bool {
         base && !eco && state != .serious && state != .critical
     }
 
     /// Crossfades and silence trimming of saved files: a little decoding, fine with the screen locked.
-    static var canMix: Bool {
-        bufferAllowed(base: true, eco: UserDefaults.standard.bool(forKey: "phone.eco"),
-                      state: thermalState)
+    static func canMix(_ s: WorkState) -> Bool { WorkBudget.allowed(.mix, s) }
+    static var canMix: Bool { canMix(.now) }
+
+    /// Song maps for the mix are computed only on a cool phone.
+    static func analysisAllowed(_ s: WorkState) -> Bool { WorkBudget.allowed(.analysis, s) }
+
+    /// Saved audio for a mix: Low Data Mode, Low Power Mode and a warm phone stop it either way.
+    static func mixFetchAllowed(_ s: WorkState, mobile: Bool) -> Bool {
+        WorkBudget.allowed(mobile ? .mixFetchMobile : .mixFetch, s)
     }
+
+    /// The voice search of a song map.
+    static func voiceAllowed(_ s: WorkState) -> Bool { WorkBudget.allowed(.voice, s) }
 
     /// Old name kept for callers outside the player.
     static var canPrepare: Bool { canBufferAhead }

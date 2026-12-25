@@ -45,6 +45,22 @@ final class AudioVersionTests: XCTestCase {
         XCTAssertEqual(AudioVersion.replace(rows, with: []).map(\.id), ["a", "c"])
     }
 
+    func testAClipIsNotSwappedForAnotherTrackWithTheSameWordsOutsideBrackets() {
+        let rows = [Song(id: "com", title: "Everything She Wants (George Michael Commentary)", videoType: atv),
+                    Song(id: "edit", title: "Everything She Wants (Edit)", videoType: omv)]
+        XCTAssertEqual(AudioVersion.replace(rows, with: rows).map(\.id), ["com", "edit"])
+        // A clip's own annotations still go: the audio of "X (Official Video)" is "X".
+        let clip = [Song(id: "v", title: "Last Christmas (Official Video)", videoType: omv)]
+        let audio = [Song(id: "a", title: "Last Christmas", videoType: atv)]
+        XCTAssertEqual(AudioVersion.replace(clip, with: audio).map(\.id), ["a"])
+        // Guests named in only one of the two titles do not part them.
+        for (video, sound) in [("Song (feat. X) (Official Video)", "Song"), ("Song (Official Video)", "Song (feat. X)")] {
+            let row = [Song(id: "v", title: video, videoType: omv)]
+            let other = [Song(id: "a", title: sound, videoType: atv)]
+            XCTAssertEqual(AudioVersion.replace(row, with: other).map(\.id), ["a"], video)
+        }
+    }
+
     func testSongSavedWithoutATypeStillDecodes() throws {
         let old = #"{"id":"a","title":"t","artists":[],"isVideo":false}"#
         XCTAssertNil(try JSONDecoder().decode(Song.self, from: Data(old.utf8)).videoType)

@@ -1,7 +1,12 @@
 import Foundation
 
 /// Who is asking. A tap is never held back; everything else shares one budget.
-enum Lane: Sendable { case tap, next, ahead, bulk, extras }
+enum Lane: Sendable {
+    case tap, next, ahead, bulk, extras
+    /// Preparing the next address, buffering its audio, a crossfade, a song map, audio for a mix (over Wi‑Fi only,
+    /// or over mobile data too) and the voice search of a map.
+    case resolve, buffer, mix, analysis, mixFetch, mixFetchMobile, voice
+}
 
 /// The conditions background work depends on.
 struct WorkState: Equatable {
@@ -10,13 +15,23 @@ struct WorkState: Equatable {
     var lowPower = false
     var thermal = ProcessInfo.ThermalState.nominal
     var background = false
+    /// The app's own saving switch.
+    var eco = false
+    /// «Економити мобільні дані» on a network that costs money.
+    var dataSaving = false
+    /// Offline, the official player, or preparing ahead switched off.
+    var resolveOff = false
 
     static var now: WorkState {
         WorkState(cellular: !PhoneResources.shared.unmetered && !PhoneResources.shared.constrainedNetwork,
                   constrained: PhoneResources.shared.constrainedNetwork,
                   lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
-                  thermal: ProcessInfo.processInfo.thermalState,
-                  background: PhoneResources.shared.inactive)
+                  thermal: PhonePolicy.thermalState,
+                  background: PhoneResources.shared.inactive,
+                  eco: UserDefaults.standard.bool(forKey: "phone.eco"),
+                  dataSaving: StreamQuality.saving,
+                  resolveOff: PhonePolicy.offline || UserDefaults.standard.bool(forKey: "phone.official")
+                      || UserDefaults.standard.object(forKey: "phone.preheat") as? Bool == false)
     }
 }
 
@@ -31,6 +46,13 @@ enum WorkBudget {
         case .bulk:
             return !state.cellular && !state.constrained && !saving && (started || !state.background)
         case .extras: return !hot && !state.background
+        case .resolve: return !state.resolveOff && !state.constrained
+        case .buffer: return allowed(.resolve, state) && !state.dataSaving && allowed(.mix, state)
+        case .mix: return !state.eco && !hot
+        case .analysis: return state.thermal == .nominal && !state.lowPower
+        case .mixFetch: return !state.cellular && allowed(.mixFetchMobile, state)
+        case .mixFetchMobile: return !state.constrained && allowed(.analysis, state)
+        case .voice: return state.thermal == .nominal
         }
     }
 }

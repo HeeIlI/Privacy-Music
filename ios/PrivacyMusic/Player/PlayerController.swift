@@ -283,7 +283,8 @@ final class PlayerController: ObservableObject {
     }
     #endif
     private var tailTask: Task<Void, Never>?
-    private var silenceTask: Task<Void, Never>?
+    /// The phone stopped allowing read-ahead while a file's end was being read: no quiet tail for this read.
+    private var tailDropped = false
     /// The next song is scheduled on the host clock to start where this one ends.
     private var stitching = false
     private var stitchTask: Task<Void, Never>?
@@ -362,7 +363,6 @@ final class PlayerController: ObservableObject {
     func shutdown() {
         pause()
         tailTask?.cancel()
-        silenceTask?.cancel()
         sleepTask?.cancel()
         statusObservation = nil
         controlObservation = nil
@@ -903,7 +903,6 @@ final class PlayerController: ObservableObject {
         stopFade()
         cancelTransition()
         tailTask?.cancel()
-        silenceTask?.cancel()
         recoveryTask?.cancel()
         recoveryTask = nil
         startWatch?.cancel()
@@ -1623,7 +1622,8 @@ final class PlayerController: ObservableObject {
         if !PhonePolicy.canBufferAhead {
             cancelTransition()
             stopFade()
-            tailTask?.cancel()
+            // Only the tail: the same read also finds the song's length, which goes on.
+            tailDropped = true
             CoverMemory.clear()
         }
         if let timeObserver { player.removeTimeObserver(timeObserver) }
@@ -1799,7 +1799,10 @@ final class PlayerController: ObservableObject {
                                 canMix: PhonePolicy.canMix, length: length, position: position) {
             // A stream's stated length may end a moment after its sound does.
             let mine = mixFile(current, asset: item.asset)
-            scheduleMix(MixPlanner.fallback(lastSound: mine == nil ? length - 1 : length), item: item,
+            // Where this file's sound was found to end, if its end has been read.
+            let heard = mine.flatMap { $0.path == soundEnd?.path ? soundEnd?.found.quiet60 : nil }
+            let lastSound = heard.map { min($0, length) } ?? (mine == nil ? length - 1 : length)
+            scheduleMix(MixPlanner.fallback(lastSound: lastSound), item: item,
                         next: next, nextID: nextID)
             // With both songs on the phone their maps say where and how.
             if let mine, let theirs = mixFile(next, asset: standby.player.currentItem?.asset) {
@@ -2004,19 +2007,11 @@ final class PlayerController: ObservableObject {
         mixWatch = nil
         armedMix = nil
         armedRate = 1
-        let old = player
-        let leaving = current
-        if let timeObserver { old.removeTimeObserver(timeObserver); self.timeObserver = nil }
-        controlObservation = nil
-        player = AVPlayer()
-        observePlayer()
-        index += 1
-        loadCurrent(autoplay: true, by: "mix")
+        let (old, leaving) = promote(by: "mix")
         // The start of the promoted song must not put it back to its own tempo in one step.
         startRate = Float(rate)
         player.automaticallyWaitsToMinimizeStalling = true
         applyVolume(old, 1, track: leaving)
-        outgoing = old
         mixedIn = coming
         fade = Task { [weak self] in
             do { try await Task.sleep(nanoseconds: UInt64((tail + 0.3) * 1e9)) } catch { return }
@@ -2029,6 +2024,21 @@ final class PlayerController: ObservableObject {
             self.applyVolume(self.player, 1, track: self.current)
         }
         if rate != 1 { easeTempo(beat: beat) }
+    }
+
+    /// The queue moves to the next song; the old player stays beside it as `outgoing` until its fade releases it.
+    private func promote(by: String) -> (old: AVPlayer, leaving: Track?) {
+        let old = player
+        let leaving = current
+        if let timeObserver { old.removeTimeObserver(timeObserver); self.timeObserver = nil }
+        controlObservation = nil
+        player = AVPlayer()
+        observePlayer()
+        index += 1
+        loadCurrent(autoplay: true, by: by)
+        // After loadCurrent: it stops any fade, and with it whatever is outgoing.
+        outgoing = old
+        return (old, leaving)
     }
 
     /// Back to the song's own tempo, a quarter of a percent a beat: too slowly to be heard.
@@ -2309,14 +2319,7 @@ final class PlayerController: ObservableObject {
                       standby.player.currentItem?.status == .readyToPlay else { return }
                 self.cancelTransition()
                 Diag.log("transition", ["tag": Diag.tag(nextID), "kind": "crossfade", "seconds": "\(seconds)"])
-                let old = self.player
-                let leaving = self.current
-                if let observer = self.timeObserver { old.removeTimeObserver(observer) }
-                self.controlObservation = nil
-                self.player = AVPlayer()
-                self.observePlayer()
-                self.index += 1
-                self.loadCurrent(autoplay: true, by: "crossfade")
+                let (old, leaving) = self.promote(by: "crossfade")
                 self.overlap(from: old, leaving: leaving, seconds: seconds)
             }
         }
@@ -2331,7 +2334,6 @@ final class PlayerController: ObservableObject {
         // A buffer attaches at once inside loadCurrent (volume 1, fadeIn was nil): start it silent here. Always:
         // a prerolled player may already report .playing.
         applyVolume(player, 0, track: current)
-        outgoing = old
         fade = Task { [weak self] in
             for _ in 0..<100 {
                 guard !Task.isCancelled, self?.outgoing === old else { return }
@@ -2381,45 +2383,10 @@ final class PlayerController: ObservableObject {
                           FileManager.default.fileExists(atPath: target.path),
                           abs(item.currentTime().seconds - (length - seconds)) < 0.12 else { return }
                     self.cancelTransition()
-                    let old = self.player
-                    let leaving = self.current
-                    if let observer = self.timeObserver { old.removeTimeObserver(observer) }
-                    self.controlObservation = nil
-                    self.player = AVPlayer()
-                    self.observePlayer()
-                    self.index += 1
-                    self.loadCurrent(autoplay: true, by: "crossfade")
+                    let (old, leaving) = self.promote(by: "crossfade")
                     self.overlap(from: old, leaving: leaving, seconds: seconds)
                 }
             }
-        }
-    }
-
-    /// F29: a saved file that goes on in silence to its end. The song ends where the sound does, also for the last
-    /// song of the queue and inside an album, and that length is remembered.
-    private func checkSilentEnd(_ item: AVPlayerItem, track: Track) {
-        guard UIDevice.current.userInterfaceIdiom == .phone, !PhonePolicy.deferExtras,
-              UserDefaults.standard.object(forKey: "phone.trimTail") as? Bool != false,
-              let url = (item.asset as? AVURLAsset)?.url, url.isFileURL, !track.isBundled else { return }
-        if let id = track.videoId, LengthBook.shared.trusted(id)?.audibleEnd != nil { return }
-        silenceTask = Task { [weak self] in
-            let scan = Task.detached(priority: .utility) { QuietTail.silentFrom(url: url) }
-            let found = await withTaskCancellationHandler(operation: { await scan.value }, onCancel: { scan.cancel() })
-            guard let end = found, !Task.isCancelled, let self, self.player.currentItem === item,
-                  end < self.duration else { return }
-            if let id = track.videoId, LengthBook.shared.noteSilence(id, from: end)?.audibleEnd == end {
-                self.length.truth = LengthBook.shared.trusted(id)
-            } else if track.videoId.flatMap({ LengthBook.shared.trusted($0) }) != nil {
-                // The silence is within a second of YouTube's own number: that number stays, with its transitions.
-                return
-            } else {
-                // No YouTube number to shorten: this play ends at the silence, nothing is remembered.
-                self.length.truth = SongLength(seconds: end, origin: .legacy)
-            }
-            Diag.log("length", ["tag": Diag.tag(track.videoId), "path": "file", "rule": "silence", "applied": "\(end)"])
-            self.tailTask?.cancel()
-            self.applyLength(item)
-            if self.position >= end, self.isPlaying { self.finishedCurrent() }
         }
     }
 
@@ -2455,27 +2422,85 @@ final class PlayerController: ObservableObject {
         }
     }
 
-    private func checkTail(_ item: AVPlayerItem, track: Track) {
-        guard PhonePolicy.canMix, UIDevice.current.userInterfaceIdiom == .phone, hasNext, repeatMode != .one,
+    /// The last file end read: the mix without a map ends the song where its sound does.
+    private var soundEnd: (path: String, found: QuietTail.SoundEnd)?
+
+    /// One read of a saved file's end per start of a song, for two things: the quiet tail where the next song may
+    /// begin, and (F29) the silence a file goes on in after its sound, which shortens the song itself.
+    private func checkEnd(_ item: AVPlayerItem, track: Track) {
+        guard UIDevice.current.userInterfaceIdiom == .phone,
               UserDefaults.standard.object(forKey: "phone.trimTail") as? Bool != false,
               let url = (item.asset as? AVURLAsset)?.url, url.isFileURL, !track.isBundled else { return }
-        let next = queue[index + 1 < queue.count ? index + 1 : 0]
-        // Inside an album the silence is part of the record, unless the file itself is clearly inflated.
-        if AlbumBook.shared.same(track, next) {
-            guard let real = self.length.truth?.shown, let container = self.length.container, container > real + 1 else { return }
+        // A silence already found and remembered is not looked for again.
+        let wantsLength = !PhonePolicy.deferExtras
+            && track.videoId.flatMap({ LengthBook.shared.trusted($0) })?.audibleEnd == nil
+        var wantsTail = PhonePolicy.canMix && hasNext && repeatMode != .one
+        if wantsTail, AlbumBook.shared.same(track, queue[index + 1 < queue.count ? index + 1 : 0]) {
+            // Inside an album the silence is part of the record, unless the file itself is clearly inflated.
+            wantsTail = (self.length.truth?.shown).flatMap { real in self.length.container.map { $0 > real + 1 } } ?? false
         }
-        let length = duration
+        guard wantsLength || wantsTail else { return }
+        #if DEBUG
+        endScans += 1
+        #endif
+        let measured = duration, checksTail = wantsTail
+        tailDropped = false
         tailTask = Task { [weak self] in
-            let scan = Task.detached(priority: .utility) { QuietTail.end(of: url, duration: length) }
-            let end = await withTaskCancellationHandler(operation: { await scan.value }, onCancel: { scan.cancel() })
-            guard let end, !Task.isCancelled, let self, self.player.currentItem === item,
-                  self.duration > end, self.position < end, self.hasNext else { return }
-            // Move on to the next song at the start of the silence; the shown length stays the song's own.
-            item.forwardPlaybackEndTime = CMTime(seconds: end, preferredTimescale: 600)
-            self.tailEnd = end
-            if self.started { self.prepareNext() }
+            let scan = Task.detached(priority: .utility) { QuietTail.scan(url, within: wantsLength ? nil : 12) }
+            let read = await withTaskCancellationHandler(operation: { await scan.value }, onCancel: { scan.cancel() })
+            guard let read, !Task.isCancelled, let self, self.player.currentItem === item else { return }
+            self.soundEnd = (url.path, read)
+            // The tail first: the length it is measured against is still the one the scan started with.
+            if checksTail, !self.tailDropped, let end = QuietTail.tail(read, duration: measured) { self.moveOn(at: end, item: item) }
+            if wantsLength, let end = QuietTail.silence(read) { self.shorten(to: end, item: item, track: track) }
         }
     }
+
+    /// Move on to the next song at the start of the silence; the shown length stays the song's own.
+    private func moveOn(at end: Double, item: AVPlayerItem) {
+        guard duration > end, position < end, hasNext else { return }
+        item.forwardPlaybackEndTime = CMTime(seconds: end, preferredTimescale: 600)
+        tailEnd = end
+        if started { prepareNext() }
+    }
+
+    /// The song ends where the sound does, also for the last song of the queue and inside an album, and that length
+    /// is remembered.
+    private func shorten(to end: Double, item: AVPlayerItem, track: Track) {
+        guard end < duration else { return }
+        if let id = track.videoId, LengthBook.shared.noteSilence(id, from: end)?.audibleEnd == end {
+            length.truth = LengthBook.shared.trusted(id)
+        } else if track.videoId.flatMap({ LengthBook.shared.trusted($0) }) != nil {
+            // The silence is within a second of YouTube's own number: that number stays, with its transitions.
+            return
+        } else {
+            // No YouTube number to shorten: this play ends at the silence, nothing is remembered.
+            length.truth = SongLength(seconds: end, origin: .legacy)
+        }
+        Diag.log("length", ["tag": Diag.tag(track.videoId), "path": "file", "rule": "silence", "applied": "\(end)"])
+        applyLength(item)
+        // A tail at or past the new end says nothing more, and everything that reads it would count too long a song.
+        if let tail = tailEnd, tail >= end { tailEnd = nil }
+        if position >= end, isPlaying { finishedCurrent() }
+    }
+
+    #if DEBUG
+    private(set) var endScans = 0
+    var debugPlayer: AVPlayer { player }
+    var debugOutgoing: AVPlayer? { outgoing }
+    /// The crossfade as its timers start it, without waiting for a song's last seconds.
+    func debugRunCrossfade(seconds: Double) {
+        cancelTransition()
+        let (old, leaving) = promote(by: "crossfade")
+        overlap(from: old, leaving: leaving, seconds: seconds)
+    }
+    var debugTailEnd: Double? { tailEnd }
+    /// Tests run without the system's integration, where the check does not start by itself.
+    func debugCheckEnd() {
+        guard let item = player.currentItem, let track = current else { return }
+        checkEnd(item, track: track)
+    }
+    #endif
 
     private func itemStatusChanged(_ item: AVPlayerItem, track: Track) {
         let marked = Diag.now()
@@ -2514,8 +2539,7 @@ final class PlayerController: ObservableObject {
             }
             startIfReady()
             guard integrated, !onPrefix else { return }
-            checkTail(item, track: track)
-            checkSilentEnd(item, track: track)
+            checkEnd(item, track: track)
             if track.videoId != nil, length.truth == nil { fetchStatedLength(track, item: item) }
         case .failed:
             streamFailure(track, allowRetry: true)

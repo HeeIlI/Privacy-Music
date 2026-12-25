@@ -15,6 +15,6 @@ enum MixSource {
     /// `mobile`: the person allowed mobile data for the mix. Low Data Mode, Low Power Mode and a warm phone
     /// stop it either way.
     static func mayFetch(mobile: Bool, state: WorkState, canBuffer: Bool) -> Bool {
-        canBuffer && !state.constrained && !state.lowPower && state.thermal == .nominal && (!state.cellular || mobile)
+        canBuffer && PhonePolicy.mixFetchAllowed(state, mobile: mobile)
     }
 }

@@ -149,7 +149,8 @@ struct PhonePlayer: View {
         .sheet(item: $sheet) { destination in
             switch destination {
             case .actions(let track):
-                PhonePlayerActions(track: track, route: { openInTab($0) }, showInfo: {
+                // The player swaps the menu for the page: a page over the menu brought the menu back when closed.
+                PhonePlayerActions(track: track, route: { openCredit($0); return true }, showInfo: {
                     sheet = nil
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { show(.about) }
                 })

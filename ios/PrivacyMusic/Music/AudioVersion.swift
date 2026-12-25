@@ -7,10 +7,23 @@ enum AudioVersion {
 
     static func isClip(_ type: String?) -> Bool { type != nil && type != audioType }
 
+    /// The title as a clip and its audio share it: only the brackets that speak of the video go. «Edit»,
+    /// «Commentary», «Live» or «Remix» name another recording and stay. Guests («feat.», «with») go too: often only
+    /// one of the two titles names them.
+    static func key(_ title: String) -> String {
+        let clip = #"[\(\[][^\)\]]*\b(official|video|lyrics?|visuali[sz]er|audio|hd|4k|mv|clip|videoclip)\b[^\)\]]*[\)\]]"#
+        let guests = #"[\(\[]\s*(feat\.|feat |ft\.|featuring |with )[^\)\]]*[\)\]]"#
+        return title.lowercased()
+            .replacingOccurrences(of: clip, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: guests, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+    }
+
     /// The audio version of this title in a YouTube Music queue (which pairs clips with their audio).
     static func pick(for title: String, in queue: [Song], position: Int? = nil) -> Song? {
-        let wanted = LRCLib.clean(title).lowercased()
-        let matches = queue.filter { $0.videoType == audioType && LRCLib.clean($0.title).lowercased() == wanted }
+        let wanted = key(title)
+        let matches = queue.filter { $0.videoType == audioType && key($0.title) == wanted }
         if let position, queue.indices.contains(position), matches.contains(queue[position]) { return queue[position] }
         return matches.first
     }

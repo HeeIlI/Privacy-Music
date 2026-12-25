@@ -9,8 +9,7 @@ import UIKit
     /// - Parameter dock: the height at the bottom that belongs to the mini player and the bar; they stay as they are.
     static func run(dock: CGFloat, forward: Bool, slide: Bool) {
         cancel()
-        guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first,
-              let picture = window.snapshotView(afterScreenUpdates: false) else { return }
+        guard let window = keyWindow, let picture = window.snapshotView(afterScreenUpdates: false) else { return }
         let top = window.safeAreaInsets.top
         let mask = CALayer()
         mask.backgroundColor = UIColor.black.cgColor
@@ -25,6 +24,29 @@ import UIKit
             picture.alpha = 0
             if slide { picture.transform = CGAffineTransform(translationX: forward ? -24 : 24, y: 0) }
         } completion: { _ in picture.removeFromSuperview() }
+    }
+
+    /// The bottom that belongs to the system bar and its accessory in Classic navigation.
+    static func classicDock(window: UIWindow, miniTop: CGFloat?) -> CGFloat {
+        func bar(_ controller: UIViewController?) -> UITabBar? {
+            guard let controller else { return nil }
+            if let tabs = controller as? UITabBarController { return tabs.tabBar }
+            for child in controller.children { if let found = bar(child) { return found } }
+            return nil
+        }
+        guard let tab = bar(window.rootViewController), !tab.isHidden else { return 0 }
+        let top = min(tab.convert(tab.bounds, to: window).minY, miniTop ?? .infinity)
+        return max(0, window.bounds.height - top)
+    }
+
+    /// The same fade over the system tabs, which turn a page in one frame by a tap and by a swipe alike.
+    static func run(classicMiniTop: CGFloat?, forward: Bool, slide: Bool) {
+        guard let window = keyWindow else { return }
+        run(dock: classicDock(window: window, miniTop: classicMiniTop), forward: forward, slide: slide)
+    }
+
+    private static var keyWindow: UIWindow? {
+        UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first
     }
 
     /// A finger took the pages, or another tap came.

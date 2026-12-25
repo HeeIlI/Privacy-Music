@@ -3,60 +3,69 @@ import AVFoundation
 /// Only local media can be sampled without fetching extra audio. Keep natural fades,
 /// albums and silent interludes intact. Do not infer a cut from duration in the catalogue.
 enum QuietTail {
-    static func end(of url: URL, duration: Double) -> Double? {
-        guard url.isFileURL, duration.isFinite, duration > 5,
-              let file = try? AVAudioFile(forReading: url) else { return nil }
-        let format = file.processingFormat
-        let rate = format.sampleRate
-        guard (8000...192000).contains(rate), (1...2).contains(format.channelCount),
-              !format.isInterleaved, abs(Double(file.length) / rate - duration) < 0.2 else { return nil }
-        let frames = AVAudioFrameCount(min(file.length, Int64(rate * 12)))
-        guard let samples = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return nil }
-        let start = file.length - Int64(frames)
-        file.framePosition = start
-        do { try file.read(into: samples, frameCount: frames) } catch { return nil }
-        guard samples.frameLength == frames, let data = samples.floatChannelData else { return nil }
-        for i in (0..<Int(frames)).reversed() {
-            if i % 4096 == 0 && Task.isCancelled { return nil }
-            for channel in 0..<Int(format.channelCount) {
-                let sample = data[channel][i]
-                guard sample.isFinite else { return nil }
-                if abs(sample) > 0.0001 {
-                    let last = Double(start + Int64(i + 1)) / rate
-                    return cut(duration: duration, lastSound: last)
-                }
-            }
-        }
-        return nil
+    /// Where the sound of a file stops, at about -80 dB and at about -60 dB, found in one backwards read.
+    struct SoundEnd: Equatable {
+        let fileSeconds: Double
+        /// The last sample above 1e-4; nil when there is none in what was read, or a broken sample came first.
+        let quiet80: Double?
+        /// The last sample above 1e-3.
+        let quiet60: Double?
     }
 
-    /// F29: silence that lasts to the very end of the file is not part of the song, however long it is. The file is
-    /// read backwards from the end, two seconds at a time, so a hidden track after a long silence stays.
-    static func silentFrom(url: URL) -> Double? {
+    /// Reads from the end, two seconds at a time, until the louder level is found, so a hidden track after a long
+    /// silence stays. `within`: only that many seconds of the end. nil: unreadable or cancelled.
+    static func scan(_ url: URL, within: Double? = nil) -> SoundEnd? {
         guard url.isFileURL, let file = try? AVAudioFile(forReading: url) else { return nil }
         let format = file.processingFormat
         let rate = format.sampleRate
-        guard (8000...192000).contains(rate), (1...2).contains(format.channelCount), !format.isInterleaved,
-              Double(file.length) > rate * 10 else { return nil }
+        guard (8000...192000).contains(rate), (1...2).contains(format.channelCount), !format.isInterleaved else { return nil }
         let block = Int64(rate * 2)
         guard let samples = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(block)) else { return nil }
+        let seconds = Double(file.length) / rate
+        let floor = within.map { max(0, file.length - Int64(rate * $0)) } ?? 0
+        var quiet80: Double?
         var end = file.length
-        while end > 0 {
+        while end > floor {
             guard !Task.isCancelled else { return nil }
-            let start = max(0, end - block)
+            let start = max(floor, end - block)
             file.framePosition = start
             samples.frameLength = 0
-            do { try file.read(into: samples, frameCount: AVAudioFrameCount(end - start)) } catch { return nil }
-            guard samples.frameLength > 0, let data = samples.floatChannelData else { return nil }
+            do { try file.read(into: samples, frameCount: AVAudioFrameCount(end - start)) } catch { break }
+            guard samples.frameLength > 0, let data = samples.floatChannelData else { break }
             for i in (0..<Int(samples.frameLength)).reversed() {
-                for channel in 0..<Int(format.channelCount) where !(abs(data[channel][i]) <= 0.001) {
-                    return silentCut(duration: Double(file.length) / rate, lastSound: Double(start + Int64(i + 1)) / rate)
+                if i % 4096 == 0 && Task.isCancelled { return nil }
+                for channel in 0..<Int(format.channelCount) {
+                    let sample = data[channel][i]
+                    let time = Double(start + Int64(i + 1)) / rate
+                    // A broken sample counts as sound for the length and gives no quiet tail.
+                    guard sample.isFinite else { return SoundEnd(fileSeconds: seconds, quiet80: quiet80, quiet60: time) }
+                    if quiet80 == nil, abs(sample) > 0.0001 { quiet80 = time }
+                    if abs(sample) > 0.001 { return SoundEnd(fileSeconds: seconds, quiet80: quiet80, quiet60: time) }
                 }
             }
             end = start
         }
-        return nil
+        return SoundEnd(fileSeconds: seconds, quiet80: quiet80, quiet60: nil)
     }
+
+    /// A quiet tail within the last twelve seconds: the next song may start there.
+    static func tail(_ found: SoundEnd, duration: Double) -> Double? {
+        guard duration.isFinite, duration > 5, abs(found.fileSeconds - duration) < 0.2,
+              let last = found.quiet80, last > found.fileSeconds - 12 else { return nil }
+        return cut(duration: duration, lastSound: last)
+    }
+
+    /// F29: silence that lasts to the very end of the file is not part of the song, however long it is.
+    static func silence(_ found: SoundEnd) -> Double? {
+        guard found.fileSeconds > 10, let last = found.quiet60 else { return nil }
+        return silentCut(duration: found.fileSeconds, lastSound: last)
+    }
+
+    static func end(of url: URL, duration: Double) -> Double? {
+        scan(url, within: 12).flatMap { tail($0, duration: duration) }
+    }
+
+    static func silentFrom(url: URL) -> Double? { scan(url).flatMap(silence) }
 
     /// Long silence only: eight seconds, or a fifth of the song. A fade-out or an album's gap is shorter.
     static func silentCut(duration: Double, lastSound: Double) -> Double? {

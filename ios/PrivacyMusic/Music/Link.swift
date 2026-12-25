@@ -233,7 +233,9 @@ final class Link: ObservableObject {
         guard !PhonePolicy.offline, enabled, identityReadable, !Task.isCancelled else { return }
         let privateKey: P256.KeyAgreement.PrivateKey
         do {
-            let data = try LinkKey.migrate(ident.key, account: ident.id)
+            // The Keychain may take tens of milliseconds: not on the main thread.
+            let key = ident.key, account = ident.id
+            let data = try await Task.detached(priority: .userInitiated) { try LinkKey.migrate(key, account: account) }.value
             privateKey = try P256.KeyAgreement.PrivateKey(rawRepresentation: data)
         } catch {
             status = .failed(T("Не вдалося з'єднатися: {0}", error.localizedDescription))
