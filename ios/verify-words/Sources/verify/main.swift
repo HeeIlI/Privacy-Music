@@ -1,5 +1,7 @@
 import Foundation
 
+setvbuf(stdout, nil, _IONBF, 0)
+
 struct PhoneLyrics {
     struct Word: Equatable { let text: String; let start: Double }
     struct Line: Equatable { let text: String; let start: Double?; var words: [Word]? = nil }

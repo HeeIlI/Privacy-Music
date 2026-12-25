@@ -24,9 +24,10 @@ jobs:
           set -euo pipefail
           cp PrivacyMusic/Player/WordAlign/{WordAlignMath,AudioPCM,WordAligner}.swift verify-words/Sources/verify/
           sed -i '' 's|^\( *\)guard WordAlignMath.accept(|\1print("WADBG timed=\\(timed)")\n&|' verify-words/Sources/verify/WordAligner.swift
+          perl -pi -e 's/^(\s*)(guard let kit = await loaded\(\).*)$/$1print("WADBG step load")\n$1$2/; s/^(\s*)(let length = Double\(samples.count\).*)$/$1print("WADBG step samples \\(samples.count)")\n$1$2/; s/^(\s*)(guard let answers = try\? await kit.transcribe.*)$/$1print("WADBG step transcribe \\(prefix)")\n$1$2/; s/^(\s*)(let heard = answers.*)$/$1print("WADBG byWord \\(byWord) text \\(answers.map(\\.text))")\n$1$2/' verify-words/Sources/verify/WordAligner.swift
           cd verify-words
-          swift build -c release
-          cp -R ../PrivacyMusic/Resources/WordModel "$(swift build -c release --show-bin-path)/"
+          swift build -c debug
+          cp -R ../PrivacyMusic/Resources/WordModel "$(swift build -c debug --show-bin-path)/"
       - name: Run
         run: |
           set -euo pipefail
@@ -34,7 +35,8 @@ jobs:
           say -v '?' | grep -E 'en_US|uk_UA' | head -20 || true
           say -v Samantha -o six.aiff "one two three four five six"
           say -v Samantha -o song.aiff "I walk alone, under the silver moon. Waiting for you."
-          BIN="$(swift build -c release --show-bin-path)/verify"
+          BIN="$(swift build -c debug --show-bin-path)/verify"
+          lldb --batch -o run -k 'bt 30' -k quit -- "$BIN" six.aiff "one two three four five six" || true
           "$BIN" six.aiff "one two three four five six" \
                  six.aiff "purple elephants never dance on Tuesday" \
                  song.aiff "I walk alone, under the silver moon. Waiting for you."
