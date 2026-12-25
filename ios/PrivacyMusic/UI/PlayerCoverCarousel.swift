@@ -138,8 +138,8 @@ struct PlayerCoverCarousel: View {
                 var wasPlaying: Bool?
                 withAnimation(PM.standard) { wasPlaying = player.select(next.index) }
                 guard let wasPlaying else { return }
-                let player = player
-                DispatchQueue.main.async { player.load(selected: next.index, wasPlaying: wasPlaying) }
+                let controller = player
+                DispatchQueue.main.async { controller.load(selected: next.index, wasPlaying: wasPlaying) }
             }
     }
 
