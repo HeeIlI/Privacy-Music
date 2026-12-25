@@ -2610,7 +2610,13 @@ final class PlayerController: ObservableObject {
         radioHurry = false
         publishState()
         radioTask = Task { [weak self] in
-            defer { if self?.radioPending == pending { self?.radioPending = nil } }
+            defer {
+                if let self, self.radioPending == pending {
+                    self.radioPending = nil
+                    // A radio that did not come must not leave "Next" lit.
+                    self.publishState()
+                }
+            }
             let asked = ContinuousClock.now
             while let self, !self.radioHurry, ContinuousClock.now - asked < .seconds(self.radioWait) {
                 // A short song, or one dragged to its end, needs the next one now.
