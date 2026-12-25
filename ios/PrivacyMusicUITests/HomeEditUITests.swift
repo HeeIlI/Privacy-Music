@@ -84,11 +84,14 @@ final class HomeEditUITests: XCTestCase {
         let after = tiles().map(\.identifier)
         XCTAssertEqual(after.firstIndex(of: before[0]), 2)
         XCTAssertLessThan(below.frame.minY, card.frame.minY)
+        // The offer to take the reset back stands for five seconds, and reading the tiles can take longer than that
+        // on a loaded runner: take it first, then reset once more to read what a reset leaves.
         element("home.edit.reset").tap()
-        XCTAssertEqual(tiles().map(\.identifier), before)
         app.buttons["Повернути"].firstMatch.tap()
         XCTAssertEqual(tiles().map(\.identifier), after)
-        reset()
+        element("home.edit.reset").tap()
+        XCTAssertEqual(tiles().map(\.identifier), before)
+        element("home.edit.done").tap()
     }
 
     /// The shown section titles from top to bottom.
