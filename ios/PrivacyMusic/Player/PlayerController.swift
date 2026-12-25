@@ -174,6 +174,32 @@ final class PlayerController: ObservableObject {
     private var loadToken: UUID?
     private var loadTask: Task<Void, Never>?
     private var startup: PlaybackDiagnostics?
+    /// The song plays from a short prefix of its file while the rest arrives (InstantFetch).
+    private struct InstantPending { let file: URL; let seconds: Double?; let whole: Bool }
+    private struct InstantState {
+        let id: String
+        let dir: URL
+        var playable: Double
+        var whole = false
+        var ranOut = false
+        var failed = false
+        var pending: InstantPending?
+        /// Uptime of the tap, for the "sound" line of the report; nil once written or when nothing was to play.
+        var tappedAt: Double? = nil
+        /// Times the player item was replaced after the head, for the report.
+        var swaps = 0
+    }
+    private var instant: InstantState?
+    private var instantTask: Task<Void, Never>?
+    private var instantPace: InstantFetch.Pace?
+    private var instantWatch: Task<Void, Never>?
+    /// The join of the prefix with a longer file on a second player, and what it is joining.
+    private var seamTask: Task<Void, Never>?
+    private var seamPlayer: AVPlayer?
+    private var seamNext: InstantPending?
+    /// Both players are scheduled on the host clock: the old one stopping is not buffering.
+    private var seaming = false
+    private var onPrefix: Bool { instant.map { !$0.whole } ?? false }
     /// The start that has not been heard yet (diagnostics).
     private(set) var trace: StartTrace?
     /// The last start was stopped before it was heard: going on with it is a start of its own.
@@ -544,6 +570,7 @@ final class PlayerController: ObservableObject {
     }
 
     private func refreshClock() {
+        if seaming { return }
         let waiting = isPlaying && (resolving || pendingSeek != nil || player.timeControlStatus != .playing)
         if isPlaying && !waiting { startup?.playing() }
         guard waiting != isBuffering else { return }
@@ -647,6 +674,7 @@ final class PlayerController: ObservableObject {
 
     private func streamFailure(_ track: Track, allowRetry: Bool = false) {
         guard isPlaying, failure == nil, recoveryTask == nil else { return }
+        if onPrefix { abandonInstant("item"); return }
         let status = player.currentItem?.errorLog()?.events.last?.errorStatusCode
         if let url = (player.currentItem?.asset as? AVURLAsset)?.url, !url.isFileURL {
             failedClient = StreamResolver.issuer(of: url)
@@ -700,6 +728,34 @@ final class PlayerController: ObservableObject {
             guard self.isPlaying, self.loadGeneration == generation else { return }
             self.loadCurrent(autoplay: true, startAt: self.position, retry: true, fresh: StreamRecovery.fresh(attempt),
                              avoiding: StreamRecovery.otherClient(attempt) ? self.failedClient : nil)
+        }
+    }
+
+    private var short = ShortListens()
+    /// Long enough for a mix or a quick step back to be done with the file.
+    private static let dropAfter: UInt64 = 30_000_000_000
+
+    private func followListen() {
+        guard let left = short.follow(current?.videoId) else { return }
+        let files = left.files.compactMap { AheadCache.local($0) }
+        guard !left.heardEnough else { files.forEach { AheadCache.keep($0) }; return }
+        guard !files.isEmpty else { return }
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.dropAfter)
+            self?.drop(files, of: left)
+        }
+    }
+
+    /// Skipped before ten seconds: the saved file goes, unless the song is liked, still ahead in the queue or
+    /// playing again. Offline nothing goes (it could not be fetched back). Downloads are not in this folder.
+    private func drop(_ files: [URL], of left: ShortListens.Left) {
+        let ids = left.files
+        guard !PhonePolicy.offline, short.id != left.id, ids.isDisjoint(with: short.files),
+              !ids.contains(where: { MusicLibrary.shared.isLiked($0) }),
+              !queue.dropFirst(index + 1).contains(where: { $0.videoId.map { ids.contains($0) } ?? false }) else { return }
+        for file in files where !AheadCache.kept(file) {
+            guard (try? FileManager.default.removeItem(at: file)) != nil else { continue }
+            Diag.count("cache.dropped")
         }
     }
 
@@ -759,12 +815,23 @@ final class PlayerController: ObservableObject {
         self.startup = nil
     }
 
+    /// Tap to first sound of an instant start: now, less what has already played.
+    private func noteInstantSound(played: Double) {
+        guard let tappedAt = instant?.tappedAt else { return }
+        instant?.tappedAt = nil
+        let ms = (ProcessInfo.processInfo.systemUptime - tappedAt - played) * 1000
+        Diag.log("instant", ["tag": Diag.tag(current?.videoId), "step": "sound", "ms": "\(Int(max(0, ms)))"])
+    }
+
     private func tick(_ seconds: Double) {
         guard pendingSeek == nil, seconds.isFinite, !resolving else { return }
         if seconds > position && player.timeControlStatus == .playing {
             // Small buffer for a fast start, then a larger one: fewer radio wake-ups and fewer stalls.
             if let item = player.currentItem, item.preferredForwardBufferDuration < 30 { item.preferredForwardBufferDuration = 30 }
             if startup != nil { noteFirstProgress() }
+            noteInstantSound(played: seconds)
+            followListen()
+            short.add(seconds - position)
             noteSound(seconds)
             countListening(delta: seconds - position)
             letSleep()
@@ -820,6 +887,7 @@ final class PlayerController: ObservableObject {
         rateTask?.cancel()
         started = false
         waitingForEQ = false
+        endInstant()
         replaced = player.currentItem == nil ? "none" : player.timeControlStatus == .paused ? "paused" : "playing"
         let teardown = Diag.now()
         player.pause()
@@ -854,6 +922,7 @@ final class PlayerController: ObservableObject {
         isPlaying = autoplay && current != nil
         isBuffering = isPlaying
         if !retry { finishListening() }
+        followListen()
         if !autoplay || current?.videoId != preparingID { cancelPreparation() }
         if !autoplay || current?.videoId != standby?.id { standby = nil }
         statusObservation = nil
@@ -928,6 +997,7 @@ final class PlayerController: ObservableObject {
             monitorProgress()
             let token = UUID()
             loadToken = token
+            let tappedAt = autoplay ? ProcessInfo.processInfo.systemUptime : nil
             loadTask = Task { [weak self, dependencies] in
                 do {
                     try Task.checkCancellation()
@@ -991,6 +1061,32 @@ final class PlayerController: ObservableObject {
                     }
                     self.length.truth = LengthBook.shared.trusted(playID)
                     self.applyLength()
+                    // The first seconds at once, the rest while they play. Anything wrong: the paths below.
+                    if self.length.truth != nil, self.instantAllowed(playID, retry: retry) {
+                        self.startup?.event("Instant head")
+                        var reason = ""
+                        do {
+                            let head = try await InstantFetch.head(source, id: playID)
+                            guard self.loadToken == token else { self.staleResultsIgnored += 1; return }
+                            Diag.log("instant", ["tag": Diag.tag(videoId), "step": "head", "ms": "\(head.ms)",
+                                                 "bytes": "\(head.data.count)", "seconds": String(format: "%.1f", head.seconds),
+                                                 "cached": "\(head.cached)",
+                                                 "net": PhoneResources.shared.unmetered ? "wifi" : "cell"])
+                            self.resolving = false
+                            self.streaming = false
+                            self.instant = InstantState(id: track.id, dir: head.dir, playable: head.seconds, tappedAt: tappedAt)
+                            self.trace?.source = "instant"
+                            self.attach(head.file, track: track, autoplay: self.isPlaying, startAt: self.position)
+                            self.player.automaticallyWaitsToMinimizeStalling = false // the seam stops it on the host clock
+                            self.followInstant(source.url, id: playID, head: head)
+                            return
+                        } catch {
+                            reason = error is InstantFetch.Unusable ? "format"
+                                : (error as? Net.HTTPError).map { "http\($0.code)" } ?? "\(StreamResolver.kind(of: error))"
+                        }
+                        guard self.loadToken == token else { self.staleResultsIgnored += 1; return }
+                        Diag.log("instant", ["tag": Diag.tag(videoId), "result": "fallback", "reason": reason])
+                    }
                     // `resolving` stays on while the file is fetched: the stall watchers wait as for an address.
                     if self.coldFetchAllowed(playID, retry: retry) {
                         self.startup?.event("Cold fetch")
@@ -1075,6 +1171,7 @@ final class PlayerController: ObservableObject {
     /// Puts a ready item into the player (a local file, or a YouTube Music song once its address is known).
     private func attach(_ url: URL, track: Track, autoplay: Bool, startAt: Double) {
         Diag.count("attach")
+        if url.path.hasPrefix(AheadCache.directory.path) { short.hold(url.deletingPathExtension().lastPathComponent) }
         if integrated {
             // The covers around this song are decoded ahead, off the main thread, so no view has to do it as
             // it appears.
@@ -1123,6 +1220,7 @@ final class PlayerController: ObservableObject {
             if item.status == .readyToPlay { startup.ready() }
         }
         if !promoted { item.preferredForwardBufferDuration = 1.5 }
+        if onPrefix, let playable = instant?.playable { Self.stop(item, atEndOfPrefix: playable) }
         let generation = loadGeneration
         if integrated, let setup = Equalizer.shared.bind(item, song: track.videoId ?? track.id) {
             startup?.event("EQ installation")
@@ -1136,6 +1234,16 @@ final class PlayerController: ObservableObject {
             }
         }
         pendingSeek = startAt > 0 ? startAt : nil
+        observeItem(item, track: track, promoted: promoted, generation: generation)
+        if !promoted { player.replaceCurrentItem(with: item) }
+        monitorProgress()
+        watchStart(track)
+        saveState()
+        publishState()
+    }
+
+    /// Status, end and failure of the item that is now playing.
+    private func observeItem(_ item: AVPlayerItem, track: Track, promoted: Bool, generation: UUID) {
         statusObservation = item.observe(\.status, options: promoted ? [.initial, .new] : [.new]) { [weak self] item, _ in
             Task { @MainActor in
                 guard let self, self.player.currentItem === item else { return }
@@ -1147,6 +1255,7 @@ final class PlayerController: ObservableObject {
             Task { @MainActor in
                 // A scheduled stitch moves the queue on itself: the old song's end must not move it a second time.
                 guard let self, self.player.currentItem === item, self.isPlaying, !self.stitching else { return }
+                if self.onPrefix { self.prefixRanOut(); return }
                 self.finishedCurrent(ObjectIdentifier(item), generation: generation)
             }
         })
@@ -1156,11 +1265,314 @@ final class PlayerController: ObservableObject {
                 self.streamFailure(track, allowRetry: true)
             }
         })
-        if !promoted { player.replaceCurrentItem(with: item) }
-        monitorProgress()
-        watchStart(track)
-        saveState()
+    }
+
+    /// The code switch and the person's own («Миттєвий старт»). Off: everything goes as before the instant start.
+    static var instantOn: Bool {
+        InstantFetch.enabled && UserDefaults.standard.object(forKey: "phone.instant") as? Bool != false
+    }
+
+    private func instantAllowed(_ id: String, retry: Bool) -> Bool {
+        Self.instantOn && coldFetchAllowed(id, retry: retry)
+    }
+
+    /// The rest of the file has a task of its own: a pause cancels `loadTask`, and must not stop the download.
+    private func followInstant(_ url: URL, id: String, head: InstantFetch.Head) {
+        short.hold(id)
+        let generation = loadGeneration
+        let saving = PhonePolicy.energySaving
+        let paced = saving || !PhoneResources.shared.unmetered
+        let pace = InstantFetch.Pace()
+        instantPace = pace
+        instantTask = Task(priority: .userInitiated) { [weak self] in
+            do {
+                try await InstantFetch.rest(url, id: id, head: head, energySaving: saving, paced: paced, pace: pace) { [weak self] event in
+                    Task { @MainActor [weak self] in self?.instantEvent(event, generation: generation) }
+                }
+            } catch {
+                guard !(error is CancellationError), !Task.isCancelled else { return }
+                self?.instantFailed(error, generation: generation)
+            }
+        }
+    }
+
+    private func instantEvent(_ event: InstantFetch.Event, generation: UUID) {
+        guard loadGeneration == generation, instant != nil else { return }
+        switch event {
+        case let .longer(file, seconds):
+            Diag.log("instant", ["tag": Diag.tag(current?.videoId), "step": "longer", "seconds": String(format: "%.1f", seconds)])
+            if instant?.pending?.whole != true { instant?.pending = InstantPending(file: file, seconds: seconds, whole: false) }
+        case let .whole(file, bytes, ms):
+            Diag.log("instant", ["tag": Diag.tag(current?.videoId), "step": "whole", "ms": "\(ms)", "bytes": "\(bytes)"])
+            instant?.pending = InstantPending(file: file, seconds: nil, whole: true)
+        }
+        advanceInstant()
+    }
+
+    private func instantFailed(_ error: Error, generation: UUID) {
+        guard loadGeneration == generation, onPrefix else { return }
+        Diag.log("instant", ["tag": Diag.tag(current?.videoId), "result": "restFailed",
+                             "reason": (error as? Net.HTTPError).map { "http\($0.code)" } ?? "\(StreamResolver.kind(of: error))"])
+        instant?.failed = true
+        // What is here keeps playing; at its end the song goes on the old way, from that place.
+        if instant?.ranOut == true { abandonInstant("restFailed") }
+    }
+
+    /// Gives the instant start up: the song is loaded again the old way (a fresh address, the stream), where it is.
+    private func abandonInstant(_ reason: String) {
+        guard instant != nil else { return }
+        Diag.log("instant", ["tag": Diag.tag(current?.videoId), "result": "abandoned", "reason": reason])
+        endInstant()
+        loadCurrent(autoplay: isPlaying, startAt: position, retry: true)
+    }
+
+    /// A fade or a transition (a mix or a gapless join, planned or running) owns the volume and the second player.
+    nonisolated static func seamWaits(fading: Bool, fadingIn: Bool, stitching: Bool, planned: Bool) -> Bool {
+        fading || fadingIn || stitching || planned
+    }
+
+    /// The host time at which the playing timeline reaches `target`.
+    nonisolated static func seamHostTime(_ target: CMTime, from timebase: CMTimebase) -> CMTime {
+        CMSyncConvertTime(target, from: timebase, to: CMClockGetHostTimeClock())
+    }
+
+    /// What the ear got at a join. `diff`: the new player ahead (+) of where it was told to be; `stop`: the old one
+    /// stopped past (+) the join. The music jumped forward (a skip) or back (a repeat) by their difference.
+    nonisolated static func seamJump(diff: Double, stop: Double) -> (ms: Int, kind: String) {
+        let ms = Int((diff - stop).rounded())
+        return (ms, ms > 5 ? "skip" : ms < -5 ? "repeat" : "clean")
+    }
+
+    /// YouTube's header states the whole song's length, so AVPlayer does not see where a prefix's data ends: it is
+    /// told, a little early (AAC's own delay makes the sound some 50 ms shorter than its samples).
+    nonisolated static func prefixEnd(_ seconds: Double) -> Double { max(0, seconds - 0.08) }
+    nonisolated static func stop(_ item: AVPlayerItem, atEndOfPrefix seconds: Double) {
+        item.forwardPlaybackEndTime = CMTime(seconds: prefixEnd(seconds), preferredTimescale: 48_000)
+    }
+
+    /// Takes the longer or the whole file, if one has arrived and this is a moment for it.
+    private func advanceInstant() {
+        guard let state = instant, !state.whole, let next = state.pending, seamTask == nil else { return }
+        guard current?.id == state.id else { endInstant(); return }
+        // A longer prefix that does not reach the place we wait at is no use: wait for the whole file.
+        if !next.whole, state.ranOut, (next.seconds ?? 0) < position + 0.3 { return }
+        instant?.pending = nil
+        if !isPlaying || !started || state.ranOut || pendingSeek != nil { swapInstant(to: next) } else { seamInstant(to: next) }
+    }
+
+    /// Paused, not started yet, or waiting at the end of a prefix: the new file simply takes the old one's place.
+    private func swapInstant(to next: InstantPending) {
+        guard let track = current else { return }
+        instantWatch?.cancel()
+        instantWatch = nil
+        if next.whole { instant?.whole = true } else { instant?.playable = next.seconds ?? 0 }
+        instant?.ranOut = false
+        instant?.swaps += 1
+        resolving = false
+        started = false // startIfReady plays again once the new item is ready (and the seek done)
+        attach(next.file, track: track, autoplay: isPlaying, startAt: position)
+        player.automaticallyWaitsToMinimizeStalling = false
+        Diag.log("seam", ["tag": Diag.tag(track.videoId), "to": next.whole ? "whole" : "longer", "kind": "swap",
+                          "at": String(format: "%.2f", position), "n": "\(instant?.swaps ?? 0)"])
+        if next.whole { finishInstant() }
+    }
+
+    /// Joins without a gap: the longer file on a second player, both switched at the same host time.
+    private func seamInstant(to next: InstantPending) {
+        guard let track = current, let playing = player.currentItem else { return }
+        let generation = loadGeneration
+        seamNext = next
+        // A fade or a transition owns the volume and the second player: join after it.
+        guard !Self.seamWaits(fading: fade != nil, fadingIn: fadeIn != nil, stitching: stitching,
+                             planned: transitionPoint != nil) else {
+            seamTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard let self, !Task.isCancelled, self.loadGeneration == generation else { return }
+                self.cancelSeam(resume: false)
+                self.advanceInstant()
+            }
+            return
+        }
+        let item = AVPlayerItem(url: next.file)
+        if !next.whole { Self.stop(item, atEndOfPrefix: next.seconds ?? 0) }
+        let incoming = AVPlayer()
+        incoming.automaticallyWaitsToMinimizeStalling = false
+        incoming.allowsExternalPlayback = false
+        incoming.isMuted = true
+        let tapped = integrated ? Equalizer.shared.prepare(item, song: track.videoId ?? track.id) : nil
+        incoming.replaceCurrentItem(with: item)
+        seamPlayer = incoming
+        seamTask = Task { [weak self] in
+            // The new file is open (up to 2 s) and its equalizer tap, if any, installed.
+            let opened = await Self.opened(item, incoming)
+            // An install that hangs is given up after 2 s; the check below then fails the join.
+            let limit = Task {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                if !Task.isCancelled { tapped?.cancel() }
+            }
+            await tapped?.value
+            limit.cancel()
+            guard !Task.isCancelled else { return }
+            guard opened, Equalizer.shared.tap(for: item) == nil || item.audioMix != nil else {
+                self?.seamFailed(generation: generation)
+                return
+            }
+            for _ in 0..<3 {
+                guard let self, !Task.isCancelled else { return }
+                guard self.loadGeneration == generation, self.isPlaying, self.player.currentItem === playing,
+                      let timebase = playing.timebase else { self.seamFailed(generation: generation); return }
+                let target = CMTimeAdd(playing.currentTime(), CMTime(value: 3, timescale: 10))
+                // Too close to the end of this prefix: let it run out, the new file then takes its place.
+                guard target.seconds < (self.instant?.playable ?? 0) - 0.1 else { self.seamFailed(generation: generation); return }
+                guard await incoming.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero),
+                      await incoming.preroll(atRate: 1) else { continue }
+                guard !Task.isCancelled else { return }
+                guard self.isPlaying, self.player.currentItem === playing else { self.seamFailed(generation: generation); return }
+                let clock = CMClockGetHostTimeClock()
+                let host = Self.seamHostTime(target, from: timebase)
+                let lead = CMTimeGetSeconds(CMTimeSubtract(host, CMClockGetTime(clock)))
+                guard lead > 0.03 else { continue }
+                self.seaming = true
+                self.applyVolume(incoming, 1, track: track)
+                incoming.isMuted = false
+                self.player.automaticallyWaitsToMinimizeStalling = false
+                incoming.setRate(1, time: target, atHostTime: host)
+                self.player.setRate(0, time: .invalid, atHostTime: host)
+                try? await Task.sleep(nanoseconds: UInt64((lead + 0.03) * 1e9))
+                guard !Task.isCancelled else { return } // cancelSeam stopped `incoming` already
+                self.seaming = false
+                self.seamPlayer = nil
+                self.seamNext = nil
+                self.seamTask = nil
+                // Read before the old player lets its item go: it stands where the sound stopped.
+                let stop = (playing.currentTime().seconds - target.seconds) * 1000
+                // Before the promotion: the whole file's first status callback must see it as the whole file (lengths).
+                if next.whole { self.instant?.whole = true } else { self.instant?.playable = next.seconds ?? 0 }
+                self.instant?.swaps += 1
+                let swaps = self.instant?.swaps ?? 0
+                self.promoteSeam(incoming, item: item, track: track)
+                if next.whole {
+                    self.finishInstant()
+                    if self.started { self.prepareNext() }
+                }
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                let elapsed = CMTimeGetSeconds(CMTimeSubtract(CMClockGetTime(clock), host))
+                let diff = (item.currentTime().seconds - target.seconds - elapsed) * 1000
+                if diff.isFinite, stop.isFinite {
+                    let jump = Self.seamJump(diff: diff, stop: stop)
+                    Diag.log("seam", ["tag": Diag.tag(track.videoId), "to": next.whole ? "whole" : "longer",
+                                      "at": String(format: "%.2f", target.seconds), "diff": "\(Int(diff.rounded()))",
+                                      "stop": "\(Int(stop.rounded()))", "jump": "\(jump.ms)", "heard": jump.kind, "n": "\(swaps)",
+                                      "lead": "\(Int(lead * 1000))"])
+                }
+                self.advanceInstant()
+                return
+            }
+            self?.seamFailed(generation: generation)
+        }
+    }
+
+    /// Both the item and its player have said whether they can play; false after 2 s without an answer.
+    private static func opened(_ item: AVPlayerItem, _ player: AVPlayer) async -> Bool {
+        let both = item.publisher(for: \.status).combineLatest(player.publisher(for: \.status))
+            .first { $0.0 != .unknown && $0.1 != .unknown }
+            .timeout(.seconds(2), scheduler: DispatchQueue.main)
+        for await (first, second) in both.values { return first == .readyToPlay && second == .readyToPlay }
+        return false
+    }
+
+    private func promoteSeam(_ incoming: AVPlayer, item: AVPlayerItem, track: Track) {
+        let marked = Diag.now()
+        defer { Diag.mark("attach", since: marked) }
+        Diag.count("attach")
+        let old = player
+        if let timeObserver { old.removeTimeObserver(timeObserver); self.timeObserver = nil }
+        controlObservation = nil
+        statusObservation = nil
+        for observer in itemObservers { NotificationCenter.default.removeObserver(observer) }
+        itemObservers = []
+        player = incoming
+        player.allowsExternalPlayback = true
+        observePlayer()
+        if integrated { _ = Equalizer.shared.bind(item, song: track.videoId ?? track.id) }
+        observeItem(item, track: track, promoted: true, generation: loadGeneration)
+        old.pause()
+        old.replaceCurrentItem(with: nil)
+        refreshClock()
         publishState()
+    }
+
+    /// `resume`: the old player goes on if it was already told to stop for a join that will not happen.
+    private func cancelSeam(resume: Bool) {
+        seamTask?.cancel()
+        seamTask = nil
+        seamPlayer?.pause()
+        seamPlayer?.replaceCurrentItem(with: nil)
+        seamPlayer = nil
+        if let next = seamNext, instant?.pending == nil { instant?.pending = next }
+        seamNext = nil
+        if seaming {
+            seaming = false
+            if resume, isPlaying, started { player.playImmediately(atRate: 1) }
+            refreshClock()
+        }
+    }
+
+    /// The new file stays pending: it takes the prefix's place at its end, or after a pause.
+    private func seamFailed(generation: UUID) {
+        guard loadGeneration == generation, onPrefix else { return }
+        Diag.log("seam", ["tag": Diag.tag(current?.videoId), "result": "failed"])
+        cancelSeam(resume: true)
+    }
+
+    private func prefixRanOut() {
+        guard onPrefix, let track = current else { return }
+        if instant?.failed == true { position = instant.map { Self.prefixEnd($0.playable) } ?? position; abandonInstant("restFailed"); return }
+        cancelSeam(resume: false)
+        instant?.ranOut = true
+        instantPace?.hurry()
+        position = instant.map { Self.prefixEnd($0.playable) } ?? position
+        resolving = true // the watchers and the ring show waiting, as for an address
+        isBuffering = isPlaying
+        Diag.log("instant", ["tag": Diag.tag(track.videoId), "step": "ranOut", "at": String(format: "%.1f", position)])
+        publishState()
+        watchInstant()
+        advanceInstant()
+    }
+
+    /// Waiting for the next file: 20 s, then the old way.
+    private func watchInstant() {
+        instantWatch?.cancel()
+        let generation = loadGeneration
+        instantWatch = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 20_000_000_000)
+            guard let self, !Task.isCancelled, self.loadGeneration == generation, self.isPlaying,
+                  self.instant?.ranOut == true else { return }
+            self.resolving = false
+            self.abandonInstant("timeout")
+        }
+    }
+
+    /// The whole file plays (or the song is left): the prefix files go.
+    private func finishInstant() {
+        guard let state = instant else { return }
+        instant = nil
+        instantWatch?.cancel()
+        instantWatch = nil
+        player.automaticallyWaitsToMinimizeStalling = true
+        let dir = state.dir
+        Task.detached(priority: .utility) { // the players have let go of the prefix files by then
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            try? FileManager.default.removeItem(at: dir)
+        }
+    }
+
+    private func endInstant() {
+        cancelSeam(resume: false)
+        instantTask?.cancel()
+        instantTask = nil
+        instantPace = nil
+        finishInstant()
     }
 
     private var fastStart: Bool { PhonePolicy.canBufferAhead }
@@ -1185,7 +1597,9 @@ final class PlayerController: ObservableObject {
             TripCache.shared.cancel()
             AheadCache.shared.cancel()
             Downloads.shared.cancelPending()
-            if streaming { pause(); player.replaceCurrentItem(with: nil) }
+            if streaming || onPrefix { pause(); player.replaceCurrentItem(with: nil) }
+            endInstant()
+            Task { await HeadCache.shared.clear() }
             listen = nil
             Net.cancelPending()
             Task { await StreamResolver.shared.clear(); await YTMusic.shared.resetVisitor() }
@@ -1236,6 +1650,14 @@ final class PlayerController: ObservableObject {
         prepareTask?.cancel()
         prepareTask = nil
         preparingID = nil
+    }
+
+    /// «Завантажувати наперед» was changed: what the old choice had started is dropped.
+    func loadAheadChanged() {
+        AheadCache.shared.cancel()
+        clearPreloading()
+        if !PhonePolicy.canResolveAhead { Task { await HeadCache.shared.clear() } }
+        if isPlaying, started { prepareNext() }
     }
 
     func clearPreloading() {
@@ -1289,6 +1711,19 @@ final class PlayerController: ObservableObject {
             guard !Task.isCancelled, PhonePolicy.canResolveAhead, !self.externalRoute,
                   self.isPlaying == queued, !self.resolving, PhonePolicy.canBufferAhead else { return }
             LengthBook.shared.note(id, resolved.duration, .stated) // length-ok: YouTube states it
+            // Until the chosen moment only the head is kept, so that a skipped song costs tens of kilobytes. With the
+            // instant start off a skip would wait for the whole song, so only «Економно» still waits.
+            if queued, Self.instantOn || LoadAhead.now == .economy {
+                if Self.instantOn { await HeadCache.shared.prefetch(id, source: resolved) }
+                while true {
+                    // Skipped to it (or past it): this preparation has no next song any more.
+                    guard !Task.isCancelled, self.isPlaying, self.followingID == id else { return }
+                    if LoadAhead.now.nextIsDue(position: self.position, length: self.tailEnd ?? self.duration,
+                                               mix: MixSettings.active) { break }
+                    do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { return }
+                }
+                guard !self.externalRoute, !self.resolving, PhonePolicy.canBufferAhead else { return }
+            }
             self.buffer(id, url: resolved.url, duration: LengthBook.shared.trusted(id)?.seconds)
         }
     }
@@ -1306,7 +1741,15 @@ final class PlayerController: ObservableObject {
         schedulePreparation(found.track, delay: 0, queued: true)
     }
 
+    /// The song the queue plays after this one.
+    private var followingID: String? {
+        if repeatMode == .one { return current?.videoId }
+        return (index + 1 < queue.count ? queue[index + 1] : (wraps ? queue.first : nil))?.videoId
+    }
+
     private func buffer(_ id: String, url: URL, duration: Double?) {
+        // While a prefix plays, the second player (and the equalizer's waiting tap) belong to the join.
+        if onPrefix { return }
         let item = makeItem(url)
         item.preferredForwardBufferDuration = 10
         let silent = AVPlayer()
@@ -1344,7 +1787,7 @@ final class PlayerController: ObservableObject {
     /// Albums (and songs the fade does not fit) join with no gap: the buffered next song is started on the host
     /// clock exactly where this one ends.
     private func planStitch(mixing: Bool = true) {
-        guard isPlaying, started, !resolving, transitionPoint == nil, !stitching, pendingSeek == nil,
+        guard !onPrefix, isPlaying, started, !resolving, transitionPoint == nil, !stitching, pendingSeek == nil,
               let item = player.currentItem, let current, index + 1 < queue.count else { return }
         let next = queue[index + 1]
         let length = tailEnd ?? duration
@@ -1633,17 +2076,28 @@ final class PlayerController: ObservableObject {
             return
         }
         if isPlaying || resolving {
-            // Music is on: keep the next song's buffer and only learn the visible songs' addresses.
-            learnAddresses(songs)
+            // Music is on: keep the next song's buffer and only learn the visible songs' addresses and heads.
+            learnAddresses(songs, heads: true)
             return
         }
-        schedulePreparation(song.track, delay: 0.22, queued: false)
-        // The person may tap another visible song than the first: know its address too (the first is buffered above).
-        learnAddresses(songs, after: 0.8)
+        if !Self.instantOn {
+            schedulePreparation(song.track, delay: 0.22, queued: false)
+            // The person may tap another visible song than the first: know its address too.
+            learnAddresses(songs, after: 0.8)
+            return
+        }
+        // A silent player used to buffer the first visible song from the stream: AVPlayer read the whole file (~4 MB)
+        // for it. Its head (~35 KB) is enough now.
+        learnAddresses(songs, after: 0.3, heads: true)
+    }
+
+    private static var headsAllowed: Bool {
+        instantOn && !PhonePolicy.energySaving && ProcessInfo.processInfo.thermalState == .nominal
+            && PhonePolicy.canBufferAhead && !PhoneResources.shared.constrainedNetwork && !StreamQuality.saving
     }
 
     /// Learns the addresses of the first four visible songs, one at a time (a few KB each, cached 5 h).
-    private func learnAddresses(_ songs: [Song], after delay: Double = 0) {
+    private func learnAddresses(_ songs: [Song], after delay: Double = 0, heads: Bool = false) {
         guard dependencies == nil, !PhonePolicy.energySaving else { return }
         // A known address saves ~0.7 s on the tap (diagnostics 23.12: 1693 vs 2415 ms). While music plays, only on
         // Wi-Fi: on mobile data the radio is not woken again for every list that appears.
@@ -1655,10 +2109,13 @@ final class PlayerController: ObservableObject {
         visibleTask?.cancel()
         visibleTask = Task(priority: .utility) {
             if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
-            for id in ids {
+            for (rank, id) in ids.enumerated() {
                 guard !Task.isCancelled, WorkBudget.allowed(.ahead, .now),
                       await StreamResolver.shared.preparationAllowed() else { return }
-                _ = try? await StreamResolver.shared.stream(for: id)
+                guard let source = try? await StreamResolver.shared.stream(for: id) else { continue }
+                if heads, rank < (PhoneResources.shared.unmetered ? 3 : 1), Self.headsAllowed {
+                    await HeadCache.shared.prefetch(id, source: source)
+                }
             }
         }
     }
@@ -1704,6 +2161,8 @@ final class PlayerController: ObservableObject {
         guard !(stitching && armedMix != nil) else { return }
         cancelTransition()
         extendIfNeeded()
+        // The next song and the transitions are planned once the whole file plays.
+        if onPrefix { return }
         guard isPlaying, started, !resolving, repeatMode != .one else { clearPreloading(); return }
         resolveAhead()
         if let dependencies {
@@ -1729,17 +2188,19 @@ final class PlayerController: ObservableObject {
     }
 
     private func prefetchAhead() {
-        var ids = upcoming(2), mix: [String] = []
+        let ahead = LoadAhead.now
+        var ids = ahead.songsAhead > 0 ? upcoming(ahead.songsAhead) : [], mix: [String] = []
         if MixSettings.active, index + 1 < queue.count, !AudioVersions.shared.maySwap(queue[index + 1]) {
             mix = MixSource.wanted(current: current, next: queue[index + 1]) { OfflineAudio.file($0) != nil }
             ids = mix + ids.filter { !mix.contains($0) }
         }
-        AheadCache.shared.prefetch(ids, mix: Set(mix))
+        AheadCache.shared.prefetch(ids, mix: Set(mix), reserve: ahead == .reserve,
+                                   settle: mix.isEmpty ? ahead.settleSeconds : 5)
     }
 
     /// A song of the pair has arrived after the end was planned blind: now its map can say where and how.
     private func mixSourceArrived() {
-        guard isPlaying, MixSettings.active, !sleepAfterSong, !stitching, mixNext == nil, transitionPoint != nil,
+        guard !onPrefix, isPlaying, MixSettings.active, !sleepAfterSong, !stitching, mixNext == nil, transitionPoint != nil,
               let item = player.currentItem, let current, index + 1 < queue.count else { return }
         let next = queue[index + 1]
         guard let nextID = next.videoId, let standby, standby.id == nextID,
@@ -1974,7 +2435,8 @@ final class PlayerController: ObservableObject {
         if let item = item ?? player.currentItem, let end = length.end {
             let time = CMTime(seconds: end, preferredTimescale: 600)
             hardEnd = time
-            if tailEnd.map({ $0 >= end }) ?? true { item.forwardPlaybackEndTime = time }
+            // A prefix keeps its own end (stop(_:atEndOfPrefix:)): the song's is past its data.
+            if !onPrefix, tailEnd.map({ $0 >= end }) ?? true { item.forwardPlaybackEndTime = time }
         }
         publishState()
     }
@@ -2032,15 +2494,18 @@ final class PlayerController: ObservableObject {
             triedSlot = nil
             triedVersions = []
             startup?.ready()
-            length.container = dependencies?.container?(item) ?? MediaLength.container(item)
-            if let id = track.videoId {
-                length.truth = LengthBook.shared.trusted(playingID ?? id) ?? LengthBook.shared.trusted(id)
-                // Always written, so that a report shows where a wrong length came from (F29).
-                Diag.log("length", ["tag": Diag.tag(id), "path": streaming ? "stream" : "file",
-                                    "container": "\(length.container ?? 0)", "truth": "\(length.truth?.seconds ?? 0)",
-                                    "origin": length.truth.map { "\($0.origin)" } ?? "none",
-                                    "listed": "\(length.listed ?? 0)", "shown": "\(length.shown)",
-                                    "end": "\(length.end ?? 0)", "verified": "\(length.verified)"])
+            // A prefix is shorter than its song: nothing about lengths or silent ends is read from it.
+            if !onPrefix {
+                length.container = dependencies?.container?(item) ?? MediaLength.container(item)
+                if let id = track.videoId {
+                    length.truth = LengthBook.shared.trusted(playingID ?? id) ?? LengthBook.shared.trusted(id)
+                    // Always written, so that a report shows where a wrong length came from (F29).
+                    Diag.log("length", ["tag": Diag.tag(id), "path": streaming ? "stream" : "file",
+                                        "container": "\(length.container ?? 0)", "truth": "\(length.truth?.seconds ?? 0)",
+                                        "origin": length.truth.map { "\($0.origin)" } ?? "none",
+                                        "listed": "\(length.listed ?? 0)", "shown": "\(length.shown)",
+                                        "end": "\(length.end ?? 0)", "verified": "\(length.verified)"])
+                }
             }
             applyLength(item)
             if let target = pendingSeek {
@@ -2048,7 +2513,7 @@ final class PlayerController: ObservableObject {
                 seek(to: duration > 0 && target >= duration ? 0 : target)
             }
             startIfReady()
-            guard integrated else { return }
+            guard integrated, !onPrefix else { return }
             checkTail(item, track: track)
             checkSilentEnd(item, track: track)
             if track.videoId != nil, length.truth == nil { fetchStatedLength(track, item: item) }
@@ -2062,6 +2527,7 @@ final class PlayerController: ObservableObject {
     private func report(_ track: Track, _ message: String, login: Bool = false) {
         endTrace(.fail, ["why": message])
         pause(reason: "failure")
+        endInstant()
         player.replaceCurrentItem(with: nil)
         pendingSeek = nil
         failure = Failure(id: loadGeneration, track: track, message: message, needsLogin: login)
@@ -2262,11 +2728,14 @@ final class PlayerController: ObservableObject {
         isPlaying = true
         holdAwake()
         monitorProgress()
+        // Paused at the end of a prefix, or before the next file came: wait for it, do not play the end again.
+        if instant?.ranOut == true { resolving = true; watchInstant() }
         startIfReady()
         // A pause took the watch down: a start that fails again must not hang either.
         if let track = current { startRetried = false; watchStart(track) }
         refreshClock()
         publishState()
+        advanceInstant()
     }
 
     func pause() { pause(reason: "user") }
@@ -2282,6 +2751,7 @@ final class PlayerController: ObservableObject {
         }
         letSleep()
         session.reset()
+        cancelSeam(resume: false)
         started = false
         waitingForSession = false
         if reason != "interruption" { resumeAfterCall = false }
@@ -2384,10 +2854,39 @@ final class PlayerController: ObservableObject {
 
     func seek(to seconds: Double) {
         guard seconds.isFinite else { return }
+        cancelSeam(resume: false)
         startup?.cancel()
         startup = nil
         stopFade()
         let target = max(0, duration > 0 ? min(seconds, duration) : seconds)
+        if let state = instant, !state.whole {
+            if target > state.playable - 0.3 {
+                // Beyond the part that is here: wait for the next file at that place.
+                position = target
+                pendingSeek = nil
+                seekToken = UUID()
+                started = false
+                player.pause()
+                cancelTransition()
+                instant?.ranOut = true
+                instantPace?.hurry()
+                resolving = isPlaying // resume() sets it again
+                isBuffering = isPlaying
+                saveState()
+                publishState()
+                if state.failed { abandonInstant("restFailed"); return }
+                if isPlaying { watchInstant() }
+                advanceInstant()
+                return
+            }
+            if state.ranOut {
+                // Back inside the part that is here.
+                instant?.ranOut = false
+                instantWatch?.cancel()
+                instantWatch = nil
+                resolving = false
+            }
+        }
         position = target
         trace?.from = target
         pendingSeek = target
@@ -2428,6 +2927,7 @@ final class PlayerController: ObservableObject {
         refreshClock()
         saveState()
         publishState()
+        advanceInstant()
     }
 
     /// Skip button on the error alert.
@@ -2532,6 +3032,7 @@ final class PlayerController: ObservableObject {
         Equalizer.shared.flush()
         Equalizer.shared.bind(nil, song: nil)
         pause()
+        endInstant()
         finishListening()
         MusicLibrary.shared.flushStats()
         radioRequest = UUID()

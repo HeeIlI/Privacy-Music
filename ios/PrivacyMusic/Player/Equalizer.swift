@@ -136,18 +136,21 @@ final class Equalizer: ObservableObject {
     /// The tap of the next song, installed while it waits, so that it starts without waiting for the equalizer.
     private var waiting: (item: ObjectIdentifier, tap: EqualizerAudioTap, install: Task<Void, Never>)?
 
-    func prepare(_ item: AVPlayerItem, song: String) {
+    /// The task that puts the tap on the item, nil when it gets none.
+    @discardableResult
+    func prepare(_ item: AVPlayerItem, song: String) -> Task<Void, Never>? {
         waiting?.install.cancel()
         waiting = nil
         let gains = state.songs[song] ?? (generalOn ? generalGains : nil)
         // The coming song of a possible mix gets its tap while it waits.
         if MixSettings.working { mixItems.add(item) }
-        guard Self.audible(gains) || mixItems.contains(item) else { return }
+        guard Self.audible(gains) || mixItems.contains(item) else { return nil }
         let tap = EqualizerAudioTap()
         tap.set(gains)
         taps.setObject(tap, forKey: item)
         let task = Task { await Self.attach(to: item, processor: tap) }
         waiting = (ObjectIdentifier(item), tap, task)
+        return task
     }
 
     /// Nil when there is nothing to wait for: no equalizer, or it is already installed on this item.

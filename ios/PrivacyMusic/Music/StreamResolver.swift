@@ -51,6 +51,10 @@ actor StreamResolver {
         var artist: String?
         var stages: ResolverStages?
         var joined = false
+        /// Format details for the instant start: last byte of the sidx index, bits per second, file size.
+        var indexEnd: Int? = nil
+        var bitrate: Int? = nil
+        var contentLength: Int? = nil
     }
 
     /// YouTube player clients, in the order yt-dlp (2026.12) tries them without an account: the TV app, then visionOS.
@@ -527,7 +531,7 @@ actor StreamResolver {
             }
             throw last
         }
-        let hedge: UInt64 = 350_000_000
+        let hedge = Self.hedgeDelay(secondWindowed: isWindowed(clients[1]))
         return try await withThrowingTaskGroup(of: Answer?.self) { group in
             var failures: [Error] = []
             // The second client starts after the hedge, or at once when the first one has already failed.
@@ -564,6 +568,13 @@ actor StreamResolver {
             if let held { return held }
             throw failures.first ?? Failure(message: T("YouTube не віддав цю пісню."))
         }
+    }
+
+    /// How long a tap waits for the first client before asking the second one too. A client that lately made us
+    /// sit out its window answers with an address some 5 s away: it cannot start the song sooner, so it is asked
+    /// only when the first one seems stuck.
+    nonisolated static func hedgeDelay(secondWindowed: Bool) -> UInt64 {
+        secondWindowed ? 2_000_000_000 : 350_000_000
     }
 
     private func resolve(_ videoId: String, quality: String, urgent: Bool,
@@ -634,7 +645,9 @@ actor StreamResolver {
         let stages = ResolverStages(setup: answer.setup, catalog: answer.catalog, processing: solvedAt - received,
                                     wait: ProcessInfo.processInfo.systemUptime - solvedAt,
                                     client: answer.client.key, window: answer.wait)
-        return Resolved(url: url, expires: expire, duration: duration, artist: artist, stages: stages)
+        return Resolved(url: url, expires: expire, duration: duration, artist: artist, stages: stages,
+                        indexEnd: format.o("indexRange")?.s("end").flatMap(Int.init), bitrate: format["bitrate"] as? Int,
+                        contentLength: format.s("contentLength").flatMap(Int.init))
     }
 
     /// Seconds of the pre-roll ad (its skip point if it can be skipped), as yt-dlp reads them.

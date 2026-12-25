@@ -255,7 +255,7 @@ enum SettingsPage: CaseIterable {
         switch self {
         case .sound: return [T("Якість у Wi‑Fi"), T("Якість у мобільній мережі"), T("Якість завантажень"), T("Еквалайзер")]
         case .playback: return [T("Плавний перехід"), T("Мікс переходів"), T("Стиль переходів"), T("Без пауз в альбомах"), T("Скорочувати тишу в кінці файлів"), T("Коли черга закінчилась"),
-                                T("Сердечко зберігає в"), T("Таймер сну"), T("Швидкий старт"), T("Енергозбереження"),
+                                T("Сердечко зберігає в"), T("Таймер сну"), T("Енергозбереження"),
                                 T("Менше повторів у перемішуванні"), T("Продовжувати з того місця"), T("Плавно стишувати в кінці"),
                                 T("Плеєр YouTube для онлайн-пісень")]
         case .lyrics: return [T("Синхронізовані тексти (LRCLIB)"), T("Відкривати текст автоматично"), T("Поступове підсвічування"), T("Оцінювати час без міток"),
@@ -264,7 +264,7 @@ enum SettingsPage: CaseIterable {
                                   T("Іконка застосунку"), T("Класична навігація"), T("Тактильний відгук"), T("Сніг")]
         case .home: return [T("Змінити Головну"), T("Плитки"), T("Розділи"), T("Стартова вкладка")]
         case .language: return [T("Мова інтерфейсу")]
-        case .offline: return [T("Офлайн-музика"), T("Кеш"), T("Завантажувати вподобані"),
+        case .offline: return [T("Офлайн-музика"), T("Кеш"), T("Завантажувати наперед"), T("Завантажувати вподобані"),
                                T("Завантажувати через мобільну мережу"), T("Економити мобільні дані"),
                                T("Звільнити місце")]
         case .recommendations: return [T("Без російської музики"), T("Регіон каталогу"), T("Не цікавить"),
@@ -331,7 +331,7 @@ struct PlaybackOptions: View {
     @EnvironmentObject private var music: MusicLibrary
     @AppStorage("phone.heartTarget") private var heartTarget = ""
     @State private var namingPlaylist = false
-    @AppStorage("phone.preheat") private var preheat = true
+    @AppStorage("phone.instant") private var instant = true
     @AppStorage("phone.queueEnd") private var queueEnd = "similar"
     @AppStorage("phone.trimTail") private var trimTail = true
     @AppStorage("phone.gapless") private var gapless = true
@@ -405,11 +405,10 @@ struct PlaybackOptions: View {
                           T("Перед паузою за таймером гучність поступово спадає."), $sleepFade)
             }
             PhoneCard(title: T("Заряд і трафік")) {
-                PhoneToggleRow(title: T("Швидкий старт"), isOn: $preheat,
-                               tip: InfoTip(title: T("Швидкий старт"),
-                                            text: T("Застосунок заздалегідь отримує адресу й початок наступної пісні, тому вона стартує швидше."),
-                                            privacy: T("YouTube бачить, які пісні застосунок готує наперед.")))
-                    .disabled(official || eco)
+                PhoneToggleRow(title: T("Миттєвий старт"), isOn: $instant,
+                               tip: InfoTip(title: T("Миттєвий старт"),
+                                            text: T("Пісня грає з перших секунд, а решта докачується під час гри. Якщо чутно клацання, вимкніть.")))
+                    .disabled(official)
                 PhoneDivider()
                 PhoneToggleRow(title: T("Енергозбереження"), isOn: $eco,
                                tip: InfoTip(title: T("Енергозбереження"), text: T("Без підготовки пісень і важких ефектів")))
@@ -426,7 +425,7 @@ struct PlaybackOptions: View {
         .onChange(of: official) { _, _ in player.clearPreloading() }
         .sheet(isPresented: $mixSheet) { MixSheet().phoneSheet() }
         .onChange(of: resume) { _, enabled in if enabled { player.saveState() } else { player.forgetSavedState() } }
-        .onChange(of: preheat) { _, enabled in if !enabled { player.clearPreloading() } }
+        .onChange(of: instant) { _, enabled in if !enabled { Task { await HeadCache.shared.clear() } } }
         .onChange(of: queueEnd) { _, value in
             player.setQueueEnd(PlayerController.QueueEnd(rawValue: value) ?? .similar)
         }

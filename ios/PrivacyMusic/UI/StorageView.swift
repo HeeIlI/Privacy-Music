@@ -70,6 +70,7 @@ struct StorageSection: View {
                     InfoTip(title: T("Кеш"), text: T("Кеш — пісні наперед, обкладинки й тимчасові файли. Завантажені пісні й «У дорогу» автоочищення ніколи не видаляє. Якщо на iPhone закінчується місце, iOS може сама звільнити кеш — це нормально, музика завантажиться знову."))
                     Spacer()
                 }
+                LoadAheadRow()
                 PhoneChoiceRow(title: T("Ліміт кешу"), selection: $limit,
                                options: CacheSettings.choices.map { ($0, Self.limitName($0)) })
                 PhoneChoiceRow(title: T("Очищати автоматично"), selection: $autoDays,
@@ -316,5 +317,53 @@ struct LargestDownloads: View {
         }
         .navigationTitle(T("Найбільші завантаження"))
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// «Завантажувати наперед»: each choice says what it does, the «і» says what it costs.
+private struct LoadAheadRow: View {
+    @AppStorage(LoadAhead.preheatKey) private var preheat = true
+    @AppStorage(LoadAhead.key) private var stored = LoadAhead.normal.rawValue
+    @AppStorage("phone.official") private var official = false
+
+    private var selection: Binding<LoadAhead> {
+        Binding(get: { preheat ? LoadAhead(rawValue: stored) ?? .normal : .off },
+                set: { LoadAhead.choose($0); PlayerController.shared?.loadAheadChanged() })
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: PD.tight) {
+                Text(T("Завантажувати наперед")).fixedSize()
+                tip
+                Spacer(minLength: PD.gap)
+                choice
+            }
+            VStack(alignment: .leading, spacing: 4) { // optical: value sits under its title
+                HStack(spacing: PD.tight) {
+                    Text(T("Завантажувати наперед"))
+                    tip
+                }
+                choice
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(minHeight: PD.hit)
+        .disabled(official)
+    }
+
+    private var tip: InfoTip {
+        InfoTip(title: T("Завантажувати наперед"),
+                text: T("«Економно»: лише початок наступної пісні, вся — в останні 2 хвилини поточної; найменше інтернету й нагріву, але без мережі наступна може не заграти. «Звичайно»: наступна вся після 30 секунд поточної. «Із запасом»: 3 наступні пісні, музика переживе метро, але більше трафіку й заряду. В енергозбереженні, при економії даних і на теплому iPhone діє «Економно»."),
+                privacy: T("YouTube бачить, які пісні застосунок готує наперед."))
+    }
+
+    private var choice: some View {
+        PhoneChoice(title: T("Завантажувати наперед"), selection: selection, options: [
+            PhoneOption(.economy, T("Економно"), T("Початок наступної, решта під кінець")),
+            PhoneOption(.normal, T("Звичайно"), T("Наступна пісня через 30 с")),
+            PhoneOption(.reserve, T("Із запасом"), T("3 пісні наперед, і в мобільній мережі")),
+            PhoneOption(.off, T("Нічого"), T("Пісні не готуються наперед"))
+        ])
     }
 }
