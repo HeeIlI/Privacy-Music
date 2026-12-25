@@ -443,6 +443,7 @@ struct LyricsOptions: View {
     @AppStorage("phone.lrclib") private var lrclib = false
     @AppStorage("phone.lyrics.auto") private var automatic = false
     @AppStorage(LyricsTranslation.key) private var translate = false
+    @AppStorage("phone.wordLyrics") private var wordLyrics = false
     var palette = PhonePalette()
 
     var body: some View {
@@ -455,6 +456,12 @@ struct LyricsOptions: View {
                                             text: T("Відкрита спільна база текстів із часовими мітками.") + "\n\n"
                                                 + T("Вимкнено: тексти лише з YouTube Music. Увімкнено: назва й виконавець надсилаються на lrclib.net"),
                                             privacy: T("Назва, виконавець, тривалість пісні та IP-адреса.")))
+                PhoneDivider()
+                PhoneToggleRow(title: T("Текст слово в слово (Better Lyrics, NetEase)"),
+                               isOn: $wordLyrics,
+                               tip: InfoTip(title: T("Текст слово в слово (Better Lyrics, NetEase)"),
+                                            text: T("Час кожного слова, як в Apple Music. Увімкнено: назва, виконавець, альбом і тривалість пісні надсилаються на api.betterlyrics.org і music.163.com"),
+                                            privacy: T("Назва, виконавець, альбом, тривалість пісні та IP-адреса.")))
             }
             PhoneCard {
                 PhoneToggleRow(title: T("Відкривати текст автоматично"),
@@ -478,6 +485,7 @@ struct LyricsOptions: View {
             }
         }
         .onChange(of: lrclib) { _, _ in Task { await LRCLib.shared.clear() } }
+        .onChange(of: wordLyrics) { _, _ in Task { await WordLyricsSource.shared.clear() } }
     }
 }
 

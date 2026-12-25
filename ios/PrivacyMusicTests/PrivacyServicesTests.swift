@@ -41,11 +41,24 @@ final class PrivacyServicesTests: XCTestCase {
                 let sample = host.replacingOccurrences(of: "*.googleusercontent", with: "lh3.googleusercontent")
                     .replacingOccurrences(of: "*.ggpht", with: "yt3.ggpht")
                     .replacingOccurrences(of: "*.", with: "r1.")
-                let url = try XCTUnwrap(URL(string: "https://" + sample + "/"))
+                let path = sample == "api.betterlyrics.org" ? "/getLyrics"
+                    : sample == "music.163.com" ? "/api/song/lyric/v1" : "/"
+                let url = try XCTUnwrap(URL(string: "https://" + sample + path))
                 if sample == "www.youtube-nocookie.com" { continue } // only inside the web player
-                XCTAssertTrue([Net.Purpose.catalogue, .player, .media, .artwork, .lyrics].contains { Net.allowed(url, for: $0) }, host)
+                XCTAssertTrue([Net.Purpose.catalogue, .player, .media, .artwork, .lyrics, .wordLyrics].contains { Net.allowed(url, for: $0) }, host)
             }
         }
+    }
+
+    /// Word-by-word sources: only the three addresses they need, over https, and only for their own purpose.
+    func testWordLyricsAddresses() throws {
+        func url(_ text: String) throws -> URL { try XCTUnwrap(URL(string: text)) }
+        XCTAssertTrue(Net.allowed(try url("https://api.betterlyrics.org/getLyrics?s=a"), for: .wordLyrics))
+        XCTAssertTrue(Net.allowed(try url("https://music.163.com/api/song/lyric/v1?id=1"), for: .wordLyrics))
+        for no in ["http://api.betterlyrics.org/getLyrics", "https://music.163.com/weapi/x", "https://evil.com/getLyrics"] {
+            XCTAssertFalse(Net.allowed(try url(no), for: .wordLyrics), no)
+        }
+        XCTAssertFalse(Net.allowed(try url("https://api.betterlyrics.org/getLyrics"), for: .lyrics))
     }
 
     /// No ids, addresses or IPs in a diagnostics report (C2.5).

@@ -250,7 +250,7 @@ final class DiagSystem: NSObject, MXMetricManagerSubscriber {
             "freeBytes=\(Downloads.freeBytes())",
             "aheadBytes=\(TripCache.bytes(AheadCache.directory)) tripBytes=\(TripCache.bytes(TripCache.directory))",
         ]
-        for key in ["phone.lrclib", "phone.transition", "phone.mix.on", "phone.mix.style", "phone.eco", "phone.offline", "phone.preheat", "phone.loadAhead", "phone.official", "phone.instant"] {
+        for key in ["phone.lrclib", "phone.transition", "phone.mix.on", "phone.mix.style", "phone.eco", "phone.offline", "phone.preheat", "phone.loadAhead", "phone.official", "phone.instant", "phone.wordLyrics"] {
             lines.append("\(key)=\(defaults.object(forKey: key).map { "\($0)" } ?? "default")")
         }
         // What the price depends on. Switches and counts only: no titles, no ids, no names of the person's own.

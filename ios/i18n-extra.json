@@ -8230,5 +8230,65 @@
     "pt": "Desativa-se em: “Carregar antecipadamente” → “Nada”.",
     "tr": "Kapatma: “Önceden yükle” → “Hiçbiri”.",
     "zh": "关闭方式：“提前加载”→“不加载”。"
+  },
+  "Текст слово в слово (Better Lyrics, NetEase)": {
+    "de": "Liedtext Wort für Wort (Better Lyrics, NetEase)",
+    "en": "Word-by-word lyrics (Better Lyrics, NetEase)",
+    "es": "Letra palabra por palabra (Better Lyrics, NetEase)",
+    "fr": "Paroles mot à mot (Better Lyrics, NetEase)",
+    "it": "Testo parola per parola (Better Lyrics, NetEase)",
+    "ja": "単語ごとの歌詞（Better Lyrics、NetEase）",
+    "pl": "Tekst słowo po słowie (Better Lyrics, NetEase)",
+    "pt": "Letra palavra por palavra (Better Lyrics, NetEase)",
+    "tr": "Kelime kelime şarkı sözleri (Better Lyrics, NetEase)",
+    "zh": "逐字歌词（Better Lyrics、NetEase）"
+  },
+  "Час кожного слова, як в Apple Music. Увімкнено: назва, виконавець, альбом і тривалість пісні надсилаються на api.betterlyrics.org і music.163.com": {
+    "de": "Das Timing jedes Wortes, wie bei Apple Music. An: Titel, Interpret, Album und Länge des Songs werden an api.betterlyrics.org und music.163.com gesendet",
+    "en": "The timing of every word, as in Apple Music. On: the song's title, artist, album and length are sent to api.betterlyrics.org and music.163.com",
+    "es": "El momento de cada palabra, como en Apple Music. Activado: el título, el artista, el álbum y la duración de la canción se envían a api.betterlyrics.org y music.163.com",
+    "fr": "Le moment de chaque mot, comme dans Apple Music. Activé : le titre, l'artiste, l'album et la durée du morceau sont envoyés à api.betterlyrics.org et music.163.com",
+    "it": "Il tempo di ogni parola, come in Apple Music. Attivo: titolo, artista, album e durata del brano vengono inviati a api.betterlyrics.org e music.163.com",
+    "ja": "Apple Music と同じく、単語ごとのタイミング。オン：曲名、アーティスト、アルバム、長さが api.betterlyrics.org と music.163.com に送信されます",
+    "pl": "Czas każdego słowa, jak w Apple Music. Włączone: tytuł, wykonawca, album i długość utworu są wysyłane do api.betterlyrics.org i music.163.com",
+    "pt": "O tempo de cada palavra, como no Apple Music. Ativado: o título, o artista, o álbum e a duração da música são enviados para api.betterlyrics.org e music.163.com",
+    "tr": "Her kelimenin zamanlaması, Apple Music'teki gibi. Açık: şarkının adı, sanatçısı, albümü ve süresi api.betterlyrics.org ve music.163.com adreslerine gönderilir",
+    "zh": "每个词的时间，就像 Apple Music。开启后：歌曲名称、艺人、专辑和时长会发送到 api.betterlyrics.org 和 music.163.com"
+  },
+  "Назва, виконавець, альбом, тривалість пісні та IP-адреса.": {
+    "de": "Titel, Interpret, Album, Länge des Songs und IP-Adresse.",
+    "en": "Title, artist, album, song length and IP address.",
+    "es": "Título, artista, álbum, duración de la canción y dirección IP.",
+    "fr": "Titre, artiste, album, durée du morceau et adresse IP.",
+    "it": "Titolo, artista, album, durata del brano e indirizzo IP.",
+    "ja": "曲名、アーティスト、アルバム、曲の長さ、IP アドレス。",
+    "pl": "Tytuł, wykonawca, album, długość utworu i adres IP.",
+    "pt": "Título, artista, álbum, duração da música e endereço IP.",
+    "tr": "Ad, sanatçı, albüm, şarkı süresi ve IP adresi.",
+    "zh": "歌曲名称、艺人、专辑、时长和 IP 地址。"
+  },
+  "Слова за співом (на iPhone)": {
+    "de": "Wörter zum Gesang (auf dem iPhone)",
+    "en": "Words follow the singing (on iPhone)",
+    "es": "Palabras al ritmo del canto (en el iPhone)",
+    "fr": "Mots au rythme du chant (sur l'iPhone)",
+    "it": "Parole a tempo di canto (su iPhone)",
+    "ja": "歌声に合わせて単語を表示（iPhone 上）",
+    "pl": "Słowa w rytm śpiewu (na iPhonie)",
+    "pt": "Palavras no ritmo do canto (no iPhone)",
+    "tr": "Kelimeler şarkıyı izler (iPhone'da)",
+    "zh": "逐词跟随演唱（在 iPhone 上）"
+  },
+  "iPhone сам знаходить, коли звучить кожне слово. Без інтернету, лише для пісень, які повністю збережені на телефоні, один раз на пісню і лише коли телефон не теплий.": {
+    "de": "Das iPhone findet selbst, wann jedes Wort gesungen wird. Ohne Internet, nur für Songs, die vollständig auf dem Telefon gespeichert sind, einmal pro Song und nur, wenn das Telefon nicht warm ist.",
+    "en": "Your iPhone works out when each word is sung. No internet, only for songs fully saved on the phone, once per song and only while the phone is not warm.",
+    "es": "El iPhone averigua cuándo suena cada palabra. Sin internet, solo con canciones guardadas por completo en el teléfono, una vez por canción y solo cuando el teléfono no está caliente.",
+    "fr": "L'iPhone trouve lui-même quand chaque mot est chanté. Sans internet, seulement pour les morceaux entièrement enregistrés sur le téléphone, une fois par morceau et seulement quand le téléphone n'est pas chaud.",
+    "it": "L'iPhone trova da solo quando viene cantata ogni parola. Senza internet, solo per i brani salvati per intero sul telefono, una volta per brano e solo quando il telefono non è caldo.",
+    "ja": "iPhone が各単語の歌われるタイミングを自分で見つけます。インターネット不要。端末に完全に保存された曲のみ、1 曲につき 1 回、端末が温かくないときだけ行います。",
+    "pl": "iPhone sam ustala, kiedy śpiewane jest każde słowo. Bez internetu, tylko dla utworów w całości zapisanych w telefonie, raz na utwór i tylko gdy telefon nie jest ciepły.",
+    "pt": "O iPhone descobre sozinho quando cada palavra é cantada. Sem internet, só para músicas totalmente salvas no telefone, uma vez por música e só quando o telefone não está quente.",
+    "tr": "iPhone her kelimenin ne zaman söylendiğini kendisi bulur. İnternetsiz, yalnızca telefona tamamen kaydedilmiş şarkılar için, şarkı başına bir kez ve yalnızca telefon ısınmamışken.",
+    "zh": "iPhone 自己找出每个词何时被唱出。无需联网，仅限完整保存在手机上的歌曲，每首歌只算一次，并且只在手机不发热时进行。"
   }
 }
