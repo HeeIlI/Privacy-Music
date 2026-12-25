@@ -1341,7 +1341,7 @@ final class PlayerController: ObservableObject {
     /// The switch of a join: the new player starts `target` at `host`, and the playing item ends itself at `target`.
     /// The old player must not be told a rate of 0 for a later host time: it stops at once, and the quarter second
     /// up to the join was silent (build 1293, "seam heard=skip jump=300").
-    nonisolated static func handOver(_ playing: AVPlayerItem, to incoming: AVPlayer, at target: CMTime, host: CMTime) {
+    static func handOver(_ playing: AVPlayerItem, to incoming: AVPlayer, at target: CMTime, host: CMTime) {
         incoming.setRate(1, time: target, atHostTime: host)
         playing.forwardPlaybackEndTime = target
     }
