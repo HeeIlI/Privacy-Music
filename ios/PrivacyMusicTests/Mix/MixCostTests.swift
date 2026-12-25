@@ -66,8 +66,18 @@ final class MixCostTests: XCTestCase {
         began = Date()
         _ = Wsola.stretch(twenty, channels: 2, outputFrames: 19 * 44100, map: { $0 * 1.03 })
         let wsolaSeconds = Date().timeIntervalSince(began)
+        // The bridge of a beat mix: eight bars at 120 BPM over 124, from stems already split.
+        let stems = Stems(voice: minute.map { $0 * 0.5 }, music: minute, start: 0)
+        let plan = MixPlan4(style: .beatMix, aStart: 10, aEnd: 26, bEntry: 4, gainDb: 0, bar: 2, barB: 240 / 124,
+                            mapOut: (0..<33).map { 10 + Double($0) * 0.5 },
+                            mapIn: (0..<33).map { 4 + Double($0) * 60 / 124 }, voiceA: 0.5, voiceB: 0, score: 0,
+                            diff: 0.033, reason: "cost", bFrom: 4, bDrop: 4)
+        began = Date()
+        XCTAssertNotNil(BridgeRenderer.mix(plan: plan, a: stems, b: stems))
+        let bridgeSeconds = Date().timeIntervalSince(began)
         print(String(format: "MIXCOST mix4 mel: %.2f s for 215 s; beats model: %.2f s; splitter 60 s: %.2f s; "
-                     + "wsola 20 s: %.2f s", melSeconds, beatSeconds, splitSeconds, wsolaSeconds))
+                     + "wsola 20 s: %.2f s; bridge: %.2f s",
+                     melSeconds, beatSeconds, splitSeconds, wsolaSeconds, bridgeSeconds))
     }
 
     func testTapOnSixtySeconds() {
