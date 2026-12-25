@@ -31,6 +31,11 @@ enum YTParser {
         return url.hasPrefix("http") ? url : nil
     }
 
+    /// A picture of a video's frame (i.ytimg.com/vi/…), not a release cover.
+    static func isVideoFrame(_ url: String?) -> Bool {
+        url?.range(of: #"i\.ytimg\.com/vi(_webp)?/"#, options: .regularExpression) != nil
+    }
+
     /// The pictures to try for a video, best first: the 4:3 `hqdefault` has black bars baked in.
     static func videoThumbnails(_ url: String) -> [String] {
         guard let range = url.range(of: #"i\.ytimg\.com/vi(_webp)?/[^/?]+/"#, options: .regularExpression),
