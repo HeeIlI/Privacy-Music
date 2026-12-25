@@ -16,6 +16,9 @@ struct RemoteImage: View {
     var thumbnail = false
     /// No rounded corners, for a picture that runs to the screen edges.
     var sharp = false
+    /// A small copy of the same picture, shown blurred until the big one is here (L1).
+    var preview: String? = nil
+    @State private var small: (String, UIImage)?
     @Environment(\.scenePhase) private var phase
     @AppStorage("phone.offline") private var offline = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -36,10 +39,13 @@ struct RemoteImage: View {
                     Image(uiImage: image).resizable().scaledToFill().transition(.opacity)
                 } else if url == nil || failure?.key == imageKey {
                     PhoneArtFallback(seed: url ?? "")
+                } else if let preview, small?.0 == preview, let image = small?.1 {
+                    Image(uiImage: image).resizable().scaledToFill().blur(radius: 16, opaque: true)
+                        .transition(.opacity)
                 }
             }
             // Only a cover that arrives later fades in; one already in memory is there in the first frame.
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: picture?.0)
+            .animation(reduceMotion ? nil : preview == nil ? .easeOut(duration: 0.18) : PM.standard, value: picture?.0)
         .contentShape(Rectangle())
         .clipShape(round ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: sharp ? 0 : PD.rowArtRadius, style: .continuous)))
         .task(id: phase == .background ? nil : imageKey.map { $0 + (offline ? "#disk" : "") }) {
@@ -60,6 +66,11 @@ struct RemoteImage: View {
                 guard !Task.isCancelled, !offline else { break }
             }
             if !Task.isCancelled { failure = (key, Date()) }
+        }
+        .task(id: preview) {
+            guard let preview, picture?.0 != imageKey, let file = await ImageCache.shared.load(preview),
+                  let image = await CoverMemory.picture(preview, local: file), !Task.isCancelled else { return }
+            small = (preview, image)
         }
         .accessibilityHidden(true)
     }
@@ -1121,7 +1132,8 @@ struct BrowsePageView: View {
         return Color.clear
             .frame(height: height)
             .overlay {
-                RemoteImage(url: YTParser.resize(picture, width: 1200, height: Int(1200 * height / max(1, pageWidth))), sharp: true)
+                RemoteImage(url: YTParser.resize(picture, width: 1200, height: Int(1200 * height / max(1, pageWidth))), sharp: true,
+                            preview: YTParser.resize(picture, width: 120, height: Int(120 * height / max(1, pageWidth))))
             }
             .clipped()
             // The clock and the back button stay readable over a light photo (AH8).
@@ -1269,7 +1281,7 @@ struct BrowsePageView: View {
                                 canPlay: !(songs.isEmpty && h.playlistId == nil && h.radioPlaylistId == nil), starting: starting,
                                 play: { play(h, songs: songs, shuffled: false) },
                                 shuffle: { play(h, songs: songs, shuffled: true) }) {
-            RemoteImage(url: YTParser.resize(h.thumbnail, 800))
+            RemoteImage(url: YTParser.resize(h.thumbnail, 800), preview: YTParser.resize(h.thumbnail, 120))
         }
     }
 

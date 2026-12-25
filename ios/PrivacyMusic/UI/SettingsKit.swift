@@ -667,8 +667,11 @@ extension View {
 struct PhonePage<Content: View>: View {
     private let title: String
     private let content: () -> Content
+    /// Long pages lay out only the cards in sight (L3).
+    private let lazy: Bool
 
-    init(title: String, @ViewBuilder content: @escaping () -> Content) {
+    init(title: String, lazy: Bool = false, @ViewBuilder content: @escaping () -> Content) {
+        self.lazy = lazy
         self.title = title
         self.content = content
     }
@@ -684,10 +687,17 @@ struct PhonePage<Content: View>: View {
     }
 
     @ViewBuilder private var stack: some View {
-        let cards = VStack(alignment: .leading, spacing: 22) { content() }
         if #available(iOS 26.0, *) {
             GlassEffectContainer(spacing: 0) { cards }
         } else { cards }
+    }
+
+    @ViewBuilder private var cards: some View {
+        if lazy {
+            LazyVStack(alignment: .leading, spacing: 22) { content() }
+        } else {
+            VStack(alignment: .leading, spacing: 22) { content() }
+        }
     }
 }
 

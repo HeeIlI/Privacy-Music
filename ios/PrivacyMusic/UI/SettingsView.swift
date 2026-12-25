@@ -657,7 +657,7 @@ struct LicensesView: View {
     var palette = PhonePalette()
 
     var body: some View {
-        PhonePage(title: T("Ліцензії відкритого коду")) {
+        PhonePage(title: T("Ліцензії відкритого коду"), lazy: true) {
             ForEach(OpenSourceLicense.all) { item in
                 PhoneCard(title: item.id + " · " + item.license) {
                     Text(verbatim: item.notice)

@@ -9,6 +9,8 @@ struct StorageSection: View {
     @ObservedObject private var cache = TripCache.shared
     @AppStorage(CacheSettings.limitKey) private var limit = 430
     @AppStorage(CacheSettings.autoKey) private var autoDays = 0
+    /// The sizes of the last measurement: the next visit starts from them, not from zeros (L4).
+    @MainActor private static var last: [StorageCategory: Int] = [:]
     @State private var sizes: [StorageCategory: Int] = [:]
     @State private var free = 0
     @State private var measured = false
@@ -77,6 +79,11 @@ struct StorageSection: View {
                     .onChange(of: autoDays) { _, _ in UserDefaults.standard.set(Date(), forKey: CacheSettings.stampKey) }
             }
         }
+        .onAppear {
+            guard !measured, !Self.last.isEmpty else { return }
+            sizes = Self.last
+            measured = true
+        }
         .task(id: "\(cache.busy)|\(downloads.songs.count)") { await refresh() }
         .confirmationDialog(T("Видалити всі завантаження?"), isPresented: $confirm, titleVisibility: .visible) {
             Button(T("Очистити"), role: .destructive) { Task { await purge() } }
@@ -102,7 +109,12 @@ struct StorageSection: View {
                     .rotationEffect(.degrees(-90))
             }
             VStack(spacing: 2) {
-                Text(sizeText(Int64(total))).font(.title.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.6)
+                if measured {
+                    Text(sizeText(Int64(total))).font(.title.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.6)
+                        .contentTransition(.numericText())
+                } else {
+                    ProgressView()
+                }
                 Text(T("Сховище")).font(.footnote).foregroundStyle(palette.secondaryText)
             }
             .padding(PD.margin)
@@ -134,7 +146,11 @@ struct StorageSection: View {
                             .opacity(total > 0 && size > 0 ? 1 : 0).accessibilityHidden(size == 0)
                     }
                     Spacer(minLength: PD.tight)
-                    Text(sizeText(Int64(size))).font(.body.monospacedDigit()).lineLimit(1).fixedSize()
+                    if measured {
+                        Text(sizeText(Int64(size))).font(.body.monospacedDigit()).lineLimit(1).fixedSize().contentTransition(.numericText())
+                    } else {
+                        ProgressView()
+                    }
                 }
                 .frame(minHeight: PD.trackRow)
                 .contentShape(Rectangle())
@@ -167,9 +183,12 @@ struct StorageSection: View {
         let result = await Task.detached(priority: .utility) {
             (StorageUsage.measure(), Int(Downloads.freeBytes()))
         }.value
-        sizes = result.0
+        withAnimation(PM.standard) {
+            sizes = result.0
+            measured = true
+        }
         free = result.1
-        measured = true
+        Self.last = result.0
     }
 
     private func purge() async {
