@@ -115,6 +115,8 @@ final class PhoneLayoutTests: XCTestCase {
             ("XLPlayerQueue", AnyView(PhonePlayer(startsWithQueue: true).dynamicTypeSize(.xLarge)), 375, 647)
         ]
         for (label, screen, width, height) in frames {
+            // A screen whose layout never settles hangs the whole run: the log names it.
+            print("PhoneLayoutTests screen \(label)")
             let dark = !["Compact", "Settings", "HomeLight", "LibraryLight", "PlayerLight",
                          "light-settings", "light-playlist", "light-queue", "light-search", "light-player", "light-add"].contains(label)
             // Three songs from here on: the carousel has neighbours and the queue has rows.
