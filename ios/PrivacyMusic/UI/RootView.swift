@@ -179,7 +179,7 @@ private struct RootContent: View {
     }
 
     private var tabs: some View {
-        TabView(selection: $selection) {
+        TabView(selection: Binding(get: { selection }, set: { go($0) })) {
             tab { home }
             .tabItem { Label(T("Головна"), systemImage: "house.fill") }.tag(Tab.home)
             tab { LibraryView() }
@@ -194,7 +194,7 @@ private struct RootContent: View {
     }
 
     private var home: some View {
-        HomeView(openSearch: { selection = .search }, openLibrary: { selection = .library })
+        HomeView(openSearch: { go(.search) }, openLibrary: { go(.library) })
             .toolbar {
                 if phone {
                     ToolbarItem(placement: .topBarLeading) {
@@ -214,8 +214,21 @@ private struct RootContent: View {
 
     private func turnTab(_ step: Int) {
         let next = min(2, max(0, page.wrappedValue + step))
-        if next != page.wrappedValue { page.wrappedValue = next }
+        if next != page.wrappedValue { go(next == 1 ? .library : next == 2 ? .search : .home) }
     }
+
+    /// The one way the system tabs change. The picture for the fade is taken before the page turns. The pager of
+    /// the usual navigation makes its own.
+    private func go(_ next: Tab) {
+        guard next != selection else { return }
+        if phone, !sliding, !HomeEditRequest.shared.active {
+            TabTapFade.run(classicMiniTop: hasSong && transition.miniFrame.height > 0 ? transition.miniFrame.minY : nil,
+                           forward: order(next) > order(selection), slide: !reduceMotion)
+        }
+        selection = next
+    }
+
+    private func order(_ tab: Tab) -> Int { tab == .library ? 1 : tab == .search ? 2 : 0 }
 
     private func tab<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         NavigationStack {
