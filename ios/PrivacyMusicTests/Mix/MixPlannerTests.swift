@@ -89,6 +89,21 @@ final class MixPlannerTests: XCTestCase {
         XCTAssertEqual(before.in, 1)
     }
 
+    func testUnsureDownbeatGivesAShortBeatMix() throws {
+        var a = map()
+        a.downbeatConfidence = 0.3
+        let plan = try XCTUnwrap(MixPlanner.plan(a: a, b: map()))
+        XCTAssertEqual(plan.style, .beatMix)
+        XCTAssertLessThanOrEqual(plan.bars, 4)
+    }
+
+    func testHalfABeatOffAtDoubleTempoGivesThePlainOverlap() throws {
+        var b = map(bpm: 170)
+        XCTAssertEqual(try XCTUnwrap(MixPlanner.plan(a: map(bpm: 85), b: b)).style, .beatMix)
+        b.beats = b.beats.map { $0 + 30.0 / 170 }
+        XCTAssertEqual(try XCTUnwrap(MixPlanner.plan(a: map(bpm: 85), b: b)).reason, "beatsApart")
+    }
+
     func testFarTemposAreNotBeatMixed() throws {
         let plan = try XCTUnwrap(MixPlanner.plan(a: map(bpm: 100), b: map(bpm: 140)))
         XCTAssertNotEqual(plan.style, .beatMix)
