@@ -17,4 +17,19 @@ final class TabTapFadeTests: XCTestCase {
         try await Task.sleep(nanoseconds: 600_000_000)
         XCTAssertEqual(pictures(), 0)
     }
+
+    @MainActor
+    func testClassicDockStopsAtBarAndAccessory() {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let tabs = UITabBarController()
+        window.rootViewController = tabs
+        window.isHidden = false
+        defer { window.isHidden = true }
+        window.layoutIfNeeded()
+        tabs.tabBar.frame = CGRect(x: 0, y: 761, width: 390, height: 83)
+        XCTAssertEqual(TabTapFade.classicDock(window: window, miniTop: 700), 144, accuracy: 0.5)
+        XCTAssertEqual(TabTapFade.classicDock(window: window, miniTop: nil), 83, accuracy: 0.5)
+        window.rootViewController = UIViewController()
+        XCTAssertEqual(TabTapFade.classicDock(window: window, miniTop: 700), 0)
+    }
 }

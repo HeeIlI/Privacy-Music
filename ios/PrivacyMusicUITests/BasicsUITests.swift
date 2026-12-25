@@ -104,6 +104,54 @@ final class BasicsUITests: XCTestCase {
         swipeTabs()
     }
 
+    /// Classic navigation: a tap and a swipe land on a drawn page, and the fading picture leaves.
+    func testClassicTabsNeverBlank() {
+        launch(classic: true)
+        assertShows(0, "запуск")
+        func arrives(_ index: Int, _ how: String) {
+            Thread.sleep(forTimeInterval: 0.3)
+            assertShows(index, how)
+            Thread.sleep(forTimeInterval: 1)
+            XCTAssertFalse(app.otherElements["pager.tapFade"].exists, "Знімок лишився після «\(how)»")
+        }
+        tabButton(1).tap()
+        arrives(1, "дотик")
+        tabButton(2).tap()
+        arrives(2, "дотик")
+        app.swipeRight()
+        arrives(1, "свайп вправо")
+        app.swipeLeft()
+        arrives(2, "свайп вліво")
+    }
+
+    /// The player closed by a swipe down on its cover, in both navigations; its queue is there when it opens again.
+    func testPlayerCloseBySwipeBothNavigations() {
+        for classic in [false, true] {
+            launch(classic: classic)
+            tap(app.staticTexts["Test tone"].firstMatch)
+            let close = app.buttons["Закрити"].firstMatch
+            XCTAssertTrue(close.waitForExistence(timeout: 6), "Плеєр не відкрився")
+            let pause = app.buttons["Пауза"].firstMatch
+            if pause.exists { tap(pause) }
+            let cover = app.buttons["Збільшити обкладинку"].firstMatch
+            XCTAssertTrue(cover.waitForExistence(timeout: 6), "Немає обкладинки")
+            let from = cover.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let down = from.withOffset(CGVector(dx: 0, dy: app.windows.firstMatch.frame.height * 0.6))
+            from.press(forDuration: 0.05, thenDragTo: down)
+            Thread.sleep(forTimeInterval: 1.5)
+            XCTAssertFalse(close.exists && close.isHittable, "Свайп не закрив плеєр")
+            XCTAssertTrue(tabButton(0).isHittable, "Після свайпу вкладки недоступні")
+            let mini = app.staticTexts.matching(NSPredicate(format: "label == %@", "Test tone"))
+                .allElementsBoundByIndex.first { $0.isHittable }
+            XCTAssertNotNil(mini, "Не видно міні-плеєра")
+            mini?.tap()
+            Thread.sleep(forTimeInterval: 2) // the lists are built 0.7 s after the opening
+            tap(app.buttons["Черга"].firstMatch)
+            XCTAssertTrue(app.staticTexts["Second tone"].firstMatch.waitForExistence(timeout: 6), "Черга порожня")
+            app.terminate()
+        }
+    }
+
     private func tap(_ element: XCUIElement, line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: 6), "Немає \(element)", line: line)
         element.tap()
