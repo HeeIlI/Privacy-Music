@@ -4,6 +4,12 @@ import XCTest
 final class AudioVersionTests: XCTestCase {
     private let atv = "MUSIC_VIDEO_TYPE_ATV", omv = "MUSIC_VIDEO_TYPE_OMV"
 
+    func testASwappedRowTakesTheAudiosCover() {
+        let clip = [Song(id: "v", title: "Last Christmas (Official Video)", thumbnail: "https://i.ytimg.com/vi/v/sddefault.jpg", videoType: omv)]
+        let audio = [Song(id: "a", title: "Last Christmas", thumbnail: "https://lh3.googleusercontent.com/c=w120-h120", videoType: atv)]
+        XCTAssertEqual(AudioVersion.replace(clip, with: audio).first?.thumbnail, "https://lh3.googleusercontent.com/c=w120-h120")
+    }
+
     private func nav(_ type: String) -> JSONObj {
         ["watchEndpoint": ["videoId": "x", "watchEndpointMusicSupportedConfigs":
             ["watchEndpointMusicConfig": ["musicVideoType": type]]]]

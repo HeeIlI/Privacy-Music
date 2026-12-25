@@ -36,6 +36,7 @@ enum AudioVersion {
             swapped.id = audio.id
             swapped.videoType = audio.videoType
             swapped.isVideo = false
+            swapped.thumbnail = audio.thumbnail ?? row.thumbnail
             swapped.duration = audio.duration ?? row.duration // length-ok: the paired audio's own listed text
             return swapped
         }
@@ -70,6 +71,7 @@ final class AudioVersions {
         // "No pair" is remembered too (guests often get none), so it is asked once, not before every play.
         let audio = AudioVersion.pick(for: track.title, in: Array(queue.prefix(1)))?.id ?? videoId
         known[videoId] = audio
+        ClipCovers.shared.learn(track, from: Array(queue.prefix(1)))
         return audio
     }
 }

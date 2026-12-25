@@ -12,7 +12,9 @@ struct CoverView: View {
     @Environment(\.displayScale) private var scale
     @Environment(\.scenePhase) private var phase
     private var side: Int { CoverMemory.pixels(size, scale: scale) }
-    private var imageID: String { (track?.thumbnail ?? track?.id ?? "") + "#square" + String(side) }
+    /// A clip's release cover once it is known (ClipCovers), else the song's own picture.
+    private var address: String? { ClipCovers.shared.known(track) ?? track?.thumbnail }
+    private var imageID: String { (address ?? track?.id ?? "") + "#square" + String(side) }
 
     var body: some View {
         Group {
@@ -39,10 +41,9 @@ struct CoverView: View {
             let key = imageID
             guard phase != .background, let track, picture?.0 != key else { return }
             if let image = CoverMemory.hit(key) { picture = (key, image); return }
-            var url = track.coverURL
-            if url == nil, let thumbnail = track.thumbnail {
-                url = await ImageCache.shared.load(thumbnail)
-            }
+            let address = self.address
+            var url = track.isRemote ? ImageCache.cached(address) : track.coverURL
+            if url == nil, let address { url = await ImageCache.shared.load(address) }
             guard let url, let image = await CoverMemory.picture(key, local: url, side: side),
                   !Task.isCancelled else { return }
             picture = (key, image)
