@@ -28,8 +28,6 @@ struct ReleasesSection: View {
                 Color.clear.frame(height: 0)
             }
         }
-        // An empty section takes no room at all.
-        .padding(.bottom, available && !sections.releases.isEmpty ? PD.section : 0)
         .task {
             guard available else { return }
             let plays = music.plays, songs = music.songs
@@ -44,6 +42,8 @@ struct ReleasesSection: View {
 
 /// «Під настрій і заняття».
 struct MoodsSection: View {
+    /// The space under the releases when both are shown: the same as between any two sections of the page.
+    let spacing: CGFloat
     @ObservedObject private var sections = SearchSections.shared
 
     var body: some View {
@@ -71,7 +71,7 @@ struct MoodsSection: View {
                 Color.clear.frame(height: 0)
             }
         }
-        .padding(.bottom, sections.moods.isEmpty ? 0 : PD.section)
+        .padding(.top, sections.releases.isEmpty || sections.moods.isEmpty ? 0 : spacing)
         .task { await sections.loadMoods() }
     }
 }

@@ -5,7 +5,9 @@ import SwiftUI
 enum PlayerColumn {
     static let top: CGFloat = 4
     /// header–cover, cover–title, title–timeline, timeline–transport, transport–bottom row, bottom row–edge.
-    static let gaps: [CGFloat] = [16, 24, 20, 16, 28, 8]
+    /// The title sits between the cover and the timeline at one visual distance (measured on the CI frames: 2 pt more
+    /// air over its text than under it, inside the row).
+    static let gaps: [CGFloat] = [16, 16, 18, 16, 28, 8]
     static let minCover: CGFloat = 120
 
     struct Heights: Equatable {
@@ -26,17 +28,14 @@ enum PlayerColumn {
         let cover = min(width, room)
         var spare = room - cover
         var used = gaps
-        // 1:1 into the two upper inner gaps, none beyond twice its base: the timeline, the transport and the
-        // bottom row stay one block, 16 and 28 pt apart (F35.8).
-        let weights: [CGFloat] = [1, 1, 0, 0]
-        let share = spare
-        for (offset, weight) in weights.enumerated() {
-            let extra = min(gaps[offset + 1], share * weight / 2)
-            used[offset + 1] += extra
-            spare -= extra
-        }
-        used[0] += spare / 2
-        used[5] += spare / 2
+        // The title's two gaps grow alike and only a little: the rest goes above the cover and under the bottom
+        // row, so the timeline, the transport and the bottom row stay one block, 16 and 28 pt apart (F35.8).
+        let inner = min(8, spare / 2)
+        used[1] += inner
+        used[2] += inner
+        spare -= 2 * inner
+        used[0] += spare * 2 / 3
+        used[5] += spare / 3
         let header = top
         let media = header + heights.header + used[0]
         let title = media + cover + used[1]

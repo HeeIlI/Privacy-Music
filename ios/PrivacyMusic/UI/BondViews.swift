@@ -19,9 +19,10 @@ struct ArtistBondLine: View {
     }
 
     var body: some View {
+        // One grid with the buttons below: the count keeps the left edge, the capsule the right one.
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) { line; capsule }
-            VStack(alignment: .leading, spacing: PD.tight) { line; capsule }
+            HStack(spacing: PD.gap) { line; Spacer(minLength: 0); capsule }
+            VStack(alignment: .leading, spacing: 0) { line; capsule }
         }
         .task(id: music.plays.count) { await store.refresh(music) }
         .sheet(item: $shown) { BondSheet(artist: artist, bond: $0) }
@@ -30,6 +31,7 @@ struct ArtistBondLine: View {
     @ViewBuilder private var line: some View {
         if !subtitle.isEmpty {
             Text(subtitle).font(.subheadline).foregroundStyle(palette.secondaryText).lineLimit(1)
+                .frame(minHeight: PD.hit) // the capsule's height, so the rows keep one step with it and without it
         }
     }
 
