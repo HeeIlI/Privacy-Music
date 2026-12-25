@@ -20,7 +20,8 @@ enum QuietTail {
         let rate = format.sampleRate
         guard (8000...192000).contains(rate), (1...2).contains(format.channelCount), !format.isInterleaved else { return nil }
         let block = Int64(rate * 2)
-        guard let samples = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(block)) else { return nil }
+        guard let samples = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(block)),
+              let part = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(block)) else { return nil }
         let seconds = Double(file.length) / rate
         let floor = within.map { max(0, file.length - Int64(rate * $0)) } ?? 0
         var quiet80: Double?
@@ -29,9 +30,8 @@ enum QuietTail {
             guard !Task.isCancelled else { return nil }
             let start = max(floor, end - block)
             file.framePosition = start
-            samples.frameLength = 0
-            do { try file.read(into: samples, frameCount: AVAudioFrameCount(end - start)) } catch { break }
-            guard samples.frameLength > 0, let data = samples.floatChannelData else { break }
+            guard fill(samples, frames: AVAudioFrameCount(end - start), from: file, through: part),
+                  let data = samples.floatChannelData else { break }
             for i in (0..<Int(samples.frameLength)).reversed() {
                 if i % 4096 == 0 && Task.isCancelled { return nil }
                 for channel in 0..<Int(format.channelCount) {
@@ -46,6 +46,24 @@ enum QuietTail {
             end = start
         }
         return SoundEnd(fileSeconds: seconds, quiet80: quiet80, quiet60: nil)
+    }
+
+    /// One read may give fewer frames than asked for, and what it leaves out would count as silence: read on until
+    /// the whole block is in. false: nothing could be read.
+    private static func fill(_ block: AVAudioPCMBuffer, frames: AVAudioFrameCount, from file: AVAudioFile,
+                             through part: AVAudioPCMBuffer) -> Bool {
+        guard let out = block.floatChannelData, let read = part.floatChannelData else { return false }
+        var got: AVAudioFrameCount = 0
+        while got < frames {
+            part.frameLength = 0
+            guard (try? file.read(into: part, frameCount: frames - got)) != nil, part.frameLength > 0 else { break }
+            for channel in 0..<Int(block.format.channelCount) {
+                (out[channel] + Int(got)).update(from: read[channel], count: Int(part.frameLength))
+            }
+            got += part.frameLength
+        }
+        block.frameLength = got
+        return got > 0
     }
 
     /// A quiet tail within the last twelve seconds: the next song may start there.
