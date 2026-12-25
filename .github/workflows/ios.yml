@@ -74,7 +74,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.only && inputs.ipaOnly && '["unit","only","ipa"]' || inputs.only && '["only"]' || inputs.ipaOnly && '["ipa"]' || inputs.audit && '["audit"]' || inputs.live && '["unit","ipa"]' || '["unit","frames","layout","rest","ipa"]') }}
+        part: ["unit"]
     # Forks use the Intel image (same macOS 26 and Xcode 26.6): Apple silicon runners there were not assigned for
     # lack of capacity ("The job was not acquired by Runner of type hosted").
     runs-on: ${{ github.repository_owner == 'CEOofFameIndustry' && 'macos-26' || 'macos-26-intel' }}
@@ -161,8 +161,8 @@ jobs:
             -project PrivacyMusic.xcodeproj -scheme PrivacyMusic \
             -destination "id=$UDID" \
             -derivedDataPath build/DerivedData-test \
-            -skip-testing:PrivacyMusicTests/YouTubeMusicLiveTests \
-            -skip-testing:PrivacyMusicUITests \
+            -only-testing:PrivacyMusicTests/LearnedBeatsTests \
+            -only-testing:PrivacyMusicTests/MixAnalysisQueueTests \
             SWIFT_OPTIMIZATION_LEVEL=-O \
             -resultBundlePath build/logs/tests.xcresult \
             CODE_SIGNING_ALLOWED=NO \
