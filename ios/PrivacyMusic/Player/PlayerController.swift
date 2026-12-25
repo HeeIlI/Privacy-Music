@@ -347,6 +347,8 @@ final class PlayerController: ObservableObject {
     var radioWait = 2.0
     /// "Next" was pressed before the radio was asked for: no more waiting.
     private var radioHurry = false
+    /// The song whose radio is still waiting out `radioWait`; a pause or a reload of it must not lose the radio.
+    private var radioWaitingFor: String?
     var fetchRadio: @MainActor (String) async throws -> [Song] = { try await YTMusic.shared.radio($0) }
     private(set) var loadGeneration = UUID()
     private(set) var staleResultsIgnored = 0
@@ -898,8 +900,7 @@ final class PlayerController: ObservableObject {
         player.pause()
         if integrated { Equalizer.shared.bind(nil, song: nil) }
         Diag.mark("teardown", since: teardown)
-        radioTask?.cancel()
-        radioRequest = UUID()
+        cancelRadio()
         monitor?.cancel()
         startup?.cancel()
         startup = nil
@@ -2635,10 +2636,18 @@ final class PlayerController: ObservableObject {
         loadCurrent(autoplay: true)
     }
 
+    private func cancelRadio() {
+        if let radioWaitingFor, radioWaitingFor == current?.videoId { return }
+        radioTask?.cancel()
+        radioRequest = UUID()
+    }
+
     /// Plays a YouTube Music song and then what YouTube Music would play after it (its radio).
     func playRadio(_ song: Song) {
         play([song.track], startAt: 0)
         let first = song.id
+        radioTask?.cancel()
+        radioWaitingFor = first
         let token = radioRequest
         let pending = UUID()
         radioPending = pending
@@ -2659,6 +2668,7 @@ final class PlayerController: ObservableObject {
                 try? await Task.sleep(for: .milliseconds(100))
                 if Task.isCancelled { return }
             }
+            if self?.radioPending == pending { self?.radioWaitingFor = nil }
             guard let fetch = self?.fetchRadio, !Task.isCancelled, let more = try? await fetch(first) else { return }
             guard let self, self.radioRequest == token, self.current?.videoId == first, self.queue.count == 1 else { return }
             self.queue += RussianFilter.shared.allowed(more)
@@ -2814,8 +2824,7 @@ final class PlayerController: ObservableObject {
         started = false
         waitingForSession = false
         if reason != "interruption" { resumeAfterCall = false }
-        radioTask?.cancel()
-        radioRequest = UUID()
+        cancelRadio()
         stopFade()
         cancelTransition()
         clearPreloading()
@@ -3098,6 +3107,7 @@ final class PlayerController: ObservableObject {
         endInstant()
         finishListening()
         MusicLibrary.shared.flushStats()
+        radioTask?.cancel()
         radioRequest = UUID()
         clearPreloading()
         aheadTask?.cancel()
