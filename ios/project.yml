@@ -22,6 +22,12 @@ settings:
     CODE_SIGN_IDENTITY: ""
     DEVELOPMENT_TEAM: ""
 
+packages:
+  # Runs the Whisper tiny model for word-by-word lyrics (MIT). Model and tokenizer come from the bundle only.
+  WhisperKit:
+    url: https://github.com/argmaxinc/WhisperKit
+    exactVersion: 1.2.0
+
 targets:
   PrivacyMusic:
     type: application
@@ -53,6 +59,8 @@ targets:
       # Lyrics translation (iOS 18): weak, so that iOS 17 still starts.
       - sdk: Translation.framework
         weak: true
+      - package: WhisperKit
+        product: WhisperKit
     preBuildScripts:
       - name: Sync i18n strings
         script: python3 "${SRCROOT}/scripts/sync_i18n.py"
