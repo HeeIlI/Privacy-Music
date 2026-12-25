@@ -447,6 +447,26 @@ final class AcceptanceFramesTests: XCTestCase {
         }
     }
 
+    /// Offline music: the value of «Завантажувати наперед» stands on the right like its neighbours', also when the
+    /// row takes two lines.
+    func testLoadAheadRow() {
+        for (size, tag) in [("UICTContentSizeCategoryL", "l"), ("UICTContentSizeCategoryXL", "xl")] {
+            launch(size)
+            app.tab(0).tap()
+            let gear = app.navigationBars.buttons["Налаштування"].firstMatch
+            XCTAssertTrue(gear.waitForExistence(timeout: 10), "Немає кнопки налаштувань")
+            gear.tap()
+            let offline = button("Офлайн і дані")
+            for _ in 0..<4 where !offline.isHittable { app.swipeUp() }
+            offline.tap()
+            let choice = app.buttons.matching(identifier: "choice.Завантажувати наперед").firstMatch
+            for _ in 0..<5 where !choice.isHittable { app.swipeUp() }
+            XCTAssertTrue(choice.exists, "Немає рядка «Завантажувати наперед»")
+            snapshot("load-ahead-row-" + tag)
+            app.terminate()
+        }
+    }
+
     /// IMG_0983: the heading over the queue and over the similar songs gives the song the same width.
     func testQueueHeadingWidth() {
         launch(offline: false, extra: ["-uiTestDuet"])

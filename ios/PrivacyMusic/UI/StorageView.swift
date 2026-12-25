@@ -348,7 +348,8 @@ private struct LoadAheadRow: View {
                     Text(T("Завантажувати наперед"))
                     tip
                 }
-                choice
+                // The value stands on the right, as in the rows next to this one.
+                choice.frame(maxWidth: .infinity, alignment: .trailing)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
