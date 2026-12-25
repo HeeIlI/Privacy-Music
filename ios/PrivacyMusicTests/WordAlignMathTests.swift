@@ -72,6 +72,13 @@ final class WordAlignMathTests: XCTestCase {
         XCTAssertNil(WordAlignMath.match(["a"], whisper: []))
     }
 
+    func testProbeCountsStepsWithNaN() {
+        var probe = WordTokenProbe(prefix: [1], noTimestamps: 3, vocabulary: 3)
+        probe.observe(tokens: [3, 1]) { [0, .nan, 0] }
+        XCTAssertEqual(probe.stepsWithNaN, 1)
+        XCTAssertEqual(probe.probabilities, [0])
+    }
+
     func testFedPadsPhrasesAsTheExperimentDid() {
         let plain = WordAlignMath.fed(["one ", "two"], tokens: [[1], [2]], padding: [9])
         XCTAssertEqual(plain.tokens, [1, 2])

@@ -482,7 +482,7 @@ struct PhonePlayerLyrics: View {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-uiTestLyrics") { return }
         #endif
-        guard UserDefaults.standard.object(forKey: "phone.wordAlign") as? Bool ?? true, !Task.isCancelled,
+        guard UserDefaults.standard.bool(forKey: WordAlignQueue.enabledKey), !Task.isCancelled,
               let text = lyrics, !text.hasWords, !text.estimated, !text.mismatch(duration: player.duration),
               !ProcessInfo.processInfo.isLowPowerModeEnabled, let listed = track.videoId else { return }
         // The recording that plays (an album clip is played as its audio): the same one the text is for.

@@ -177,6 +177,8 @@ struct WordTokenProbe {
     private var step = 0
     private var found: [Double] = []
     private var broken = false
+    /// Decoding steps whose logits held NaN: the model does not compute on this device.
+    private(set) var stepsWithNaN = 0
 
     init(prefix: [Int], noTimestamps: Int, vocabulary: Int) {
         self.prefix = prefix
@@ -194,7 +196,9 @@ struct WordTokenProbe {
             broken = true
             return
         }
-        found.append(WordAlignMath.probability(of: prefix[index], in: logits(), vocabulary: vocabulary))
+        let values = logits()
+        if values.contains(where: { $0.isNaN }) { stepsWithNaN += 1 }
+        found.append(WordAlignMath.probability(of: prefix[index], in: values, vocabulary: vocabulary))
     }
 
     /// One probability for each token of the line, or nil when they were not all seen.

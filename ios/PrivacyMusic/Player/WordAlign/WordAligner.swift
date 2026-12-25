@@ -11,6 +11,9 @@ actor WordAligner {
     private var busy = 0
     /// How long the last loading of the model took, for diagnostics; 0 when it was already in memory.
     private(set) var loadMilliseconds = 0
+    /// Of the last song, for diagnostics: lines the model was run on, and decoding steps that gave NaN.
+    private(set) var triedLines = 0
+    private(set) var stepsWithNaN = 0
 
     /// Words for each line (nil: the line stays as it was), or nil for the whole song: no model, unreadable or
     /// half-saved file, cancelled, or the phone got warm. Then nothing is to be kept.
@@ -22,6 +25,8 @@ actor WordAligner {
             if busy == 0 { unloadLater() }
         }
         loadMilliseconds = 0
+        triedLines = 0
+        stepsWithNaN = 0
         guard let kit = await loaded(), let tokenizer = kit.tokenizer,
               let samples = await AudioPCM.read16k(file) else { return nil }
         let length = Double(samples.count) / AudioPCM.rate
@@ -58,7 +63,10 @@ actor WordAligner {
                                           detectLanguage: false, skipSpecialTokens: true, withoutTimestamps: true,
                                           wordTimestamps: true, prefixTokens: prefix, compressionRatioThreshold: nil,
                                           logProbThreshold: nil, noSpeechThreshold: nil)
-            guard let answers = try? await kit.transcribe(audioArray: Array(samples[from..<to]), decodeOptions: options),
+            triedLines += 1
+            let answered = try? await kit.transcribe(audioArray: Array(samples[from..<to]), decodeOptions: options)
+            stepsWithNaN += probe.probe.stepsWithNaN
+            guard let answers = answered,
                   let probabilities = probe.probe.probabilities,
                   let byWord = WordAlignMath.wordProbabilities(zip(probabilities, fed.spoken).filter { $0.1 }.map { $0.0 },
                                                               counts: tokens.map(\.count))

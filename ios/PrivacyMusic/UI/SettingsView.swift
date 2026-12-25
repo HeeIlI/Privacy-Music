@@ -444,7 +444,7 @@ struct LyricsOptions: View {
     @AppStorage("phone.lyrics.auto") private var automatic = false
     @AppStorage(LyricsTranslation.key) private var translate = false
     @AppStorage("phone.wordLyrics") private var wordLyrics = false
-    @AppStorage("phone.wordAlign") private var wordAlign = true
+    @AppStorage("phone.wordAlign") private var wordAlign = false
     var palette = PhonePalette()
 
     var body: some View {

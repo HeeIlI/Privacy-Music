@@ -10,6 +10,19 @@ actor WordAlignQueue {
 
     init(store: WordTimeStore = WordTimeStore()) { self.store = store }
 
+    static let enabledKey = "phone.wordAlign"
+    static let unfinishedKey = "phone.wordAlign.unfinished"
+
+    /// A crash inside the model cannot be caught. After two runs in a row that never came back the switch turns
+    /// itself off, so that opening a song's words does not close the app again and again.
+    static func mayRun(_ defaults: UserDefaults = .standard) -> Bool {
+        if defaults.integer(forKey: unfinishedKey) < 2 { return true }
+        defaults.set(false, forKey: enabledKey)
+        defaults.set(0, forKey: unfinishedKey)
+        Diag.log("wordAlign", ["off": "unfinished"])
+        return false
+    }
+
     private static var cool: Bool {
         let thermal = ProcessInfo.processInfo.thermalState
         return thermal == .nominal && !ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -27,18 +40,34 @@ actor WordAlignQueue {
         let previous = last, store = store
         let task = Task.detached(priority: .utility) { () -> WordTimes? in
             _ = await previous?.value
-            guard Self.cool, !Task.isCancelled else { return nil }
+            guard Self.cool, !Task.isCancelled, Self.mayRun() else { return nil }
+            let defaults = UserDefaults.standard
+            defaults.set(defaults.integer(forKey: Self.unfinishedKey) + 1, forKey: Self.unfinishedKey)
             let began = Date()
-            guard let words = await WordAligner.shared.align(lines: lines, file: file, expectedLength: expectedLength)
-            else { return nil }
-            // Kept even when no line was accepted, so the song is not worked through again.
-            let times = WordTimes(lines: words.map { $0?.map(\.start) })
-            store.save(times, for: key)
+            let words = await WordAligner.shared.align(lines: lines, file: file, expectedLength: expectedLength)
+            defaults.set(0, forKey: Self.unfinishedKey)
+            let nan = await WordAligner.shared.stepsWithNaN
+            let tried = await WordAligner.shared.triedLines
             let load = await WordAligner.shared.loadMilliseconds
-            Diag.log("wordAlign", ["tag": Diag.tag(key), "ms": "\(Int(Date().timeIntervalSince(began) * 1000))",
-                                   "lines": "\(words.count)", "accepted": "\(words.filter { $0 != nil }.count)",
-                                   "lang": WordAlignMath.whisperLanguage(lines.map(\.text)) ?? "?",
-                                   "load": "\(load)", "mem": "\(Self.footprintMB())"])
+            let accepted = words?.filter { $0 != nil }.count ?? 0
+            var report: [String: String] = [:]
+            report["tag"] = Diag.tag(key)
+            report["ms"] = "\(Int(Date().timeIntervalSince(began) * 1000))"
+            report["done"] = words == nil ? "no" : "yes"
+            report["lines"] = "\(lines.count)"
+            report["tried"] = "\(tried)"
+            report["accepted"] = "\(accepted)"
+            report["share"] = "\(tried > 0 ? accepted * 100 / tried : 0)"
+            report["nan"] = "\(nan)"
+            report["lang"] = WordAlignMath.whisperLanguage(lines.map(\.text)) ?? "?"
+            report["load"] = "\(load)"
+            report["mem"] = "\(Self.footprintMB())"
+            Diag.log("wordAlign", report)
+            guard let words else { return nil }
+            let times = WordTimes(lines: words.map { $0?.map(\.start) })
+            // Kept even when no line was accepted, so the song is not worked through again; not when the model
+            // gave NaN, which says nothing about the song.
+            if nan == 0 { store.save(times, for: key) }
             return times
         }
         running[key] = (task, 1)
