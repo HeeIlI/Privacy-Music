@@ -15,7 +15,7 @@ enum VocalSplitter {
     static let rate = 44100.0, fft = 4096, hop = 1024, bins = 2049
     /// Frames of the model's fixed input, and how many of them two pieces share.
     static let chunk = 256, overlap = 32
-    static let inputName = "mag", outputName = "permute_1546"
+    static let inputName = "mag", outputName = "vocals"
 
     static func split(_ url: URL, from: Double, length: Double) async -> Stems? {
         let start = max(0, from)

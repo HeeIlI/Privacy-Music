@@ -36,7 +36,7 @@ enum BeatLine {
 enum LearnedBeats {
     /// Frames a second, frames a piece of the model's fixed input, and frames thrown away at each side of a piece.
     static let fps = 50.0, chunk = 1500, border = 6
-    static let inputName = "spect", beatName = "add_85", downbeatName = "select_37"
+    static let inputName = "spect", beatName = "beat", downbeatName = "downbeat"
 
     /// nil: the model is missing, the work was cancelled, or the sound cannot be read.
     static func analyse(_ url: URL) async -> LearnedBeatsResult? {
