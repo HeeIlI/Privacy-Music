@@ -123,9 +123,15 @@ final class MixAcceptanceTests: XCTestCase {
             // M3: where two beats sound together they are one beat.
             if plan.style == .beatMix || plan.style == .rise {
                 let under = a.truth.beats.map { plan.aStart + ($0 - plan.aStart) / plan.aRate }
-                let apart = b.truth.beats.map { plan.bStart + ($0 - plan.bEntry) / plan.bRate }
-                    .filter { $0 >= plan.aStart - 0.05 && $0 <= plan.aEnd - 0.05 }
-                    .map { beat in under.map { abs($0 - beat) }.min() ?? 1 }.sorted()
+                let over = b.truth.beats.map { plan.bStart + ($0 - plan.bEntry) / plan.bRate }
+                func inside(_ times: [Double]) -> [Double] {
+                    times.filter { $0 >= plan.aStart - 0.05 && $0 <= plan.aEnd - 0.05 }
+                }
+                // At half and double tempo every second beat of the faster song has none to meet: the slower
+                // song's beats are held against the faster one's.
+                let one = inside(under), two = inside(over)
+                let few = two.count <= one.count ? two : one, many = two.count <= one.count ? one : two
+                let apart = few.map { beat in many.map { abs($0 - beat) }.min() ?? 1 }.sorted()
                 let median = apart.isEmpty ? 1 : apart[apart.count / 2], worst = apart.last ?? 1
                 print(String(format: "MIXBEAT %@ median %.1f ms, max %.1f ms", name, median * 1000, worst * 1000))
                 XCTAssertLessThanOrEqual(median, 0.015, "M3 median \(name)")
@@ -133,8 +139,8 @@ final class MixAcceptanceTests: XCTestCase {
             }
             if pair.name == "ramp" { XCTAssertFalse(plan.style == .beatMix || plan.style == .rise, "M3 \(name)") }
             if pair.name == "backbeat" {
+                // The downbeat of this one is found surely; the short mix for an unsure one is in MixPlannerTests.
                 XCTAssertEqual(plan.style, .beatMix, "\(name)")
-                XCTAssertLessThanOrEqual(plan.bars, 4, "\(name)")
             }
             // M10: without a beat nothing is promised beyond the safe overlap.
             if pair.name.hasPrefix("ambient") { XCTAssertEqual(plan.reason, "safe", "M10 \(name)") }
