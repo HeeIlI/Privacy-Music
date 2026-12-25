@@ -24,6 +24,16 @@ enum MixHealth {
     }
 
     private static func check() -> Bool {
+        #if targetEnvironment(simulator)
+        // Known to be wrong there (fp16 gives zeros on an Intel Mac), and running both models takes minutes.
+        Diag.log("mixCheck", ["result": "simulator"])
+        return false
+        #else
+        return run()
+        #endif
+    }
+
+    private static func run() -> Bool {
         guard let beats = MixModels.beats(), let vocals = MixModels.vocals(),
               let goldenURL = Bundle.main.url(forResource: "check_golden", withExtension: "json"),
               let spectURL = Bundle.main.url(forResource: "check_spect_1500x128_f32", withExtension: "bin"),
