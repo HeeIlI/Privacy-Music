@@ -49,6 +49,17 @@ enum Wsola {
                         }
                     }
                     if energy > 0 {
+                        // Against each place's own loudness: a louder neighbour must not win over the continuation.
+                        var square: Float = 0
+                        for n in low..<(low + frame) { square += mono[n] * mono[n] }
+                        var power = Double(square)
+                        for lag in 0..<correlation.count {
+                            correlation[lag] /= Float(max(power, 1e-9).squareRoot())
+                            if lag + 1 < correlation.count {
+                                let gone = Double(mono[low + lag]), come = Double(mono[low + lag + frame])
+                                power += come * come - gone * gone
+                            }
+                        }
                         var top: Float = 0
                         var index: vDSP_Length = 0
                         vDSP_maxvi(correlation, 1, &top, &index, vDSP_Length(correlation.count))
