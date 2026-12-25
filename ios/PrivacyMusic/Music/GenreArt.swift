@@ -98,7 +98,7 @@ final class GenreArt: ObservableObject {
     /// Real, well-known performers of each genre, checked by hand; none of them Russian. Their official artist photos
     /// are the only pictures on the tiles: covers picked from search results brought generated art and painted titles.
     nonisolated static let artists: [String: [String]] = [
-        "Pop": ["Billie Eilish", "Dua Lipa"], "Rock": ["Arctic Monkeys", "Foo Fighters"],
+        "Pop": ["Dua Lipa", "Olivia Rodrigo"], "Rock": ["Arctic Monkeys", "Foo Fighters"],
         "Hip-Hop": ["Kendrick Lamar", "Travis Scott"], "R&B": ["SZA", "The Weeknd"],
         "Indie": ["Tame Impala", "Phoebe Bridgers"], "K-Pop": ["BLACKPINK", "Stray Kids"],
         "Jazz": ["Miles Davis", "Norah Jones"], "Lo-Fi": ["Joji", "Tom Misch"],

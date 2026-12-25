@@ -5,9 +5,9 @@ import SwiftUI
 enum PlayerColumn {
     static let top: CGFloat = 4
     /// header–cover, cover–title, title–timeline, timeline–transport, transport–bottom row, bottom row–edge.
-    /// The title sits between the cover and the timeline at one visual distance: the timeline's own 11 pt of air
-    /// against the 8 pt more over the title.
-    static let gaps: [CGFloat] = [16, 24, 16, 16, 28, 8]
+    /// The title sits between the cover and the timeline at one visual distance (measured on the CI frames: 2 pt more
+    /// air over its text than under it, inside the row).
+    static let gaps: [CGFloat] = [16, 16, 18, 16, 28, 8]
     static let minCover: CGFloat = 120
 
     struct Heights: Equatable {
