@@ -3,6 +3,8 @@ import XCTest
 
 /// A map as the learned analysis makes it: a perfect grid, voice given bar by bar from the end and from the start.
 enum Mix4Maps {
+    static let cMajor: [Float] = [6, 1, 2, 1, 4, 3, 1, 5, 1, 2, 1, 1]
+
     static func make(bpm: Double = 120, seconds: Double = 180, tailSings: [Int] = [], headSings: [Int] = [],
                      quietHead: Int = 0) -> TrackMap {
         let beat = 60 / bpm, bar = 4 * beat
@@ -22,6 +24,9 @@ enum Mix4Maps {
         map.voiceHead = (0..<headCount).map { headSings.contains($0) ? 0 : -40 }
         map.levelHead = (0..<headCount).map { $0 < quietHead ? -30 : -12 }
         map.bodyLevel = -12
+        map.chromaHead = Array(repeating: cMajor, count: headCount)
+        map.chromaTail = Array(repeating: cMajor, count: tailCount)
+        map.musicLowTail = Array(repeating: -12, count: tailCount)
         return map
     }
 }
@@ -47,11 +52,11 @@ final class MixPlanner4Tests: XCTestCase {
         XCTAssertGreaterThanOrEqual(plan.mapOut.count, 8)
     }
 
-    func testFarTemposEchoIntoTheFirstLoudBar() throws {
+    func testFarTemposGoSoftPastTheQuietIntro() throws {
         let a = Mix4Maps.make(bpm: 120)
         let b = Mix4Maps.make(bpm: 150, quietHead: 3)
         let plan = try XCTUnwrap(MixPlanner4.plan(a: a, b: b))
-        XCTAssertEqual(plan.style, .echo)
+        XCTAssertEqual(plan.style, .soft)
         XCTAssertEqual(plan.bEntry, b.bars[3].start, accuracy: 0.001)
     }
 
@@ -63,7 +68,42 @@ final class MixPlanner4Tests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(MixPlanner4.plan(a: a, b: b)).style, .beatMix)
         var far = Mix4Maps.make(bpm: 132)
         far.key = 6
-        XCTAssertEqual(try XCTUnwrap(MixPlanner4.plan(a: a, b: far)).style, .echo)
+        XCTAssertEqual(try XCTUnwrap(MixPlanner4.plan(a: a, b: far)).style, .soft)
+    }
+
+    /// B jumps by 6 dB on its bar 16 and sings in the eight bars before it.
+    private func dropping(bpm: Double = 124) -> TrackMap {
+        var b = Mix4Maps.make(bpm: bpm, headSings: Array(8..<16))
+        for i in 0..<b.levelHead.count {
+            b.levelHead[i] = i < 16 ? -18 : -12
+            b.bars[i].energy = b.levelHead[i]
+        }
+        return b
+    }
+
+    func testWordsOfTheComingSongOverTheLeavingOne() throws {
+        let a = Mix4Maps.make(bpm: 120), b = dropping()
+        let plan = try XCTUnwrap(MixPlanner4.plan(a: a, b: b))
+        XCTAssertEqual(plan.style, .mashupWords)
+        XCTAssertEqual(plan.bDrop, b.bars[16].start, accuracy: 0.001)
+        XCTAssertEqual(plan.bFrom, b.bars[8].start, accuracy: 0.001)
+        XCTAssertTrue(a.barTimes.contains(plan.aEnd))
+    }
+
+    func testNoMashupAcrossATritoneOrALeakingVoice() throws {
+        let a = Mix4Maps.make(bpm: 120)
+        var b = dropping()
+        b.chromaHead = b.chromaHead.map { chroma in (0..<12).map { chroma[($0 + 6) % 12] } }
+        XCTAssertNotEqual(try XCTUnwrap(MixPlanner4.plan(a: a, b: b)).style, .mashupWords)
+        var leaking = dropping()
+        leaking.voiceBleed = -10
+        XCTAssertNotEqual(try XCTUnwrap(MixPlanner4.plan(a: a, b: leaking)).style, .mashupWords)
+    }
+
+    func testNoWordsOverAStop() throws {
+        var a = Mix4Maps.make(bpm: 120)
+        a.musicLowTail = a.musicLowTail.map { _ in -40 }
+        XCTAssertNotEqual(try XCTUnwrap(MixPlanner4.plan(a: a, b: dropping())).style, .mashupWords)
     }
 
     func testAlbumsAndOldMapsAreLeftAlone() {
