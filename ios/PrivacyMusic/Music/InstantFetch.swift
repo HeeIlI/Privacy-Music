@@ -121,7 +121,8 @@ enum InstantFetch {
                         return (range.lowerBound, data, Int((ProcessInfo.processInfo.systemUptime - asked) * 1000))
                     }
                 }
-                guard let (at, data, ms) = try await group.next() else { break }
+                guard let landed = try await group.next() else { break }
+                let (at, data, ms) = landed
                 running -= 1
                 try await store.write(data, at: at)
                 if parts < 8 {
