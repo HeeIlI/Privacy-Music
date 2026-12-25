@@ -1799,7 +1799,10 @@ final class PlayerController: ObservableObject {
                                 canMix: PhonePolicy.canMix, length: length, position: position) {
             // A stream's stated length may end a moment after its sound does.
             let mine = mixFile(current, asset: item.asset)
-            scheduleMix(MixPlanner.fallback(lastSound: mine == nil ? length - 1 : length), item: item,
+            // Where this file's sound was found to end, if its end has been read.
+            let heard = mine.flatMap { $0.path == soundEnd?.path ? soundEnd?.found.quiet60 : nil }
+            let lastSound = heard.map { min($0, length) } ?? (mine == nil ? length - 1 : length)
+            scheduleMix(MixPlanner.fallback(lastSound: lastSound), item: item,
                         next: next, nextID: nextID)
             // With both songs on the phone their maps say where and how.
             if let mine, let theirs = mixFile(next, asset: standby.player.currentItem?.asset) {
@@ -2419,6 +2422,9 @@ final class PlayerController: ObservableObject {
         }
     }
 
+    /// The last file end read: the mix without a map ends the song where its sound does.
+    private var soundEnd: (path: String, found: QuietTail.SoundEnd)?
+
     /// One read of a saved file's end per start of a song, for two things: the quiet tail where the next song may
     /// begin, and (F29) the silence a file goes on in after its sound, which shortens the song itself.
     private func checkEnd(_ item: AVPlayerItem, track: Track) {
@@ -2443,6 +2449,7 @@ final class PlayerController: ObservableObject {
             let scan = Task.detached(priority: .utility) { QuietTail.scan(url, within: wantsLength ? nil : 12) }
             let read = await withTaskCancellationHandler(operation: { await scan.value }, onCancel: { scan.cancel() })
             guard let read, !Task.isCancelled, let self, self.player.currentItem === item else { return }
+            self.soundEnd = (url.path, read)
             // The tail first: the length it is measured against is still the one the scan started with.
             if checksTail, !self.tailDropped, let end = QuietTail.tail(read, duration: measured) { self.moveOn(at: end, item: item) }
             if wantsLength, let end = QuietTail.silence(read) { self.shorten(to: end, item: item, track: track) }
