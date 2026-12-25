@@ -28,7 +28,7 @@ actor WordAligner {
         triedLines = 0
         stepsWithNaN = 0
         // Asked before the model is loaded: a long set is not worth loading it for.
-        if let seconds = await AudioPCM.duration(file), AudioPCM.tooLong(seconds) { return nil }
+        if let seconds = await AudioPCM.headerSeconds(file), AudioPCM.tooLong(seconds) { return nil }
         await ModelGate.shared.enter()
         let model = Task.isCancelled ? nil : await loaded()
         await ModelGate.shared.leave()

@@ -12,8 +12,8 @@ enum AudioPCM {
     static func tooLong(_ seconds: Double) -> Bool { seconds.isFinite && seconds > longest }
 
     /// What the file's header says; nil when it cannot be read.
-    static func duration(_ url: URL) async -> Double? {
-        guard let time = try? await AVURLAsset(url: url).load(.duration), time.seconds.isFinite else { return nil }
+    static func headerSeconds(_ url: URL) async -> Double? {
+        guard let time = try? await AVURLAsset(url: url).load(.duration), time.seconds.isFinite else { return nil } // length-ok: only keeps very long files from the models, never shown or saved
         return time.seconds
     }
 
@@ -35,7 +35,7 @@ enum AudioPCM {
         guard reader.canAdd(output) else { return nil }
         reader.add(output)
         guard reader.startReading() else { return nil }
-        let seconds = await duration(url) ?? 0
+        let seconds = await headerSeconds(url) ?? 0
         guard !tooLong(seconds) else { return nil }
         var all: [Float] = []
         // One allocation: a growing array holds its old and new copy at once.
