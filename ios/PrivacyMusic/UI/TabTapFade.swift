@@ -20,24 +20,9 @@ import UIKit
         picture.accessibilityIdentifier = "pager.tapFade"
         window.addSubview(picture)
         shown = picture
-        // The edge that leaves casts a little shade, so that two dark pages do not run into each other.
-        let width = window.bounds.width
-        let shade = CAGradientLayer()
-        shade.colors = [UIColor.black.withAlphaComponent(0.25).cgColor, UIColor.clear.cgColor]
-        shade.startPoint = CGPoint(x: forward ? 0 : 1, y: 0.5)
-        shade.endPoint = CGPoint(x: forward ? 1 : 0, y: 0.5)
-        shade.frame = CGRect(x: forward ? width : -16, y: top, width: 16, height: mask.frame.height)
-        if slide {
-            picture.layer.addSublayer(shade)
-            // The mask takes the shade in too.
-            mask.frame = mask.frame.insetBy(dx: -16, dy: 0)
-        }
-        UIView.animate(withDuration: 0.28, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
-            if slide {
-                picture.transform = CGAffineTransform(translationX: forward ? -width : width, y: 0)
-            } else {
-                picture.alpha = 0
-            }
+        UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+            picture.alpha = 0
+            if slide { picture.transform = CGAffineTransform(translationX: forward ? -24 : 24, y: 0) }
         } completion: { _ in picture.removeFromSuperview() }
     }
 
