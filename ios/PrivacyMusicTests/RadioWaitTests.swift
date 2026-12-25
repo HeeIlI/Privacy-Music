@@ -32,6 +32,15 @@ final class RadioWaitTests: XCTestCase {
         XCTAssertEqual(player.queue.compactMap(\.videoId), ["radio-b", "after-radio-b"])
     }
 
+    func testAPauseDuringTheWaitKeepsTheRadio() async throws {
+        let player = makePlayer()
+        player.radioWait = 0.5
+        player.playRadio(Song(id: "radio-d", title: "d"))
+        player.pause()
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertEqual(player.queue.compactMap(\.videoId), ["radio-d", "after-radio-d"])
+    }
+
     func testNextBeforeTheRadioWasAskedForStillGoesOn() async throws {
         let player = makePlayer()
         player.radioWait = 30
