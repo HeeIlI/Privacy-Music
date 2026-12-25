@@ -141,10 +141,10 @@ struct StorageSection: View {
                     // The share sits under the name, so the name has the whole width (F7.3).
                     VStack(alignment: .leading, spacing: 2) {
                         Text(category.title).lineLimit(1).minimumScaleFactor(0.75)
-                        // "0%" says nothing, but its line stays: every row is one height.
-                        Text(verbatim: "\(total > 0 ? size * 100 / total : 0)%").font(.footnote)
-                            .foregroundStyle(palette.secondaryText)
-                            .opacity(total > 0 && size > 0 ? 1 : 0).accessibilityHidden(size == 0)
+                        // "0%" says nothing. The row is 56 pt either way, and a name alone stands in its middle.
+                        if total > 0, size > 0 {
+                            Text(verbatim: "\(size * 100 / total)%").font(.footnote).foregroundStyle(palette.secondaryText)
+                        }
                     }
                     Spacer(minLength: PD.tight)
                     if measured {
