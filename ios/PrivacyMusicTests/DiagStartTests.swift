@@ -105,6 +105,8 @@ final class DiagStartTests: XCTestCase {
         player.play([song("a")], startAt: 0)
         let deadline = ContinuousClock.now + .seconds(30)
         while ContinuousClock.now < deadline, !lines.contains(where: { $0["by"] == "repeat" }) {
+            // Without the system integration nothing watches the clock: the test says that the sound is heard.
+            player.noteSound(0.2)
             try await Task.sleep(nanoseconds: 100_000_000)
         }
         XCTAssertEqual(Array(lines.prefix(2).map { $0["by"] }), ["tap", "repeat"])
