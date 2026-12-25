@@ -117,7 +117,10 @@ final class HomeEditUITests: XCTestCase {
         XCTAssertEqual(tiles().map(\.identifier), tileOrder)
         let card = app.staticTexts[order[0]].firstMatch
         top = card.frame.minY
-        card.swipeUp(velocity: .fast)
+        // A finger's swipe: swipeUp() on the title alone travels its few points of height, which is a tap.
+        let finger = card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        finger.press(forDuration: 0.01, thenDragTo: finger.withOffset(CGVector(dx: 0, dy: -200)),
+                     withVelocity: .fast, thenHoldForDuration: 0)
         Thread.sleep(forTimeInterval: 1)
         XCTAssertLessThan(card.frame.minY, top, "A swipe over a card did not scroll")
         app.swipeDown(velocity: .fast)
