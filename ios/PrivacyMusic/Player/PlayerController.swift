@@ -184,6 +184,9 @@ final class PlayerController: ObservableObject {
         var ranOut = false
         var failed = false
         var pending: InstantPending?
+        /// The load's bytes on disk: a longer prefix is made from them when the player asks.
+        var store: InstantStore? = nil
+        var askedAt = 0.0
         /// Uptime of the tap, for the "sound" line of the report; nil once written or when nothing was to play.
         var tappedAt: Double? = nil
         /// Times the player item was replaced after the head, for the report.
@@ -1302,12 +1305,14 @@ final class PlayerController: ObservableObject {
         short.hold(id)
         let generation = loadGeneration
         let saving = PhonePolicy.energySaving
-        let paced = saving || !PhoneResources.shared.unmetered
         let pace = InstantFetch.Pace()
         instantPace = pace
+        let store: InstantStore
+        do { store = try InstantStore(head: head) } catch { instantFailed(error, generation: generation); return }
+        instant?.store = store
         instantTask = Task(priority: .userInitiated) { [weak self] in
             do {
-                try await InstantFetch.rest(url, id: id, head: head, energySaving: saving, paced: paced, pace: pace) { [weak self] event in
+                try await InstantFetch.rest(url, id: id, head: head, store: store, energySaving: saving, pace: pace) { [weak self] event in
                     Task { @MainActor [weak self] in self?.instantEvent(event, generation: generation) }
                 }
             } catch {

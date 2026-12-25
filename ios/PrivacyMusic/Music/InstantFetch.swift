@@ -3,53 +3,33 @@ import Foundation
 /// A tapped song with no saved copy: its first seconds as a small playable file at once (Mp4Prefix), a longer one
 /// soon after, then the whole file, kept in AheadCache as ColdFetch keeps it. Only the tapped song; the same bytes.
 enum InstantFetch {
-    struct Head: Sendable { let file: URL; let dir: URL; let seconds: Double; let data: Data; let total: Int; let ms: Int; let cached: Bool }
+    /// `audio`: bytes of sound per second of this file.
+    struct Head: Sendable { let file: URL; let dir: URL; let seconds: Double; let data: Data; let total: Int; let ms: Int; let cached: Bool; let audio: Double }
     enum Event: Sendable { case longer(file: URL, seconds: Double), whole(file: URL, bytes: Int, ms: Int) }
     struct Unusable: Error {}
 
     /// The code switch of the whole instant start (head and seam): off, a tapped song goes the old way.
     static let enabled = true
     static let maxBytes = 12_000_000
-    /// The longer file is the head plus this: about half a minute of sound, while the rest arrives unhurried.
-    static let firstStep = 480 * 1024
     static var folder: URL { AheadCache.directory.appendingPathComponent("Instant", isDirectory: true) }
 
-    /// Header and index plus about two seconds of audio.
-    nonisolated static func headBytes(indexEnd: Int?, bitrate: Int?) -> Int {
-        let audio = min(64 * 1024, max(24 * 1024, (bitrate ?? 130_000) / 8 * 2))
+    nonisolated static func audioRate(_ bitrate: Int?) -> Double { Double(bitrate ?? 130_000) / 8 }
+
+    /// Header and index plus `seconds` of audio (two, unless the link is slow).
+    nonisolated static func headBytes(indexEnd: Int?, bitrate: Int?, seconds: Double = 2) -> Int {
+        let audio = min(112 * 1024, max(24 * 1024, Int(audioRate(bitrate) * seconds)))
         return (indexEnd.map { $0 + 1 } ?? 4096) + audio
     }
 
-    /// The download's tempo while the longer file plays. `hurry()`: the player needs the whole file now.
+    /// What the player tells the load: where it is in the song, and that it waits for bytes.
     final class Pace: @unchecked Sendable {
         private let lock = NSLock()
         private var rushed = false
+        private var at = 0.0
         var hurried: Bool { lock.lock(); defer { lock.unlock() }; return rushed }
+        var position: Double { lock.lock(); defer { lock.unlock() }; return at }
         func hurry() { lock.lock(); rushed = true; lock.unlock() }
-        /// Waits until `uptime`, or no longer than the hurry.
-        func wait(until uptime: Double) async throws {
-            while !hurried, ProcessInfo.processInfo.systemUptime < uptime {
-                try await Task.sleep(nanoseconds: 200_000_000)
-            }
-        }
-    }
-
-    /// When the part at byte `offset` may be asked: the bytes after `from` spread evenly over `window` seconds.
-    nonisolated static func due(offset: Int, from: Int, total: Int, window: Double, since: Double) -> Double {
-        since + window * Double(max(0, offset - from)) / Double(max(1, total - from))
-    }
-
-    /// After the head: one short step (≈ 30 s, for the first longer file), then ColdFetch-sized parts.
-    nonisolated static func plan(total: Int, after head: Int) -> [ClosedRange<Int>] {
-        guard total > head else { return [] }
-        let step = min(total, head + firstStep)
-        return [head...(step - 1)] + ColdFetch.ranges(total: total, after: step)
-    }
-
-    /// The longer file costs another player swap: it is left out when the whole file is under 3 s away and will be
-    /// here while the head still plays (with 0.6 s to spare for the join).
-    nonisolated static func offersLonger(wholeIn eta: Double, headLeft: Double) -> Bool {
-        !(eta < min(3, headLeft - 0.6))
+        func setPosition(_ seconds: Double) { lock.lock(); at = seconds; lock.unlock() }
     }
 
     /// The end of the bytes present without a gap from the start.
@@ -62,7 +42,9 @@ enum InstantFetch {
     static func head(_ source: StreamResolver.Resolved, id: String) async throws -> Head {
         let started = ProcessInfo.processInfo.systemUptime
         sweep()
-        let wanted = headBytes(indexEnd: source.indexEnd, bitrate: source.bitrate)
+        let audio = audioRate(source.bitrate)
+        let wanted = headBytes(indexEnd: source.indexEnd, bitrate: source.bitrate,
+                               seconds: InstantPolicy.headSeconds(rate: NetPace.shared.rate, audio: audio))
         var data: Data, total: Int, cached = false
         if let hit = await HeadCache.shared.take(id, url: source.url) { data = hit.data; total = hit.total; cached = true }
         else { (data, total) = try await ColdFetch.part(source.url, 0...(wanted - 1), previous: nil) }
@@ -73,99 +55,91 @@ enum InstantFetch {
         let file = dir.appendingPathComponent("head.m4a")
         try Data(made.bytes).write(to: file)
         return Head(file: file, dir: dir, seconds: made.seconds, data: data, total: total,
-                    ms: Int((ProcessInfo.processInfo.systemUptime - started) * 1000), cached: cached)
+                    ms: Int((ProcessInfo.processInfo.systemUptime - started) * 1000), cached: cached, audio: audio)
     }
 
-    /// `paced` (mobile data, or saving energy): after the longer file the parts go one at a time, spread so that
-    /// the whole file is here 8 s before the longer one runs out; behind that, or hurried, at full width.
-    static func rest(_ url: URL, id: String, head: Head, energySaving: Bool, paced: Bool, pace: Pace,
+    /// The head plus the first part, as one longer head: for a link too slow to bring that part while the head
+    /// alone plays. Better a moment later than a stop a second into the song.
+    static func extended(_ head: Head, url: URL, rate: Double) async throws -> Head {
+        let size = InstantPolicy.step(rate: rate, left: head.seconds, rtt: NetPace.shared.rtt)
+        let end = min(head.total, head.data.count + size)
+        guard end > head.data.count else { return head }
+        let part = try await ColdFetch.part(url, head.data.count...(end - 1), previous: head.total).0
+        guard part.count == end - head.data.count else { throw URLError(.badServerResponse) }
+        let data = head.data + part
+        guard let made = Mp4Prefix.make([UInt8](data)) else { throw Unusable() }
+        let file = head.dir.appendingPathComponent("first.m4a")
+        try Data(made.bytes).write(to: file)
+        return Head(file: file, dir: head.dir, seconds: made.seconds, data: data, total: head.total, ms: head.ms,
+                    cached: head.cached, audio: head.audio)
+    }
+
+    /// The rest of the file. While it cannot all land before what is here runs out, it comes in parts sized by the
+    /// link's speed, two on the way at once, so that a longer prefix can be made after each; then at full width.
+    static func rest(_ url: URL, id: String, head: Head, store: InstantStore, energySaving: Bool, pace: Pace,
                      emit: @escaping @Sendable (Event) -> Void) async throws {
         guard let target = AheadCache.file(id) else { throw URLError(.badURL) }
         let started = ProcessInfo.processInfo.systemUptime
         let total = head.total
         let keep = max(0, AheadCache.limit - total - 20_000_000)
         await Task.detached(priority: .utility) { AheadCache.trim(to: keep, keeping: [id]) }.value
-        let tmp = head.dir.appendingPathComponent("whole.cold")
-        guard FileManager.default.createFile(atPath: tmp.path, contents: nil,
-              attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]) else {
-            throw CocoaError(.fileWriteUnknown)
-        }
-        let handle = try FileHandle(forUpdating: tmp)
-        defer { try? handle.close() }
-        try handle.write(contentsOf: head.data)
-        var done: [ClosedRange<Int>] = [0...(head.data.count - 1)]
-        let rest = plan(total: total, after: head.data.count)
         let width = ColdFetch.parallel(energySaving: energySaving)
-        var offeredLonger = false
+        let headRate = Double(head.data.count) / max(0.05, Double(head.ms) / 1000)
         try await withThrowingTaskGroup(of: (Int, Data).self, returning: Void.self) { group in
-            var next = 0
-            // The short step goes alone: the longer file must not wait behind big parts.
-            var landedAny = false
+            var offset = head.data.count // the first byte not asked for yet
+            var whole: [ClosedRange<Int>] = [] // the parts of "the rest in one go", once that is decided
             var running = 0
-            // Set once a paced load has its longer file; nil: as fast as the width allows.
-            var spread: (from: Int, window: Double, since: Double)?
             while true {
-                let due = { (offset: Int) -> Double in
-                    guard let spread else { return 0 }
-                    return Self.due(offset: offset, from: spread.from, total: total, window: spread.window, since: spread.since)
+                let contiguous = await store.contiguous
+                let buffered = head.seconds + Double(contiguous - head.data.count) / head.audio
+                let rate = NetPace.shared.rate ?? headRate
+                let rtt = NetPace.shared.rtt
+                let left = buffered - pace.position
+                // Far behind the playhead (a seek past what is here): small parts would only be slower.
+                if whole.isEmpty, offset < total,
+                   left < -1 || InstantPolicy.takeAll(remaining: total - offset, rate: rate, left: left, rtt: rtt) {
+                    whole = ColdFetch.ranges(total: total, after: offset)
+                    offset = total
                 }
-                let behind = next < rest.count && ProcessInfo.processInfo.systemUptime > due(rest[next].lowerBound) + 1.5
-                let wanted = !landedAny ? 1 : spread == nil || behind || pace.hurried ? width : 1
-                while running < wanted, next < rest.count {
-                    let range = rest[next]
-                    next += 1
+                while running < (whole.isEmpty ? 2 : width), !whole.isEmpty || offset < total {
+                    let range: ClosedRange<Int>
+                    let sharing: Int
+                    if whole.isEmpty {
+                        let size = InstantPolicy.step(rate: rate, left: left, rtt: rtt)
+                        range = offset...(min(total, offset + size) - 1)
+                        offset = range.upperBound + 1
+                        sharing = running > 0 || offset < total ? 2 : 1
+                    } else {
+                        sharing = min(width, running + whole.count)
+                        range = whole.removeFirst()
+                    }
                     running += 1
-                    let start = due(range.lowerBound)
                     group.addTask {
-                        try await pace.wait(until: start)
-                        let data = try await piece(url, range, total: total, pace: pace)
+                        let data = try await piece(url, range, total: total, pace: pace, sharing: sharing)
                         return (range.lowerBound, data)
                     }
                 }
-                guard let landed = try await group.next() else { break }
+                guard let (at, data) = try await group.next() else { break }
                 running -= 1
-                landedAny = true
-                let (offset, data) = landed
-                try handle.seek(toOffset: UInt64(offset))
-                try handle.write(contentsOf: data)
-                done.append(offset...(offset + data.count - 1))
-                let end = contiguous(done)
-                if !offeredLonger, end < total {
-                    offeredLonger = true
-                    let spent = max(0.001, ProcessInfo.processInfo.systemUptime - started)
-                    let rate = Double(end - head.data.count) / spent
-                    // Unpaced, a whole file that is about to land spares a swap; paced, it is not asked that fast.
-                    guard paced || rate <= 0
-                        || offersLonger(wholeIn: Double(total - end) / rate, headLeft: head.seconds - spent)
-                    else { continue }
-                    try handle.seek(toOffset: 0)
-                    if let prefix = try handle.read(upToCount: end), let made = Mp4Prefix.make([UInt8](prefix)) {
-                        let file = head.dir.appendingPathComponent("longer.m4a")
-                        try Data(made.bytes).write(to: file)
-                        emit(.longer(file: file, seconds: made.seconds))
-                        if paced {
-                            spread = (from: end, window: max(0, made.seconds - spent - 8),
-                                      since: ProcessInfo.processInfo.systemUptime)
-                        }
-                    }
-                }
+                try await store.write(data, at: at)
             }
         }
         try Task.checkCancellation()
-        try handle.close()
+        await store.close()
         try? FileManager.default.removeItem(at: target)
-        try FileManager.default.moveItem(at: tmp, to: target)
+        try FileManager.default.moveItem(at: store.file, to: target)
         Diag.count("bytes.cold", total)
         emit(.whole(file: target, bytes: total, ms: Int((ProcessInfo.processInfo.systemUptime - started) * 1000)))
     }
 
     /// A part is asked again (0.5, 1.5 s, and unhurried also 4 and 8 s: a tunnel, a lift) before the load gives up;
     /// a refused address is not asked again.
-    private static func piece(_ url: URL, _ range: ClosedRange<Int>, total: Int, pace: Pace) async throws -> Data {
+    private static func piece(_ url: URL, _ range: ClosedRange<Int>, total: Int, pace: Pace,
+                              sharing: Int) async throws -> Data {
         var attempt = 0
         while true {
             do {
-                let (data, _) = try await ColdFetch.part(url, range, previous: total)
+                let (data, _) = try await ColdFetch.part(url, range, previous: total, sharing: sharing)
                 guard data.count == range.count else { throw URLError(.badServerResponse) }
                 return data
             } catch {
@@ -184,5 +158,60 @@ enum InstantFetch {
             let date = (try? dir.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
             if (date ?? .distantPast) < Date().addingTimeInterval(-10 * 60) { try? FileManager.default.removeItem(at: dir) }
         }
+    }
+}
+
+/// The bytes of one load on disk, and the longest playable prefix of them, made when the player asks.
+actor InstantStore {
+    /// The whole file, filled part by part.
+    nonisolated let file: URL
+    private let dir: URL
+    private let total: Int
+    private let handle: FileHandle
+    private var done: [ClosedRange<Int>]
+    private var made: Int // contiguous bytes of the last prefix handed out
+    private var closed = false
+
+    init(head: InstantFetch.Head) throws {
+        let file = head.dir.appendingPathComponent("whole.cold")
+        guard FileManager.default.createFile(atPath: file.path, contents: nil,
+              attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        let handle = try FileHandle(forUpdating: file)
+        try handle.write(contentsOf: head.data)
+        self.file = file
+        self.handle = handle
+        dir = head.dir
+        total = head.total
+        done = [0...(head.data.count - 1)]
+        made = head.data.count
+    }
+
+    var contiguous: Int { InstantFetch.contiguous(done) }
+
+    func write(_ data: Data, at offset: Int) throws {
+        guard !closed, !data.isEmpty else { return }
+        try handle.seek(toOffset: UInt64(offset))
+        try handle.write(contentsOf: data)
+        done.append(offset...(offset + data.count - 1))
+    }
+
+    /// A new longer file when the bytes present reach at least 32 KB beyond the last one; nil otherwise.
+    func longest() throws -> (file: URL, seconds: Double)? {
+        let end = contiguous
+        guard !closed, end < total, end >= made + 32 * 1024 else { return nil }
+        try handle.seek(toOffset: 0)
+        guard let bytes = try handle.read(upToCount: end), let prefix = Mp4Prefix.make([UInt8](bytes)) else { return nil }
+        let file = dir.appendingPathComponent("longer-\(end).m4a")
+        try Data(prefix.bytes).write(to: file)
+        made = end
+        return (file, prefix.seconds)
+    }
+
+    func close() {
+        guard !closed else { return }
+        closed = true
+        try? handle.close()
     }
 }
