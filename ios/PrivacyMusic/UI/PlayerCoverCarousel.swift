@@ -41,11 +41,20 @@ struct PlayerCoverPage: View {
         }
     }
 
+    /// Addresses to try for the large cover, best first. A clip's release cover, then its sharpest frames; the plain
+    /// address (often already on disk from the mini-player) comes last, or a small frame is stretched (IMG_1095).
+    static func candidates(_ track: Track, release: String?) -> [String] {
+        guard let thumbnail = track.thumbnail else { return [] }
+        return (release.map { [$0] } ?? []) + YTParser.videoThumbnails(thumbnail)
+    }
+
     static func load(_ track: Track) async -> UIImage? {
-        var path = track.coverURL
-        if path == nil, !PhonePolicy.offline, let thumbnail = track.thumbnail {
-            // A clip's sharpest frame first: its plain address is small and soft on a large cover.
-            for address in YTParser.videoThumbnails(thumbnail) where path == nil && !Task.isCancelled {
+        var path: URL?
+        if !track.isRemote {
+            path = track.coverURL
+        } else {
+            // ImageCache.load answers from disk first and returns nil offline for what is not there.
+            for address in candidates(track, release: nil) where path == nil && !Task.isCancelled {
                 path = await ImageCache.shared.load(address)
             }
         }

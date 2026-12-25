@@ -54,14 +54,8 @@ final class NowPlaying {
         pendingID = track.id
         let id = track.id
         preparation = Task { [weak self] in
-            var file = track.coverURL
-            if file == nil, !Task.isCancelled, let thumbnail = track.thumbnail {
-                file = await ImageCache.shared.load(thumbnail)
-            }
-            var image: UIImage?
-            if let url = file, !Task.isCancelled {
-                image = await CoverMemory.picture("art:" + url.path, local: url, side: 1080)
-            }
+            // The same picture as the large cover, so the lock screen is not a stretched small frame.
+            let image = await PlayerCoverPage.load(track)
             guard let self, !Task.isCancelled, self.pendingID == id else { return }
             self.pendingID = nil
             guard let image else { return }
