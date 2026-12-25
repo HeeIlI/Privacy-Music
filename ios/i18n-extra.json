@@ -8290,5 +8290,8 @@
     "pt": "O iPhone descobre sozinho quando cada palavra é cantada. Sem internet, só para músicas totalmente salvas no telefone, uma vez por música e só quando o telefone não está quente.",
     "tr": "iPhone her kelimenin ne zaman söylendiğini kendisi bulur. İnternetsiz, yalnızca telefona tamamen kaydedilmiş şarkılar için, şarkı başına bir kez ve yalnızca telefon ısınmamışken.",
     "zh": "iPhone 自己找出每个词何时被唱出。无需联网，仅限完整保存在手机上的歌曲，每首歌只算一次，并且只在手机不发热时进行。"
-  }
+  },
+  "Мешап": {"de": "Mashup", "en": "Mashup", "es": "Mashup", "fr": "Mashup", "it": "Mashup", "ja": "マッシュアップ", "pl": "Mashup", "pt": "Mashup", "tr": "Mashup", "zh": "混搭"},
+  "Голос поверх біту": {"de": "Stimme über dem Beat", "en": "Vocals over the beat", "es": "Voz sobre el ritmo", "fr": "Voix sur le beat", "it": "Voce sul beat", "ja": "ビートにボーカル", "pl": "Wokal na bicie", "pt": "Voz sobre a batida", "tr": "Ritmin üstünde vokal", "zh": "人声叠在节拍上"},
+  "Акапела": {"de": "A cappella", "en": "A cappella", "es": "A capela", "fr": "A cappella", "it": "A cappella", "ja": "アカペラ", "pl": "A cappella", "pt": "A capela", "tr": "A cappella", "zh": "清唱"}
 }

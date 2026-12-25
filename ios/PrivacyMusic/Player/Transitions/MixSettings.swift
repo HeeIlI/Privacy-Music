@@ -24,6 +24,12 @@ enum MixSettings {
         defaults.set(true, forKey: resetKey)
     }
 
+    /// PLAN-ios-mix4: the learned mix where the models are in the app. No switch on the screens; the stored key
+    /// only turns it off for finding faults.
+    static var engine4: Bool {
+        MixModels.available && UserDefaults.standard.object(forKey: "phone.mix.engine4") as? Bool ?? true
+    }
+
     /// The length of a mix comes from the songs' bars, not from the «Плавний перехід» slider.
     static var active: Bool { on }
     /// On and affordable: a hot phone or the energy saver gets the player's ordinary transition instead.

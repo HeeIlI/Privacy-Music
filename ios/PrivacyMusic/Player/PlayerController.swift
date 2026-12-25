@@ -298,6 +298,14 @@ final class PlayerController: ObservableObject {
     private var rateTask: Task<Void, Never>?
     /// Ends a mix whose coming song never got going, so that the queue cannot stand still at a song's end.
     private var mixWatch: Task<Void, Never>?
+    /// PLAN-ios-mix4: the rendered transition, while it is being started and heard.
+    private var bridgePlayer: AVPlayer?
+    private var bridgeFile: URL?
+    private var bridgeTask: Task<Void, Never>?
+    /// While the bridge is heard, the queue's own player is silent under it.
+    private var bridgeSounding = false
+    /// The queue is moving to the song the bridge leads into: the bridge keeps playing through it.
+    private var handingOver = false
     private var recentMixes: [MixStyle] = []
     private var prepareTask: Task<Void, Never>?
     private var preparingID: String?
@@ -946,7 +954,7 @@ final class PlayerController: ObservableObject {
         }
         if !retry {
             // A mix and a gapless join are already sounding when the queue moves on: nothing to time.
-            if by == "mix" || by == "gapless" {
+            if by == "mix" || by == "mix4" || by == "gapless" {
                 Diag.log("song", ["by": by, "src": "ready", "result": "ok", "tag": Diag.tag(track.videoId)])
             } else {
                 beginTrace(by)
@@ -1916,8 +1924,12 @@ final class PlayerController: ObservableObject {
             }
             // The coming song first: its entry is needed whatever the leaving one turns out to be.
             guard let b = await MixAnalysisQueue.shared.map(for: nextID, file: theirs), !Task.isCancelled,
-                  let a = await MixAnalysisQueue.shared.map(for: key, file: mine),
-                  let automatic = MixPlanner.plan(a: a, b: b, style: forced, recent: recent) else { return }
+                  let a = await MixAnalysisQueue.shared.map(for: key, file: mine) else { return }
+            // Models that answer wrongly on this phone: only the plain overlap, not the old mixer's styles.
+            var healthy = false
+            if MixSettings.engine4 { healthy = await Task.detached { MixHealth.healthy() }.value }
+            let style: MixStyle? = MixSettings.engine4 && !healthy ? .soft : forced
+            guard let automatic = MixPlanner.plan(a: a, b: b, style: style, recent: recent) else { return }
             // What the person changed about this pair in the editor.
             let pair = MixOverrides.pair(key, nextID)
             let plan = MixEdit.apply(MixOverrides.shared[pair], to: automatic, a: a, b: b)
@@ -1928,7 +1940,132 @@ final class PlayerController: ObservableObject {
             self.scheduleMix(plan, item: item, next: next, nextID: nextID)
             self.mixNext = MixSummary(plan: plan, from: a.bpm, to: b.bpm, next: next, automatic: automatic,
                                       a: a, b: b, aFile: mine, bFile: theirs, pair: pair)
+            // The learned mix takes the old one's place once it is rendered; until then, and whenever it cannot be
+            // made, the old one stays planned. A pair changed in the editor is left as the person set it.
+            guard healthy, MixOverrides.shared[pair] == nil,
+                  let learned = MixPlanner4.plan(a: a, b: b),
+                  self.position < learned.aStart - 1 - MixSettings.lead - 8,
+                  let bridge = await BridgeRenderer.render(plan: learned, a: a, b: b, aFile: mine, bFile: theirs),
+                  !Task.isCancelled, !self.stitching, self.transitionPoint != nil, self.player.currentItem === item,
+                  self.index + 1 < self.queue.count, self.queue[self.index + 1] == next,
+                  self.position < bridge.aFrom - MixSettings.lead - 0.2 else { return }
+            self.scheduleBridge(bridge, item: item, next: next, nextID: nextID)
+            self.mixNext?.learned = learned.style
         }
+    }
+
+    private func scheduleBridge(_ bridge: Bridge, item: AVPlayerItem, next: Track, nextID: String) {
+        if let transitionPoint { player.removeTimeObserver(transitionPoint) }
+        let point = NSValue(time: CMTime(seconds: max(0, bridge.aFrom - MixSettings.lead), preferredTimescale: 600))
+        transitionPoint = player.addBoundaryTimeObserver(forTimes: [point], queue: .main) { [weak self] in
+            Task { @MainActor in self?.startBridge(item, next: next, nextID: nextID, bridge: bridge) }
+        }
+    }
+
+    /// PLAN-ios-mix4 step 11: the bridge starts on the host clock at A's `aFrom`, where its first samples are A's
+    /// own, and A goes silent under it. B is started silent when the names change, placed so that it reaches `bTo`
+    /// as the bridge ends; there it is heard and the bridge stops. Anything missing: the ordinary transition.
+    private func startBridge(_ item: AVPlayerItem, next: Track, nextID: String, bridge: Bridge) {
+        guard isPlaying, !externalRoute, !sleepAfterSong, player.currentItem === item, pendingSeek == nil,
+              repeatMode != .one, index + 1 < queue.count, queue[index + 1] == next else { return }
+        guard fastStart, let standby, standby.id == nextID, let coming = standby.player.currentItem,
+              coming.status == .readyToPlay, standby.player.status == .readyToPlay,
+              let comingStart = BridgeTiming.comingStart(bTo: bridge.bTo, length: bridge.seconds,
+                                                         handOver: bridge.handOver) else {
+            cancelTransition()
+            if current?.isRemote == true { planStreamTransition(item) } else { planTransition(item) }
+            return
+        }
+        cancelTransition()
+        cancelBridge()
+        stitching = true
+        let generation = loadGeneration
+        let waiting = standby.player
+        waiting.automaticallyWaitsToMinimizeStalling = false
+        let heard = AVPlayer(playerItem: AVPlayerItem(url: bridge.file))
+        heard.automaticallyWaitsToMinimizeStalling = false
+        heard.allowsExternalPlayback = false
+        bridgePlayer = heard
+        bridgeFile = bridge.file
+        watchBridge(item, bridge: bridge, length: tailEnd ?? duration, generation: generation)
+        bridgeTask = Task { [weak self] in
+            for _ in 0..<30 where heard.status != .readyToPlay || heard.currentItem?.status != .readyToPlay {
+                do { try await Task.sleep(nanoseconds: 50_000_000) } catch { return }
+            }
+            // A preroll of a player that is not ready raises.
+            guard heard.status == .readyToPlay, heard.currentItem?.status == .readyToPlay else {
+                self?.cancelStitch()
+                return
+            }
+            let primed = await heard.preroll(atRate: 1)
+            _ = await waiting.seek(to: CMTime(seconds: comingStart, preferredTimescale: 48000),
+                                   toleranceBefore: .zero, toleranceAfter: .zero)
+            guard !Task.isCancelled else { return }
+            let ready = await waiting.preroll(atRate: 1)
+            guard !Task.isCancelled, let self, self.stitching, self.loadGeneration == generation else { return }
+            let position = item.currentTime().seconds
+            guard primed, ready, position < bridge.aFrom - 0.1 else { self.cancelStitch(); return }
+            let now = CMClockGetTime(CMClockGetHostTimeClock())
+            let host = TransitionPlan.stitchHostTime(nowHost: now, position: position, length: bridge.aFrom)
+            heard.volume = self.sleepScale
+            heard.setRate(1, time: .invalid, atHostTime: host)
+            waiting.isMuted = false
+            waiting.volume = 0
+            waiting.setRate(1, time: .invalid, atHostTime: CMTimeAdd(host, CMTime(seconds: bridge.handOver,
+                                                                                  preferredTimescale: 48000)))
+            self.mixWatch?.cancel()
+            self.mixWatch = nil
+            let wait = max(0, CMTimeGetSeconds(CMTimeSubtract(host, now))) + 0.005
+            do { try await Task.sleep(nanoseconds: UInt64(wait * 1e9)) } catch { return }
+            guard self.stitching else { return }
+            self.bridgeSounding = true
+            self.applyVolume(self.player, 1, track: self.current)
+            let plan = bridge.plan
+            Diag.log("transition", ["tag": Diag.tag(nextID), "kind": "mix4-\(plan.style.rawValue)",
+                                    "diff": String(format: "%.3f", plan.diff),
+                                    "score": String(format: "%.2f", plan.score), "why": plan.reason])
+            do { try await Task.sleep(nanoseconds: UInt64((bridge.handOver + 0.05) * 1e9)) } catch { return }
+            guard self.stitching else { return }
+            guard self.loadGeneration == generation, self.index + 1 < self.queue.count,
+                  self.queue[self.index + 1] == next else { self.cancelStitch(); return }
+            self.stitching = false
+            self.handingOver = true
+            self.index += 1
+            self.loadCurrent(autoplay: true, by: "mix4")
+            self.handingOver = false
+            self.player.automaticallyWaitsToMinimizeStalling = true
+            let rest = BridgeTiming.switchAt(length: bridge.seconds) - bridge.handOver - 0.05
+            do { try await Task.sleep(nanoseconds: UInt64(max(0, rest) * 1e9)) } catch { return }
+            self.cancelBridge()
+        }
+    }
+
+    /// A bridge or a coming song that never gets ready must not leave the queue standing at A's end.
+    private func watchBridge(_ item: AVPlayerItem, bridge: Bridge, length: Double, generation: UUID) {
+        mixWatch?.cancel()
+        let due = max(0, bridge.aFrom - item.currentTime().seconds) + 2.5
+        mixWatch = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: UInt64(due * 1e9)) } catch { return }
+            guard let self, self.stitching, self.loadGeneration == generation, self.player.currentItem === item,
+                  self.isPlaying else { return }
+            let ended = item.currentTime().seconds >= length - 0.5
+            Diag.log("transition", ["tag": Diag.tag(self.current?.videoId), "kind": "stuckBridge"])
+            self.cancelStitch()
+            if ended { self.finishedCurrent() }
+        }
+    }
+
+    /// The bridge is over, or has to stop: the queue's player is heard again.
+    private func cancelBridge() {
+        guard bridgePlayer != nil || bridgeSounding else { return }
+        bridgeTask?.cancel()
+        bridgeTask = nil
+        bridgePlayer?.pause()
+        bridgePlayer = nil
+        if let bridgeFile { try? FileManager.default.removeItem(at: bridgeFile) }
+        bridgeFile = nil
+        bridgeSounding = false
+        applyVolume(player, 1, track: current)
     }
 
     /// Both songs get their curves in the samples themselves; the coming one starts on the host clock at the
@@ -2185,7 +2322,7 @@ final class PlayerController: ObservableObject {
 
     private func prepareNext() {
         // A mix under way runs for many seconds; queue changes are checked again before it hands over.
-        guard !(stitching && armedMix != nil) else { return }
+        guard !(stitching && (armedMix != nil || bridgePlayer != nil)) else { return }
         cancelTransition()
         extendIfNeeded()
         // The next song and the transitions are planned once the whole file plays.
@@ -2270,6 +2407,7 @@ final class PlayerController: ObservableObject {
         mixWatch = nil
         guard stitching else { return }
         stitching = false
+        cancelBridge()
         standby?.player.pause()
         standby?.player.automaticallyWaitsToMinimizeStalling = true
         standby?.player.currentItem?.seek(to: .zero, completionHandler: nil)
@@ -2298,7 +2436,7 @@ final class PlayerController: ObservableObject {
 
     /// The one place a player's volume is set.
     private func applyVolume(_ target: AVPlayer, _ volume: Float, track: Track?) {
-        target.volume = volume * sleepScale
+        target.volume = bridgeSounding && target === player ? 0 : volume * sleepScale
     }
 
     private func setSleepScale(_ scale: Float) {
@@ -2309,6 +2447,7 @@ final class PlayerController: ObservableObject {
     }
 
     private func stopFade() {
+        if !handingOver { cancelBridge() }
         applyVolume(player, 1, track: current)
         mixedIn?.mix.arm(nil)
         mixedIn = nil

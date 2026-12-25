@@ -44,6 +44,42 @@ final class MixCostTests: XCTestCase {
                      + "for 240 s of sound", featureSeconds, mapSeconds, wholeSeconds, endsSeconds))
     }
 
+    /// PLAN-ios-mix4: what the learned analysis costs. The simulator has no Neural Engine: for comparison only.
+    func testLearnedAnalysis() throws {
+        let beatsModel = try XCTUnwrap(MixModels.beats())
+        let vocalsModel = try XCTUnwrap(MixModels.vocals())
+        // 215 s at 22 050 Hz: a tone with a click twice a second.
+        let samples = (0..<215 * 22050).map { i -> Float in
+            Float(0.2 * sin(Double(i) * 0.12)) + (i % 11025 < 200 ? 0.5 : 0)
+        }
+        var began = Date()
+        let spect = MelSpectrogram.compute(samples)
+        let melSeconds = Date().timeIntervalSince(began)
+        began = Date()
+        _ = try LearnedBeats.analyse(spect: spect.values, frames: spect.frames, model: beatsModel)
+        let beatSeconds = Date().timeIntervalSince(began)
+        let minute = (0..<60 * 44100 * 2).map { Float(0.2 * sin(Double($0 / 2) * 0.03)) }
+        began = Date()
+        _ = try VocalSplitter.split(minute, model: vocalsModel)
+        let splitSeconds = Date().timeIntervalSince(began)
+        let twenty = Array(minute.prefix(20 * 44100 * 2))
+        began = Date()
+        _ = Wsola.stretch(twenty, channels: 2, outputFrames: 19 * 44100, map: { $0 * 1.03 })
+        let wsolaSeconds = Date().timeIntervalSince(began)
+        // The bridge of a beat mix: eight bars at 120 BPM over 124, from stems already split.
+        let stems = Stems(voice: minute.map { $0 * 0.5 }, music: minute, start: 0)
+        let plan = MixPlan4(style: .beatMix, aStart: 10, aEnd: 26, bEntry: 4, gainDb: 0, bar: 2, barB: 240 / 124,
+                            mapOut: (0..<33).map { 10 + Double($0) * 0.5 },
+                            mapIn: (0..<33).map { 4 + Double($0) * 60 / 124 }, voiceA: 0.5, voiceB: 0, score: 0,
+                            diff: 0.033, reason: "cost", bFrom: 4, bDrop: 4)
+        began = Date()
+        XCTAssertNotNil(BridgeRenderer.mix(plan: plan, a: stems, b: stems))
+        let bridgeSeconds = Date().timeIntervalSince(began)
+        print(String(format: "MIXCOST mix4 mel: %.2f s for 215 s; beats model: %.2f s; splitter 60 s: %.2f s; "
+                     + "wsola 20 s: %.2f s; bridge: %.2f s",
+                     melSeconds, beatSeconds, splitSeconds, wsolaSeconds, bridgeSeconds))
+    }
+
     func testTapOnSixtySeconds() {
         let rate = 44100.0, frames = 4096
         let curves = MixCurves.soft(aExit: 0, length: 60)

@@ -3,7 +3,7 @@ import Foundation
 /// Everything the mix planner knows about one whole song. Times are seconds of the file.
 struct TrackMap: Codable, Sendable, Equatable {
     /// Bumped with every change of the analysis: older maps are computed again.
-    static let version = 4
+    static let version = 5
     var version = TrackMap.version
     var duration: Double
     /// The first and last moment louder than −50 dB (50 ms blocks).
@@ -32,6 +32,25 @@ struct TrackMap: Codable, Sendable, Equatable {
     /// The key of the first and of the last 32 bars; nil = not sure or not measured, `key` stands for it.
     var keyIn: Int? = nil
     var keyOut: Int? = nil
+
+    /// "model" = Beat This and Open-Unmix, "dsp" = the old analysis.
+    var source = "dsp"
+    /// Voice level of each bar, dB against the song's own voice level (0 = as loud as its singing): the first bars
+    /// (of the first 120 s) and the last ones (of the last 90 s). Empty when unknown.
+    var voiceHead: [Float] = []
+    var voiceTail: [Float] = []
+    /// The index in `bars` of the first bar of `voiceTail`.
+    var tailFirstBar = 0
+    /// Bar loudness of the whole mix in the first bars, dB, and the song's median bar loudness without its ends.
+    var levelHead: [Float] = []
+    var bodyLevel: Float = 0
+    /// Per bar of the head and of the tail: 12 unnormalised pitch-class sums (C…B) of the music without the voice.
+    var chromaHead: [[Float]] = []
+    var chromaTail: [[Float]] = []
+    /// Per bar of the tail: the quietest half second of the music without the voice, dB (finds stops).
+    var musicLowTail: [Float] = []
+    /// How much of the music leaks into the separated voice, dB against the singing; −60 = not heard or not measured.
+    var voiceBleed: Float = -60
 
     /// The tempo where a song is mixed into, and where it is left.
     var entryTempo: Double { tempoIn > 0 ? tempoIn : bpm }

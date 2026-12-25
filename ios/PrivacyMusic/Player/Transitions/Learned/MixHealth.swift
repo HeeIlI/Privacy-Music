@@ -1,0 +1,117 @@
+import CoreML
+import Foundation
+
+/// Whether the app's fp16 models compute on this phone what the reference computes: each answers one known piece
+/// once per start. CI cannot tell (on its Intel simulator fp16 Core ML returns zeros), so the phone checks itself.
+/// Where it says no, the mixer only lays one song over the other, plainly.
+enum MixHealth {
+    private struct Golden: Decodable {
+        var beat_frames: [Int]
+        var umx_V_sum_per_frame: [[Double]]
+    }
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var verdict: Bool?
+
+    /// Off the main thread: the first call runs both models.
+    static func healthy() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if let verdict { return verdict }
+        let result = check()
+        verdict = result
+        return result
+    }
+
+    private static func check() -> Bool {
+        guard let beats = MixModels.beats(), let vocals = MixModels.vocals(),
+              let goldenURL = Bundle.main.url(forResource: "check_golden", withExtension: "json"),
+              let spectURL = Bundle.main.url(forResource: "check_spect_1500x128_f32", withExtension: "bin"),
+              let golden = try? JSONDecoder().decode(Golden.self, from: Data(contentsOf: goldenURL)),
+              let data = try? Data(contentsOf: spectURL) else {
+            Diag.log("mixCheck", ["result": "missing"])
+            return false
+        }
+        let spect = data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+        var fields: [String: String] = [:]
+        var beatsGood = false, vocalsGood = false
+        if spect.count == 1500 * 128, let logits = try? LearnedBeats.logits(spect: spect, frames: 1500, model: beats) {
+            let found = LearnedBeats.peaks(logits.beat)
+            beatsGood = beatsAgree(found, golden.beat_frames)
+            fields["beats"] = "\(found.count)/\(golden.beat_frames.count)"
+        }
+        if let sums = try? voiceSums(vocals) {
+            let apart = vocalsApart(sums, golden.umx_V_sum_per_frame)
+            vocalsGood = apart <= 0.15
+            fields["vocals"] = String(format: "%.3f", apart)
+        }
+        let good = beatsGood && vocalsGood
+        fields["result"] = good ? "ok" : "failed"
+        Diag.log("mixCheck", fields)
+        return good
+    }
+
+    /// Nine of ten known beats found within two frames (40 ms), and not many more than there are.
+    static func beatsAgree(_ found: [Int], _ golden: [Int]) -> Bool {
+        guard !golden.isEmpty, found.count * 10 <= golden.count * 11 else { return false }
+        let near = golden.filter { frame in found.contains { abs($0 - frame) <= 2 } }
+        return near.count * 10 >= golden.count * 9
+    }
+
+    /// The mean share by which the voice of a frame is off.
+    static func vocalsApart(_ sums: [[Double]], _ golden: [[Double]]) -> Double {
+        var total = 0.0, count = 0
+        for (one, two) in zip(sums, golden) {
+            for (value, expected) in zip(one, two) where expected > 0 {
+                total += abs(value - expected) / expected
+                count += 1
+            }
+        }
+        return count > 0 && total.isFinite ? total / Double(count) : .infinity
+    }
+
+    /// The model's voice estimate summed per channel and frame, for the signal of `umx_wave()` in
+    /// plans/mix4-sim/golden.py.
+    private static func voiceSums(_ model: MLModel) throws -> [[Double]] {
+        let transform = try VocalSplitter.Transform()
+        let pcm = wave()
+        let spectra = transform.spectra([transform.pad(pcm, channel: 0), transform.pad(pcm, channel: 1)], from: 0,
+                                        count: VocalSplitter.chunk)
+        let estimate = try VocalSplitter.estimate(spectra.magnitudes, model: model)
+        let bins = VocalSplitter.bins, frames = VocalSplitter.chunk
+        guard estimate.count == 2 * bins * frames else { return [] }
+        return (0..<2).map { channel in
+            var sums = [Double](repeating: 0, count: frames)
+            for bin in 0..<bins {
+                for t in 0..<frames { sums[t] += Double(estimate[(channel * bins + bin) * frames + t]) }
+            }
+            return sums
+        }
+    }
+
+    /// Six seconds of a made-up voice and clicks (`umx_wave()`).
+    static func wave() -> [Float] {
+        let rate = 44100.0, count = 262_144
+        var pcm = [Float](repeating: 0, count: count * 2)
+        var sum = 0.0
+        for n in 0..<count {
+            let t = Double(n) / rate
+            sum += 220 * (1 + 0.01 * sin(2 * Double.pi * 5 * t))
+            let phase = 2 * Double.pi * sum / rate
+            var saw = 0.0
+            for k in 1..<12 { saw += sin(Double(k) * phase) / Double(k) }
+            let swell = sin(2 * Double.pi * 0.5 * t)
+            let voice = 0.2 * saw * (0.5 + 0.5 * swell * swell)
+            pcm[n * 2] = Float(voice)
+            pcm[n * 2 + 1] = Float(voice)
+        }
+        for k in 0..<Int(Double(count) / rate / 0.5) {
+            let start = Int(Double(k) * 0.5 * rate)
+            for i in 0..<Int(0.03 * rate) where start + i < count {
+                let u = Double(i) / rate
+                pcm[(start + i) * 2 + 1] += Float(0.6 * exp(-u * 120) * sin(2 * Double.pi * 3000 * u))
+            }
+        }
+        return pcm
+    }
+}

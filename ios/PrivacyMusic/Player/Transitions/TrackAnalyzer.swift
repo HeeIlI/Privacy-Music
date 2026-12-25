@@ -2,22 +2,16 @@ import Foundation
 
 /// Builds a song's map from its features. Pure, so that every step can be held against synthetic songs.
 enum TrackAnalyzer {
-    static func map(_ features: AudioFeatures) -> TrackMap? {
-        let tempo = BeatTracker.track(features)
+    /// `learned`: the model's beats. With too few of them, or none, the DSP analysis stands.
+    static func map(_ features: AudioFeatures, learned: LearnedBeatsResult? = nil) -> TrackMap? {
         let sound = soundRange(features.fine)
         guard let sound else { return nil }
-        let beats = tempo.beats.filter { $0 >= sound.first - 0.05 && $0 <= sound.last }
-        let perBeat = BeatFeatures(features: features, beats: beats)
-        let downbeat = DownbeatFinder.find(perBeat)
-        let bars = makeBars(features: features, perBeat: perBeat, beats: beats, phase: downbeat.phase)
+        let grid = learned.flatMap { modelGrid($0, features: features, sound: sound) }
+        let found = grid ?? dspGrid(features, sound: sound)
+        let beats = found.beats, bars = found.bars
         let phrases = PhraseFinder.find(bars.map(\.vector))
         let plain = bars.map(\.bar)
         let sections = SectionLabeler.label(bars: plain, chroma: bars.map(\.chroma), peaks: phrases.peaks, grid: phrases.starts)
-        let step = tempo.bpm > 0 ? 60 / tempo.bpm : 0
-        func local(_ part: ArraySlice<Double>) -> Double {
-            guard part.count >= 16, step > 0 else { return tempo.bpm }
-            return 60 / BeatTracker.period(of: part, median: step)
-        }
         func key(from: Double, to: Double) -> Int? {
             KeyFinder.find(features.chroma.enumerated().compactMap { i, frame in
                 let time = AudioFeatures.time(ofFrame: i * AudioFeatures.chromaStep)
@@ -27,13 +21,67 @@ enum TrackAnalyzer {
         let keyIn = key(from: sound.first, to: plain.count > 32 ? plain[32].start : sound.last)
         let keyOut = key(from: plain.count > 32 ? plain[plain.count - 32].start : sound.first, to: sound.last)
         return TrackMap(duration: features.duration, firstSound: sound.first, lastSound: sound.last, // length-ok: the analysed sound
-                        beats: beats, downbeatPhase: downbeat.phase, bpm: tempo.bpm,
-                        beatConfidence: tempo.confidence, downbeatConfidence: downbeat.confidence,
+                        beats: beats, downbeatPhase: found.phase, bpm: found.bpm,
+                        beatConfidence: found.beatConfidence, downbeatConfidence: found.downbeatConfidence,
                         phraseStarts: phrases.starts, sections: sections, bars: plain,
                         loudness: Loudness.integrated(features.weighted), key: KeyFinder.find(features.chroma),
                         vocalsKnown: features.voice != nil, endsWithFade: fades(features.fine, sound.last),
-                        tempoIn: local(beats.prefix(32)), tempoOut: local(beats.suffix(32)),
-                        keyIn: keyIn, keyOut: keyOut)
+                        tempoIn: found.tempoIn, tempoOut: found.tempoOut,
+                        keyIn: keyIn, keyOut: keyOut, source: grid == nil ? "dsp" : "model")
+    }
+
+    /// The beats and the bars of a song, however they were found.
+    private struct Grid {
+        var beats: [Double]
+        var bars: [BarData]
+        var phase: Int
+        var bpm: Double
+        var tempoIn: Double
+        var tempoOut: Double
+        var beatConfidence: Float
+        var downbeatConfidence: Float
+    }
+
+    private static func dspGrid(_ features: AudioFeatures, sound: (first: Double, last: Double)) -> Grid {
+        let tempo = BeatTracker.track(features)
+        let beats = tempo.beats.filter { $0 >= sound.first - 0.05 && $0 <= sound.last }
+        let perBeat = BeatFeatures(features: features, beats: beats)
+        let downbeat = DownbeatFinder.find(perBeat)
+        let step = tempo.bpm > 0 ? 60 / tempo.bpm : 0
+        func local(_ part: ArraySlice<Double>) -> Double {
+            guard part.count >= 16, step > 0 else { return tempo.bpm }
+            return 60 / BeatTracker.period(of: part, median: step)
+        }
+        return Grid(beats: beats, bars: makeBars(features: features, beats: beats, phase: downbeat.phase),
+                    phase: downbeat.phase, bpm: tempo.bpm, tempoIn: local(beats.prefix(32)),
+                    tempoOut: local(beats.suffix(32)), beatConfidence: tempo.confidence,
+                    downbeatConfidence: downbeat.confidence)
+    }
+
+    /// nil with fewer than 16 beats or 4 downbeats inside the sound.
+    private static func modelGrid(_ learned: LearnedBeatsResult, features: AudioFeatures,
+                                  sound: (first: Double, last: Double)) -> Grid? {
+        let inside = { (time: Double) in time >= sound.first - 0.05 && time <= sound.last }
+        let beats = learned.beats.filter(inside), downs = learned.downbeats.filter(inside)
+        guard beats.count >= 16, downs.count >= 4, let first = beats.firstIndex(of: downs[0]) else { return nil }
+        let step = BeatLine.slope(beats)
+        guard step > 0 else { return nil }
+        var bars: [BarData] = []
+        for (i, start) in downs.enumerated() {
+            let end = i + 1 < downs.count ? downs[i + 1] : min(features.duration, start + 4 * step) // length-ok: a bar
+            guard let next = measure(features, from: start, to: end) else { break }
+            bars.append(next)
+        }
+        func tempo(_ part: ArraySlice<Double>) -> Double {
+            let line = BeatLine.slope(Array(part))
+            return line > 0 ? 60 / line : 60 / step
+        }
+        let places = downs.compactMap { beats.firstIndex(of: $0) }
+        let fours = zip(places, places.dropFirst()).filter { $1 - $0 == 4 }.count
+        return Grid(beats: beats, bars: bars, phase: first, bpm: 60 / step,
+                    tempoIn: tempo(beats.count >= 49 ? beats[16..<49] : beats.prefix(33)),
+                    tempoOut: tempo(beats.suffix(33)), beatConfidence: Float(BeatLine.steady(beats)),
+                    downbeatConfidence: Float(fours) / Float(max(1, places.count - 1)))
     }
 
     static func decibels(_ value: Float) -> Float { 20 * log10(max(value, 1e-6)) }
@@ -77,32 +125,88 @@ enum TrackAnalyzer {
         var vector: [Float]
     }
 
-    private static func makeBars(features: AudioFeatures, perBeat: BeatFeatures, beats: [Double], phase: Int) -> [BarData] {
+    private static func makeBars(features: AudioFeatures, beats: [Double], phase: Int) -> [BarData] {
         var result: [BarData] = []
         var i = phase
         while i + 2 <= beats.count {
             let start = beats[i]
             let end = i + 4 < beats.count ? beats[i + 4] : min(features.duration, start + Double(4) * (beats[i + 1] - start)) // length-ok: a bar
-            let from = max(0, AudioFeatures.frame(at: start))
-            let to = min(features.rms.count, AudioFeatures.frame(at: end))
-            guard to > from else { break }
-            let count = Float(to - from)
-            let energy = (features.rms[from..<to].reduce(0) { $0 + $1 * $1 } / count).squareRoot()
-            let bass = (features.low[from..<to].reduce(0) { $0 + $1 * $1 } / count).squareRoot()
-            var band = [Float](repeating: 0, count: 8)
-            for n in from..<to { for k in 0..<8 { band[k] += features.band[n][k] } }
-            band = band.map { $0 / count }
-            let chroma = BeatFeatures.chroma(features, from: start, to: end)
-            var vocal: Float = -1
-            if let voice = features.voice {
-                vocal = voice.filter { ($0.start + $0.end) / 2 >= start && ($0.start + $0.end) / 2 < end }
-                    .map(\.confidence).max() ?? 0
-            }
-            let level = decibels(energy)
-            result.append(BarData(bar: .init(start: start, energy: level, bass: decibels(bass), vocal: vocal),
-                                  chroma: chroma, vector: chroma + band + [level]))
+            guard let next = measure(features, from: start, to: end) else { break }
+            result.append(next)
             i += 4
         }
+        return result
+    }
+
+    private static func measure(_ features: AudioFeatures, from start: Double, to end: Double) -> BarData? {
+        let from = max(0, AudioFeatures.frame(at: start))
+        let to = min(features.rms.count, AudioFeatures.frame(at: end))
+        guard to > from else { return nil }
+        let count = Float(to - from)
+        let energy = (features.rms[from..<to].reduce(0) { $0 + $1 * $1 } / count).squareRoot()
+        let bass = (features.low[from..<to].reduce(0) { $0 + $1 * $1 } / count).squareRoot()
+        var band = [Float](repeating: 0, count: 8)
+        for n in from..<to { for k in 0..<8 { band[k] += features.band[n][k] } }
+        band = band.map { $0 / count }
+        let chroma = BeatFeatures.chroma(features, from: start, to: end)
+        var vocal: Float = -1
+        if let voice = features.voice {
+            vocal = voice.filter { ($0.start + $0.end) / 2 >= start && ($0.start + $0.end) / 2 < end }
+                .map(\.confidence).max() ?? 0
+        }
+        let level = decibels(energy)
+        return BarData(bar: .init(start: start, energy: level, bass: decibels(bass), vocal: vocal),
+                       chroma: chroma, vector: chroma + band + [level])
+    }
+
+    /// The windows the splitter listens to: the first 120 s of sound and the last 90 s of it; one window for a
+    /// song they would cover anyway. The end is counted from the last sound, so that a file that claims too long a
+    /// length does not put the window into silence.
+    static let headSeconds = 120.0, tailSeconds = 90.0
+
+    static func voiceWindows(_ map: TrackMap) -> [(from: Double, length: Double)] {
+        if map.lastSound - map.firstSound < headSeconds + tailSeconds {
+            return [(map.firstSound, map.lastSound - map.firstSound + 0.5)]
+        }
+        return [(map.firstSound, headSeconds), (map.lastSound - tailSeconds, tailSeconds + 0.5)]
+    }
+
+    /// The map with the voice of its first and last bars. `head` and `tail` are the same for a short song.
+    static func voiced(_ map: TrackMap, head: Stems, tail: Stems) -> TrackMap {
+        var result = map
+        guard !map.bars.isEmpty else { return result }
+        let starts = map.barTimes
+        let lastEnd = starts[starts.count - 1] + 240 / max(1, map.bpm)
+        func edges(_ range: Range<Int>) -> [Double] {
+            range.map { starts[$0] } + [range.upperBound < starts.count ? starts[range.upperBound] : lastEnd]
+        }
+        let headCount = starts.filter { $0 < map.firstSound + headSeconds }.count
+        let tailFirst = starts.firstIndex { $0 >= map.lastSound - tailSeconds } ?? starts.count
+        let whole = head.start == tail.start && head.voice.count == tail.voice.count
+        let both = whole ? head.voice : head.voice + tail.voice
+        let reference = VocalSplitter.level(both[...])
+        result.voiceHead = VocalSplitter.barLevels(head.voice, start: head.start, bars: edges(0..<headCount),
+                                                   reference: reference)
+        result.voiceTail = tailFirst < starts.count
+            ? VocalSplitter.barLevels(tail.voice, start: tail.start, bars: edges(tailFirst..<starts.count),
+                                      reference: reference) : []
+        result.tailFirstBar = tailFirst
+        result.levelHead = map.bars.prefix(headCount).map(\.energy)
+        let body = map.bars.filter { $0.start > 30 && $0.start < map.lastSound - 30 }.map(\.energy).sorted()
+        result.bodyLevel = body.isEmpty ? (map.bars.map(\.energy).sorted()[map.bars.count / 2]) : body[body.count / 2]
+        result.chromaHead = headCount > 0 ? StemMeasures.chroma(head, edges: edges(0..<headCount)) : []
+        if tailFirst < starts.count {
+            result.chromaTail = StemMeasures.chroma(tail, edges: edges(tailFirst..<starts.count))
+            result.musicLowTail = StemMeasures.quietest(tail, edges: edges(tailFirst..<starts.count))
+        } else {
+            result.chromaTail = []
+            result.musicLowTail = []
+        }
+        result.voiceBleed = StemMeasures.bleed(head)
+        for i in result.bars.indices { result.bars[i].vocal = -1 }
+        for (i, level) in result.voiceHead.enumerated() { result.bars[i].vocal = level > -12 ? 1 : 0 }
+        for (i, level) in result.voiceTail.enumerated() { result.bars[tailFirst + i].vocal = level > -12 ? 1 : 0 }
+        result.vocalsKnown = true
         return result
     }
 }
