@@ -1254,6 +1254,8 @@ final class PlayerController: ObservableObject {
             Task { @MainActor in
                 // A scheduled stitch moves the queue on itself: the old song's end must not move it a second time.
                 guard let self, self.player.currentItem === item, self.isPlaying, !self.stitching else { return }
+                // At a join the old item ends where the new one takes over: that is not the song's end.
+                if self.seaming { return }
                 if self.onPrefix { self.prefixRanOut(); return }
                 self.finishedCurrent(ObjectIdentifier(item), generation: generation)
             }
@@ -1333,6 +1335,14 @@ final class PlayerController: ObservableObject {
     /// The host time at which the playing timeline reaches `target`.
     nonisolated static func seamHostTime(_ target: CMTime, from timebase: CMTimebase) -> CMTime {
         CMSyncConvertTime(target, from: timebase, to: CMClockGetHostTimeClock())
+    }
+
+    /// The switch of a join: the new player starts `target` at `host`, and the playing item ends itself at `target`.
+    /// The old player must not be told a rate of 0 for a later host time: it stops at once, and the quarter second
+    /// up to the join was silent (build 1293, "seam heard=skip jump=300").
+    static func handOver(_ playing: AVPlayerItem, to incoming: AVPlayer, at target: CMTime, host: CMTime) {
+        incoming.setRate(1, time: target, atHostTime: host)
+        playing.forwardPlaybackEndTime = target
     }
 
     /// What the ear got at a join. `diff`: the new player ahead (+) of where it was told to be; `stop`: the old one
@@ -1435,8 +1445,7 @@ final class PlayerController: ObservableObject {
                 self.applyVolume(incoming, 1, track: track)
                 incoming.isMuted = false
                 self.player.automaticallyWaitsToMinimizeStalling = false
-                incoming.setRate(1, time: target, atHostTime: host)
-                self.player.setRate(0, time: .invalid, atHostTime: host)
+                Self.handOver(playing, to: incoming, at: target, host: host)
                 try? await Task.sleep(nanoseconds: UInt64((lead + 0.03) * 1e9))
                 guard !Task.isCancelled else { return } // cancelSeam stopped `incoming` already
                 self.seaming = false
@@ -1512,6 +1521,8 @@ final class PlayerController: ObservableObject {
         seamNext = nil
         if seaming {
             seaming = false
+            // The join will not happen: the playing prefix gets its own end back.
+            if let item = player.currentItem, let playable = instant?.playable { Self.stop(item, atEndOfPrefix: playable) }
             if resume, isPlaying, started { player.playImmediately(atRate: 1) }
             refreshClock()
         }

@@ -100,14 +100,17 @@ final class InstantSeamTests: XCTestCase {
         let host = CMSyncConvertTime(target, from: timebase, to: clock)
         let lead = CMTimeGetSeconds(CMTimeSubtract(host, CMClockGetTime(clock)))
         XCTAssertGreaterThan(lead, 0.03)
-        second.setRate(1, time: target, atHostTime: host)
-        first.setRate(0, time: .invalid, atHostTime: host)
+        PlayerController.handOver(playing, to: second, at: target, host: host)
         try await Task.sleep(nanoseconds: UInt64((max(0, lead) + 0.25) * 1_000_000_000))
 
         let elapsed = CMTimeGetSeconds(CMTimeSubtract(CMClockGetTime(clock), host))
         let diff = (second.currentTime().seconds - target.seconds - elapsed) * 1000
         print("SEAMTEST diff=\(diff) lead=\(lead * 1000)")
         XCTAssertEqual(diff, 0, accuracy: 20)
+        // The old player plays right up to the join: it used to stop at once, a quarter second early.
+        let stop = (first.currentTime().seconds - target.seconds) * 1000
+        print("SEAMTEST stop=\(stop)")
+        XCTAssertEqual(stop, 0, accuracy: 40)
         XCTAssertEqual(first.rate, 0)
         XCTAssertEqual(second.rate, 1)
     }
