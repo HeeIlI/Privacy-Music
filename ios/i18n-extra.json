@@ -8230,5 +8230,8 @@
     "pt": "Desativa-se em: “Carregar antecipadamente” → “Nada”.",
     "tr": "Kapatma: “Önceden yükle” → “Hiçbiri”.",
     "zh": "关闭方式：“提前加载”→“不加载”。"
-  }
+  },
+  "Мешап": {"de": "Mashup", "en": "Mashup", "es": "Mashup", "fr": "Mashup", "it": "Mashup", "ja": "マッシュアップ", "pl": "Mashup", "pt": "Mashup", "tr": "Mashup", "zh": "混搭"},
+  "Голос поверх біту": {"de": "Stimme über dem Beat", "en": "Vocals over the beat", "es": "Voz sobre el ritmo", "fr": "Voix sur le beat", "it": "Voce sul beat", "ja": "ビートにボーカル", "pl": "Wokal na bicie", "pt": "Voz sobre a batida", "tr": "Ritmin üstünde vokal", "zh": "人声叠在节拍上"},
+  "Акапела": {"de": "A cappella", "en": "A cappella", "es": "A capela", "fr": "A cappella", "it": "A cappella", "ja": "アカペラ", "pl": "A cappella", "pt": "A capela", "tr": "A cappella", "zh": "清唱"}
 }

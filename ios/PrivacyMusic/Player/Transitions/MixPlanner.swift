@@ -39,6 +39,18 @@ extension MixStyle {
     }
 }
 
+extension MixStyle4 {
+    var title: String {
+        switch self {
+        case .mashupWords, .mashupMusic: return T("Мешап")
+        case .voiceOverBeat: return T("Голос поверх біту")
+        case .beatMix: return T("Біт-мікс")
+        case .acapella: return T("Акапела")
+        case .soft: return T("Плавно")
+        }
+    }
+}
+
 /// What the screens show of a planned mix.
 struct MixSummary: Equatable, Identifiable {
     var id: String { pair }
@@ -53,8 +65,13 @@ struct MixSummary: Equatable, Identifiable {
     var aFile: URL
     var bFile: URL
     var pair: String
+    /// The style of the rendered transition, when one is what will be heard.
+    var learned: MixStyle4? = nil
 
-    var line: String { plan.bars > 0 ? "\(plan.style.title) · \(T("Тактів: {0}", plan.bars))" : plan.style.title }
+    var line: String {
+        if let learned { return learned.title }
+        return plan.bars > 0 ? "\(plan.style.title) · \(T("Тактів: {0}", plan.bars))" : plan.style.title
+    }
 }
 
 struct MixContext: Equatable, Sendable {
