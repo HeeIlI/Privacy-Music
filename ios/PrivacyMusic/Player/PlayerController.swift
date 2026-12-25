@@ -1946,7 +1946,7 @@ final class PlayerController: ObservableObject {
               repeatMode != .one, index + 1 < queue.count, queue[index + 1] == next else { return }
         guard fastStart, let standby, standby.id == nextID, let coming = standby.player.currentItem,
               coming.status == .readyToPlay, standby.player.status == .readyToPlay,
-              let comingStart = BridgeTiming.comingStart(bTo: bridge.bTo, duration: bridge.duration,
+              let comingStart = BridgeTiming.comingStart(bTo: bridge.bTo, length: bridge.seconds,
                                                          handOver: bridge.handOver) else {
             cancelTransition()
             if current?.isRemote == true { planStreamTransition(item) } else { planTransition(item) }
@@ -2010,7 +2010,7 @@ final class PlayerController: ObservableObject {
             self.loadCurrent(autoplay: true, by: "mix4")
             self.handingOver = false
             self.player.automaticallyWaitsToMinimizeStalling = true
-            let rest = BridgeTiming.switchAt(duration: bridge.duration) - bridge.handOver - 0.05
+            let rest = BridgeTiming.switchAt(length: bridge.seconds) - bridge.handOver - 0.05
             do { try await Task.sleep(nanoseconds: UInt64(max(0, rest) * 1e9)) } catch { return }
             self.cancelBridge()
         }
