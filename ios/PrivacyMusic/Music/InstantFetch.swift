@@ -205,10 +205,11 @@ actor InstantStore {
         done.append(offset...(offset + data.count - 1))
     }
 
-    /// A new longer file when the bytes present reach at least 32 KB beyond the last one; nil otherwise.
-    func longest() throws -> (file: URL, seconds: Double)? {
+    /// A new longer file when the bytes present reach at least 32 KB beyond the last one, and at least `reaching`
+    /// (a shorter one would not be taken); nil otherwise.
+    func longest(reaching: Int = 0) throws -> (file: URL, seconds: Double)? {
         let end = contiguous
-        guard !closed, end < total, end >= made + 32 * 1024 else { return nil }
+        guard !closed, end < total, end >= made + 32 * 1024, end >= reaching else { return nil }
         try handle.seek(toOffset: 0)
         guard let bytes = try handle.read(upToCount: end), let prefix = Mp4Prefix.make([UInt8](bytes)) else { return nil }
         let file = dir.appendingPathComponent("longer-\(end).m4a")

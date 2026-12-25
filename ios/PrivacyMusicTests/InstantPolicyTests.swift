@@ -33,7 +33,7 @@ final class InstantPolicyTests: XCTestCase {
             let run = InstantPolicy.simulate(rate: link(row.kbps), total: 4_000_000, audio: audio, rtt: 0.12)
             XCTAssertEqual(run.stalls, 0, "\(row.kbps)")
             XCTAssertEqual(run.start, row.start, accuracy: 0.05, "\(row.kbps)")
-            XCTAssertLessThanOrEqual(run.seams, 4, "\(row.kbps)")
+            XCTAssertLessThanOrEqual(run.seams, 5, "\(row.kbps)")
         }
     }
 

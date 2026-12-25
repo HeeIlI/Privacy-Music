@@ -1432,8 +1432,12 @@ final class PlayerController: ObservableObject {
         guard now - state.askedAt >= 0.4 else { return }
         instant?.askedAt = now
         let generation = loadGeneration
+        // While the song waits, a prefix short of what it resumes with is not even written.
+        let wanted = state.ranOut
+            ? position + InstantPolicy.resumeAhead(rate: NetPace.shared.rate ?? state.audio, rtt: NetPace.shared.rtt) : 0
+        let reaching = Int(wanted * state.audio)
         Task { [weak self] in
-            guard let made = try? await store.longest() else { return }
+            guard let made = try? await store.longest(reaching: reaching) else { return }
             self?.instantEvent(.longer(file: made.file, seconds: made.seconds), generation: generation)
         }
     }
