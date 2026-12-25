@@ -2485,6 +2485,20 @@ final class PlayerController: ObservableObject {
 
     #if DEBUG
     private(set) var endScans = 0
+    var debugPlayer: AVPlayer { player }
+    var debugOutgoing: AVPlayer? { outgoing }
+    /// The crossfade as its timers start it, without waiting for a song's last seconds.
+    func debugRunCrossfade(seconds: Double) {
+        cancelTransition()
+        let old = player, leaving = current
+        if let observer = timeObserver { old.removeTimeObserver(observer) }
+        controlObservation = nil
+        player = AVPlayer()
+        observePlayer()
+        index += 1
+        loadCurrent(autoplay: true, by: "crossfade")
+        overlap(from: old, leaving: leaving, seconds: seconds)
+    }
     var debugTailEnd: Double? { tailEnd }
     /// Tests run without the system's integration, where the check does not start by itself.
     func debugCheckEnd() {

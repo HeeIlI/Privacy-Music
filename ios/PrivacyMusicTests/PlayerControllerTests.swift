@@ -108,6 +108,40 @@ final class PlayerControllerTests: XCTestCase {
         while player.repeatMode != mode { player.cycleRepeat() }
     }
 
+    // MARK: crossfade (PLAN-ios-073-unify T1: what a transition leaves behind)
+
+    private func playingPair() async throws -> PlayerController {
+        let player = makePlayer(downloaded: ["A": try tone("A"), "B": try tone("B")])
+        player.play([song("A"), song("B")], startAt: 0)
+        try await eventually("A plays") { player.phase == .ready && player.transportIsRunning }
+        return player
+    }
+
+    func testCrossfadeHandsTheQueueOnAndLetsGoOfTheOldPlayer() async throws {
+        let player = try await playingPair()
+        let old = player.debugPlayer
+        player.debugRunCrossfade(seconds: 1)
+        XCTAssertEqual(player.index, 1)
+        XCTAssertEqual(player.current?.videoId, "B")
+        XCTAssertFalse(player.debugPlayer === old)
+        XCTAssertTrue(player.debugOutgoing === old)
+        XCTAssertEqual(player.outputVolume, 0, "the coming song rises from silence")
+        try await eventually("the fade ends") { player.debugOutgoing == nil }
+        XCTAssertEqual(player.outputVolume, 1, accuracy: 0.001)
+        XCTAssertEqual(old.rate, 0)
+    }
+
+    func testTheSleepTimerDuringACrossfadeDoesNotLiftTheNewSong() async throws {
+        let player = try await playingPair()
+        player.debugRunCrossfade(seconds: 1)
+        player.setSleepTimer(1)
+        XCTAssertFalse(player.sleepStep(remaining: 10))
+        XCTAssertLessThanOrEqual(player.outputVolume, 0.5)
+        try await eventually("the fade ends") { player.debugOutgoing == nil }
+        XCTAssertEqual(player.outputVolume, 0.5, accuracy: 0.001)
+        player.setSleepTimer(0)
+    }
+
     // MARK: 1–4: latest request wins, pause and clearing
 
     /// A → B → C: only C may become the item, whatever order the answers arrive in.
