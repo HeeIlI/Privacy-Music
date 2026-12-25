@@ -19,7 +19,8 @@ actor HeadCache {
 
     /// For a song whose address is already known; never twice in 30 minutes for the same song.
     func prefetch(_ id: String, source: StreamResolver.Resolved) async {
-        guard items[id] == nil, (asked[id] ?? .distantPast) < Date().addingTimeInterval(-30 * 60) else { return }
+        // Not while another song is still arriving: its parts come first.
+        guard !MediaFirst.busy, items[id] == nil, (asked[id] ?? .distantPast) < Date().addingTimeInterval(-30 * 60) else { return }
         asked[id] = Date()
         let wanted = InstantFetch.headBytes(indexEnd: source.indexEnd, bitrate: source.bitrate)
         guard let got = try? await ColdFetch.part(source.url, 0...(wanted - 1), previous: nil),

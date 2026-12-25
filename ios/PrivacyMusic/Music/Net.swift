@@ -133,6 +133,8 @@ enum Net {
         guard let url = request.url, allowed(url, for: purpose),
               request.httpMethod == "GET" || (request.httpMethod == "POST" && (purpose == .catalogue || purpose == .player))
         else { throw Blocked(host: "?") }
+        // The song's next part first: see MediaFirst.
+        if purpose == .artwork || purpose == .lyrics { await MediaFirst.wait() }
         try await cooldowns.check(url.host?.lowercased() ?? "")
         try Task.checkCancellation()
         let data: Data, response: URLResponse

@@ -867,6 +867,7 @@ final class PlayerController: ObservableObject {
         position = seconds
         if onPrefix, let playable = instant?.playable {
             instantPace?.setPosition(seconds)
+            MediaFirst.playing(prefixWithAhead: playable - seconds)
             if isPlaying, playable - seconds < InstantPolicy.seamAt { askLonger() }
         }
         if sleepAfterSong, duration > 0, SleepFade.enabled {
@@ -1112,6 +1113,7 @@ final class PlayerController: ObservableObject {
                             self.streaming = false
                             self.instant = InstantState(id: track.id, dir: head.dir, playable: head.seconds, tappedAt: tappedAt,
                                                         audio: head.audio)
+                            MediaFirst.playing(prefixWithAhead: head.seconds)
                             self.trace?.source = "instant"
                             self.attach(head.file, track: track, autoplay: self.isPlaying, startAt: self.position)
                             self.player.automaticallyWaitsToMinimizeStalling = false // the seam stops it on the host clock
@@ -1640,6 +1642,7 @@ final class PlayerController: ObservableObject {
         instantWatch = nil
         instantAsk?.cancel()
         instantAsk = nil
+        MediaFirst.done()
         player.automaticallyWaitsToMinimizeStalling = true
         let dir = state.dir
         Task.detached(priority: .utility) { // the players have let go of the prefix files by then
