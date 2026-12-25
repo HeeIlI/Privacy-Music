@@ -233,7 +233,11 @@ struct PhonePlayerActions: View {
 
     private var shortcutTiles: some View {
         HStack(spacing: 8) {
-            Button { player.playNext(track); dismiss() } label: {
+            Button {
+                let player = player, track = track
+                dismiss()
+                DispatchQueue.main.async { player.playNext(track) }
+            } label: {
                 tile(T("Наступною"), "text.insert")
             }
             if let song {
@@ -272,6 +276,10 @@ struct PhonePlayerActions: View {
     }
 
     private func action(_ title: String, _ symbol: String, perform: @escaping () -> Void) -> some View {
-        Button { perform(); dismiss() } label: { PhoneActionRow(title: title, symbol: symbol) }
+        // The sheet starts leaving first: it stood still until the action was done (V11).
+        Button {
+            dismiss()
+            DispatchQueue.main.async { perform() }
+        } label: { PhoneActionRow(title: title, symbol: symbol) }
     }
 }

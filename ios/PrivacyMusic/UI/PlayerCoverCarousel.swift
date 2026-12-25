@@ -134,7 +134,12 @@ struct PlayerCoverCarousel: View {
                 let ahead = value.predictedEndTranslation.width
                 guard abs(ahead) > width / 2,
                       let next = pages.first(where: { $0.step == (ahead < 0 ? 1 : -1) }) else { return }
-                withAnimation(PM.standard) { player.show(next.index) }
+                // Loading waits one turn: in the animation's own frame it made the swipe stick.
+                var wasPlaying: Bool?
+                withAnimation(PM.standard) { wasPlaying = player.select(next.index) }
+                guard let wasPlaying else { return }
+                let player = player
+                DispatchQueue.main.async { player.load(selected: next.index, wasPlaying: wasPlaying) }
             }
     }
 
