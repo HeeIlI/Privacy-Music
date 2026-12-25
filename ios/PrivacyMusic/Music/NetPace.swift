@@ -1,0 +1,36 @@
+import Foundation
+
+/// How fast audio bytes arrive on the current network: the median of the last transfers (bytes per second),
+/// forgotten when the network moves. Read before a tap (head size) and during a load (part sizes).
+final class NetPace: @unchecked Sendable {
+    static let shared = NetPace()
+    private let lock = NSLock()
+    private var samples: [Double] = []
+    private var rtts: [Double] = []
+
+    /// One media transfer: `bytes` in `seconds` from request to last byte. `sharing`: requests that ran side by
+    /// side with it, itself included, so that the estimate is the link's speed and not one request's part of it.
+    func note(bytes: Int, seconds: Double, sharing: Int = 1) {
+        guard bytes >= 16_384, seconds > 0.02 else { return }
+        lock.lock(); defer { lock.unlock() }
+        samples.append(Double(bytes) * Double(max(1, sharing)) / seconds)
+        if samples.count > 8 { samples.removeFirst() }
+    }
+
+    func noteRTT(_ seconds: Double) {
+        guard seconds > 0, seconds < 3 else { return }
+        lock.lock(); defer { lock.unlock() }
+        rtts.append(seconds)
+        if rtts.count > 8 { rtts.removeFirst() }
+    }
+
+    var rate: Double? { lock.lock(); defer { lock.unlock() }; return Self.median(samples) }
+    var rtt: Double { lock.lock(); defer { lock.unlock() }; return Self.median(rtts) ?? 0.12 }
+    func networkMoved() { lock.lock(); samples = []; rtts = []; lock.unlock() }
+
+    nonisolated static func median(_ values: [Double]) -> Double? {
+        guard !values.isEmpty else { return nil }
+        let s = values.sorted()
+        return s.count % 2 == 1 ? s[s.count / 2] : (s[s.count / 2 - 1] + s[s.count / 2]) / 2
+    }
+}

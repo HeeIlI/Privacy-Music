@@ -119,11 +119,15 @@ enum ColdFetch {
         return (range.lowerBound, data)
     }
 
-    static func part(_ url: URL, _ range: ClosedRange<Int>, previous: Int?) async throws -> (Data, Int) {
+    static func part(_ url: URL, _ range: ClosedRange<Int>, previous: Int?, sharing: Int = 1) async throws -> (Data, Int) {
         var request = URLRequest(url: url, timeoutInterval: 8)
         for (k, v) in StreamResolver.mediaHeaders(for: url) { request.setValue(v, forHTTPHeaderField: k) }
         request.setValue("bytes=\(range.lowerBound)-\(range.upperBound)", forHTTPHeaderField: "Range")
+        let asked = ProcessInfo.processInfo.systemUptime
         let (data, http) = try await Net.response(request, for: .media)
+        let took = ProcessInfo.processInfo.systemUptime - asked
+        NetPace.shared.note(bytes: data.count, seconds: took, sharing: sharing)
+        if data.count < 8_192 { NetPace.shared.noteRTT(took) }
         guard ["audio/mp4", "video/mp4", "application/octet-stream"].contains(http.mimeType ?? "") else {
             throw URLError(.badServerResponse)
         }

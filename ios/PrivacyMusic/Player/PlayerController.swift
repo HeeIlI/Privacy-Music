@@ -1666,6 +1666,7 @@ final class PlayerController: ObservableObject {
     /// only the song already buffered for next is checked now.
     func networkChanged() {
         Task { [weak self] in
+            NetPace.shared.networkMoved()
             await StreamResolver.shared.networkMoved()
             if let entry = self?.standby, !entry.url.isFileURL,
                !(await StreamResolver.shared.stillGood(entry.url)) {
