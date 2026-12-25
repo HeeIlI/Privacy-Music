@@ -2,11 +2,11 @@ import Foundation
 import SwiftUI
 
 /// One real album cover per genre tile on the Search page: the cover of the genre's first playlist.
-/// Four searches at a time, the pictures are kept on disk, and the tiles fill in as a group. A cover older than
+/// Two searches at a time, the pictures are kept on disk, and the tiles fill in as a group. A cover older than
 /// 30 days is renewed quietly, one a day. Never in Privacy mode; a warm phone goes one by one with a pause.
 @MainActor
 final class GenreArt: ObservableObject {
-    static let shared = GenreArt()
+    static let shared = GenreArt(wait: .milliseconds(1500))
     @Published private(set) var covers: [String: String]
     private let key = "search.genreArtist.v1"
     private let stampKey = "search.genreArtist.v1.dates"
@@ -17,10 +17,14 @@ final class GenreArt: ObservableObject {
     private let cover: (String) async -> String?
     private let keep: (String) async -> Void
 
-    init(defaults: UserDefaults = .standard,
+    /// How long after the page is asked for the searches begin: the first opening of Search builds the page.
+    private let wait: Duration
+
+    init(defaults: UserDefaults = .standard, wait: Duration = .zero,
          cover: @escaping (String) async -> String? = GenreArt.search,
          keep: @escaping (String) async -> Void = { _ = await ImageCache.shared.load($0) }) {
         self.defaults = defaults
+        self.wait = wait
         self.cover = cover
         self.keep = keep
         // Pictures picked from search results by earlier builds must not come back.
@@ -52,6 +56,7 @@ final class GenreArt: ObservableObject {
         running = true
         Task {
             defer { running = false }
+            try? await Task.sleep(for: wait)
             var stamps = old
             let slow = PhonePolicy.deferExtras
             var pending: [String: String] = [:]
@@ -64,7 +69,7 @@ final class GenreArt: ObservableObject {
             }
             await withTaskGroup(of: (String, String?).self) { group in
                 var rest = wanted.makeIterator()
-                for _ in 0..<(slow ? 1 : 4) {
+                for _ in 0..<(slow ? 1 : 2) {
                     if let name = rest.next() { group.addTask { await fetch(name) } }
                 }
                 for await (name, art) in group {

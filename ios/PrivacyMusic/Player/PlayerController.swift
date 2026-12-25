@@ -125,7 +125,7 @@ final class PlayerController: ObservableObject {
     var autoplayEligible: Bool {
         dependencies == nil && autoplayOn && repeatMode == .off && !PhonePolicy.offline && current?.videoId != nil
     }
-    var canAdvance: Bool { hasNext || autoplayEligible }
+    var canAdvance: Bool { hasNext || autoplayEligible || radioPending != nil }
     private var waitingForMore = false
 
     /// What happens after the last song of the queue (Settings → Sound and transitions). The repeat button wins.
@@ -342,6 +342,11 @@ final class PlayerController: ObservableObject {
     private var waitingForEQ = false
     private var started = false
     private var radioTask: Task<Void, Never>?
+    /// A song's radio is asked for only after the song has stayed this long: one tapped past asks nothing.
+    var radioWait = 2.0
+    /// "Next" was pressed before the radio was asked for: no more waiting.
+    private var radioHurry = false
+    var fetchRadio: @MainActor (String) async throws -> [Song] = { try await YTMusic.shared.radio($0) }
     private(set) var loadGeneration = UUID()
     private(set) var staleResultsIgnored = 0
     var seekGeneration: UUID { seekToken }
@@ -2217,15 +2222,19 @@ final class PlayerController: ObservableObject {
     /// A pair from a list that names no album: YouTube is asked once, then the transition is planned again.
     private func learnAlbums() {
         guard !PhonePolicy.offline, index + 1 < queue.count else { return }
-        let ids = [queue[index], queue[index + 1]].filter { AlbumBook.shared.keys(for: $0).isEmpty }
-            .compactMap(\.videoId).filter { !askedAlbums.contains($0) }
-        guard !ids.isEmpty else { return }
-        askedAlbums.formUnion(ids)
         let generation = loadGeneration
         Task { [weak self] in
+            // A song tapped past needs no albums: ask only for one that stays.
+            try? await Task.sleep(for: .seconds(2))
+            guard let self, self.loadGeneration == generation, self.index + 1 < self.queue.count else { return }
+            let ids = [self.queue[self.index], self.queue[self.index + 1]]
+                .filter { AlbumBook.shared.keys(for: $0).isEmpty }
+                .compactMap(\.videoId).filter { !self.askedAlbums.contains($0) }
+            guard !ids.isEmpty else { return }
+            self.askedAlbums.formUnion(ids)
             guard let found = try? await YTMusic.shared.songs(ids: ids) else { return }
             AlbumBook.shared.learn(found)
-            guard let self, self.loadGeneration == generation, self.isPlaying, self.started, !self.stitching,
+            guard self.loadGeneration == generation, self.isPlaying, self.started, !self.stitching,
                   found.contains(where: { $0.album != nil }) else { return }
             self.prepareNext()
         }
@@ -2598,9 +2607,18 @@ final class PlayerController: ObservableObject {
         let token = radioRequest
         let pending = UUID()
         radioPending = pending
+        radioHurry = false
+        publishState()
         radioTask = Task { [weak self] in
             defer { if self?.radioPending == pending { self?.radioPending = nil } }
-            guard let more = try? await YTMusic.shared.radio(first) else { return }
+            let asked = ContinuousClock.now
+            while let self, !self.radioHurry, ContinuousClock.now - asked < .seconds(self.radioWait) {
+                // A short song, or one dragged to its end, needs the next one now.
+                if self.duration > 0, self.duration - self.position < 15 { break }
+                try? await Task.sleep(for: .milliseconds(100))
+                if Task.isCancelled { return }
+            }
+            guard let fetch = self?.fetchRadio, !Task.isCancelled, let more = try? await fetch(first) else { return }
             guard let self, self.radioRequest == token, self.current?.videoId == first, self.queue.count == 1 else { return }
             self.queue += RussianFilter.shared.allowed(more)
                 .filter { $0.id != first && !$0.isVideo && !PhoneTaste.shared.isHidden($0.id) }.prefix(40).map(\.track)
@@ -2783,7 +2801,11 @@ final class PlayerController: ObservableObject {
     }
 
     func next() {
-        guard hasNext else { advanceAfterAutoplay(); return }
+        guard hasNext else {
+            if radioPending != nil { radioHurry = true }
+            advanceAfterAutoplay()
+            return
+        }
         Diag.log("skip", ["by": "user", "tag": Diag.tag(current?.videoId)])
         let wasPlaying = isPlaying
         index = index + 1 < queue.count ? index + 1 : 0
@@ -2792,7 +2814,7 @@ final class PlayerController: ObservableObject {
 
     /// "Next" on the last song while the similar ones are still loading: waits for them (at most 6 s).
     private func advanceAfterAutoplay() {
-        guard autoplayEligible, !waitingForMore else { return }
+        guard autoplayEligible || radioPending != nil, !waitingForMore else { return }
         extendIfNeeded()
         let generation = loadGeneration
         waitingForMore = true
