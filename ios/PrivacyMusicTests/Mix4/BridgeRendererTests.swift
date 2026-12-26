@@ -93,6 +93,27 @@ final class BridgeRendererTests: XCTestCase {
 
     private func stems(voice: [Float], music: [Float]) -> Stems { Stems(voice: voice, music: music, start: 0) }
 
+    /// The longest stretch, in seconds, under `floor` dB.
+    private func silentRuns(_ samples: [Float], floor: Float = -50) -> Double {
+        Double(longest(levels(samples).map { $0 < floor })) * 0.01
+    }
+
+    /// Songs without silence give a bridge without silence, and the old words are gone once the new ones start.
+    func testNoStyleLeavesAHole() throws {
+        let a = stems(voice: tone(440, 0.2), music: tone(220, 0.2))
+        let b = stems(voice: tone(660, 0.2), music: tone(330, 0.2))
+        for style in [MixStyle4.mashupWords, .mashupMusic, .voiceOverBeat, .beatMix, .acapella, .soft] {
+            let out = try XCTUnwrap(BridgeRenderer.mix(plan: plan(style, voiceA: 1, voiceB: 1), a: a, b: b))
+            XCTAssertLessThanOrEqual(silentRuns(out.samples), 0.03, style.rawValue)
+            if style == .mashupWords {
+                // The output starts a beat before `aStart`; A's voice is out by `aStart`.
+                let from = Int(2 * plan(style).bar / 4 * rate) * 2
+                XCTAssertEqual(silentRuns(Array(out.aVoice[from...]), floor: -57),
+                               Double((out.aVoice.count - from) / 882) * 0.01, accuracy: 0.001)
+            }
+        }
+    }
+
     func testNeverTwoVoicesAtOnce() throws {
         let a = stems(voice: tone(440, 0.2), music: tone(220, 0.2))
         let sung = stems(voice: tone(660, 0.2), music: tone(330, 0.2))

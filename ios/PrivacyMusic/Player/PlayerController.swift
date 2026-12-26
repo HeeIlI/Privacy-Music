@@ -411,7 +411,10 @@ final class PlayerController: ObservableObject {
         observePlayer()
         sessionObservers.append(NotificationCenter.default.addObserver(forName: AheadCache.saved, object: nil,
                                                                        queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.mixSourceArrived() }
+            Task { @MainActor in
+                self?.bufferFromFile()
+                self?.mixSourceArrived()
+            }
         })
         sessionObservers.append(NotificationCenter.default.addObserver(forName: PhoneResources.networkChanged, object: nil,
                                                                        queue: .main) { [weak self] _ in
@@ -869,6 +872,12 @@ final class PlayerController: ObservableObject {
             letSleep()
         }
         position = seconds
+        // Near the end the coming song of a mix is fetched whole: once a song.
+        if !askedWhole, !onPrefix, dependencies == nil, isPlaying, duration > 0, seconds >= 30,
+           (tailEnd ?? duration) - seconds <= 150 {
+            askedWhole = true
+            if MixSettings.active { prefetchAhead() }
+        }
         if onPrefix, let playable = instant?.playable {
             instantPace?.setPosition(seconds)
             MediaFirst.playing(prefixWithAhead: playable - seconds)
@@ -920,6 +929,8 @@ final class PlayerController: ObservableObject {
         let marked = Diag.now()
         defer { Diag.mark("load", since: marked) }
         loadGeneration = UUID()
+        noteFetchedNext()
+        askedWhole = false
         startRate = 1
         rateTask?.cancel()
         started = false
@@ -1904,28 +1915,49 @@ final class PlayerController: ObservableObject {
 
     /// Albums (and songs the fade does not fit) join with no gap: the buffered next song is started on the host
     /// clock exactly where this one ends.
-    private func planStitch(mixing: Bool = true) {
-        guard !onPrefix, isPlaying, started, !resolving, transitionPoint == nil, !stitching, pendingSeek == nil,
+    private func planStitch() {
+        guard !onPrefix, isPlaying, started, !resolving, transitionPoint == nil, !awaitingBuffer, !stitching,
+              pendingSeek == nil,
               let item = player.currentItem, let current, index + 1 < queue.count else { return }
         let next = queue[index + 1]
         let length = tailEnd ?? duration
-        let sameAlbum = AlbumBook.shared.same(current, next)
+        let sameAlbum = albumJoin(current, next)
         guard let nextID = next.videoId, let standby, standby.id == nextID,
               standby.player.currentItem?.status == .readyToPlay, standby.player.status == .readyToPlay else { return }
-        if mixing, MixSettings.active, !sleepAfterSong,
+        if MixSettings.active, !sleepAfterSong,
            MixSettings.eligible(sameAlbum: sameAlbum, externalRoute: externalRoute, repeatOne: repeatMode == .one,
                                 canMix: PhonePolicy.canMix, length: length, position: position) {
             // A stream's stated length may end a moment after its sound does.
             let mine = mixFile(current, asset: item.asset)
+            let theirs = mixFile(next, asset: standby.player.currentItem?.asset)
+            if mine == nil {
+                MixWhy.log(.noFileA, tag: Diag.tag(nextID))
+            } else if theirs == nil {
+                let blocked = !PhoneResources.shared.unmetered && !MixSettings.nextOnMobile
+                MixWhy.log(blocked ? .mobileBlocked : .noFileB, tag: Diag.tag(nextID))
+            }
             // Where this file's sound was found to end, if its end has been read.
             let heard = mine.flatMap { $0.path == soundEnd?.path ? soundEnd?.found.quiet60 : nil }
             let lastSound = heard.map { min($0, length) } ?? (mine == nil ? length - 1 : length)
             scheduleMix(MixPlanner.fallback(lastSound: lastSound), item: item,
                         next: next, nextID: nextID)
             // With both songs on the phone their maps say where and how.
-            if let mine, let theirs = mixFile(next, asset: standby.player.currentItem?.asset) {
+            if let mine, let theirs {
                 listen(to: mine, and: theirs, item: item, next: next, nextID: nextID)
             }
+            return
+        }
+        if !MixSettings.active {
+            MixWhy.log(.mixOff, tag: Diag.tag(nextID))
+        } else {
+            MixWhy.log(sameAlbum ? .albumNeighbours : .notEligible, tag: Diag.tag(nextID),
+                       extra: ["canMix": PhonePolicy.canMix ? "1" : "0"])
+        }
+        // With the mixer on, a pair it does not take is still overlapped; only album neighbours are joined.
+        if MixSettings.working, !externalRoute, repeatMode != .one, !sleepAfterSong,
+           PlayerController.choice(albumJoin: sameAlbum, mixWorking: true, standbyReady: true, tap: false,
+                                   fadeSlider: 0) == .fallbackOverlap {
+            fallbackOverlap(item, next: next, nextID: nextID)
             return
         }
         guard position < length - TransitionPlan.lead - 0.2,
@@ -2007,42 +2039,73 @@ final class PlayerController: ObservableObject {
         mixTask = Task { [weak self] in
             // A cancelled task leaves the flag to whoever cancelled it.
             defer { if !Task.isCancelled { self?.mixPending = false } }
-            // A song skipped early is never read: the analysis waits for the last 150 seconds (not before the
-            // thirtieth). Maps already saved cost nothing and are used at once.
+            // A song skipped early is never read: the analysis waits for the thirtieth second. Maps already saved
+            // cost nothing and are used at once.
             var saved = await MixAnalysisQueue.shared.knows(nextID)
             if saved { saved = await MixAnalysisQueue.shared.knows(key) }
             while !saved {
                 guard !Task.isCancelled, let self, self.player.currentItem === item else { return }
-                if self.mixWatchers > 0 || self.position >= max(30, (self.tailEnd ?? self.duration) - 150) { break }
+                if self.mixWatchers > 0 || self.position >= 30 { break }
                 do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
             }
             // The coming song first: its entry is needed whatever the leaving one turns out to be.
-            guard let b = await MixAnalysisQueue.shared.map(for: nextID, file: theirs), !Task.isCancelled,
-                  let a = await MixAnalysisQueue.shared.map(for: key, file: mine) else { return }
+            let tag = Diag.tag(nextID)
+            guard let b = await MixAnalysisQueue.shared.map(for: nextID, file: theirs, urgent: true),
+                  !Task.isCancelled,
+                  let a = await MixAnalysisQueue.shared.map(for: key, file: mine, urgent: true) else {
+                if !Task.isCancelled, !PhonePolicy.analysisNextAllowed(.now) { MixWhy.log(.hot, tag: tag) }
+                return
+            }
             guard let automatic = MixPlanner.plan(a: a, b: b, style: forced, recent: recent) else { return }
             // What the person changed about this pair in the editor.
             let pair = MixOverrides.pair(key, nextID)
             let plan = MixEdit.apply(MixOverrides.shared[pair], to: automatic, a: a, b: b)
             guard let self, !Task.isCancelled, !self.stitching, self.transitionPoint != nil,
                   self.player.currentItem === item, self.index + 1 < self.queue.count,
-                  self.queue[self.index + 1] == next,
-                  self.position < plan.aStart - MixSettings.lead - 0.2 else { return }
+                  self.queue[self.index + 1] == next else { return }
+            guard self.position < plan.aStart - MixSettings.lead - 0.2 else {
+                MixWhy.log(.analysisLate, tag: tag)
+                return
+            }
             self.scheduleMix(plan, item: item, next: next, nextID: nextID)
             self.mixNext = MixSummary(plan: plan, from: a.bpm, to: b.bpm, next: next, automatic: automatic,
                                       a: a, b: b, aFile: mine, bFile: theirs, pair: pair)
             // The learned mix takes the old one's place once it is rendered; until then, and whenever it cannot be
             // made, the old one stays planned. A pair changed in the editor is left as the person set it.
             // Models that answer wrongly on this phone leave the plain overlap too.
-            guard MixSettings.engine4, MixSettings.styles, MixOverrides.shared[pair] == nil,
-                  let learned = MixPlanner4.plan(a: a, b: b),
-                  self.position < learned.aStart - 1 - MixSettings.lead - 8,
-                  await PlayerController.modelsHealthy(),
-                  let bridge = await BridgeRenderer.render(plan: learned, a: a, b: b, aFile: mine, bFile: theirs),
-                  !Task.isCancelled, !self.stitching, self.transitionPoint != nil, self.player.currentItem === item,
-                  self.index + 1 < self.queue.count, self.queue[self.index + 1] == next,
-                  self.position < bridge.aFrom - MixSettings.lead - 0.2 else { return }
+            guard MixSettings.engine4, MixSettings.styles, MixOverrides.shared[pair] == nil else {
+                MixWhy.log(.oldMix, tag: tag)
+                return
+            }
+            guard a.source == "model", b.source == "model" else {
+                MixWhy.log(.mapDSP, tag: tag, extra: ["a": a.source, "b": b.source])
+                return
+            }
+            guard let learned = MixPlanner4.plan(a: a, b: b) else {
+                MixWhy.log(.noPlan4, tag: tag)
+                return
+            }
+            guard self.position < learned.aStart - 1 - MixSettings.lead - 8 else {
+                MixWhy.log(.tooLate, tag: tag)
+                return
+            }
+            guard await PlayerController.modelsHealthy() else {
+                MixWhy.log(.modelsUnhealthy, tag: tag)
+                return
+            }
+            guard let bridge = await BridgeRenderer.render(plan: learned, a: a, b: b, aFile: mine, bFile: theirs) else {
+                if !Task.isCancelled { MixWhy.log(.bridgeFailed, tag: tag) }
+                return
+            }
+            guard !Task.isCancelled, !self.stitching, self.transitionPoint != nil, self.player.currentItem === item,
+                  self.index + 1 < self.queue.count, self.queue[self.index + 1] == next else { return }
+            guard self.position < bridge.aFrom - MixSettings.lead - 0.2 else {
+                MixWhy.log(.tooLate, tag: tag)
+                return
+            }
             self.scheduleBridge(bridge, item: item, next: next, nextID: nextID)
             self.mixNext?.learned = learned.style
+            MixWhy.log(.mix4, tag: tag, extra: ["style": "\(learned.style)"])
         }
     }
 
@@ -2187,6 +2250,69 @@ final class PlayerController: ObservableObject {
         applyVolume(player, 1, track: current)
     }
 
+    enum TransitionChoice { case mix, fallbackOverlap, stitch, plainEnd }
+
+    /// How a pair's end is joined. Only album neighbours are stitched while the mixer works; every other pair with
+    /// the coming song buffered gets sound over sound. Without the mixer the slider decides, as before.
+    nonisolated static func choice(albumJoin: Bool, mixWorking: Bool, standbyReady: Bool, tap: Bool,
+                                   fadeSlider: Double) -> TransitionChoice {
+        if albumJoin { return .stitch }
+        if !standbyReady { return .plainEnd }
+        if mixWorking { return tap ? .mix : .fallbackOverlap }
+        return fadeSlider < 0.5 ? .stitch : .fallbackOverlap
+    }
+
+    /// The mixer's last resort with B buffered: the plain equal-power overlap by volume (no taps needed), ending
+    /// where A's sound ends. Never a stitch, never the ordinary end.
+    private func fallbackOverlap(_ item: AVPlayerItem, next: Track, nextID: String) {
+        let length = tailEnd ?? duration
+        let seconds = min(MixSettings.fallbackSeconds, max(1.5, length - position - 0.3))
+        guard length.isFinite, length - position >= seconds, transitionPoint == nil, let standby, standby.id == nextID,
+              standby.player.currentItem?.status == .readyToPlay else { return }
+        let point = NSValue(time: CMTime(seconds: max(position + 0.05, length - seconds), preferredTimescale: 600))
+        transitionPoint = player.addBoundaryTimeObserver(forTimes: [point], queue: .main) { [weak self] in
+            Task { @MainActor in
+                guard let self, self.isPlaying, !self.externalRoute, self.repeatMode != .one, !self.sleepAfterSong,
+                      self.player.currentItem === item, self.pendingSeek == nil, self.index + 1 < self.queue.count,
+                      self.queue[self.index + 1] == next, self.standby?.id == nextID else { return }
+                self.cancelTransition()
+                Diag.log("transition", ["tag": Diag.tag(nextID), "kind": "fallback", "seconds": "\(seconds)"])
+                let (old, leaving) = self.promote(by: "crossfade")
+                self.overlap(from: old, leaving: leaving, seconds: seconds)
+            }
+        }
+    }
+
+    /// The coming song is not here yet: looked for twice a second while there is still room to overlap it. If it
+    /// never arrives the song ends as usual.
+    private func awaitBuffer(_ item: AVPlayerItem, next: Track, nextID: String) {
+        awaitingBuffer = true
+        mixTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.player.currentItem === item, self.index + 1 < self.queue.count,
+                      self.queue[self.index + 1] == next,
+                      self.position < (self.tailEnd ?? self.duration) - 1.6 else { return }
+                if let standby = self.standby, standby.id == nextID,
+                   standby.player.currentItem?.status == .readyToPlay {
+                    self.awaitingBuffer = false
+                    self.fallbackOverlap(item, next: next, nextID: nextID)
+                    return
+                }
+                do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
+            }
+        }
+    }
+
+    /// The song still plays from its first part, which reaches the end: the buffered next one may overlap it.
+    private func overlapOffPrefix() {
+        let length = tailEnd ?? duration
+        guard MixSettings.working, isPlaying, !externalRoute, repeatMode != .one, !sleepAfterSong,
+              index + 1 < queue.count, let item = player.currentItem, let current,
+              let nextID = queue[index + 1].videoId, !albumJoin(current, queue[index + 1]),
+              length - position <= 20, let playable = instant?.playable, playable >= length - 0.3 else { return }
+        fallbackOverlap(item, next: queue[index + 1], nextID: nextID)
+    }
+
     /// Both songs get their curves in the samples themselves; the coming one starts on the host clock at the
     /// moment the leaving one begins to fade. Anything missing: the songs are joined as without the mixer.
     private func startMix(_ item: AVPlayerItem, next: Track, nextID: String, plan: MixPlan2) {
@@ -2194,17 +2320,29 @@ final class PlayerController: ObservableObject {
               repeatMode != .one, index + 1 < queue.count, queue[index + 1] == next else { return }
         guard let standby, standby.id == nextID, let coming = standby.player.currentItem,
               coming.status == .readyToPlay, standby.player.status == .readyToPlay else {
-            // Not buffered in time: the ordinary crossfade, planned for later, still gets its chance.
+            // Not buffered in time: the pair is overlapped as soon as the song arrives.
+            MixWhy.log(.notBuffered, tag: Diag.tag(nextID))
             cancelTransition()
-            if current?.isRemote == true { planStreamTransition(item) } else { planTransition(item) }
+            if MixSettings.working {
+                awaitBuffer(item, next: next, nextID: nextID)
+            } else if current?.isRemote == true {
+                planStreamTransition(item)
+            } else {
+                planTransition(item)
+            }
             return
         }
         cancelTransition()
         // A tap that has not passed any sound lately would not fade the song: then there is no overlap at all.
-        guard let a = Equalizer.shared.tap(for: item), let b = Equalizer.shared.tap(for: coming),
+        var tapsOff = false
+        #if DEBUG
+        tapsOff = UserDefaults.standard.bool(forKey: "phone.debug.noTap")
+        #endif
+        guard !tapsOff, let a = Equalizer.shared.tap(for: item), let b = Equalizer.shared.tap(for: coming),
               a.mix.lastRenderedTime >= 0, abs(a.mix.lastRenderedTime - item.currentTime().seconds) < 5 else {
             Diag.log("transition", ["tag": Diag.tag(nextID), "kind": "noTap"])
-            planStitch(mixing: false)
+            MixWhy.log(.noTap, tag: Diag.tag(nextID))
+            fallbackOverlap(item, next: next, nextID: nextID)
             return
         }
         a.mix.arm(plan.a)
@@ -2447,7 +2585,11 @@ final class PlayerController: ObservableObject {
         guard !(stitching && (armedMix != nil || bridgePlayer != nil)) else { return }
         cancelTransition()
         // The next song, the transitions and the radio's continuation wait until the whole file plays.
-        if onPrefix { return }
+        if onPrefix {
+            if MixSettings.active, index + 1 < queue.count { MixWhy.log(.onPrefix, tag: Diag.tag(queue[index + 1].videoId)) }
+            overlapOffPrefix()
+            return
+        }
         extendIfNeeded()
         guard isPlaying, started, !resolving, repeatMode != .one else { clearPreloading(); return }
         resolveAhead()
@@ -2480,8 +2622,44 @@ final class PlayerController: ObservableObject {
             mix = MixSource.wanted(current: current, next: queue[index + 1]) { OfflineAudio.file($0) != nil }
             ids = mix + ids.filter { !mix.contains($0) }
         }
+        let whole = comingWhole()
+        if let whole, !ids.contains(whole) { ids.insert(whole, at: 0) }
         AheadCache.shared.prefetch(ids, mix: Set(mix), reserve: ahead == .reserve,
-                                   settle: mix.isEmpty ? ahead.settleSeconds : 5)
+                                   settle: mix.isEmpty ? ahead.settleSeconds : 5, nextWhole: whole)
+    }
+
+    /// The coming song of a pair that will be mixed, when this one is near enough its end to fetch it whole.
+    private func comingWhole() -> String? {
+        guard MixSettings.active, index + 1 < queue.count, let current,
+              let id = queue[index + 1].videoId, OfflineAudio.file(id) == nil,
+              !AudioVersions.shared.maySwap(queue[index + 1]), !albumJoin(current, queue[index + 1]),
+              MixSource.mayFetchNext(allowed: MixSettings.nextOnMobile, state: .now,
+                                     canBuffer: PhonePolicy.canBufferAhead, heard: position,
+                                     left: (tailEnd ?? duration) - position) else { return nil }
+        if fetchedNext?.id != id {
+            fetchedNext = (current.videoId, id, PhoneResources.shared.unmetered ? "wifi" : "cell")
+        }
+        return id
+    }
+
+    /// Whether the coming song's early file was played or left: the price of fetching it, for the diagnostics.
+    private func noteFetchedNext() {
+        guard let fetched = fetchedNext, current?.videoId != fetched.from else { return }
+        fetchedNext = nil
+        guard let file = OfflineAudio.file(fetched.id) else { return }
+        let bytes = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        Diag.log("mixFetch", ["tag": Diag.tag(fetched.id), "net": fetched.net, "kb": "\(bytes / 1024)",
+                              "used": current?.videoId == fetched.id ? "yes" : "skipped"])
+    }
+
+    /// The coming song arrived as a file while its stream waits: the file is buffered instead, so that it plays
+    /// from the phone and is not fetched twice.
+    private func bufferFromFile() {
+        guard !stitching, index + 1 < queue.count, let id = queue[index + 1].videoId, let standby, standby.id == id,
+              !standby.url.isFileURL, (tailEnd ?? duration) - position > 20,
+              let file = OfflineAudio.file(id), PhonePolicy.canBufferAhead else { return }
+        cancelPreparation()
+        buffer(id, url: file, duration: LengthBook.shared.trusted(id)?.seconds)
     }
 
     /// A song of the pair has arrived after the end was planned blind: now its map can say where and how.
@@ -2490,7 +2668,7 @@ final class PlayerController: ObservableObject {
               let item = player.currentItem, let current, index + 1 < queue.count else { return }
         let next = queue[index + 1]
         guard let nextID = next.videoId, let standby, standby.id == nextID,
-              MixSettings.eligible(sameAlbum: AlbumBook.shared.same(current, next), externalRoute: externalRoute,
+              MixSettings.eligible(sameAlbum: albumJoin(current, next), externalRoute: externalRoute,
                                    repeatOne: repeatMode == .one, canMix: PhonePolicy.canMix,
                                    length: tailEnd ?? duration, position: position),
               let mine = mixFile(current, asset: item.asset),
@@ -2498,7 +2676,20 @@ final class PlayerController: ObservableObject {
         listen(to: mine, and: theirs, item: item, next: next, nextID: nextID)
     }
 
+    /// Album neighbours (by the album's own order) join without a gap; other songs of one album are an ordinary
+    /// pair, and so is a pair whose order is not known yet: an overlap is safer than a stitch with silence in it.
+    private func albumJoin(_ a: Track, _ b: Track) -> Bool {
+        TransitionPlan.gapless && (AlbumBook.shared.neighbours(a, b) ?? false)
+    }
+
     private var askedAlbums: Set<String> = []
+    /// The end is near and the coming song has not arrived: `awaitBuffer` owns the plan meanwhile.
+    private var awaitingBuffer = false
+    /// This song has passed the point where the coming one is fetched whole.
+    private var askedWhole = false
+    /// The coming song fetched early: asked while `from` played, over network `net`.
+    private var fetchedNext: (from: String?, id: String, net: String)?
+    private var askedOrders: Set<String> = []
 
     /// A pair from a list that names no album: YouTube is asked once, then the transition is planned again.
     private func learnAlbums() {
@@ -2508,15 +2699,24 @@ final class PlayerController: ObservableObject {
             // A song tapped past needs no albums: ask only for one that stays.
             try? await Task.sleep(for: .seconds(2))
             guard let self, self.loadGeneration == generation, self.index + 1 < self.queue.count else { return }
-            let ids = [self.queue[self.index], self.queue[self.index + 1]]
-                .filter { AlbumBook.shared.keys(for: $0).isEmpty }
+            let pair = [self.queue[self.index], self.queue[self.index + 1]]
+            let ids = pair.filter { AlbumBook.shared.keys(for: $0).isEmpty }
                 .compactMap(\.videoId).filter { !self.askedAlbums.contains($0) }
-            guard !ids.isEmpty else { return }
-            self.askedAlbums.formUnion(ids)
-            guard let found = try? await YTMusic.shared.songs(ids: ids) else { return }
-            AlbumBook.shared.learn(found)
-            guard self.loadGeneration == generation, self.isPlaying, self.started, !self.stitching,
-                  found.contains(where: { $0.album != nil }) else { return }
+            var learned = false
+            if !ids.isEmpty {
+                self.askedAlbums.formUnion(ids)
+                if let found = try? await YTMusic.shared.songs(ids: ids) {
+                    AlbumBook.shared.learn(found)
+                    learned = found.contains { $0.album != nil }
+                }
+            }
+            // Two songs of one album: its page says whether they are neighbours. `browse` records the order.
+            if self.loadGeneration == generation, let album = AlbumBook.shared.unreadAlbum(pair[0], pair[1]),
+               self.askedOrders.insert(album).inserted, (try? await YTMusic.shared.browse(album)) != nil,
+               self.index + 1 < self.queue.count, self.albumJoin(self.queue[self.index], self.queue[self.index + 1]) {
+                learned = true
+            }
+            guard learned, self.loadGeneration == generation, self.isPlaying, self.started, !self.stitching else { return }
             self.prepareNext()
         }
     }
@@ -2544,6 +2744,7 @@ final class PlayerController: ObservableObject {
         cancelStitch()
         if mixNext != nil { mixNext = nil }
         if mixPending { mixPending = false }
+        awaitingBuffer = false
         mixTask?.cancel()
         mixTask = nil
         if let transitionPoint { player.removeTimeObserver(transitionPoint) }
@@ -2554,6 +2755,8 @@ final class PlayerController: ObservableObject {
     private var sleepScale: Float = 1
     #if DEBUG
     var outputVolume: Float { player.volume }
+    /// The players whose sound a test listens to: the playing one, the one fading out and the waiting one.
+    var tracedPlayers: [AVPlayer] { [player, outgoing, standby?.player].compactMap { $0 } }
     #endif
 
     /// The one place a player's volume is set.
@@ -2590,7 +2793,7 @@ final class PlayerController: ObservableObject {
               index + 1 < queue.count, let current, current.isRemote else { return }
         let next = queue[index + 1]
         guard let nextID = next.videoId,
-              !TransitionPlan.gapless || !AlbumBook.shared.same(current, next) else { return }
+              !albumJoin(current, next) else { return }
         let length = tailEnd ?? duration
         guard length > seconds + 5, position < length - seconds else { return }
         let point = NSValue(time: CMTime(seconds: length - seconds, preferredTimescale: 600))
@@ -2645,7 +2848,7 @@ final class PlayerController: ObservableObject {
               index + 1 < queue.count, let current, !current.isBundled,
               let url = (item.asset as? AVURLAsset)?.url, url.isFileURL else { return }
         let next = queue[index + 1]
-        guard !TransitionPlan.gapless || !AlbumBook.shared.same(current, next),
+        guard !albumJoin(current, next),
               tailEnd == nil, let target = next.fileURL ?? next.videoId.flatMap(OfflineAudio.file) else { return }
         let length = duration
         mixTask = Task { [weak self] in
@@ -2718,7 +2921,7 @@ final class PlayerController: ObservableObject {
         let wantsLength = !PhonePolicy.deferExtras
             && track.videoId.flatMap({ LengthBook.shared.trusted($0) })?.audibleEnd == nil
         var wantsTail = PhonePolicy.canMix && hasNext && repeatMode != .one
-        if wantsTail, AlbumBook.shared.same(track, queue[index + 1 < queue.count ? index + 1 : 0]) {
+        if wantsTail, albumJoin(track, queue[index + 1 < queue.count ? index + 1 : 0]) {
             // Inside an album the silence is part of the record, unless the file itself is clearly inflated.
             wantsTail = (self.length.truth?.shown).flatMap { real in self.length.container.map { $0 > real + 1 } } ?? false
         }
@@ -3119,7 +3322,11 @@ final class PlayerController: ObservableObject {
             return
         }
         Diag.log("skip", ["by": "user", "tag": Diag.tag(current?.videoId)])
+        #if DEBUG
+        SoundTrace.shared.mark("gesture")
+        #endif
         let wasPlaying = isPlaying
+        if wasPlaying { quietNow() }
         index = index + 1 < queue.count ? index + 1 : 0
         loadCurrent(autoplay: wasPlaying, by: "next")
     }
@@ -3157,9 +3364,23 @@ final class PlayerController: ObservableObject {
     /// The first half of `show`: the song changes on screen, nothing is loaded yet. Says whether music was playing.
     func select(_ i: Int) -> Bool? {
         guard queue.indices.contains(i), i != index else { return nil }
+        #if DEBUG
+        SoundTrace.shared.mark("gesture")
+        #endif
         let wasPlaying = isPlaying
+        if wasPlaying { quietNow() }
         index = i
         return wasPlaying
+    }
+
+    /// The song being left goes silent at the gesture, before any animation frame: what is heard next is the new
+    /// song or nothing, never more of the old one.
+    private func quietNow() {
+        let old = player
+        cancelTransition()
+        stopFade()
+        old.volume = 0
+        old.pause()
     }
 
     /// The second half: loads the selected song, unless another one was picked meanwhile.
@@ -3182,6 +3403,7 @@ final class PlayerController: ObservableObject {
             return
         }
         let wasPlaying = isPlaying
+        if wasPlaying { quietNow() }
         index = index == 0 ? queue.count - 1 : index - 1
         loadCurrent(autoplay: wasPlaying)
     }

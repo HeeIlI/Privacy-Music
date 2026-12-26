@@ -55,6 +55,8 @@ actor YTMusic {
         if page.header == nil, browseId.hasPrefix("VLOLAK5uy_"), let albumId = page.songs.compactMap({ $0.album?.id }).first {
             return try await browse(albumId)
         }
+        // An album page lists its songs in the record's order: neighbours join without a gap.
+        if browseId.hasPrefix("MPRE") { AlbumBook.shared.learnOrder(albumID: browseId, ids: page.songs.map(\.id)) }
         LengthBook.shared.learn(page.shelves.flatMap(\.items).compactMap(\.song))
         for (song, shown, why) in LengthBook.shared.mismatches(page.shelves.flatMap(\.items).compactMap(\.song)) {
             Diag.log("length", ["tag": Diag.tag(song.id), "rule": why, "listed": "\(song.duration ?? 0)", "shown": "\(Int(shown))"]) // length-ok: diagnostics

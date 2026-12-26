@@ -6,14 +6,19 @@ final class AlbumBook: @unchecked Sendable {
     static let shared = AlbumBook()
     static let limit = 5000
     private static let key = "album.book"
+    static let orderLimit = 400
+    private static let orderKey = "album.order"
 
     private let lock = NSLock()
     private let defaults: UserDefaults
     private var albums: [String: [String]]
+    /// The track order of albums whose page was read, the oldest first: each is the album's key, then its songs.
+    private var orders: [[String]]
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         albums = defaults.dictionary(forKey: Self.key) as? [String: [String]] ?? [:]
+        orders = defaults.array(forKey: Self.orderKey) as? [[String]] ?? []
     }
 
     private static func keys(id: String?, name: String?) -> [String] {
@@ -35,6 +40,42 @@ final class AlbumBook: @unchecked Sendable {
             changed = true
         }
         if changed { defaults.set(albums, forKey: Self.key) }
+    }
+
+    func learnOrder(albumID: String, ids: [String]) {
+        guard !albumID.isEmpty, ids.count > 1 else { return }
+        let entry = ["i:" + albumID] + ids
+        lock.lock()
+        defer { lock.unlock() }
+        guard !orders.contains(entry) else { return }
+        orders.removeAll { $0.first == entry[0] }
+        orders.append(entry)
+        if orders.count > Self.orderLimit { orders.removeFirst(orders.count - Self.orderLimit) }
+        defaults.set(orders, forKey: Self.orderKey)
+    }
+
+    /// Whether `b` is the song right after `a` on the album both belong to; false when the order is known and it
+    /// is not; nil when no order is known. Albums count by id only: names like "Greatest Hits" are shared.
+    func neighbours(_ a: Track, _ b: Track) -> Bool? {
+        guard let first = a.videoId, let second = b.videoId else { return nil }
+        let shared = keys(for: a).intersection(keys(for: b)).filter { $0.hasPrefix("i:") }
+        lock.lock()
+        defer { lock.unlock() }
+        var known = false
+        for entry in orders where shared.contains(entry.first ?? "") {
+            known = true
+            let songs = entry.dropFirst()
+            if zip(songs, songs.dropFirst()).contains(where: { $0 == first && $1 == second }) { return true }
+        }
+        return known ? false : nil
+    }
+
+    /// The id of an album both songs belong to whose order has not been read yet.
+    func unreadAlbum(_ a: Track, _ b: Track) -> String? {
+        let shared = keys(for: a).intersection(keys(for: b)).filter { $0.hasPrefix("i:") }
+        lock.lock()
+        defer { lock.unlock() }
+        return shared.sorted().first { key in !orders.contains { $0.first == key } }.map { String($0.dropFirst(2)) }
     }
 
     /// Everything that names this track's album; empty = unknown.

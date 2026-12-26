@@ -6,12 +6,26 @@ enum MixSettings {
     /// "auto" = the app picks a style for each pair; "soft" = always the plain overlap.
     static let styleKey = "phone.mix.style"
     static var styles: Bool { UserDefaults.standard.string(forKey: styleKey) != "soft" }
-    /// "wifi" (the default) or "always": whether the songs of a mix may be fetched over mobile data.
+    /// What a mix may fetch over mobile data: "next" (the default) only the coming song near the end of this one,
+    /// "wifi" nothing, "always" every song of a mix.
     static let onlineKey = "phone.mix.online"
-    static var mobile: Bool { UserDefaults.standard.string(forKey: onlineKey) == "always" }
+    static var online: String { UserDefaults.standard.string(forKey: onlineKey) ?? "next" }
+    static var mobile: Bool { online == "always" }
+    static var nextOnMobile: Bool { online == "next" || online == "always" }
+    static let onlineMovedKey = "phone.mix.onlineNext073"
+    /// Once: the old default («Лише через Wi‑Fi», stored or never touched) moves to the new default "next". After
+    /// that "wifi" is the person's own choice and stays.
+    static func moveOnlineDefault(_ defaults: UserDefaults = .standard) {
+        guard !defaults.bool(forKey: onlineMovedKey) else { return }
+        if defaults.string(forKey: onlineKey) ?? "wifi" == "wifi" { defaults.set("next", forKey: onlineKey) }
+        defaults.set(true, forKey: onlineMovedKey)
+    }
     /// The boundary is planned this long before the overlap: the coming song is rewound and prerolled with its
     /// curve already in place, then started on the host clock.
     static let lead = 2.0
+    /// The overlap a pair gets when the mixer has nothing better; the hidden slider is not read while the mixer
+    /// is on.
+    static let fallbackSeconds = 6.0
     /// Off until the mixer is redone (the owner, 24.12): a switch nobody touched stores nothing, so it is off
     /// for a phone that had it on by default too.
     static var on: Bool { UserDefaults.standard.object(forKey: onKey) as? Bool ?? false }

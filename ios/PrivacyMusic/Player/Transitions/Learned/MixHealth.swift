@@ -2,7 +2,8 @@ import CoreML
 import Foundation
 
 /// Whether the app's fp16 models compute on this phone what the reference computes: each answers one known piece
-/// once per build. A good answer is kept; running both models at every start warmed the phone. CI cannot tell (on its Intel simulator fp16 Core ML returns zeros), so the phone checks itself.
+/// once per build. The answer is kept: running both models at every start warmed the phone. CI cannot tell (on its
+/// Intel simulator fp16 Core ML returns zeros), so the phone checks itself.
 /// Where it says no, the mixer only lays one song over the other, plainly.
 enum MixHealth {
     private struct Golden: Decodable {
@@ -25,11 +26,20 @@ enum MixHealth {
         verdict = nil
     }
 
+    static let failedKey = "mix.health.failed.build"
+
+    private static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "" }
+
+    /// A "no" is kept for the build it was said in: the models and the phone are the same until an update.
+    static func failedBefore(_ defaults: UserDefaults = .standard, build: String? = nil) -> Bool {
+        defaults.string(forKey: failedKey) == (build ?? Self.build)
+    }
+
     /// The verdict already reached, without waiting; nil: none yet, or the check is running right now.
     static var known: Bool? {
         guard lock.try() else { return nil }
         defer { lock.unlock() }
-        return verdict
+        return verdict ?? (UserDefaults.standard.bool(forKey: key) ? true : failedBefore() ? false : nil)
     }
 
     /// Off the main thread: the first call runs both models.
@@ -41,9 +51,13 @@ enum MixHealth {
             verdict = true
             return true
         }
+        if failedBefore() {
+            verdict = false
+            return false
+        }
         let result = runner()
         verdict = result
-        // A failure may have been a passing one: the next start asks again.
+        // A "no" from the models is kept by `check`, for this build.
         if result { UserDefaults.standard.set(true, forKey: key) }
         return result
     }
@@ -54,7 +68,9 @@ enum MixHealth {
         Diag.log("mixCheck", ["result": "simulator"])
         return false
         #else
-        return run()
+        let good = run()
+        if !good { UserDefaults.standard.set(build, forKey: failedKey) }
+        return good
         #endif
     }
 

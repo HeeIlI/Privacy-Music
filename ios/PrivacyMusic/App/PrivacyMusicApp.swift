@@ -30,6 +30,7 @@ struct PrivacyMusicApp: App {
         SnowSettings.applySeason()
         // Before the player: it decides about the audio tap as soon as it has a song.
         MixSettings.switchOldOff()
+        MixSettings.moveOnlineDefault()
         #if PM_DIAGNOSTICS
         // First: everything after it belongs to this build.
         Diag.log("launch", ["build": DiagSummary.build])
@@ -69,6 +70,7 @@ struct PrivacyMusicApp: App {
             player.play([first, second], startAt: 0)
             player.pause()
         }
+        SoundTraceFixture.startIfAsked(player)
         if ProcessInfo.processInfo.arguments.contains("-uiTestIssue") { player.showTestIssue() }
         // A queue with a played song, the playing one and songs ahead, for the queue's menu and reordering.
         if ProcessInfo.processInfo.arguments.contains("-uiTestQueue") {

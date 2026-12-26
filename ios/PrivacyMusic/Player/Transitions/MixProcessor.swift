@@ -84,7 +84,26 @@ final class MixProcessor: @unchecked Sendable {
             apply(buffers, from: start, count: count, rate: rate, to: target, delay: delay)
             start += count
         }
+        #if DEBUG
+        if SoundTrace.shared.enabled, let itemTime { trace(buffers, frames: frames, rate: rate, at: itemTime) }
+        #endif
     }
+
+    #if DEBUG
+    /// The level of the block as it leaves the tap, curves included.
+    private func trace(_ buffers: UnsafeMutableAudioBufferListPointer, frames: Int, rate: Double, at: Double) {
+        var sum: Float = 0, count = 0
+        for buffer in buffers {
+            guard let data = buffer.mData else { continue }
+            let n = min(Int(buffer.mDataByteSize) / MemoryLayout<Float>.size, frames * Int(buffer.mNumberChannels))
+            let samples = data.assumingMemoryBound(to: Float.self)
+            for i in 0..<n { sum += samples[i] * samples[i] }
+            count += n
+        }
+        SoundTrace.shared.add(item: ObjectIdentifier(self), rms: count > 0 ? (sum / Float(count)).squareRoot() : 0,
+                              at: at, seconds: Double(frames) / rate)
+    }
+    #endif
 
     private func apply(_ buffers: UnsafeMutableAudioBufferListPointer, from start: Int, count: Int, rate: Double,
                        to target: MixParams, delay: Double) {

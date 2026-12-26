@@ -40,7 +40,7 @@ struct MixSheet: View {
     @AppStorage(MixSettings.onKey) private var on = false
     @AppStorage(MixSettings.styleKey) private var style = "auto"
     @AppStorage("phone.gapless") private var gapless = true
-    @AppStorage(MixSettings.onlineKey) private var online = "wifi"
+    @AppStorage(MixSettings.onlineKey) private var online = "next"
     @State private var editing: MixSummary?
     var palette = PhonePalette()
 
@@ -68,7 +68,8 @@ struct MixSheet: View {
                                                       PhoneOption("soft", T("Лише плавне перетікання"))])
                             PhoneDivider()
                             PhoneChoiceLine(title: T("Онлайн-пісні для міксу"), selection: $online,
-                                            options: [PhoneOption("wifi", T("Лише через Wi‑Fi")),
+                                            options: [PhoneOption("next", T("Наступну — і мобільним")),
+                                                      PhoneOption("wifi", T("Лише через Wi‑Fi")),
                                                       PhoneOption("always", T("І мобільним інтернетом"))])
                         }
                         PhoneDivider()

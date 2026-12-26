@@ -8293,5 +8293,17 @@
   },
   "Мешап": {"de": "Mashup", "en": "Mashup", "es": "Mashup", "fr": "Mashup", "it": "Mashup", "ja": "マッシュアップ", "pl": "Mashup", "pt": "Mashup", "tr": "Mashup", "zh": "混搭"},
   "Голос поверх біту": {"de": "Stimme über dem Beat", "en": "Vocals over the beat", "es": "Voz sobre el ritmo", "fr": "Voix sur le beat", "it": "Voce sul beat", "ja": "ビートにボーカル", "pl": "Wokal na bicie", "pt": "Voz sobre a batida", "tr": "Ritmin üstünde vokal", "zh": "人声叠在节拍上"},
-  "Акапела": {"de": "A cappella", "en": "A cappella", "es": "A capela", "fr": "A cappella", "it": "A cappella", "ja": "アカペラ", "pl": "A cappella", "pt": "A capela", "tr": "A cappella", "zh": "清唱"}
+  "Акапела": {"de": "A cappella", "en": "A cappella", "es": "A capela", "fr": "A cappella", "it": "A cappella", "ja": "アカペラ", "pl": "A cappella", "pt": "A capela", "tr": "A cappella", "zh": "清唱"},
+  "Наступну — і мобільним": {
+    "de": "Nächsten Titel auch mobil",
+    "en": "Next song on mobile too",
+    "es": "La siguiente, también con datos",
+    "fr": "La suivante, aussi en mobile",
+    "it": "La prossima anche con dati mobili",
+    "ja": "次の曲だけモバイルでも",
+    "pl": "Następną także przez komórkę",
+    "pt": "A próxima também por dados móveis",
+    "tr": "Sıradakini mobil veriyle de",
+    "zh": "下一首也可用移动网络"
+  }
 }

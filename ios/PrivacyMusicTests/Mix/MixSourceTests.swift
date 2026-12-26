@@ -30,3 +30,46 @@ final class MixSourceTests: XCTestCase {
         }
     }
 }
+
+/// The coming song's file on mobile data, and the one-time move of the old default.
+final class MixNextFetchTests: XCTestCase {
+    private func may(_ state: WorkState, allowed: Bool = true, heard: Double = 60, left: Double = 100) -> Bool {
+        MixSource.mayFetchNext(allowed: allowed, state: state, canBuffer: true, heard: heard, left: left)
+    }
+
+    func testOnlyNearTheEndAndNeverWhileSaving() {
+        var state = WorkState()
+        state.cellular = true
+        state.thermal = .fair
+        XCTAssertTrue(may(state))
+        XCTAssertFalse(may(state, allowed: false))
+        XCTAssertFalse(may(state, heard: 29))
+        XCTAssertFalse(may(state, left: 151))
+        for change in [{ (s: inout WorkState) in s.constrained = true }, { $0.lowPower = true },
+                       { $0.thermal = .serious }] {
+            var saving = state
+            change(&saving)
+            XCTAssertFalse(may(saving))
+        }
+    }
+
+    func testOneMoreIdPassesBesideTheRule() {
+        XCTAssertEqual(AheadCache.picked(["a", "b", "c"], nextWhole: "b") { _ in false }, ["b"])
+        XCTAssertEqual(AheadCache.picked(["a", "b"], nextWhole: nil) { $0 == "a" }, ["a"])
+    }
+
+    func testTheOldDefaultMovesOnce() {
+        let suite = "MixNextFetchTests"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for (stored, moved) in [(nil, "next"), ("wifi", "next"), ("always", "always")] as [(String?, String?)] {
+            defaults.removePersistentDomain(forName: suite)
+            if let stored { defaults.set(stored, forKey: MixSettings.onlineKey) }
+            MixSettings.moveOnlineDefault(defaults)
+            XCTAssertEqual(defaults.string(forKey: MixSettings.onlineKey), moved)
+        }
+        defaults.set("wifi", forKey: MixSettings.onlineKey)
+        MixSettings.moveOnlineDefault(defaults)
+        XCTAssertEqual(defaults.string(forKey: MixSettings.onlineKey), "wifi", "a choice made after the move stays")
+    }
+}
