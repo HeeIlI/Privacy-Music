@@ -76,13 +76,19 @@ actor MixAnalysisQueue {
         return task
     }
 
+    /// Past this length the learned beats are not run: the model needs the whole song in memory, and a song of
+    /// fifteen minutes took close to 180 MB.
+    static let learnedLongest = 600.0
+
+    static func learns(_ seconds: Double?) -> Bool { seconds.map { !($0.isFinite && $0 > learnedLongest) } ?? true }
+
     /// The model's beats first: where they are found, the system's voice classifier (the dearest part of the old
     /// analysis) does not run, and the splitter measures the voice instead.
     private static func analyse(_ file: URL) async -> TrackMap? {
         // A phone whose models answer wrongly keeps the old analysis.
-        // A very long file keeps it too: the model needs the whole song in memory.
-        let long = await AudioPCM.headerSeconds(file).map(AudioPCM.tooLong) ?? false
-        let learned = !long && MixHealth.healthy() ? await LearnedBeats.analyse(file) : nil
+        // A very long file keeps it too (`learnedLongest`).
+        let learned = learns(await AudioPCM.headerSeconds(file)) && MixHealth.healthy()
+            ? await LearnedBeats.analyse(file) : nil
         guard !Task.isCancelled,
               let features = await AudioFeatures.read(file, listening: learned == nil),
               let map = TrackAnalyzer.map(features, learned: learned) else { return nil }

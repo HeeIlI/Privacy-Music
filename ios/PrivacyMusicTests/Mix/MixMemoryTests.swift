@@ -55,4 +55,11 @@ final class MixMemoryTests: XCTestCase {
             XCTAssertFalse(before.isEmpty)
         }
     }
+
+    func testALongSongSkipsTheLearnedBeats() {
+        XCTAssertTrue(MixAnalysisQueue.learns(nil))
+        XCTAssertTrue(MixAnalysisQueue.learns(240))
+        XCTAssertTrue(MixAnalysisQueue.learns(600))
+        XCTAssertFalse(MixAnalysisQueue.learns(700))
+    }
 }
