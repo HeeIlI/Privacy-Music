@@ -27,7 +27,11 @@ struct UITestMix: View {
             let arguments = ProcessInfo.processInfo.arguments
             if let flag = arguments.firstIndex(of: "-uiTestMixWhy"), flag + 1 < arguments.count,
                let why = MixWhy(rawValue: arguments[flag + 1]) {
-                player.showTestWhy(why)
+                // After the player has settled: loading the pair clears the reason.
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    player.showTestWhy(why)
+                }
             }
         }
     }
