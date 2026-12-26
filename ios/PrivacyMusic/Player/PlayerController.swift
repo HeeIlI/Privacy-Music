@@ -304,6 +304,8 @@ final class PlayerController: ObservableObject {
     /// Mixer: the taps of the pair whose curves are armed but not handed over yet, and of the song mixing in.
     private var armedMix: (leaving: EqualizerAudioTap, coming: EqualizerAudioTap)?
     private var mixedIn: EqualizerAudioTap?
+    /// The coming song of the pair last read by the mixer.
+    private var listenedPair: String?
     /// The leaving song's tempo while a mix is being started, and the current song's after one.
     private var armedRate = 1.0
     private var startRate: Float = 1
@@ -484,7 +486,11 @@ final class PlayerController: ObservableObject {
             guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt else { return }
             Task { @MainActor in self?.refreshLatency() }
             guard AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else {
-                Task { @MainActor in self?.refreshClock(); self?.publishState() }
+                Task { @MainActor in
+                    self?.dropJointOnExternalRoute()
+                    self?.refreshClock()
+                    self?.publishState()
+                }
                 return
             }
             // Headphones (wired or Bluetooth) went away: never continue on the speaker.
@@ -989,7 +995,10 @@ final class PlayerController: ObservableObject {
         position = seconds
         // Near the end the coming song of a mix is fetched whole: once a song.
         if !askedWhole, !onPrefix, dependencies == nil, isPlaying, duration > 0, seconds >= 30,
-           (tailEnd ?? duration) - seconds <= 150 {
+           (tailEnd ?? duration) - seconds <= 150,
+           !MixSettings.active || MixSource.mayFetchNext(allowed: MixSettings.nextOnMobile, state: .now,
+                                                         canBuffer: PhonePolicy.canBufferAhead, heard: seconds,
+                                                         left: (tailEnd ?? duration) - seconds) {
             askedWhole = true
             if MixSettings.active { prefetchAhead() }
         }
@@ -1865,13 +1874,24 @@ final class PlayerController: ObservableObject {
         player.isExternalPlaybackActive || AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .airPlay }
     }
 
+    /// AirPlay switched on in the middle of a joint: two players cannot both go there.
+    private func dropJointOnExternalRoute() {
+        guard externalRoute, stitching || outgoing != nil || transitionPoint != nil else { return }
+        stopFade()
+        cancelTransition()
+    }
+
     func powerChanged() {
-        if !PhonePolicy.canBufferAhead { cancelStitch(); standby = nil }
+        // A joint that is sounding is already in the buffers: cutting it saves nothing and A would jump back.
+        let joining = stitching && (armedMix != nil || bridgePlayer != nil)
+        if !PhonePolicy.canBufferAhead, !joining { cancelStitch(); standby = nil }
         if !PhonePolicy.canResolveAhead { cancelPreparation(); aheadTask?.cancel() }
         guard limitedPower != PhonePolicy.energySaving || observedBackground != PhoneResources.shared.inactive else { return }
         if !PhonePolicy.canBufferAhead {
-            cancelTransition()
-            stopFade()
+            if !joining {
+                cancelTransition()
+                if outgoing == nil, bridgePlayer == nil { stopFade() }
+            }
             // Only the tail: the same read also finds the song's length, which goes on.
             tailDropped = true
             CoverMemory.clear()
@@ -1893,7 +1913,7 @@ final class PlayerController: ObservableObject {
                 if let self, self.standby?.url == entry.url { self.cancelStitch(); self.standby = nil }
             }
             guard let self, self.isPlaying, self.started, !self.resolving else { return }
-            self.prepareNext()
+            self.prepareNext(keepingPlan: true)
         }
     }
 
@@ -2042,7 +2062,10 @@ final class PlayerController: ObservableObject {
     private func planStitch() {
         guard !onPrefix, isPlaying, started, !resolving, transitionPoint == nil, !awaitingBuffer, !stitching,
               pendingSeek == nil,
-              let item = player.currentItem, let current, index + 1 < queue.count else { return }
+              let item = player.currentItem, let current, index + 1 < queue.count else {
+            if onPrefix { step("stitch.skip", "prefix") } else if pendingSeek != nil { step("stitch.skip", "seek") }
+            return
+        }
         let next = queue[index + 1]
         let length = tailEnd ?? duration
         let sameAlbum = albumJoin(current, next)
@@ -2147,6 +2170,12 @@ final class PlayerController: ObservableObject {
         step("mix.planned", String(format: "at=%.2f", plan.aStart))
         if let transitionPoint { player.removeTimeObserver(transitionPoint) }
         let begin = max(0, plan.aStart - MixSettings.lead)
+        // A boundary already behind never fires (a long silent end, then a seek into it): overlap plainly now.
+        if begin <= position + 0.1 {
+            transitionPoint = nil
+            fallbackOverlap(item, next: next, nextID: nextID)
+            return
+        }
         // A changed tempo keeps the pitch. Set now, long before the overlap, so that nothing switches at its start.
         if plan.aRate != 1 { item.audioTimePitchAlgorithm = .spectral }
         if plan.bRate != 1, standby?.id == nextID { standby?.player.currentItem?.audioTimePitchAlgorithm = .spectral }
@@ -2166,6 +2195,7 @@ final class PlayerController: ObservableObject {
 
     private func listen(to mine: URL, and theirs: URL, item: AVPlayerItem, next: Track, nextID: String) {
         step("mix.listen")
+        listenedPair = nextID
         mixTask?.cancel()
         mixPending = false
         guard let current else { return }
@@ -2382,7 +2412,7 @@ final class PlayerController: ObservableObject {
             do { try await Task.sleep(nanoseconds: UInt64((bridge.handOver + 0.05) * 1e9)) } catch { return }
             guard self.stitching else { return }
             guard self.loadGeneration == generation, self.index + 1 < self.queue.count,
-                  self.queue[self.index + 1] == next else { self.cancelStitch(); return }
+                  self.queue[self.index + 1] == next, self.repeatMode != .one else { self.cancelStitch(); return }
             self.stitching = false
             self.handingOver = true
             self.index += 1
@@ -2448,7 +2478,10 @@ final class PlayerController: ObservableObject {
         let length = tailEnd ?? duration
         let seconds = min(MixSettings.fallbackSeconds, max(1.5, length - position - 0.3))
         guard length.isFinite, length - position >= seconds, transitionPoint == nil, let standby, standby.id == nextID,
-              standby.player.currentItem?.status == .readyToPlay else { return }
+              standby.player.currentItem?.status == .readyToPlay else {
+            step("overlap.skip", transitionPoint != nil ? "planned" : length - position >= seconds ? "standby" : "short")
+            return
+        }
         let point = NSValue(time: CMTime(seconds: max(position + 0.05, length - seconds), preferredTimescale: 600))
         transitionPoint = player.addBoundaryTimeObserver(forTimes: [point], queue: .main) { [weak self] in
             Task { @MainActor in
@@ -2470,8 +2503,11 @@ final class PlayerController: ObservableObject {
         mixTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self, self.player.currentItem === item, self.index + 1 < self.queue.count,
-                      self.queue[self.index + 1] == next,
-                      self.position < (self.tailEnd ?? self.duration) - 1.6 else { return }
+                      self.queue[self.index + 1] == next else { return }
+                guard self.position < (self.tailEnd ?? self.duration) - 1.6 else {
+                    self.step("mix.skip", "neverArrived")
+                    return
+                }
                 if let standby = self.standby, standby.id == nextID,
                    standby.player.currentItem?.status == .readyToPlay {
                     self.awaitingBuffer = false
@@ -2497,7 +2533,10 @@ final class PlayerController: ObservableObject {
     /// moment the leaving one begins to fade. Anything missing: the songs are joined as without the mixer.
     private func startMix(_ item: AVPlayerItem, next: Track, nextID: String, plan: MixPlan2) {
         guard isPlaying, !externalRoute, !sleepAfterSong, player.currentItem === item, pendingSeek == nil,
-              repeatMode != .one, index + 1 < queue.count, queue[index + 1] == next else { return }
+              repeatMode != .one, index + 1 < queue.count, queue[index + 1] == next else {
+            step("mix.skip", "state")
+            return
+        }
         guard let standby, standby.id == nextID, let coming = standby.player.currentItem,
               coming.status == .readyToPlay, standby.player.status == .readyToPlay else {
             // Not buffered in time: the pair is overlapped as soon as the song arrives.
@@ -2561,7 +2600,7 @@ final class PlayerController: ObservableObject {
             do { try await Task.sleep(nanoseconds: UInt64(wait * 1e9)) } catch { return }
             guard self.stitching else { return }
             guard self.loadGeneration == generation, self.index + 1 < self.queue.count,
-                  self.queue[self.index + 1] == next else { self.cancelStitch(); return }
+                  self.queue[self.index + 1] == next, self.repeatMode != .one else { self.dropIncoming(); return }
             if plan.aRate != 1 { self.player.rate = Float(plan.aRate) }
             let fields = ["tag": Diag.tag(nextID), "kind": plan.style.rawValue, "bars": "\(plan.bars)",
                           "conf": "\(plan.confidence)", "rateB": "\(plan.bRate)",
@@ -2573,7 +2612,7 @@ final class PlayerController: ObservableObject {
             do { try await Task.sleep(nanoseconds: UInt64((change - plan.bStart) / plan.aRate * 1e9)) } catch { return }
             guard self.stitching else { return }
             guard self.loadGeneration == generation, self.index + 1 < self.queue.count,
-                  self.queue[self.index + 1] == next else { self.cancelStitch(); return }
+                  self.queue[self.index + 1] == next, self.repeatMode != .one else { self.dropIncoming(); return }
             // What is left of A, and the two bars an echo rings for.
             let tail = (plan.aEnd - change) / plan.aRate + (plan.style == .echo ? 8 * plan.beat : 0)
             self.handOver(tail: tail, rate: plan.bRate, beat: plan.beat, coming: b)
@@ -2768,9 +2807,15 @@ final class PlayerController: ObservableObject {
         }
     }
 
-    private func prepareNext() {
+    private func prepareNext(keepingPlan: Bool = false) {
         // A mix under way runs for many seconds; queue changes are checked again before it hands over.
         guard !(stitching && (armedMix != nil || bridgePlayer != nil)) else { return }
+        if keepingPlan, !onPrefix, MixSettings.active, mixTask != nil, transitionPoint != nil, index + 1 < queue.count,
+           let current, let id = queue[index + 1].videoId, listenedPair == id, standby?.id == id,
+           !albumJoin(current, queue[index + 1]) {
+            prefetchAhead()
+            return
+        }
         cancelTransition()
         // The next song, the transitions and the radio's continuation wait until the whole file plays.
         if onPrefix {
@@ -2861,7 +2906,10 @@ final class PlayerController: ObservableObject {
                                    repeatOne: repeatMode == .one, canMix: PhonePolicy.canMix,
                                    length: tailEnd ?? duration, position: position),
               let mine = mixFile(current, asset: item.asset),
-              let theirs = mixFile(next, asset: standby.player.currentItem?.asset) else { return }
+              let theirs = mixFile(next, asset: standby.player.currentItem?.asset) else {
+            step("mix.skip", "source")
+            return
+        }
         listen(to: mine, and: theirs, item: item, next: next, nextID: nextID)
     }
 
@@ -2963,7 +3011,7 @@ final class PlayerController: ObservableObject {
                 learned = true
             }
             guard learned, self.loadGeneration == generation, self.isPlaying, self.started, !self.stitching else { return }
-            self.prepareNext()
+            self.prepareNext(keepingPlan: true)
         }
     }
 
@@ -2988,7 +3036,30 @@ final class PlayerController: ObservableObject {
         armedRate = 1
     }
 
+    /// The queue changed while the coming song was already heard: it leaves over a second, not at once, and the
+    /// new pair is planned.
+    private func dropIncoming() {
+        let coming = standby?.player
+        standby = nil
+        // Its own curve stays on: without it the song would be louder for that second.
+        armedMix?.leaving.mix.arm(nil)
+        armedMix = nil
+        cancelStitch()
+        if let coming {
+            Task { @MainActor in
+                let from = coming.volume
+                for step in 1...10 {
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                    coming.volume = from * Float(10 - step) / 10
+                }
+                coming.pause()
+            }
+        }
+        prepareNext()
+    }
+
     private func cancelTransition() {
+        listenedPair = nil
         cancelStitch()
         if mixNext != nil { mixNext = nil }
         if mixPending { mixPending = false }
@@ -3021,11 +3092,14 @@ final class PlayerController: ObservableObject {
         if fadeIn == nil { applyVolume(player, 1, track: current) }
     }
 
-    private func stopFade() {
+    /// `keepCurve`: a pause. The song that was mixed in goes on from there on its curve, not louder at once.
+    private func stopFade(keepCurve: Bool = false) {
         if !handingOver { cancelBridge() }
         applyVolume(player, 1, track: current)
-        mixedIn?.mix.arm(nil)
-        mixedIn = nil
+        if !keepCurve {
+            mixedIn?.mix.arm(nil)
+            mixedIn = nil
+        }
         fadeIn = nil
         fade?.cancel()
         outgoing?.pause()
@@ -3555,7 +3629,7 @@ final class PlayerController: ObservableObject {
         waitingForSession = false
         if reason != "interruption" { resumeAfterCall = false }
         cancelRadio()
-        stopFade()
+        stopFade(keepCurve: true)
         cancelTransition()
         clearPreloading()
         aheadTask?.cancel()
