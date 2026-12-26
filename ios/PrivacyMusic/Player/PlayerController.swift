@@ -299,7 +299,8 @@ final class PlayerController: ObservableObject {
     /// The phone stopped allowing read-ahead while a file's end was being read: no quiet tail for this read.
     private var tailDropped = false
     /// The next song is scheduled on the host clock to start where this one ends.
-    private var stitching = false
+    var stitching = false // set by tests only from outside
+    private var ignoredEnd: Task<Void, Never>?
     private var stitchTask: Task<Void, Never>?
     /// Mixer: the taps of the pair whose curves are armed but not handed over yet, and of the song mixing in.
     private var armedMix: (leaving: EqualizerAudioTap, coming: EqualizerAudioTap)?
@@ -1034,6 +1035,8 @@ final class PlayerController: ObservableObject {
     private func loadCurrent(autoplay: Bool, startAt: Double = 0, retry: Bool = false, fresh: Bool = true,
                              avoiding: String? = nil, by: String = "tap") {
         if !retry { endTrace(.skipped); unheard = false }
+        ignoredEnd?.cancel()
+        ignoredEnd = nil
         step("load", by)
         // A song picked by hand ends the mix that was being heard; a mix moving the queue on does not.
         if by != "mix" && by != "mix4" { endMixing() }
@@ -1427,8 +1430,13 @@ final class PlayerController: ObservableObject {
         itemObservers.append(center.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 self?.step("item.end")
+                guard let self else { return }
+                // A stitch may still be cancelled after this end was ignored: the end is then delivered once.
+                if self.stitching, self.player.currentItem === item, self.isPlaying {
+                    self.deliverIgnoredEnd(item, generation: generation)
+                }
                 // A scheduled stitch moves the queue on itself: the old song's end must not move it a second time.
-                guard let self, self.player.currentItem === item, self.isPlaying, !self.stitching else { return }
+                guard self.player.currentItem === item, self.isPlaying, !self.stitching else { return }
                 // At a join the old item ends where the new one takes over: that is not the song's end.
                 if self.seaming { return }
                 if self.onPrefix { self.prefixRanOut(); return }
@@ -3270,6 +3278,28 @@ final class PlayerController: ObservableObject {
     }
     #endif
 
+    /// Waits until the stitch is over. If it moved the queue, or anything the person did came first, this does
+    /// nothing: `finishedCurrent(_:generation:)` checks generation, item, playing and seek, and handles the sleep
+    /// timer and repeat.
+    private func deliverIgnoredEnd(_ item: AVPlayerItem, generation: UUID) {
+        ignoredEnd?.cancel()
+        ignoredEnd = Task { [weak self] in
+            for _ in 0..<20 { // up to 5 s, every 0.25 s
+                do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
+                guard let self, self.loadGeneration == generation, self.player.currentItem === item,
+                      self.isPlaying else { return }
+                if self.stitching { continue }
+                // Moved back by a seek in the meantime: the item is not at its end any more.
+                let forced = item.forwardPlaybackEndTime.seconds
+                let end = forced.isFinite ? forced : item.duration.seconds
+                guard end.isFinite, item.currentTime().seconds >= end - 0.5 else { return }
+                Diag.log("transition", ["tag": Diag.tag(self.current?.videoId), "kind": "endAfterCancel"])
+                self.finishedCurrent(ObjectIdentifier(item), generation: generation)
+                return
+            }
+        }
+    }
+
     private func finishedCurrent() {
         guard let id = loadedItemID else { return }
         finishedCurrent(id, generation: loadGeneration)
@@ -3493,6 +3523,8 @@ final class PlayerController: ObservableObject {
 
     /// The reason goes into the diagnostics report, so that an unexpected pause can be explained.
     func pause(reason: String) {
+        ignoredEnd?.cancel()
+        ignoredEnd = nil
         endMixing()
         if isPlaying {
             Diag.log("pause", ["reason": reason, "started": "\(started)", "resolving": "\(resolving)"])
