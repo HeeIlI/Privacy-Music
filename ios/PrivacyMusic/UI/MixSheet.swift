@@ -42,9 +42,10 @@ struct MixSheet: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
-        // Exactly the content: the system adds the home indicator's strip itself, and more was an empty band.
+        // The system adds about 45 pt under the height asked for (the home indicator's strip and a little more),
+        // so a little less than the content is asked for: more was an empty band.
         .presentationDetents(contentHeight > 0
-            ? [.height(min(contentHeight, UIScreen.main.bounds.height * 0.92))]
+            ? [.height(min(contentHeight - 11, UIScreen.main.bounds.height * 0.92))]
             : [.medium])
         .presentationDragIndicator(.visible)
         .phoneChoiceHost()

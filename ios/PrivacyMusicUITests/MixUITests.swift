@@ -101,7 +101,7 @@ final class MixUITests: XCTestCase {
 
     func testSheetWithoutWiFi() {
         panel("MP-panel-wifi", extra: ["-uiTestMixWhy", "mobileBlocked"])
-        XCTAssertTrue(app.buttons["Дозволити наступну мобільним"].exists)
+        XCTAssertTrue(app.buttons["Дозволити наступну мобільним"].waitForExistence(timeout: 5))
     }
 
     func testSheetWithoutWiFiLargeText() {
