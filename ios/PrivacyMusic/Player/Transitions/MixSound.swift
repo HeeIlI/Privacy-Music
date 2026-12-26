@@ -34,15 +34,25 @@ enum MixSound {
         guard reader.canAdd(output) else { return nil }
         reader.add(output)
         guard reader.startReading() else { return nil }
+        // Room for the whole part at once: an array that doubles as it grows holds up to three times the sound.
+        var expected = length
+        if expected == nil { expected = try? await asset.load(.duration).seconds } // length-ok: only sizes the buffer
         var result: [Float] = []
+        if let expected, expected.isFinite, expected > 0 {
+            result.reserveCapacity(Int((expected * rate * Double(channels)).rounded()) + 8192)
+        }
         while let buffer = output.copyNextSampleBuffer() {
             if Task.isCancelled { reader.cancelReading(); return nil }
             guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
-            var part = [Float](repeating: 0, count: CMBlockBufferGetDataLength(block) / MemoryLayout<Float>.size)
-            let status = part.withUnsafeMutableBytes {
-                CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: $0.count, destination: $0.baseAddress!)
+            // Straight into the result, without a second copy of each block.
+            let old = result.count, more = CMBlockBufferGetDataLength(block) / MemoryLayout<Float>.size
+            guard more > 0 else { continue }
+            result.append(contentsOf: repeatElement(0, count: more))
+            let status = result.withUnsafeMutableBytes {
+                CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: more * MemoryLayout<Float>.size,
+                                           destination: $0.baseAddress! + old * MemoryLayout<Float>.size)
             }
-            if status == kCMBlockBufferNoErr { result += part }
+            if status != kCMBlockBufferNoErr { result.removeLast(more) }
         }
         return reader.status == .completed ? result : nil
     }
