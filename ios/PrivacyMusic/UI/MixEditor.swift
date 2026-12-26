@@ -13,6 +13,7 @@ private enum Look {
     static let onSand = hex(0x2A1D14)
     static let light = hex(0xF4ECE4)
     static let playhead = hex(0xA9DE6E)
+    static let voice = hex(0xF39BB0)
     static func curve(_ kind: MixOverride.Kind) -> Color {
         switch kind {
         case .volume: return hex(0x7CC6EA)
@@ -49,6 +50,10 @@ struct MixEditor: View {
     @State private var kind = MixOverride.Kind.volume
     /// The row whose points can be dragged; nil until one is tapped.
     @State private var picked: Row?
+    /// The learned transition behind a chosen voice: the stage shows its window.
+    @State private var voicePlan: MixPlan4?
+    /// Why the voice cannot be had, or that it is being made ready.
+    @State private var note: String?
     @State private var expanded = false
     @State private var bandsA: MixBands?
     @State private var bandsB: MixBands?
@@ -69,7 +74,7 @@ struct MixEditor: View {
     @State private var preparing: Task<Void, Never>?
     @State private var resumeAfter = false
 
-    private enum Row: String, CaseIterable { case volume, bass, effect }
+    private enum Row: String, CaseIterable { case volume, bass, effect, voice }
 
     /// What of the leaving song's clock the stage shows, from its left edge to its right one.
     private struct Span: Equatable {
@@ -102,7 +107,24 @@ struct MixEditor: View {
         _change = State(initialValue: saved)
     }
 
-    private var plan: MixPlan2 { MixEdit.apply(change, to: summary.automatic, a: summary.a, b: summary.b) }
+    private var plan: MixPlan2 {
+        if change.voice != nil, let voicePlan { return drawn(voicePlan) }
+        return MixEdit.apply(change, to: summary.automatic, a: summary.a, b: summary.b)
+    }
+
+    /// The learned window on the stage: both songs at their own speed, the coming one from where it is entered.
+    private func drawn(_ learned: MixPlan4) -> MixPlan2 {
+        var plan = summary.automatic
+        plan.style = .beatMix
+        plan.aStart = learned.aStart
+        plan.aEnd = learned.aEnd
+        plan.bStart = learned.aStart
+        plan.bEntry = learned.bFrom
+        plan.aRate = 1
+        plan.bRate = 1
+        plan.bassSwapAt = nil
+        return plan
+    }
     private var bar: Double { summary.a.bpm > 0 ? 240 / summary.a.bpm : MixEdit.span(summary.automatic) / 8 }
     private var overlapping: Bool { plan.style != .echo && plan.style != .cut }
     private var barCount: Int { max(1, Int((MixEdit.span(plan) / bar).rounded())) }
@@ -160,6 +182,7 @@ struct MixEditor: View {
         }
         .onDisappear { stop() }
         .onChange(of: change) { _, _ in stop() }
+        .onChange(of: change.voice, initial: true) { _, voice in planVoice(voice) }
         .sensoryFeedback(.selection, trigger: "\(change.shift) \(change.bars ?? 0)")
     }
 
@@ -238,7 +261,15 @@ struct MixEditor: View {
                 MixWave(columns: columnsB).frame(width: width, height: lane).offset(y: Self.laneTopB * scale)
                 curves(plan, .a, view: view, size: CGSize(width: width, height: lane)).offset(y: Self.laneTopA * scale)
                 curves(plan, .b, view: view, size: CGSize(width: width, height: lane)).offset(y: Self.laneTopB * scale)
+                if change.voice != nil, voicePlan != nil { voiceLine(view: view, width: width, scale: scale) }
                 if sound != nil { playhead(view: view, size: proxy.size) }
+                if let note {
+                    Text(note).font(.footnote.weight(.medium)).multilineTextAlignment(.center)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Look.hex(0x342C26), in: Capsule())
+                        .frame(width: width).offset(y: 2)
+                        .allowsHitTesting(false)
+                }
                 if let reading {
                     Text(reading.text).font(.subheadline.weight(.medium)).monospacedDigit()
                         .padding(.horizontal, 12).frame(height: 34)
@@ -254,14 +285,14 @@ struct MixEditor: View {
                 .onChanged { value in
                     let from = pinch ?? barCount
                     pinch = from
-                    if overlapping { change.bars = nearestLength(Int((Double(from) / value.magnification).rounded())) }
+                    if overlapping, change.voice == nil { change.bars = nearestLength(Int((Double(from) / value.magnification).rounded())) }
                 }
                 .onEnded { _ in pinch = nil })
             .overlay(alignment: .topLeading) {
                 playButton(plan).position(x: Self.leftInset + inner / 2, y: 150 * scale)
             }
             .overlay(alignment: .topLeading) {
-                if overlapping {
+                if overlapping, change.voice == nil {
                     barsChip.position(x: Self.leftInset + inner / 2, y: proxy.size.height + 1)
                 }
             }
@@ -272,6 +303,18 @@ struct MixEditor: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(T("Перехід"))
         .accessibilityIdentifier("mix.editor.stage")
+    }
+
+    /// Whose voice is heard: a line along the top of that song.
+    private func voiceLine(view: Span, width: CGFloat, scale: CGFloat) -> some View {
+        let top = (change.voice == .bOnA ? Self.laneTopB : Self.laneTopA) * scale + 5
+        let right = change.voice == .bOnA ? width : width - Self.rightInset
+        return Path { path in
+            path.move(to: CGPoint(x: Self.leftInset, y: top))
+            path.addLine(to: CGPoint(x: right, y: top))
+        }
+        .stroke(Look.voice, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+        .allowsHitTesting(false)
     }
 
     /// One line at every bar of the frame, counted back from its end.
@@ -289,8 +332,14 @@ struct MixEditor: View {
 
     private func playButton(_ plan: MixPlan2) -> some View {
         Button { preview(plan) } label: {
-            Image(systemName: sound == nil ? "play.fill" : "stop.fill").font(.system(size: 12, weight: .bold))
-                .foregroundStyle(Look.text).opacity(preparing == nil ? 1 : 0.4)
+            Group {
+                if preparing != nil && change.voice != nil {
+                    ProgressView().controlSize(.small).tint(Look.text)
+                } else {
+                    Image(systemName: sound == nil ? "play.fill" : "stop.fill").font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Look.text).opacity(preparing == nil ? 1 : 0.4)
+                }
+            }
                 .frame(width: 48, height: 30)
                 .background(Look.hex(0x3A322C), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .frame(height: 44).contentShape(Rectangle())
@@ -402,8 +451,12 @@ struct MixEditor: View {
         return path
     }
 
+    private var dotted: Bool { picked != nil && picked != .voice && change.voice == nil }
+
+    /// Under a chosen voice only its own line is drawn.
     private func visible(_ plan: MixPlan2) -> [MixOverride.Kind] {
-        change.effect != .none || picked == .effect ? [.volume, .bass, .effect] : [.volume, .bass]
+        if change.voice != nil { return [] }
+        return change.effect != .none || picked == .effect ? [.volume, .bass, .effect] : [.volume, .bass]
     }
 
     private func curves(_ plan: MixPlan2, _ lane: MixOverride.Lane, view: Span, size: CGSize) -> some View {
@@ -413,7 +466,7 @@ struct MixEditor: View {
                     .stroke(Look.curve(kind), style: StrokeStyle(lineWidth: Look.width(kind), lineCap: .round,
                                                                  lineJoin: .round))
             }
-            if picked != nil {
+            if dotted {
                 ForEach(Array(points(plan, lane).enumerated()), id: \.offset) { _, point in
                     Circle().fill(Look.back).overlay(Circle().strokeBorder(Look.curve(kind), lineWidth: 1.5))
                         .frame(width: 9, height: 9)
@@ -447,7 +500,7 @@ struct MixEditor: View {
         let side: MixOverride.Lane = start.y < 164 * scale ? .a : .b
         let top = (side == .a ? Self.laneTopA : Self.laneTopB) * scale
         let local = CGPoint(x: start.x, y: start.y - top)
-        if picked != nil {
+        if dotted {
             let size = CGSize(width: width, height: Self.laneHeight * scale)
             let distances = points(plan, side).enumerated().map { index, point -> (Int, CGFloat) in
                 let at = dot(plan, point, view: view, size: size)
@@ -455,7 +508,7 @@ struct MixEditor: View {
             }
             if let nearest = distances.min(by: { $0.1 < $1.1 }), nearest.1 < 22 { return .point(side, nearest.0) }
         }
-        guard overlapping else { return .nothing }
+        guard overlapping, change.voice == nil else { return .nothing }
         let left = x(plan.aStart, view, width), right = x(plan.aEnd, view, width)
         if abs(start.x - left) < 22 { return .left(shift: change.shift, bars: barCount) }
         if abs(start.x - right) < 22 { return .right(shift: change.shift, bars: barCount) }
@@ -548,6 +601,8 @@ struct MixEditor: View {
                     change = MixOverride()
                 }
                 ForEach([MixStyle.soft, .rise], id: \.self) { style in stylePreset(style) }
+                preset(T("Мешап"), selected: change.voice == .bOnA) { setVoice(.bOnA) }
+                preset(T("Голос на біті"), selected: change.voice == .aOnB) { setVoice(.aOnB) }
                 ForEach([MixStyle.beatMix, .echo, .filterDown, .cut], id: \.self) { style in stylePreset(style) }
             }
         }
@@ -605,7 +660,7 @@ struct MixEditor: View {
 
     private func foldedRow(_ row: Row, _ plan: MixPlan2) -> some View {
         HStack(spacing: 10) {
-            tick(Look.curve(kindOf(row)))
+            tick(color(row))
             Text(title(row)).font(.body)
             Spacer()
             Text(value(row, plan)).font(.subheadline).foregroundStyle(Look.secondary)
@@ -630,6 +685,8 @@ struct MixEditor: View {
                 rowView(row, plan)
                 if row != Row.allCases.last { Rectangle().fill(Look.text.opacity(0.12)).frame(height: 0.5) }
             }
+            Text(note ?? T("Голос однієї пісні звучить на біті іншої")).font(.footnote).foregroundStyle(Look.secondary)
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
         }
         .padding(.horizontal, 18).padding(.bottom, 10)
         .buttonStyle(.plain)
@@ -640,7 +697,7 @@ struct MixEditor: View {
 
     private func rowView(_ row: Row, _ plan: MixPlan2) -> some View {
         HStack(spacing: 10) {
-            tick(Look.curve(kindOf(row)))
+            tick(color(row))
             Button { select(row) } label: {
                 Text(title(row)).font(.body.weight(picked == row ? .semibold : .regular))
                     .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading).contentShape(Rectangle())
@@ -653,6 +710,19 @@ struct MixEditor: View {
                         Button(name(effect)) {
                             select(.effect)
                             choose(effect)
+                        }
+                    }
+                } label: { rowValue(value(row, plan)) }
+            } else if row == .voice {
+                Menu {
+                    Button(T("Як є")) {
+                        select(.voice)
+                        setVoice(nil)
+                    }
+                    ForEach(MixOverride.Voice.allCases, id: \.self) { voice in
+                        Button(name(voice)) {
+                            select(.voice)
+                            setVoice(voice)
                         }
                     }
                 } label: { rowValue(value(row, plan)) }
@@ -678,14 +748,20 @@ struct MixEditor: View {
 
     private func select(_ row: Row) {
         picked = row
-        kind = kindOf(row)
+        switch row {
+        case .volume: kind = .volume
+        case .bass: kind = .bass
+        case .effect: kind = .effect
+        case .voice: break
+        }
     }
 
-    private func kindOf(_ row: Row) -> MixOverride.Kind {
+    private func color(_ row: Row) -> Color {
         switch row {
-        case .volume: return .volume
-        case .bass: return .bass
-        case .effect: return .effect
+        case .volume: return Look.curve(.volume)
+        case .bass: return Look.curve(.bass)
+        case .effect: return Look.curve(.effect)
+        case .voice: return Look.voice
         }
     }
 
@@ -694,6 +770,7 @@ struct MixEditor: View {
         case .volume: return T("Гучність")
         case .bass: return T("Баси")
         case .effect: return T("Ефект")
+        case .voice: return T("Голос")
         }
     }
 
@@ -702,7 +779,35 @@ struct MixEditor: View {
         case .volume: return plan.style == .cut ? T("Різко") : T("Накладання")
         case .bass: return plan.bassSwapAt == nil ? T("Без обміну") : T("Обмін басів")
         case .effect: return name(change.effect)
+        case .voice: return change.voice.map { name($0) } ?? T("Як є")
         }
+    }
+
+    private func name(_ voice: MixOverride.Voice) -> String {
+        switch voice {
+        case .bOnA: return T("Голос B на біті A")
+        case .aOnB: return T("Голос A на біті B")
+        }
+    }
+
+    /// A voice is a transition of its own: it takes the place of everything changed by hand.
+    private func setVoice(_ voice: MixOverride.Voice?) {
+        guard change.voice != voice else { return }
+        note = nil
+        change = MixOverride(voice: voice)
+    }
+
+    /// Whether this pair can carry the chosen voice now; if not, the choice goes back and says why.
+    private func planVoice(_ voice: MixOverride.Voice?) {
+        voicePlan = nil
+        guard let voice else { return }
+        let found = MixPlanner4.plan(a: summary.a, b: summary.b, voice: voice)
+        if let found, BridgeRenderer.maySplit(found, .now) {
+            voicePlan = found
+            return
+        }
+        note = found == nil ? T("Ці пісні не підходять для цього") : T("Телефон гарячий — спробуйте пізніше")
+        change.voice = nil
     }
 
     private func name(_ effect: MixOverride.Effect) -> String {
@@ -718,6 +823,7 @@ struct MixEditor: View {
         let off: [MixOverride.Point] = [.init(x: 0, y: 0), .init(x: 1, y: 0)]
         let up: [MixOverride.Point] = [.init(x: 0, y: 0), .init(x: 0.5, y: 0.35), .init(x: 1, y: 1)]
         let down: [MixOverride.Point] = [.init(x: 0, y: 1), .init(x: 0.5, y: 0.35), .init(x: 1, y: 0)]
+        change.voice = nil
         change.effect = effect
         change.curves["a.effect"] = effect == .none ? off : up
         change.curves["b.effect"] = effect == .none || effect == .echo ? off : down
@@ -731,10 +837,12 @@ struct MixEditor: View {
             return
         }
         preparing = Task {
-            let ready = await MixSound.preview(plan: plan, a: summary.aFile, b: summary.bFile)
-            guard !Task.isCancelled else { return }
+            guard let ready = await rendered(plan), !Task.isCancelled else {
+                if !Task.isCancelled { preparing = nil }
+                return
+            }
             preparing = nil
-            guard let ready, let audio = try? AVAudioPlayer(contentsOf: ready.file) else { return }
+            guard let audio = try? AVAudioPlayer(contentsOf: ready.file) else { return }
             if player.isPlaying {
                 resumeAfter = true
                 player.pause()
@@ -747,9 +855,32 @@ struct MixEditor: View {
         }
     }
 
+    /// The transition as a file, and the leaving song's time it starts from. A voice is split only by the
+    /// player's own renderer, with its heat limits.
+    private func rendered(_ plan: MixPlan2) async -> (file: URL, from: Double)? {
+        guard change.voice != nil, let learned = voicePlan else {
+            return await MixSound.preview(plan: plan, a: summary.aFile, b: summary.bFile)
+        }
+        note = T("Готую голос…")
+        var bridge: Bridge?
+        if await PlayerController.modelsHealthy() {
+            bridge = await BridgeRenderer.render(plan: learned, a: summary.a, b: summary.b, aFile: summary.aFile,
+                                                 bFile: summary.bFile)
+        }
+        guard !Task.isCancelled else { return nil }
+        guard let bridge else {
+            note = BridgeRenderer.maySplit(learned, .now) ? T("Ці пісні не підходять для цього")
+                : T("Телефон гарячий — спробуйте пізніше")
+            return nil
+        }
+        note = nil
+        return (bridge.file, bridge.aFrom)
+    }
+
     private func stop() {
         preparing?.cancel()
         preparing = nil
+        if note == T("Готую голос…") { note = nil }
         sound?.stop()
         sound = nil
         if resumeAfter {
