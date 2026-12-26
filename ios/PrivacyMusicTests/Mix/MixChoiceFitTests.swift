@@ -66,4 +66,15 @@ final class MixChoiceFitTests: XCTestCase {
         XCTAssertEqual(MixOverride.preferred("voice.bOnA"), MixOverride(voice: .bOnA))
         XCTAssertEqual(MixOverride.preferred("rise"), MixOverride(style: "rise"))
     }
+
+    /// The queue names a later pair from what is saved; the panel and the menu name the next one from the plan.
+    func testTheSavedNameIsThePlannedName() throws {
+        let a = map(bpm: 120), b = map(bpm: 120)
+        let base = try XCTUnwrap(MixPlanner.plan(a: a, b: b, style: .soft))
+        for style in [MixStyle.soft, .rise, .beatMix, .echo, .filterDown, .cut]
+        where MixEdit.refusal(style, a: a, b: b) == nil {
+            let change = MixOverride(style: style.rawValue)
+            XCTAssertEqual(change.chipTitle, MixEdit.apply(change, to: base, a: a, b: b).style.title, style.rawValue)
+        }
+    }
 }

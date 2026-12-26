@@ -2795,7 +2795,18 @@ final class PlayerController: ObservableObject {
         stopFade()
         clearPreloading()
         if integrated { Equalizer.shared.refresh() }
-        if isPlaying, started { prepareNext() }
+        if isPlaying, started { prepareNext() } else { renameMix() }
+    }
+
+    /// A choice made while nothing plays: no planning runs now, yet the screens must already name the choice.
+    private func renameMix() {
+        guard var summary = mixNext else { return }
+        let change = MixEdit.effective(saved: MixOverrides.shared[summary.pair, in: summary.playlist],
+                                       preferred: MixSettings.preferred, a: summary.a, b: summary.b)
+        summary.plan = MixEdit.apply(change, to: summary.automatic, a: summary.a, b: summary.b)
+        summary.learned = change.voice.flatMap { MixPlanner4.plan(a: summary.a, b: summary.b, voice: $0)?.style }
+        summary.aFrom = nil
+        mixNext = summary
     }
 
     private var warmed = false

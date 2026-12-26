@@ -109,6 +109,28 @@ final class MixControlsUITests: XCTestCase {
     func testNextDuringAMix() { interrupted("mixNext", audible: 1) }
     func testPauseDuringAMix() { interrupted("mixPause", audible: 0) }
     func testMixOffDuringAMix() { interrupted("mixOff", audible: 1) }
+    /// «Бажаний перехід» changed in the middle of a mix: the sound of that mix is left as it is.
+    func testPreferredChangedDuringAMix() { interrupted("mixPrefer", audible: 2) }
+
+    /// What was chosen and saved in the editor is what the pair is called afterwards. The player's menu shows the
+    /// same status as this chip; the queue's name for a later pair is checked in `MixChoiceFitTests`.
+    func testASavedStyleNamesThePair() {
+        launch(["-uiTestMixSheet", "-uiTestMixForget"])
+        let edit = app.buttons["Редагувати"].firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 20))
+        edit.tap()
+        let presets = element("mix.editor.presets")
+        XCTAssertTrue(presets.waitForExistence(timeout: 10))
+        let echo = app.buttons["Луна"].firstMatch
+        for _ in 0..<5 where !(echo.exists && echo.isHittable) { presets.swipeLeft() }
+        echo.tap()
+        app.buttons["mix.editor.save"].tap()
+        let chip = element("mix.chip")
+        XCTAssertTrue(chip.waitForExistence(timeout: 10))
+        let named = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "Луна"), object: chip)
+        XCTAssertEqual(XCTWaiter().wait(for: [named], timeout: 5), .completed, chip.label)
+        frame("controls-saved-style")
+    }
 
     /// The numbers go to the log; a simulator has no real GPU budget, so nothing is asserted on them.
     func testQueueWithChipsScrollHitches() {

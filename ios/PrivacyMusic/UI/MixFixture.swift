@@ -42,7 +42,14 @@ struct UITestMix: View {
 
 /// Simulator only: a planned transition between two synthetic songs, so the mix screens can be photographed.
 enum MixFixture {
+    /// `-uiTestMixForget`: what an earlier test saved for the pair is dropped, once a launch.
+    private static let forgotten: Void = {
+        guard ProcessInfo.processInfo.arguments.contains("-uiTestMixForget") else { return }
+        MixOverrides.shared["uitest", in: nil] = MixOverride()
+    }()
+
     static func summary() -> MixSummary? {
+        _ = forgotten
         guard let aFile = tone("mix-a.caf", seed: 1), let bFile = tone("mix-b.caf", seed: 2) else { return nil }
         let a = map(), b = map()
         guard let plan = MixPlanner.plan(a: a, b: b) else { return nil }
@@ -165,8 +172,9 @@ final class SoundTraceFixture {
     private let player: PlayerController
     private let scenario: String
     private var manual: Bool { scenario == "manualNext" || scenario == "swipe" }
-    /// `mixNext`, `mixPause`, `mixOff`: that is done in the middle of a mix, and then who is still heard counted.
-    private var interrupts: Bool { ["mixNext", "mixPause", "mixOff"].contains(scenario) }
+    /// `mixNext`, `mixPause`, `mixOff`, `mixPrefer`: that is done in the middle of a mix, and then who is still
+    /// heard counted.
+    private var interrupts: Bool { ["mixNext", "mixPause", "mixOff", "mixPrefer"].contains(scenario) }
     private var both: Double?
     private var acted: Double?
     private var after: Set<ObjectIdentifier> = []
@@ -298,6 +306,9 @@ final class SoundTraceFixture {
         switch scenario {
         case "mixNext": player.next()
         case "mixPause": player.pause()
+        case "mixPrefer":
+            UserDefaults.standard.set(MixStyle.echo.rawValue, forKey: MixSettings.preferredKey)
+            player.mixPreferenceChanged()
         default:
             UserDefaults.standard.set(false, forKey: MixSettings.onKey)
             player.mixChanged()
@@ -310,6 +321,12 @@ final class SoundTraceFixture {
             $0.timeControlStatus == .playing && $0.rate > 0 && $0.volume > 0 && !$0.isMuted
         }
         if let acted {
+            // A new preferred transition is not for the one being heard: both songs go on right after it.
+            if scenario == "mixPrefer" {
+                guard now - acted >= 0.5 else { return }
+                UserDefaults.standard.removeObject(forKey: MixSettings.preferredKey)
+                return report("ok=YES audible=\(heard.count) main=1")
+            }
             if now - acted >= 2 { after.formUnion(heard.map(ObjectIdentifier.init)) }
             guard now - acted >= 3 else { return }
             let main = player.tracedPlayers.first.map(ObjectIdentifier.init)
