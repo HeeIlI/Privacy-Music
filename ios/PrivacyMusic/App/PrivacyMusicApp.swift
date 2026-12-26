@@ -69,6 +69,7 @@ struct PrivacyMusicApp: App {
             player.play([first, second], startAt: 0)
             player.pause()
         }
+        SoundTraceFixture.startIfAsked(player)
         if ProcessInfo.processInfo.arguments.contains("-uiTestIssue") { player.showTestIssue() }
         // A queue with a played song, the playing one and songs ahead, for the queue's menu and reordering.
         if ProcessInfo.processInfo.arguments.contains("-uiTestQueue") {

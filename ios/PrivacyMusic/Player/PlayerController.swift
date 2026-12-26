@@ -2201,7 +2201,11 @@ final class PlayerController: ObservableObject {
         }
         cancelTransition()
         // A tap that has not passed any sound lately would not fade the song: then there is no overlap at all.
-        guard let a = Equalizer.shared.tap(for: item), let b = Equalizer.shared.tap(for: coming),
+        var tapsOff = false
+        #if DEBUG
+        tapsOff = UserDefaults.standard.bool(forKey: "phone.debug.noTap")
+        #endif
+        guard !tapsOff, let a = Equalizer.shared.tap(for: item), let b = Equalizer.shared.tap(for: coming),
               a.mix.lastRenderedTime >= 0, abs(a.mix.lastRenderedTime - item.currentTime().seconds) < 5 else {
             Diag.log("transition", ["tag": Diag.tag(nextID), "kind": "noTap"])
             planStitch(mixing: false)
@@ -2554,6 +2558,7 @@ final class PlayerController: ObservableObject {
     private var sleepScale: Float = 1
     #if DEBUG
     var outputVolume: Float { player.volume }
+    var tracedPlayers: [AVPlayer] { [player, outgoing, standby?.player].compactMap { $0 } }
     #endif
 
     /// The one place a player's volume is set.
@@ -3119,6 +3124,9 @@ final class PlayerController: ObservableObject {
             return
         }
         Diag.log("skip", ["by": "user", "tag": Diag.tag(current?.videoId)])
+        #if DEBUG
+        SoundTrace.shared.mark("gesture")
+        #endif
         let wasPlaying = isPlaying
         index = index + 1 < queue.count ? index + 1 : 0
         loadCurrent(autoplay: wasPlaying, by: "next")
@@ -3157,6 +3165,9 @@ final class PlayerController: ObservableObject {
     /// The first half of `show`: the song changes on screen, nothing is loaded yet. Says whether music was playing.
     func select(_ i: Int) -> Bool? {
         guard queue.indices.contains(i), i != index else { return nil }
+        #if DEBUG
+        SoundTrace.shared.mark("gesture")
+        #endif
         let wasPlaying = isPlaying
         index = i
         return wasPlaying

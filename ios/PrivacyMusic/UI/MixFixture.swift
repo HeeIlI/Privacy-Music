@@ -1,6 +1,7 @@
 #if DEBUG
 import AVFoundation
 import SwiftUI
+import UIKit
 
 /// The editor or the sheet alone, with the synthetic pair.
 struct UITestMix: View {
@@ -71,6 +72,187 @@ enum MixFixture {
             try AVAudioFile(forWriting: url, settings: format.settings).write(from: buffer)
         } catch { return nil }
         return url
+    }
+}
+
+/// `-uiTestSoundTrace <scenario>`: two local songs played over a transition, and what was heard of them measured
+/// from the taps and the players. The result is shown as "gap=0.012 oldAfter=0.000 ok=YES".
+@MainActor
+final class SoundTraceFixture {
+    private static var running: SoundTraceFixture?
+
+    static func startIfAsked(_ player: PlayerController) {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let flag = arguments.firstIndex(of: "-uiTestSoundTrace"), flag + 1 < arguments.count else { return }
+        let fixture = SoundTraceFixture(player: player, scenario: arguments[flag + 1])
+        running = fixture
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            fixture.start()
+        }
+    }
+
+    private static let ids = ["traceAAAAAA", "traceBBBBBB"]
+    private let player: PlayerController
+    private let scenario: String
+    private var manual: Bool { scenario == "manualNext" || scenario == "swipe" }
+    private var timer: Timer?
+    private var began = CACurrentMediaTime()
+    /// Host time minus song time of each tapped item, while it was heard.
+    private var offsets: [ObjectIdentifier: [Double]] = [:]
+    private var lastPlayed: [ObjectIdentifier: Double] = [:]
+    private var stopped: [ObjectIdentifier: Double] = [:]
+    private var order: [ObjectIdentifier] = []
+    private var watched: [ObjectIdentifier: [NSKeyValueObservation]] = [:]
+    private var playing: [ObjectIdentifier: ObjectIdentifier] = [:]
+    private var windowFrom: Double?
+    private var changed: Double?
+    private var window: UIWindow?
+
+    private init(player: PlayerController, scenario: String) {
+        self.player = player
+        self.scenario = scenario
+    }
+
+    private func start() {
+        let defaults = UserDefaults.standard
+        defaults.set(scenario == "slider0" ? 0.0 : 3.0, forKey: "phone.transition")
+        defaults.set(scenario == "noTap" || scenario == "slider0", forKey: "phone.debug.noTap")
+        let album = scenario.hasPrefix("album")
+        let padded = scenario == "albumPadded"
+        var tracks: [Track] = []
+        for (i, pitch) in [440.0, 660.0].enumerated() {
+            guard write(Self.ids[i], pitch: pitch, lead: padded && i == 1 ? 0.4 : 0,
+                        tail: padded && i == 0 ? 0.6 : 0) else { return show("ok=NO file") }
+            var track = Track(id: "yt:" + Self.ids[i], title: i == 0 ? "Trace A" : "Trace B", artist: "Privacy Music",
+                              album: album ? "Trace" : nil, duration: nil, fileName: "", hasCover: false,
+                              addedAt: Date(timeIntervalSince1970: 0))
+            track.videoId = Self.ids[i]
+            if album { track.albumID = "test-album" }
+            tracks.append(track)
+        }
+        SoundTrace.shared.enabled = true
+        began = CACurrentMediaTime()
+        player.play(tracks, startAt: 0)
+        // Near enough the end for a short test, early enough for the next song to be buffered first.
+        if !manual {
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                self.player.seek(to: 15)
+            }
+        }
+        let timer = Timer(timeInterval: 0.01, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.sample() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    /// 40 s of noise and a tone, loud from the first sample to the last, but for the silence asked for.
+    private func write(_ id: String, pitch: Double, lead: Double, tail: Double) -> Bool {
+        let rate = 44100.0, seconds = 40.0
+        guard let url = AheadCache.file(id),
+              let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(rate * seconds)),
+              let data = buffer.floatChannelData else { return false }
+        buffer.frameLength = AVAudioFrameCount(rate * seconds)
+        var noise: Float = 0
+        var random = SystemRandomNumberGenerator()
+        for i in 0..<Int(buffer.frameLength) {
+            let time = Double(i) / rate
+            noise = noise * 0.9 + Float.random(in: -0.1...0.1, using: &random)
+            let quiet = time < lead || time > seconds - tail
+            data[0][i] = quiet ? 0 : Float(0.2 * sin(2 * .pi * pitch * time)) + noise * 0.3
+        }
+        try? FileManager.default.createDirectory(at: AheadCache.directory, withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: url)
+        // Lossless: no encoder delay to be taken for silence.
+        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatAppleLossless, AVSampleRateKey: rate,
+                                       AVNumberOfChannelsKey: 1]
+        do {
+            try AVAudioFile(forWriting: url, settings: settings).write(from: buffer)
+        } catch { return false }
+        return true
+    }
+
+    private func sample() {
+        let now = CACurrentMediaTime()
+        for candidate in player.tracedPlayers {
+            guard let item = candidate.currentItem, let tap = Equalizer.shared.tap(for: item) else { continue }
+            let id = ObjectIdentifier(tap.mix), owner = ObjectIdentifier(candidate)
+            playing[owner] = id
+            watch(candidate, owner: owner)
+            guard candidate.timeControlStatus == .playing, candidate.rate > 0, candidate.volume > 0,
+                  !candidate.isMuted else { continue }
+            let at = item.currentTime().seconds
+            guard at.isFinite, at > 0 else { continue }
+            if !order.contains(id) { order.append(id) }
+            offsets[id, default: []].append(now - at)
+            lastPlayed[id] = now
+            stopped[id] = nil
+            if order.first == id, at >= 26, windowFrom == nil { windowFrom = now }
+        }
+        if changed == nil, player.current?.videoId == Self.ids[1] { changed = now }
+        if manual, let gesture = SoundTrace.shared.host(of: "gesture") {
+            if now - gesture >= 3 { finish(from: gesture - 0.5, to: gesture + 2.5, gesture: gesture) }
+        } else if !manual, let changed, now - changed >= 3 {
+            finish(from: windowFrom ?? changed - 3, to: changed + 2.5, gesture: nil)
+        } else if now - began > 50 {
+            finish(from: windowFrom ?? now - 10, to: now - 0.5, gesture: nil)
+        }
+    }
+
+    /// A pause or a volume of nothing ends what is heard at that very moment, whatever the timer sees.
+    private func watch(_ candidate: AVPlayer, owner: ObjectIdentifier) {
+        guard watched[owner] == nil else { return }
+        let silenced: (AVPlayer) -> Void = { [weak self] changed in
+            let now = CACurrentMediaTime()
+            guard Thread.isMainThread, changed.rate == 0 || changed.volume == 0 else { return }
+            MainActor.assumeIsolated {
+                guard let self, let id = self.playing[owner], self.lastPlayed[id] != nil,
+                      self.stopped[id] == nil else { return }
+                self.stopped[id] = now
+            }
+        }
+        watched[owner] = [candidate.observe(\.rate) { player, _ in silenced(player) },
+                          candidate.observe(\.volume) { player, _ in silenced(player) }]
+    }
+
+    private func finish(from: Double, to: Double, gesture: Double?) {
+        timer?.invalidate()
+        SoundTrace.shared.enabled = false
+        var heard: [(Double, Double)] = []
+        var old = 0.0
+        for block in SoundTrace.shared.snapshot() where block.db > -50 {
+            guard let all = offsets[block.item]?.sorted(), let played = lastPlayed[block.item] else { continue }
+            let start = all[all.count / 2] + block.at
+            let end = min(start + block.seconds, stopped[block.item] ?? played + 0.02)
+            guard end > start else { continue }
+            heard.append((start, end))
+            if let gesture, block.item == order.first { old = max(old, end - gesture) }
+        }
+        let gap = SoundTrace.longestSilence(heard, from: from, to: to)
+        let ok = order.count >= 2
+        NSLog("SOUNDTRACE %@ gap=%.3f oldAfter=%.3f songs=%d", scenario, gap, old, order.count)
+        show(String(format: "gap=%.3f oldAfter=%.3f ok=%@", gap, old, ok ? "YES" : "NO"))
+    }
+
+    /// In a window of its own: the player covers the app's screens.
+    private func show(_ text: String) {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        let window = UIWindow(windowScene: scene)
+        window.windowLevel = .alert + 1
+        window.isUserInteractionEnabled = false
+        window.frame = CGRect(x: 0, y: 60, width: scene.coordinateSpace.bounds.width, height: 30)
+        let label = UILabel(frame: window.bounds)
+        label.text = text
+        label.textAlignment = .center
+        label.backgroundColor = .systemBackground
+        label.accessibilityIdentifier = "soundtrace"
+        window.rootViewController = UIViewController()
+        window.rootViewController?.view.addSubview(label)
+        window.isHidden = false
+        self.window = window
     }
 }
 #endif
