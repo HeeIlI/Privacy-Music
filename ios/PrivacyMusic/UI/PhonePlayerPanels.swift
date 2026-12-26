@@ -180,7 +180,8 @@ struct PhonePlayerQueue: View {
                         .foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 6, leading: PD.playerMargin, bottom: 2, trailing: PD.playerMargin)) // optical: row rhythm
+                        // Further from the row above than from its own songs: it heads what follows.
+                        .listRowInsets(EdgeInsets(top: 14, leading: PD.playerMargin, bottom: 2, trailing: PD.playerMargin)) // optical: row rhythm
                 case .song(let row):
                     songRow(row, shown: shown)
                 case .transition(let row):

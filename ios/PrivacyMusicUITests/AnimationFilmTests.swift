@@ -69,6 +69,22 @@ final class AnimationFilmTests: XCTestCase {
         tap(app.buttons["Готово"].firstMatch)
     }
 
+    /// The playing song changed in the open queue: the plate and "Up next" travel to the new row. The third song
+    /// has a title of two lines.
+    func testQueueSwitchFilm() {
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "-uiTestPlayer" }
+        app.launchArguments += ["-uiTestQueue", "-uiTestQueueLocal"]
+        app.launch()
+        tap(app.staticTexts["Bad Romance"].firstMatch)
+        tap(app.buttons["Черга"].firstMatch)
+        let titles = NSPredicate(format: "label == %@ OR label BEGINSWITH %@", "Monster", "Telephone")
+        tap(app.staticTexts.matching(titles).element(boundBy: 0))
+        tap(app.staticTexts.matching(titles).element(boundBy: 1))
+        tap(app.staticTexts["Alejandro"].firstMatch)
+        tap(app.staticTexts["Poker Face"].firstMatch)
+    }
+
     /// HM6: a tile and a section carried by a finger, for the reviewer's frame sheet.
     func testHomeEditFilm() {
         let tile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Вподобані")).firstMatch

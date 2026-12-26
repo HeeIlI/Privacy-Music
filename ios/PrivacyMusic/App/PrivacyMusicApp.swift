@@ -81,7 +81,10 @@ struct PrivacyMusicApp: App {
                 song.id = Track.testToneID + String(place)
                 song.title = name
                 // The playing song stays a local one, so that nothing is asked for over the network.
-                if place != 1 { song.videoId = "uiqueue" + String(place) }
+                // All of them local for the film of switching songs, which plays one after another.
+                if place != 1 && !ProcessInfo.processInfo.arguments.contains("-uiTestQueueLocal") {
+                    song.videoId = "uiqueue" + String(place)
+                }
                 return song
             }
             player.play(songs, startAt: 1)
