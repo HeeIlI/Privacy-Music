@@ -39,6 +39,16 @@ enum BridgeRenderer {
         plan.style == .soft || WorkBudget.allowed(.analysis, state)
     }
 
+    /// The most the sound of one bridge may take, in MB.
+    static let memoryLimit = 90.0
+
+    /// What rendering the plan would take, in MB: by the length of the two parts, split into voices or plain.
+    static func memoryEstimate(_ plan: MixPlan4) -> Double {
+        let span = spans(plan)
+        let a = span.a.upperBound - span.a.lowerBound, b = span.b.upperBound - span.b.lowerBound
+        return plan.style == .soft ? 0.353 * (a + b) + 10 : 0.706 * a + 1.235 * b + 30
+    }
+
     static func render(plan: MixPlan4, a: TrackMap, b: TrackMap, aFile: URL, bFile: URL) async -> Bridge? {
         // A seek or a change in the queue plans the same pair again: its bridge is already there.
         if let made = saved(plan, aFile, bFile) { return made }
@@ -48,6 +58,12 @@ enum BridgeRenderer {
         let needsStems = plan.style != .soft
         // A warm phone keeps the plain overlap: the splitter is the dearest thing here.
         if !maySplit(plan, .now) { return nil }
+        // A long pair keeps the plain overlap too: its bridge would not fit in the mix's memory.
+        let estimate = memoryEstimate(plan)
+        guard estimate <= memoryLimit else {
+            Diag.log("mixBridge", ["skip": "memory", "est": "\(Int(estimate))"])
+            return nil
+        }
         func part(_ url: URL, _ from: Double, _ to: Double) async -> Stems? {
             if needsStems {
                 await ModelGate.shared.enter()
