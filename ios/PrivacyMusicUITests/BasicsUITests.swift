@@ -119,7 +119,7 @@ final class BasicsUITests: XCTestCase {
         swipeTabs()
     }
 
-    /// Classic navigation: a tap and a swipe land on a drawn page, and the fading picture leaves.
+    /// Classic navigation: a tap and a swipe land on a drawn page, with no picture of the screen left over it.
     func testClassicTabsNeverBlank() {
         launch(classic: true)
         assertShows(0, "запуск")

@@ -86,10 +86,12 @@ extension PlayerCredit: Hashable {
 final class PlayerRouter: ObservableObject {
     static let shared = PlayerRouter()
     @Published var credit: PlayerCredit?
-    /// Only the paging tabs take the page: not the tablet layout, not Classic navigation, not iOS 17.
+    /// Only the paging tabs take the page: not the tablet layout, not iOS 17, not Classic navigation before iOS 26.
     private var available: Bool {
         guard #available(iOS 18.0, *) else { return false }
-        return UIDevice.current.userInterfaceIdiom == .phone && !UserDefaults.standard.bool(forKey: "phone.classicTabs")
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return false }
+        if #available(iOS 26.0, *) { return true }
+        return !UserDefaults.standard.bool(forKey: "phone.classicTabs")
     }
 
     func takes(_ credit: PlayerCredit, offline: Bool) -> Bool {

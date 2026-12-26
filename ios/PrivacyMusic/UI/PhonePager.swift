@@ -10,6 +10,8 @@ struct PhonePager<Page: View, Accessory: View>: View {
     let items: [(title: String, symbol: String)]
     /// There is a song, so there is a mini player.
     var song = false
+    /// «Класична навігація»: the system's bar as the system draws it, with nothing of the app's under it.
+    var classic = false
     @ViewBuilder let content: (Int) -> Page
     @ViewBuilder let accessory: () -> Accessory
 
@@ -58,7 +60,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
                         // Under 100 % on the glass slider the theme gathers under the system's capsule, which the
                         // system itself cannot make denser.
                         .background(alignment: .bottom) {
-                            Capsule().fill(palette.base.opacity(0.8 * palette.opacity))
+                            Capsule().fill(palette.base.opacity(classic ? 0 : 0.8 * palette.opacity))
                                 .frame(height: 62)
                                 .padding(.horizontal, PD.margin)
                                 .padding(.bottom, max(0, sink - 13))
@@ -95,6 +97,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
                     .padding(.top, -40)
                     .ignoresSafeArea(edges: .bottom)
                     .allowsHitTesting(false)
+                    .opacity(classic ? 0 : 1)
             }
             .ignoresSafeArea(.keyboard, edges: .bottom)
             // Down into the home indicator's area, where the system bar keeps its own room.

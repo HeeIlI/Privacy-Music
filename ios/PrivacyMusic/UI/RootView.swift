@@ -130,8 +130,12 @@ private struct RootContent: View {
     /// How far notices rise so that they stand above the mini player, not on it.
     private var miniLift: CGFloat { sliding && !showNowPlaying && hasSong ? PD.rowArt : 0 }
 
+    /// The tabs are pages that slide, by a tap and under a finger alike. On iOS 26 that is both navigations: the
+    /// system's bar stands over the pages either way. Before it, «Класична навігація» keeps the system tabs.
     private var sliding: Bool {
-        if #available(iOS 18.0, *) { return phone && !classicTabs }
+        guard phone else { return false }
+        if #available(iOS 26.0, *) { return true }
+        if #available(iOS 18.0, *) { return !classicTabs }
         return false
     }
 
@@ -141,9 +145,10 @@ private struct RootContent: View {
     }
 
     @ViewBuilder private var navigation: some View {
-        if phone, !classicTabs, #available(iOS 18.0, *) {
+        if sliding, #available(iOS 18.0, *) {
             PhonePager(page: page, items: [(T("Головна"), "house.fill"), (T("Медіатека"), "music.note.list"),
-                                           (T("Пошук"), "magnifyingglass")], song: hasSong) { index in
+                                           (T("Пошук"), "magnifyingglass")], song: hasSong,
+                       classic: classicTabs) { index in
                 switch index {
                 case 1: LibraryView()
                 case 2: SearchView()
@@ -159,16 +164,6 @@ private struct RootContent: View {
                     }
                 }
             }
-        } else if phone, #available(iOS 26.1, *) {
-            tabs
-                .tabBarMinimizeBehavior(reduceMotion || type.isAccessibilitySize ? .never : .onScrollDown)
-                .tabViewBottomAccessory(isEnabled: hasSong) {
-                    anchored(PlayerAccessory { showNowPlaying = true })
-                }
-        } else if phone, #available(iOS 26.0, *) {
-            tabs.tabViewBottomAccessory {
-                if hasSong { anchored(PlayerAccessory { showNowPlaying = true }) }
-            }
         } else {
             VStack(spacing: 0) {
                 tabs.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
@@ -179,7 +174,7 @@ private struct RootContent: View {
     }
 
     private var tabs: some View {
-        TabView(selection: Binding(get: { selection }, set: { go($0) })) {
+        TabView(selection: $selection) {
             tab { home }
             .tabItem { Label(T("Головна"), systemImage: "house.fill") }.tag(Tab.home)
             tab { LibraryView() }
@@ -194,7 +189,7 @@ private struct RootContent: View {
     }
 
     private var home: some View {
-        HomeView(openSearch: { go(.search) }, openLibrary: { go(.library) })
+        HomeView(openSearch: { selection = .search }, openLibrary: { selection = .library })
             .toolbar {
                 if phone {
                     ToolbarItem(placement: .topBarLeading) {
@@ -214,21 +209,8 @@ private struct RootContent: View {
 
     private func turnTab(_ step: Int) {
         let next = min(2, max(0, page.wrappedValue + step))
-        if next != page.wrappedValue { go(next == 1 ? .library : next == 2 ? .search : .home) }
+        if next != page.wrappedValue { page.wrappedValue = next }
     }
-
-    /// The one way the system tabs change. The picture for the fade is taken before the page turns. The pager of
-    /// the usual navigation makes its own.
-    private func go(_ next: Tab) {
-        guard next != selection else { return }
-        if phone, !sliding, !HomeEditRequest.shared.active {
-            TabTapFade.run(classicMiniTop: hasSong && transition.miniFrame.height > 0 ? transition.miniFrame.minY : nil,
-                           forward: order(next) > order(selection), slide: !reduceMotion)
-        }
-        selection = next
-    }
-
-    private func order(_ tab: Tab) -> Int { tab == .library ? 1 : tab == .search ? 2 : 0 }
 
     private func tab<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         NavigationStack {
