@@ -1236,9 +1236,12 @@ final class PlayerController: ObservableObject {
                                                  "hs": String(format: "%.0f", InstantPolicy.headSeconds(rate: NetPace.shared.rate, audio: head.audio)),
                                                  "net": PhoneResources.shared.unmetered ? "wifi" : "cell"])
                             // On a slow link the first part comes before the first sound, or the song would stop at once.
-                            let rate = NetPace.shared.rate ?? Double(head.data.count) / max(0.05, Double(head.ms) / 1000)
-                            if !head.cached, !InstantPolicy.mayStart(rate: rate, headLeft: head.seconds, rtt: NetPace.shared.rtt) {
+                            let measured = NetPace.shared.rate
+                            let rate = measured ?? Double(head.data.count) / max(0.05, Double(head.ms) / 1000)
+                            let enough = InstantPolicy.mayStart(rate: rate, headLeft: head.seconds, rtt: NetPace.shared.rtt)
+                            if Self.instantNeedsGate(cached: head.cached, measured: measured, mayStart: enough) {
                                 Diag.log("instant", ["tag": Diag.tag(videoId), "step": "gate", "rate": "\(Int(rate / 1024))",
+                                                     "cached": "\(head.cached)",
                                                      "head": String(format: "%.1f", head.seconds)])
                                 head = try await InstantFetch.extended(head, url: source.url, rate: rate)
                                 guard self.loadToken == token else { self.staleResultsIgnored += 1; return }
@@ -2046,6 +2049,12 @@ final class PlayerController: ObservableObject {
                 }
             }
         }
+    }
+
+    /// A head from the cache says nothing about the link, so it is checked only against a speed that was measured
+    /// (none right after a network change: it starts as before). A fetched head is always checked.
+    nonisolated static func instantNeedsGate(cached: Bool, measured: Double?, mayStart: Bool) -> Bool {
+        (!cached || measured != nil) && !mayStart
     }
 
     nonisolated static func stitchAfterPreroll(ready: Bool, same: Bool) -> Bool { ready && same }
