@@ -59,7 +59,7 @@ struct BondShareCard: View {
                 BondRing(ring: bond.ring, progress: bond.progress, size: 20, line: 2, tone: .white)
                 Text(bond.ring.title ?? T("Перше кільце")).font(.caption)
             }
-            Text(verbatim: artistName).font(.system(size: 26, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.6)
+            Text(verbatim: artistName).font(.system(size: 26, weight: .bold)).lineLimit(1).minimumScaleFactor(0.6)
             HStack(alignment: .top, spacing: PD.tight) {
                 if parts.figures {
                     column(T("{0} год", bond.hoursHeard), T("разом"))
@@ -84,7 +84,7 @@ struct BondShareCard: View {
 
     private func column(_ value: String, _ title: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(verbatim: value).font(.system(size: 18, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.6)
+            Text(verbatim: value).font(.system(size: 18, weight: .bold)).lineLimit(1).minimumScaleFactor(0.6)
             Text(title).font(.caption2).opacity(0.75).lineLimit(1).minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

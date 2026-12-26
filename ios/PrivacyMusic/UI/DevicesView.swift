@@ -204,7 +204,7 @@ struct DevicesView: View {
             PhoneCard(title: T("Перевірте код")) {
                 VStack(spacing: PD.gap) {
                     Text(T("Перевірте, що на комп'ютері показано той самий код:"))
-                    Text(verbatim: String(code.prefix(3)) + " " + String(code.suffix(3))).font(.system(size: 40, weight: .heavy, design: .rounded))
+                    Text(verbatim: String(code.prefix(3)) + " " + String(code.suffix(3))).font(.system(size: 40, weight: .bold).monospacedDigit())
                     Text(T("Якщо коди відрізняються, хтось у мережі намагається втрутитися — скасуйте.")).font(.footnote).foregroundStyle(palette.secondaryText)
                     Button(T("Код збігається")) { link.confirmPairing(true) }.buttonStyle(.pmPrimary)
                     Button(T("Скасувати"), role: .cancel) { link.confirmPairing(false) }.frame(minHeight: PD.hit)

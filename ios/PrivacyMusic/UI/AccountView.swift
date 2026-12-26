@@ -185,7 +185,7 @@ struct AccountView: View {
 
     private var identity: some View {
         VStack(alignment: .leading, spacing: 4) { // optical: name, bio and facts
-            Text(verbatim: nick).font(.title.weight(.heavy)).lineLimit(1).minimumScaleFactor(0.7)
+            Text(verbatim: nick).font(.title.weight(.bold)).lineLimit(1).minimumScaleFactor(0.7)
                 .foregroundStyle(palette.nickColor(card.color))
             if let bio = card.bio {
                 Text(verbatim: bio).font(.body).lineLimit(3)

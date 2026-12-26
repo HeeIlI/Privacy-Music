@@ -239,7 +239,7 @@ struct ArtistAboutSheet: View {
     }
 
     private var name: some View {
-        Text(verbatim: header.title).font(.largeTitle.weight(.heavy))
+        Text(verbatim: header.title).font(PT.hero)
             .lineLimit(2).minimumScaleFactor(0.75)
             .accessibilityAddTraits(.isHeader)
     }

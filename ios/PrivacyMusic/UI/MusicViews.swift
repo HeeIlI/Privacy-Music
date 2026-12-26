@@ -1147,7 +1147,7 @@ struct BrowsePageView: View {
             .accessibilityHidden(true)
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: PD.tight / 2) {
-                    Text(header.title).font(.largeTitle.weight(.bold))
+                    Text(header.title).font(PT.hero)
                         .lineLimit(dynamicType >= .xLarge ? 3 : 2).minimumScaleFactor(0.8)
                         .accessibilityAddTraits(.isHeader)
                     ArtistBondLine(artist: artist(header), subtitle: header.secondSubtitle, faded: collapse > 0.6)

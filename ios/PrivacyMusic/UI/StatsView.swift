@@ -188,7 +188,7 @@ struct StatsView: View {
 
     private var minutes: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("\(c.minutes)").font(.system(size: 52, weight: .bold, design: .rounded).monospacedDigit())
+            Text("\(c.minutes)").font(.system(size: 52, weight: .bold).monospacedDigit())
                 .foregroundStyle(palette.tint).lineLimit(1).fixedSize()
             Text(T("хвилин музики")).font(.subheadline).foregroundStyle(.secondary)
         }

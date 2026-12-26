@@ -25,7 +25,7 @@ struct BondMomentView: View {
                         .padding(.top, 110)
                         .padding(.bottom, 28)
                     Text(verbatim: artist.shownName).font(.subheadline).foregroundStyle(palette.secondaryText)
-                    Text(bond.ring.title ?? "").font(.largeTitle.weight(.heavy)).accessibilityAddTraits(.isHeader)
+                    Text(bond.ring.title ?? "").font(PT.hero).accessibilityAddTraits(.isHeader)
                     Group {
                         Text(T("{0} годин музики з {1}.", hours, Bonds.date(bond.since, year: false)))
                         Text(T("Кільце {0} з 3 замкнулося.", bond.ring.rawValue))
