@@ -100,7 +100,7 @@ struct MixFactsColumn: View {
 
     var body: some View {
         // The widest it can be, unseen: the column's size does not depend on the song.
-        column(bpm: T("{0} BPM", 888), camelot: "12A", length: "88:88")
+        column(bpm: T("{0} BPM", 888), camelot: "12A", length: (duration ?? 0) >= 3600 ? "8:88:88" : "88:88")
             .hidden()
             .overlay(alignment: .trailing) {
                 column(bpm: facts.map { T("{0} BPM", $0.bpm) }, camelot: facts?.camelot,

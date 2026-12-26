@@ -238,6 +238,8 @@ final class MixControlsUITests: XCTestCase {
 
         // Every preset either takes, or says why it cannot.
         for id in ["soft", "rise", "bOnA", "aOnB", "beatMix", "echo", "filterDown", "cut", "auto"] {
+            // «Авто» first: it clears the note, so that an earlier refusal cannot pass for this one.
+            preset("auto").tap()
             let button = preset(id)
             button.tap()
             let taken = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == YES"), object: button)
