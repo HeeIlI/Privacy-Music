@@ -641,7 +641,7 @@ final class PlayerController: ObservableObject {
         started = true
         // A song that came in by a mix or a join is already sounding on its own clock: playing it again would set
         // that clock anew, and it would no longer meet the sound it was timed against.
-        if player.timeControlStatus != .playing || player.rate != startRate { player.playImmediately(atRate: startRate) }
+        if player.timeControlStatus != .playing { player.playImmediately(atRate: startRate) }
         monitorProgress()
         prepareNext()
     }
@@ -2205,6 +2205,7 @@ final class PlayerController: ObservableObject {
         step("stitch.fire", String(format: "pos=%.2f,len=%.2f", item.currentTime().seconds, length))
         waiting.automaticallyWaitsToMinimizeStalling = false
         waiting.isMuted = false
+        waiting.allowsExternalPlayback = true
         applyVolume(waiting, 1, track: next)
         waiting.setRate(1, time: .invalid, atHostTime: host)
         stitching = true
@@ -2673,6 +2674,7 @@ final class PlayerController: ObservableObject {
             let host = TransitionPlan.stitchHostTime(nowHost: now, position: item.currentTime().seconds,
                                                      length: plan.bStart)
             waiting.isMuted = false
+            waiting.allowsExternalPlayback = true
             self.applyVolume(waiting, 1, track: next)
             waiting.setRate(Float(plan.bRate), time: .invalid, atHostTime: host)
             self.joint = (waiting, host)
