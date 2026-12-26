@@ -124,6 +124,20 @@ enum MixPlanner4 {
             let sung = b.voiceHead[(j - 8)..<j].filter { $0 > sing }.count
             if after - before >= 2.5 && after >= b.bodyLevel - 3 && sung >= 4 { drops.append((after - before, j)) }
         }
+        var chorus = false
+        if drops.isEmpty {
+            // No drop: B's chorus. A little louder than the four bars before, near its body, sung before and after.
+            for j in stride(from: 8, to: early - 4, by: 1) {
+                let after = b.levelHead[j..<(j + 4)].reduce(0, +) / 4
+                let before = b.levelHead[(j - 4)..<j].reduce(0, +) / 4
+                let sung = b.voiceHead[(j - 8)..<j].filter { $0 > sing }.count
+                let sungAfter = b.voiceHead[j..<(j + 4)].filter { $0 > sing }.count
+                if after - before >= 1.0 && after >= b.bodyLevel - 1.5 && sung >= 4 && sungAfter >= 3 {
+                    drops.append((after - before - 2, j))
+                }
+            }
+            chorus = !drops.isEmpty
+        }
         guard !drops.isEmpty else { return nil }
         // A's bars of its last 88 s that end at least two seconds before its end.
         var tail: [(start: Double, k: Int)] = []
@@ -181,7 +195,7 @@ enum MixPlanner4 {
         return MixPlan4(style: found.words ? .mashupWords : .mashupMusic, aStart: aStart, aEnd: aEnd, bEntry: bDrop,
                         gainDb: p.gain, bar: p.bar, barB: p.barB, mapOut: found.words ? one : two,
                         mapIn: found.words ? two : one, voiceA: found.words ? 0 : 1, voiceB: found.words ? 1 : 0,
-                        score: found.score, diff: p.diff, reason: "drop", bFrom: bFrom, bDrop: bDrop,
+                        score: found.score, diff: p.diff, reason: chorus ? "chorus" : "drop", bFrom: bFrom, bDrop: bDrop,
                         keyA: found.keyA, keyB: found.keyB)
     }
 

@@ -418,7 +418,11 @@ enum BridgeRenderer {
         let split = bands(rest)
         // A's bass leaves in the last two bars, so that the drop lands.
         var bed = split.high
-        add(split.low, to: &bed) { ramp(clock.time($0), [e - 2 * plan.bar, e - beat], [1, 0]) }
+        // A's bass leaves in the last two bars so that the drop lands; on a chorus there is no drop to land, it stays.
+        add(split.low, to: &bed) {
+            plan.reason == "chorus" ? (clock.time($0) < e ? 1 : 0)
+                : ramp(clock.time($0), [e - 2 * plan.bar, e - beat], [1, 0])
+        }
         var out = [Float](repeating: 0, count: n * 2)
         let cut = Int(0.01 * rate), ke = clock.index(e)
         func music(_ i: Int) -> Float { i < ke ? 1 : max(0, 1 - Float(i - ke) / Float(cut)) }

@@ -120,6 +120,20 @@ final class MixPlanner4Tests: XCTestCase {
         XCTAssertNotEqual(MixPlanner4.plan(a: a, b: b)?.style, .mashupWords)
     }
 
+    func testNoDropButAChorusGivesAMashup() throws {
+        let a = Mix4Maps.make(bpm: 120)
+        var b = Mix4Maps.make(bpm: 124, headSings: Array(8..<24))
+        // +1.5 dB on bar 16: no drop.
+        for i in 0..<b.levelHead.count {
+            b.levelHead[i] = i < 16 ? -13.5 : -12
+            b.bars[i].energy = b.levelHead[i]
+        }
+        let plan = try XCTUnwrap(MixPlanner4.plan(a: a, b: b))
+        XCTAssertEqual(plan.style, .mashupWords)
+        XCTAssertEqual(plan.reason, "chorus")
+        XCTAssertEqual(plan.bDrop, b.bars[16].start, accuracy: 0.001)
+    }
+
     func testNoWordsOverAStop() throws {
         var a = Mix4Maps.make(bpm: 120)
         a.musicLowTail = a.musicLowTail.map { _ in -40 }
