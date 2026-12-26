@@ -21,7 +21,6 @@ struct MixSheet: View {
                 sheet
             }
         }
-        .phoneChoiceHost()
         // A sheet does not take the app's theme on its own: without these it came up plain white.
         .tint(palette.tint)
         .preferredColorScheme(palette.mode)
@@ -46,6 +45,7 @@ struct MixSheet: View {
             ? [.height(min(contentHeight + 24, UIScreen.main.bounds.height * 0.92))]
             : [.medium])
         .presentationDragIndicator(.visible)
+        .phoneChoiceHost()
     }
 
     private func apply() {
