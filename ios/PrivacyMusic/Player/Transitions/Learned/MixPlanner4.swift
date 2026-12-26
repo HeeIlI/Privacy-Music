@@ -361,6 +361,10 @@ enum Harmony {
     /// by as much).
     static func fit(_ a: [Float], _ b: [Float], shifts: [Int])
         -> (ok: Bool, cosine: Float, keyA: String, keyB: String, shift: Int) {
+        // A tritone stays a tritone: a semitone or two would only bring it next door to the other key, which the
+        // rule below lets pass.
+        func tonic(_ key: Int) -> Int { key < 12 ? key : (key - 12 + 3) % 12 }
+        if (tonic(key(a)) - tonic(key(b)) + 12) % 12 == 6 { return (false, 0, "", "", 0) }
         for s in shifts {
             let moved = (0..<12).map { b[(($0 - s) % 12 + 12) % 12] }
             let found = fit(a, moved)
