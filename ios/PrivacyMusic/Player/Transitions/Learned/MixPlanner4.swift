@@ -147,6 +147,14 @@ enum MixPlanner4 {
                 let wordsB = loud && b.voiceBleed <= bleedLimit
                 let wordsA = sung >= 6 && a.voiceBleed <= bleedLimit
                 guard wordsA || wordsB else { continue }
+                let aFrom = tail[i - 8].start, aTo = tail[i].start
+                let bFrom = b.bars[j - 8].start, bTo = b.bars[j].start
+                let beatsA = a.beats.filter { $0 >= aFrom - 0.02 && $0 <= aTo + 0.02 }.count
+                let beatsB = b.beats.filter { $0 >= bFrom - 0.02 && $0 <= bTo + 0.02 }.count
+                // Eight bars of A must be eight bars of B: as many beats, and as long within what a voice can be
+                // stretched.
+                guard abs(beatsA - beatsB) <= 1, bTo > bFrom,
+                      abs(log((aTo - aFrom) / (bTo - bFrom))) <= log(1.16) else { continue }
                 let leaving = Harmony.sum(ArraySlice(window.map { a.chromaTail[tail[$0].k] }))
                 let fit = Harmony.fit(leaving, coming)
                 guard fit.ok else { continue }

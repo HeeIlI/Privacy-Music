@@ -109,6 +109,17 @@ final class MixPlanner4Tests: XCTestCase {
         XCTAssertNotEqual(try XCTUnwrap(MixPlanner4.plan(a: a, b: leaking)).style, .mashupWords)
     }
 
+    func testNoMashupWhenTheComingBarsAreTwiceAsLong() {
+        let a = Mix4Maps.make(bpm: 120)
+        var b = dropping()
+        // The tracker missed every other downbeat of B: its "bars" are two bars long.
+        b.bars = stride(from: 0, to: b.bars.count, by: 2).map { b.bars[$0] }
+        b.voiceHead = Array(b.voiceHead.prefix(b.bars.count))
+        b.levelHead = Array(b.levelHead.prefix(b.bars.count))
+        b.chromaHead = Array(b.chromaHead.prefix(b.bars.count))
+        XCTAssertNotEqual(MixPlanner4.plan(a: a, b: b)?.style, .mashupWords)
+    }
+
     func testNoWordsOverAStop() throws {
         var a = Mix4Maps.make(bpm: 120)
         a.musicLowTail = a.musicLowTail.map { _ in -40 }
