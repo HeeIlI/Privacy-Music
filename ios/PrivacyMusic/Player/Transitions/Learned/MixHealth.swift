@@ -28,11 +28,9 @@ enum MixHealth {
 
     static let failedKey = "mix.health.failed.build"
 
-    private static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "" }
-
-    /// A "no" is kept for the build it was said in: the models and the phone are the same until an update.
+    /// A "no" is kept for the models it was said about: an update with the same ones does not load them again.
     static func failedBefore(_ defaults: UserDefaults = .standard, build: String? = nil) -> Bool {
-        defaults.string(forKey: failedKey) == (build ?? Self.build)
+        defaults.string(forKey: failedKey) == (build ?? MixModels.modelsKey)
     }
 
     /// The verdict already reached, without waiting; nil: none yet, or the check is running right now.
@@ -70,7 +68,7 @@ enum MixHealth {
     /// Only a "no" from the models themselves is kept: the simulator's is known to be wrong.
     private static func keepFailed() {
         #if !targetEnvironment(simulator)
-        UserDefaults.standard.set(build, forKey: failedKey)
+        UserDefaults.standard.set(MixModels.modelsKey, forKey: failedKey)
         #endif
     }
 

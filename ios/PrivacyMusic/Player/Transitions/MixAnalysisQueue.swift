@@ -13,7 +13,7 @@ actor MixAnalysisQueue {
     private var upgraded: Set<String> = []
 
     init(store: TrackMapStore = TrackMapStore(),
-         models: @escaping @Sendable () -> Bool? = { MixModels.available ? MixHealth.known : false },
+         models: @escaping @Sendable () -> Bool? = { MixModels.available && MixModels.ready ? MixHealth.known : false },
          read: (@Sendable (URL) async -> TrackMap?)? = nil) {
         self.store = store
         self.models = models
@@ -122,7 +122,7 @@ actor MixAnalysisQueue {
     private static func analyse(_ file: URL) async -> TrackMap? {
         // A phone whose models answer wrongly keeps the old analysis.
         // A very long file keeps it too (`learnedLongest`).
-        let learned = learns(await AudioPCM.headerSeconds(file)) && MixHealth.healthy()
+        let learned = MixModels.ready && learns(await AudioPCM.headerSeconds(file)) && MixHealth.healthy()
             ? await LearnedBeats.analyse(file) : nil
         guard !Task.isCancelled,
               let features = await AudioFeatures.read(file, listening: learned == nil),
