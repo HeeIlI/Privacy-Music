@@ -112,9 +112,15 @@ final class PlayerControllerTests: XCTestCase {
         let first = makePlayer(stateFile: file, downloaded: downloaded)
         first.play([song("a"), song("b")], startAt: 0, from: "p")
         XCTAssertEqual(first.queueSource, "p")
+        XCTAssertEqual(first.source(of: song("a"), song("b")), "p")
+        // Added after the playlist: its pairs are not the playlist's.
+        first.enqueue(song("c"))
+        XCTAssertNil(first.source(of: song("b"), song("c")))
         first.saveState()
         first.waitForSavedState()
-        XCTAssertEqual(makePlayer(stateFile: file, downloaded: downloaded).queueSource, "p")
+        let second = makePlayer(stateFile: file, downloaded: downloaded)
+        XCTAssertEqual(second.source(of: song("a"), song("b")), "p")
+        XCTAssertNil(second.source(of: song("b"), song("c")))
         first.play([song("a")], startAt: 0)
         XCTAssertNil(first.queueSource)
     }

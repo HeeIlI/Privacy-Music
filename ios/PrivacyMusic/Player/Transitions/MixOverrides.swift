@@ -198,16 +198,38 @@ final class MixOverrides: @unchecked Sendable {
     static func pair(_ first: String, _ second: String) -> String { first + "\u{1F}" + second }
 
     /// A pair heard from a playlist can be set for that playlist alone; what it has not set, the pair's own
-    /// change (made anywhere else) still says. An empty change removes only the key it is written to.
+    /// change (made anywhere else) still says. «Авто» chosen in a playlist over such a change is kept there as an
+    /// empty one; otherwise an empty change removes only the key it is written to.
     subscript(pair: String, in playlist: String?) -> MixOverride {
         get {
-            if let playlist {
-                let own = self["pl:\(playlist)|" + pair]
-                if !own.isEmpty { return own }
-            }
+            if let playlist, let own = stored("pl:\(playlist)|" + pair) { return own }
             return self[pair]
         }
-        set { self[playlist.map { "pl:\($0)|" + pair } ?? pair] = newValue }
+        set {
+            guard let playlist else {
+                self[pair] = newValue
+                return
+            }
+            write(newValue.isEmpty && self[pair].isEmpty ? nil : newValue, key: "pl:\(playlist)|" + pair)
+        }
+    }
+
+    private func stored(_ key: String) -> MixOverride? {
+        lock.lock()
+        defer { lock.unlock() }
+        return all[key]
+    }
+
+    private func write(_ value: MixOverride?, key: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        all[key] = value
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var target = file
+        try? JSONEncoder().encode(all).write(to: target, options: .atomic)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? target.setResourceValues(values)
     }
 
     subscript(pair: String) -> MixOverride {
@@ -216,16 +238,6 @@ final class MixOverrides: @unchecked Sendable {
             defer { lock.unlock() }
             return all[pair] ?? MixOverride()
         }
-        set {
-            lock.lock()
-            defer { lock.unlock() }
-            all[pair] = newValue.isEmpty ? nil : newValue
-            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            var target = file
-            try? JSONEncoder().encode(all).write(to: target, options: .atomic)
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try? target.setResourceValues(values)
-        }
+        set { write(newValue.isEmpty ? nil : newValue, key: pair) }
     }
 }

@@ -2102,7 +2102,7 @@ final class PlayerController: ObservableObject {
         guard let current else { return }
         let key = current.videoId ?? mine.path
         let recent = recentMixes
-        let playlist = queueSource
+        let playlist = source(of: current, next)
         // With the new mixer in the app the old one only ever overlaps plainly: its styles were turned down (24.12).
         let forced: MixStyle? = MixSettings.styles && !MixSettings.engine4 ? nil : .soft
         mixPending = true
@@ -2799,7 +2799,7 @@ final class PlayerController: ObservableObject {
         let a = queue[i], b = queue[i + 1]
         if albumJoin(a, b) { return (T("Склейка"), false, true) }
         if let first = a.videoId, let second = b.videoId,
-           MixOverrides.shared[MixOverrides.pair(first, second), in: queueSource] != MixOverride() {
+           MixOverrides.shared[MixOverrides.pair(first, second), in: source(of: a, b)] != MixOverride() {
             return (T("Авто"), true, false)
         }
         return (T("Авто"), false, false)
@@ -3217,6 +3217,13 @@ final class PlayerController: ObservableObject {
     /// The playlist the queue was started from, by its id: a transition changed there is kept for that playlist.
     /// nil: any other queue.
     private(set) var queueSource: String?
+    /// The songs that playlist started the queue with: what autoplay or the person added later is not its own.
+    private var queueSourceIDs: Set<String> = []
+
+    /// The playlist a change of this pair belongs to: only where both songs came with it.
+    func source(of first: Track, _ second: Track) -> String? {
+        queueSourceIDs.contains(first.id) && queueSourceIDs.contains(second.id) ? queueSource : nil
+    }
 
     func play(_ tracks: [Track], startAt start: Int, from playlist: String? = nil) {
         // A song chosen during a call is its own order to play: nothing is left to go on with afterwards.
@@ -3231,6 +3238,7 @@ final class PlayerController: ObservableObject {
         // Hidden songs are left out of the queue, so no automatic step can reach them.
         let kept = RussianFilter.shared.queue(tracks, keeping: start)
         queueSource = playlist
+        queueSourceIDs = playlist == nil ? [] : Set(kept.tracks.map(\.id))
         queue = kept.tracks
         index = kept.start
         resetAutoplay()
@@ -3759,6 +3767,7 @@ final class PlayerController: ObservableObject {
         seekToken = UUID()
         player.replaceCurrentItem(with: nil)
         queueSource = nil
+        queueSourceIDs = []
         queue = []
         index = 0
         position = 0
@@ -4005,6 +4014,7 @@ final class PlayerController: ObservableObject {
         var remote: [Track]?
         var revision: UUID?
         var source: String?
+        var sourceIDs: [String]?
     }
 
     private var revision = UUID()
@@ -4028,12 +4038,12 @@ final class PlayerController: ObservableObject {
         if changed { revision = UUID() }
         let mark = Bookmark(revision: revision, index: index, position: position)
         let tracks = changed ? queue : []
-        let source = queueSource
+        let source = queueSource, sourceIDs = queueSourceIDs
         writer.async { [weak self] in
             if changed {
                 let snapshot = SavedState(trackIDs: tracks.map(\.id), index: mark.index, position: mark.position,
                                           remote: tracks.filter(\.isRemote), revision: mark.revision,
-                                          source: source)
+                                          source: source, sourceIDs: source == nil ? nil : Array(sourceIDs))
                 guard let data = try? JSONEncoder().encode(snapshot),
                       (try? Storage.write(data, to: file)) != nil else {
                     // Keep the queue dirty: the next save writes it again instead of a bookmark whose
@@ -4086,6 +4096,7 @@ final class PlayerController: ObservableObject {
         guard !restored.isEmpty else { return }
         let sameTrack = state.trackIDs.indices.contains(state.index) && restored[newIndex].id == state.trackIDs[state.index]
         queueSource = state.source
+        queueSourceIDs = Set(state.sourceIDs ?? [])
         queue = restored
         index = newIndex
         length = lengthOfCurrent()
