@@ -57,10 +57,9 @@ enum MixSound {
         let aLength = (to - from) * max(1, plan.aRate) + 1
         let bFrom = plan.bEntry + max(0, from - plan.bStart) * plan.bRate
         let bLength = max(1, (to - plan.bStart) * plan.bRate + 1)
-        guard let first = await read(a, from: from, length: aLength, rate: previewRate, channels: 2),
-              let second = await read(b, from: bFrom, length: bLength, rate: previewRate, channels: 2) else { return nil }
-        let left = through(plan.a, first, from: from)
-        let right = through(plan.b, second, from: bFrom)
+        // One song at a time: what was read of the first is let go before the second is read.
+        guard let left = await processed(a, plan.a, from: from, length: aLength),
+              let right = await processed(b, plan.b, from: bFrom, length: bLength) else { return nil }
         let frames = Int((to - from) * previewRate)
         guard frames > 0, let format = AVAudioFormat(standardFormatWithSampleRate: previewRate, channels: 2),
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)),
@@ -86,6 +85,12 @@ enum MixSound {
             try output.write(from: buffer)
         } catch { return nil }
         return (file, from)
+    }
+
+    private static func processed(_ url: URL, _ automation: MixAutomation, from: Double,
+                                  length: Double) async -> [[Float]]? {
+        guard let samples = await read(url, from: from, length: length, rate: previewRate, channels: 2) else { return nil }
+        return through(automation, samples, from: from)
     }
 
     private static func sample(_ values: [Float], _ at: Double) -> Float {
