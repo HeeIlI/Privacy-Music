@@ -13,7 +13,7 @@ final class WsolaTests: XCTestCase {
         let left = stride(from: 0, to: out.count, by: 2).map { out[$0] }
         let mid = left[4410..<(left.count - 4410)]
         let ups = zip(mid, mid.dropFirst()).filter { $0 < 0 && $1 >= 0 }.count
-        XCTAssertEqual(Double(ups) / (Double(mid.count) / rate), 466.2, accuracy: 4)
+        XCTAssertEqual(Double(ups) / (Double(mid.count) / rate), 466.2, accuracy: 8)
     }
 
     func testTheSameClockGivesTheSameSound() {

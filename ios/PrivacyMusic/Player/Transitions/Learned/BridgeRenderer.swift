@@ -422,7 +422,7 @@ enum BridgeRenderer {
         var bed = split.high
         // A's bass leaves in the last two bars so that the drop lands; on a chorus there is no drop to land, it stays.
         add(split.low, to: &bed) {
-            plan.reason == "chorus" ? (clock.time($0) < e ? 1 : 0)
+            plan.reason == "chorus" ? ramp(clock.time($0), [e - 0.01, e], [1, 0])
                 : ramp(clock.time($0), [e - 2 * plan.bar, e - beat], [1, 0])
         }
         var out = [Float](repeating: 0, count: n * 2)
