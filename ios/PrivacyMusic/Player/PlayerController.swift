@@ -2095,7 +2095,7 @@ final class PlayerController: ObservableObject {
                   self.player.currentItem === item, self.index + 1 < self.queue.count,
                   self.queue[self.index + 1] == next else { return }
             guard self.position < plan.aStart - MixSettings.lead - 0.2 else {
-                noteWhy(.analysisLate, tag: tag)
+                self.noteWhy(.analysisLate, tag: tag)
                 return
             }
             self.scheduleMix(plan, item: item, next: next, nextID: nextID)
@@ -2105,38 +2105,38 @@ final class PlayerController: ObservableObject {
             // made, the old one stays planned. A pair changed in the editor is left as the person set it.
             // Models that answer wrongly on this phone leave the plain overlap too.
             guard MixSettings.engine4, MixSettings.styles, MixOverrides.shared[pair] == nil else {
-                noteWhy(.oldMix, tag: tag)
+                self.noteWhy(.oldMix, tag: tag)
                 return
             }
             guard a.source == "model", b.source == "model" else {
-                noteWhy(.mapDSP, tag: tag, extra: ["a": a.source, "b": b.source])
+                self.noteWhy(.mapDSP, tag: tag, extra: ["a": a.source, "b": b.source])
                 return
             }
             guard let learned = MixPlanner4.plan(a: a, b: b) else {
-                noteWhy(.noPlan4, tag: tag)
+                self.noteWhy(.noPlan4, tag: tag)
                 return
             }
             guard self.position < learned.aStart - 1 - MixSettings.lead - 8 else {
-                noteWhy(.tooLate, tag: tag)
+                self.noteWhy(.tooLate, tag: tag)
                 return
             }
             guard await PlayerController.modelsHealthy() else {
-                noteWhy(.modelsUnhealthy, tag: tag)
+                self.noteWhy(.modelsUnhealthy, tag: tag)
                 return
             }
             guard let bridge = await BridgeRenderer.render(plan: learned, a: a, b: b, aFile: mine, bFile: theirs) else {
-                if !Task.isCancelled { noteWhy(.bridgeFailed, tag: tag) }
+                if !Task.isCancelled { self.noteWhy(.bridgeFailed, tag: tag) }
                 return
             }
             guard !Task.isCancelled, !self.stitching, self.transitionPoint != nil, self.player.currentItem === item,
                   self.index + 1 < self.queue.count, self.queue[self.index + 1] == next else { return }
             guard self.position < bridge.aFrom - MixSettings.lead - 0.2 else {
-                noteWhy(.tooLate, tag: tag)
+                self.noteWhy(.tooLate, tag: tag)
                 return
             }
             self.scheduleBridge(bridge, item: item, next: next, nextID: nextID)
             self.mixNext?.learned = learned.style
-            noteWhy(.mix4, tag: tag, extra: ["style": "\(learned.style)"])
+            self.noteWhy(.mix4, tag: tag, extra: ["style": "\(learned.style)"])
         }
     }
 
