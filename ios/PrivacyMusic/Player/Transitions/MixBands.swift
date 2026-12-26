@@ -34,8 +34,7 @@ enum MixBandsStore {
             let file = cacheFile(key)
             if let data = try? Data(contentsOf: file),
                let saved = try? PropertyListDecoder().decode(MixBands.self, from: data) { return saved }
-            let heat = ProcessInfo.processInfo.thermalState
-            guard heat != .serious, heat != .critical, let made = await count(url) else { return nil }
+            guard !Task.isCancelled, !PhonePolicy.hot, let made = await count(url) else { return nil }
             let encoder = PropertyListEncoder()
             encoder.outputFormat = .binary
             try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
@@ -65,18 +64,36 @@ enum MixBandsStore {
     }
 
     /// Read buffer by buffer: the whole song is never held in memory.
-    private static func count(_ url: URL) async -> MixBands? {
+    static func readBlocks(_ url: URL, consume: (ArraySlice<Float>) -> Void) async -> Bool {
         let asset = AVURLAsset(url: url)
         guard let track = try? await asset.loadTracks(withMediaType: .audio).first,
-              let reader = try? AVAssetReader(asset: asset) else { return nil }
+              let reader = try? AVAssetReader(asset: asset) else { return false }
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
             AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1,
             AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false,
             AVLinearPCMIsNonInterleaved: false,
         ])
-        guard reader.canAdd(output) else { return nil }
+        guard reader.canAdd(output) else { return false }
         reader.add(output)
-        guard reader.startReading() else { return nil }
+        guard reader.startReading() else { return false }
+        var part: [Float] = []
+        while let buffer = output.copyNextSampleBuffer() {
+            if Task.isCancelled || PhonePolicy.hot { reader.cancelReading(); return false }
+            guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
+            let frames = CMBlockBufferGetDataLength(block) / MemoryLayout<Float>.size
+            guard frames > 0 else { continue }
+            if part.count < frames { part = [Float](repeating: 0, count: frames) }
+            let status = part.withUnsafeMutableBytes {
+                CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: frames * MemoryLayout<Float>.size,
+                                           destination: $0.baseAddress!)
+            }
+            guard status == kCMBlockBufferNoErr else { continue }
+            consume(part.prefix(frames))
+        }
+        return reader.status == .completed
+    }
+
+    private static func count(_ url: URL) async -> MixBands? {
         let aLow = Float(1 - exp(-2 * Double.pi * 250 / rate))
         let aHigh = Float(1 - exp(-2 * Double.pi * 2500 / rate))
         var first: Float = 0, second: Float = 0
@@ -90,19 +107,8 @@ enum MixBandsStore {
             energy = (0, 0, 0)
             filled = 0
         }
-        var part: [Float] = []
-        while let buffer = output.copyNextSampleBuffer() {
-            if Task.isCancelled { reader.cancelReading(); return nil }
-            guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
-            let frames = CMBlockBufferGetDataLength(block) / MemoryLayout<Float>.size
-            if part.count < frames { part = [Float](repeating: 0, count: frames) }
-            let status = part.withUnsafeMutableBytes {
-                CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: frames * MemoryLayout<Float>.size,
-                                           destination: $0.baseAddress!)
-            }
-            guard status == kCMBlockBufferNoErr else { continue }
-            for i in 0..<frames {
-                let x = part[i]
+        let finished = await readBlocks(url) { samples in
+            for x in samples {
                 first += aLow * (x - first)
                 second += aHigh * (x - second)
                 let l = first, m = second - first, h = x - second
@@ -114,7 +120,7 @@ enum MixBandsStore {
             }
         }
         if filled > 0 { close() }
-        guard reader.status == .completed, !low.isEmpty else { return nil }
+        guard finished, !low.isEmpty else { return nil }
         return MixBands(low: levels(low), mid: levels(mid), high: levels(high))
     }
 

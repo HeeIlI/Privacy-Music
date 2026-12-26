@@ -4,14 +4,24 @@ import AVFoundation
 enum MixSound {
     /// Loudness of every 10 ms, 0…1 of the song's own loudest moment.
     static func outline(_ url: URL) async -> [Float] {
-        guard let samples = await read(url, from: 0, length: nil, rate: 11025, channels: 1) else { return [] }
-        let size = 110
-        var result = stride(from: 0, to: samples.count, by: size).map { start -> Float in
-            let end = min(samples.count, start + size)
-            var energy: Float = 0
-            for i in start..<end { energy += samples[i] * samples[i] }
-            return (energy / Float(end - start)).squareRoot()
+        guard !PhonePolicy.hot, !Task.isCancelled else { return [] }
+        var result: [Float] = []
+        var energy: Float = 0
+        var filled = 0
+        // Carry an unfinished RMS window across decoder blocks, never the whole PCM.
+        let finished = await MixBandsStore.readBlocks(url) { samples in
+            for x in samples {
+                energy += x * x
+                filled += 1
+                if filled == 110 {
+                    result.append((energy / 110).squareRoot())
+                    energy = 0
+                    filled = 0
+                }
+            }
         }
+        guard finished else { return [] }
+        if filled > 0 { result.append((energy / Float(filled)).squareRoot()) }
         let top = max(result.max() ?? 0, 0.001)
         for i in result.indices { result[i] /= top }
         return result

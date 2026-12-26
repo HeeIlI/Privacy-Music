@@ -9097,5 +9097,17 @@
     "pt": "O plano aparece em alguns segundos",
     "tr": "Plan birkaç saniye içinde görünecek",
     "zh": "方案将在几秒后显示"
+  },
+  "Хвиля з'явиться, коли телефон охолоне": {
+    "de": "Die Wellenform erscheint, sobald das Telefon abgekühlt ist",
+    "en": "The waveform will appear when the phone cools down",
+    "es": "La forma de onda aparecerá cuando el teléfono se enfríe",
+    "fr": "La forme d’onde apparaîtra quand le téléphone aura refroidi",
+    "it": "La forma d’onda apparirà quando il telefono si sarà raffreddato",
+    "ja": "端末の温度が下がると波形が表示されます",
+    "pl": "Wykres fali pojawi się, gdy telefon ostygnie",
+    "pt": "A forma de onda aparecerá quando o telefone esfriar",
+    "tr": "Telefon soğuduğunda dalga biçimi görünecek",
+    "zh": "手机降温后将显示波形"
   }
 }

@@ -60,6 +60,7 @@ struct MixEditor: View {
     /// Why the voice cannot be had, or that it is being made ready.
     @State private var note: String?
     @State private var expanded = false
+    @State private var hot = PhonePolicy.hot
     @State private var bandsA: MixBands?
     @State private var bandsB: MixBands?
     /// Only read when the bands could not be counted.
@@ -201,11 +202,31 @@ struct MixEditor: View {
                 preview(self.plan)
             }
         }
-        .task {
-            bandsA = await MixBandsStore.bands(summary.aFile)
-            if bandsA == nil { outlineA = await MixSound.outline(summary.aFile) }
-            bandsB = await MixBandsStore.bands(summary.bFile)
-            if bandsB == nil { outlineB = await MixSound.outline(summary.bFile) }
+        .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)) { _ in
+            hot = PhonePolicy.hot
+        }
+        .task(id: hot) {
+            if bandsA == nil && outlineA.isEmpty {
+                let a = await MixBandsStore.bands(summary.aFile)
+                guard !Task.isCancelled else { return }
+                bandsA = a
+                if a == nil && !hot {
+                    let wave = await MixSound.outline(summary.aFile)
+                    guard !Task.isCancelled else { return }
+                    outlineA = wave
+                }
+            }
+            guard !Task.isCancelled else { return }
+            if bandsB == nil && outlineB.isEmpty {
+                let b = await MixBandsStore.bands(summary.bFile)
+                guard !Task.isCancelled else { return }
+                bandsB = b
+                if b == nil && !hot {
+                    let wave = await MixSound.outline(summary.bFile)
+                    guard !Task.isCancelled else { return }
+                    outlineB = wave
+                }
+            }
         }
         .onDisappear { stop() }
         .onChange(of: change) { _, _ in stop() }
@@ -274,6 +295,11 @@ struct MixEditor: View {
 
     // MARK: - The two lanes
 
+    private var waveNotice: String? {
+        guard hot, (bandsA == nil && outlineA.isEmpty) || (bandsB == nil && outlineB.isEmpty) else { return nil }
+        return T("Хвиля з'явиться, коли телефон охолоне")
+    }
+
     private func stage(_ plan: MixPlan2) -> some View {
         GeometryReader { proxy in
             let width = proxy.size.width, scale = proxy.size.height / Self.stageHeight
@@ -295,7 +321,7 @@ struct MixEditor: View {
                         .offset(x: Self.leftInset + inner * 0.4)
                         .allowsHitTesting(false)
                 }
-                if let note {
+                if let note = note ?? waveNotice {
                     Text(note).font(.footnote.weight(.medium)).multilineTextAlignment(.center)
                         .padding(.horizontal, 12).padding(.vertical, 6)
                         .background(Look.hex(0x342C26), in: Capsule())

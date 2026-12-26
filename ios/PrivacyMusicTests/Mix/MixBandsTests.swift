@@ -3,6 +3,23 @@ import XCTest
 @testable import PrivacyMusic
 
 final class MixBandsTests: XCTestCase {
+    func testStreamedOutlineKeepsPartialWindowsAcrossBlocks() async throws {
+        try XCTSkipIf(PhonePolicy.hot, "A hot device intentionally skips new waveforms")
+        let url = try tone(440)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let outline = await MixSound.outline(url)
+        let samples = await MixSound.read(url, from: 0, length: 2, rate: 11025, channels: 1)
+        let pcm = try XCTUnwrap(samples)
+        var expected: [Float] = []
+        for start in stride(from: 0, to: pcm.count, by: 110) {
+            let block = pcm[start..<min(start + 110, pcm.count)]
+            expected.append((block.reduce(Float.zero) { $0 + $1 * $1 } / Float(block.count)).squareRoot())
+        }
+        let peak = try XCTUnwrap(expected.max())
+        XCTAssertEqual(outline.count, expected.count)
+        for (x, y) in zip(outline, expected) { XCTAssertEqual(x, y / peak, accuracy: 0.0001) }
+    }
+
     /// Two seconds of one tone.
     private func tone(_ frequency: Double) throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".caf")
