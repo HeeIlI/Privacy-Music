@@ -87,7 +87,8 @@ enum BridgeRenderer {
                           seconds: Double(output.samples.count / 2) / rate, plan: plan)
         }
         guard let bridge = made else { return nil }
-        Diag.log("mixBridge", ["ms": "\(Int(Date().timeIntervalSince(began) * 1000))", "style": plan.style.rawValue,
+        Diag.log("mixBridge", ["ms": "\(Int(Date().timeIntervalSince(began) * 1000))", "style": plan.style.rawValue, "reason": plan.reason,
+                               "shift": "\(plan.shift)",
                                "thermal": "\(ProcessInfo.processInfo.thermalState.rawValue)"])
         keep(bridge, aFile, bFile)
         return bridge
