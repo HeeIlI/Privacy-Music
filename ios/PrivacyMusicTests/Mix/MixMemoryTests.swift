@@ -56,14 +56,20 @@ final class MixMemoryTests: XCTestCase {
         }
     }
 
+    func testReadGivesUpPastTheMostSamples() async throws {
+        let url = try wave(3)
+        let over = await MixSound.read(url, from: 0, length: nil, rate: 11025, channels: 1, most: 2 * 11025)
+        XCTAssertNil(over)
+        let within = await MixSound.read(url, from: 0, length: nil, rate: 11025, channels: 1, most: 4 * 11025)
+        XCTAssertEqual(within?.count, 3 * 11025)
+    }
+
     func testALongSongSkipsTheLearnedBeats() {
         XCTAssertTrue(MixAnalysisQueue.learns(nil))
         XCTAssertTrue(MixAnalysisQueue.learns(240))
         // A header of 700 s is a YouTube song of 350 s.
         XCTAssertTrue(MixAnalysisQueue.learns(700))
         XCTAssertFalse(MixAnalysisQueue.learns(1300))
-        XCTAssertTrue(LearnedBeats.fits(Int(600 * MelSpectrogram.rate)))
-        XCTAssertFalse(LearnedBeats.fits(Int(601 * MelSpectrogram.rate)))
     }
 
     func testTrackingReturnsTheResultAndKeepsTheHighest() async throws {

@@ -17,8 +17,10 @@ enum MixSound {
         return result
     }
 
-    /// Interleaved float samples of a part of the file.
-    static func read(_ url: URL, from: Double, length: Double?, rate: Double, channels: Int) async -> [Float]? {
+    /// Interleaved float samples of a part of the file. nil as well once there are more than `most` of them: a
+    /// header may say twice the real length, so only the sound itself can tell.
+    static func read(_ url: URL, from: Double, length: Double?, rate: Double, channels: Int,
+                     most: Int = .max) async -> [Float]? {
         let asset = AVURLAsset(url: url)
         guard let track = try? await asset.loadTracks(withMediaType: .audio).first,
               let reader = try? AVAssetReader(asset: asset) else { return nil }
@@ -39,7 +41,7 @@ enum MixSound {
         if expected == nil { expected = try? await asset.load(.duration).seconds } // length-ok: only sizes the buffer
         var result: [Float] = []
         if let expected, expected.isFinite, expected > 0 {
-            result.reserveCapacity(Int((expected * rate * Double(channels)).rounded()) + 8192)
+            result.reserveCapacity(min(Int((expected * rate * Double(channels)).rounded()), min(most, Int.max - 8192)) + 8192)
         }
         while let buffer = output.copyNextSampleBuffer() {
             if Task.isCancelled { reader.cancelReading(); return nil }
@@ -53,6 +55,7 @@ enum MixSound {
                                            destination: $0.baseAddress! + old * MemoryLayout<Float>.size)
             }
             if status != kCMBlockBufferNoErr { result.removeLast(more) }
+            if result.count > most { reader.cancelReading(); return nil }
         }
         return reader.status == .completed ? result : nil
     }
