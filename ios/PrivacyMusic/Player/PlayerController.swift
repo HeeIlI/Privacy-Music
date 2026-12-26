@@ -451,6 +451,13 @@ final class PlayerController: ObservableObject {
                                                                        queue: .main) { [weak self] _ in
             Task { @MainActor in self?.networkChanged() }
         })
+        // The mix panel says «телефон гарячий» from `PhonePolicy`, which nothing observes.
+        for name in [ProcessInfo.thermalStateDidChangeNotification, Notification.Name.NSProcessInfoPowerStateDidChange] {
+            sessionObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil,
+                                                                           queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.objectWillChange.send() }
+            })
+        }
         restoreState()
         Self.shared = self
         syncMark()
@@ -2586,7 +2593,11 @@ final class PlayerController: ObservableObject {
 
     /// The mixer was switched in Settings.
     func mixChanged() {
-        if !MixSettings.on { MixModels.unload() }
+        if !MixSettings.on {
+            MixModels.unload()
+            // A mix already armed or sounding stops too: `prepareNext` leaves one under way alone.
+            cancelTransition()
+        }
         stopFade()
         clearPreloading()
         if integrated { Equalizer.shared.refresh() }

@@ -92,6 +92,43 @@ final class MixControlsUITests: XCTestCase {
         frame("controls-segments")
     }
 
+    /// Two songs heard at once, and «Наступна», pause or the mix switched off in the middle of it: then one song is
+    /// heard, or none after pause. `mixOff` launches without `-phone.mix.on`, which would outrank the switch.
+    private func interrupted(_ scenario: String, audible: Int) {
+        app = XCUIApplication()
+        app.launchArguments += ["-phone.tasteComplete", "YES", "-ui_lang", "uk", "-phone.snow", "NO",
+                                "-repeatMode", "0", "-uiTestSoundTrace", scenario]
+        if scenario != "mixOff" { app.launchArguments += ["-phone.mix.on", "YES"] }
+        app.launch()
+        let label = app.staticTexts["soundtrace"]
+        XCTAssertTrue(label.waitForExistence(timeout: 90), scenario)
+        print("SOUNDTRACE \(scenario) \(label.label)")
+        XCTAssertEqual(label.label, "ok=YES audible=\(audible) main=1", scenario)
+    }
+
+    func testNextDuringAMix() { interrupted("mixNext", audible: 1) }
+    func testPauseDuringAMix() { interrupted("mixPause", audible: 0) }
+    func testMixOffDuringAMix() { interrupted("mixOff", audible: 1) }
+
+    /// The numbers go to the log; a simulator has no real GPU budget, so nothing is asserted on them.
+    func testQueueWithChipsScrollHitches() {
+        launch(["-uiTestQueue", "-uiTestQueueLong"])
+        let mini = app.staticTexts["Bad Romance"].firstMatch
+        XCTAssertTrue(mini.waitForExistence(timeout: 20))
+        mini.tap()
+        let queue = app.buttons["Черга"].firstMatch
+        XCTAssertTrue(queue.waitForExistence(timeout: 10))
+        queue.tap()
+        XCTAssertTrue(element("mix.chip").waitForExistence(timeout: 10))
+        let options = XCTMeasureOptions()
+        options.iterationCount = 3
+        measure(metrics: [XCTOSSignpostMetric.scrollingAndDecelerationMetric], options: options) {
+            app.swipeUp(velocity: .fast)
+            app.swipeDown(velocity: .fast)
+        }
+        frame("controls-queue-long")
+    }
+
     /// The mark of the status line stands level with its first line.
     func testStatusMarkIsLevel() {
         launch(["-uiTestMixSheet", "-uiTestMixNoPlan", "-uiTestMixWhy", "noFileB"])

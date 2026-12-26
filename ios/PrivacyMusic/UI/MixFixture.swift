@@ -127,6 +127,11 @@ final class SoundTraceFixture {
     private let player: PlayerController
     private let scenario: String
     private var manual: Bool { scenario == "manualNext" || scenario == "swipe" }
+    /// `mixNext`, `mixPause`, `mixOff`: that is done in the middle of a mix, and then who is still heard counted.
+    private var interrupts: Bool { ["mixNext", "mixPause", "mixOff"].contains(scenario) }
+    private var both: Double?
+    private var acted: Double?
+    private var after: Set<ObjectIdentifier> = []
     private var timer: Timer?
     private var began = CACurrentMediaTime()
     /// Song time against host time of each tapped item, while it was heard.
@@ -152,13 +157,16 @@ final class SoundTraceFixture {
         let album = scenario.hasPrefix("album")
         let padded = scenario == "albumPadded"
         var tracks: [Track] = []
-        for (i, pitch) in [440.0, 660.0].enumerated() {
-            guard write(Self.ids[i], pitch: pitch, lead: padded && i == 1 ? 0.4 : 0,
+        // «Наступна» after the hand-over needs a song to go to.
+        let ids = interrupts ? Self.ids + ["traceCCCCCC"] : Self.ids
+        if scenario == "mixOff" { defaults.set(true, forKey: MixSettings.onKey) }
+        for (i, pitch) in [440.0, 660.0, 880.0].prefix(ids.count).enumerated() {
+            guard write(ids[i], pitch: pitch, lead: padded && i == 1 ? 0.4 : 0,
                         tail: padded && i == 0 ? 0.6 : 0) else { return show("ok=NO file") }
-            var track = Track(id: "yt:" + Self.ids[i], title: i == 0 ? "Trace A" : "Trace B", artist: "Privacy Music",
+            var track = Track(id: "yt:" + ids[i], title: ["Trace A", "Trace B", "Trace C"][i], artist: "Privacy Music",
                               album: album ? "Trace" : nil, duration: nil, fileName: "", hasCover: false,
                               addedAt: Date(timeIntervalSince1970: 0))
-            track.videoId = Self.ids[i]
+            track.videoId = ids[i]
             if album { track.albumID = "test-album" }
             tracks.append(track)
         }
@@ -207,8 +215,50 @@ final class SoundTraceFixture {
         return true
     }
 
+    private func act() {
+        switch scenario {
+        case "mixNext": player.next()
+        case "mixPause": player.pause()
+        default:
+            UserDefaults.standard.set(false, forKey: MixSettings.onKey)
+            player.mixChanged()
+        }
+    }
+
+    /// Who is heard: playing and not silenced. A second after the action there is one player at most, the queue's.
+    private func interrupt(_ now: Double) {
+        let heard = player.tracedPlayers.filter {
+            $0.timeControlStatus == .playing && $0.rate > 0 && $0.volume > 0 && !$0.isMuted
+        }
+        if let acted {
+            if now - acted >= 2 { after.formUnion(heard.map(ObjectIdentifier.init)) }
+            guard now - acted >= 3 else { return }
+            let main = player.tracedPlayers.first.map(ObjectIdentifier.init)
+            report(String(format: "ok=YES audible=%d main=%d", after.count,
+                          after.allSatisfy { $0 == main } ? 1 : 0))
+        } else if heard.count < 2 {
+            both = nil
+            if now - began > 60 { report("ok=NO noOverlap") }
+        } else {
+            let since = both ?? now
+            both = since
+            if now - since >= 1 {
+                acted = now
+                act()
+            }
+        }
+    }
+
+    private func report(_ text: String) {
+        timer?.invalidate()
+        SoundTrace.shared.enabled = false
+        if scenario == "mixOff" { UserDefaults.standard.set(false, forKey: MixSettings.onKey) }
+        show(text)
+    }
+
     private func sample() {
         let now = CACurrentMediaTime()
+        if interrupts { return interrupt(now) }
         for candidate in player.tracedPlayers {
             guard let item = candidate.currentItem, let tap = Equalizer.shared.tap(for: item) else { continue }
             let id = ObjectIdentifier(tap.mix), owner = ObjectIdentifier(candidate)

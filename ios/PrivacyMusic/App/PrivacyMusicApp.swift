@@ -76,7 +76,9 @@ struct PrivacyMusicApp: App {
         if ProcessInfo.processInfo.arguments.contains("-uiTestQueue") {
             let names = ["LoveDrug", "Bad Romance", "Monster", "Telephone (feat. Beyoncé)", "Paparazzi", "LoveGame",
                          "Alejandro", "Poker Face", "Speechless", "So Happy I Could Die"]
-            let songs = names.enumerated().map { place, name in
+            // `-uiTestQueueLong`: three times over, for scrolling.
+            let listed = ProcessInfo.processInfo.arguments.contains("-uiTestQueueLong") ? names + names + names : names
+            let songs = listed.enumerated().map { place, name in
                 var song = Track.testTone
                 song.id = Track.testToneID + String(place)
                 song.title = name
