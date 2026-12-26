@@ -441,7 +441,7 @@ struct PhonePlayer: View {
             Button { zoom() } label: {
                 ZStack {
                     if let track = player.current {
-                        PlayerCoverPage(track: track, side: side).id(track.id).transition(.phoneFade)
+                        PlayerCoverPage(track: track, side: side, closed: closed).id(track.id).transition(.phoneFade)
                     }
                 }
                 .animation(PM.quick, value: player.current?.id)
@@ -457,7 +457,7 @@ struct PhonePlayer: View {
                 }
             })
         } else {
-            PlayerCoverCarousel(side: side, tap: { zoom() })
+            PlayerCoverCarousel(side: side, closed: closed, tap: { zoom() })
                 .simultaneousGesture(closeSwipe)
         }
     }

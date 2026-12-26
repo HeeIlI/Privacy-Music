@@ -2,6 +2,14 @@ import XCTest
 @testable import PrivacyMusic
 
 final class PlayerColumnTests: XCTestCase {
+    func testClosedCoverWindowDoesNotMountNeighboursAndReopensOnTheNewSong() {
+        for i in 0..<5 {
+            XCTAssertEqual(CoverWindow.indices(current: i, count: 5, wraps: true, closed: true), [i])
+        }
+        XCTAssertEqual(CoverWindow.indices(current: 4, count: 5, wraps: true, closed: false), [3, 4, 0, 1])
+        XCTAssertTrue(CoverWindow.indices(current: 0, count: 0, wraps: false, closed: true).isEmpty)
+    }
+
     private let heights = PlayerColumn.Heights(header: 44, title: 50, timeline: 28, transport: 60, bottom: 44)
 
     func testColumnFillsTheScreenWithoutNegativeGaps() {

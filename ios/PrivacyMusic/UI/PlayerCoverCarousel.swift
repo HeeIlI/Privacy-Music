@@ -3,8 +3,9 @@ import SwiftUI
 /// Which covers stand next to the current one (CS1).
 enum CoverWindow {
     /// Queue positions for the pages: one before, the current one, and two after (the last one only to decode).
-    static func indices(current: Int, count: Int, wraps: Bool) -> [Int] {
+    static func indices(current: Int, count: Int, wraps: Bool, closed: Bool = false) -> [Int] {
         guard count > 0, (0..<count).contains(current) else { return [] }
+        if closed { return [current] }
         // With fewer than four songs a wrapped window would show one song twice.
         let around = wraps && count >= 4
         return (-1...2).compactMap { step in
@@ -19,6 +20,7 @@ enum CoverWindow {
 struct PlayerCoverPage: View {
     let track: Track
     let side: CGFloat
+    let closed: Bool
     /// Whether a clip's release cover may be asked for now; the page only decoded ahead does not ask.
     var asks = true
     @State private var picture: (String, UIImage)?
@@ -30,12 +32,15 @@ struct PlayerCoverPage: View {
                 Image(uiImage: image).resizable().scaledToFill()
                     .frame(width: side, height: side)
                     .clipShape(RoundedRectangle(cornerRadius: shape == "square" ? 0 : PD.heroRadius, style: .continuous))
+            } else if closed {
+                Color.clear.frame(width: side, height: side)
             } else {
                 CoverView(track: track, size: side, corner: shape == "square" ? 0 : PD.heroRadius)
             }
         }
         .accessibilityHidden(true)
-        .task(id: track.id) {
+        .task(id: closed ? nil : track.id) {
+            guard !closed, !Task.isCancelled else { return }
             let id = track.id
             if let image = await Self.load(track, asks: asks), !Task.isCancelled {
                 withAnimation(PM.quick) { picture = (id, image) }
@@ -72,6 +77,7 @@ struct PlayerCoverPage: View {
 struct PlayerCoverCarousel: View {
     @EnvironmentObject private var player: PlayerController
     let side: CGFloat
+    let closed: Bool
     let tap: () -> Void
     @GestureState(resetTransaction: Transaction(animation: PM.standard)) private var drag = Drag()
     @State private var width: CGFloat = 0
@@ -93,7 +99,7 @@ struct PlayerCoverCarousel: View {
 
     private var pages: [Page] {
         let ids = PhoneQueueIDs.stable(player.queue.map(\.id))
-        let window = CoverWindow.indices(current: player.index, count: player.queue.count, wraps: player.wraps)
+        let window = CoverWindow.indices(current: player.index, count: player.queue.count, wraps: player.wraps, closed: closed)
         guard let current = window.firstIndex(of: player.index) else { return [] }
         return window.enumerated().map {
             Page(id: ids[$0.element], index: $0.element, step: $0.offset - current, track: player.queue[$0.element])
@@ -159,7 +165,7 @@ struct PlayerCoverCarousel: View {
         let current = page.step == 0
         // The shadow is cast by a plain shape behind: from the picture itself it is worked out again, from the
         // picture's alpha, on every frame the cover moves (P6).
-        let picture = PlayerCoverPage(track: page.track, side: side, asks: page.step == 0 || page.step == 1)
+        let picture = PlayerCoverPage(track: page.track, side: side, closed: closed, asks: page.step == 0 || page.step == 1)
             .background {
                 RoundedRectangle(cornerRadius: shape == "square" ? 0 : PD.heroRadius, style: .continuous)
                     .fill(.black)
