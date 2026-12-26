@@ -26,6 +26,8 @@ struct PhonePlayerQueue: View {
     /// The playing song as the list shows it. It follows the player a frame later and with an animation: changed
     /// with the song itself, the plate and the "Up next" line jumped in the frame that was busy starting it.
     @State private var shownID: String?
+    /// The plate and the list on their way to a new song; a newer one takes over.
+    @State private var following: Task<Void, Never>?
 
     private struct Row: Identifiable {
         let id: String
@@ -217,15 +219,19 @@ struct PhonePlayerQueue: View {
         }
         .onChange(of: current) { _, _ in
             currentVisible = true
-            Task { @MainActor in
+            following?.cancel()
+            following = Task { @MainActor in
                 // After the frame the song starts in.
                 await Task.yield()
                 let ids = PhoneQueueIDs.stable(player.queue.map(\.id))
                 guard ids.indices.contains(player.index) else { return }
-                withAnimation(PM.standard) {
-                    shownID = ids[player.index]
-                    proxy.scrollTo(ids[player.index], anchor: .center)
-                }
+                let id = ids[player.index]
+                withAnimation(PM.standard) { shownID = id }
+                // The list takes its new rows first. Scrolled in the same update, in which rows leave it, the
+                // collection view was sent to a row it no longer had and the app ended.
+                try? await Task.sleep(nanoseconds: 80_000_000)
+                guard !Task.isCancelled else { return }
+                withAnimation(PM.standard) { proxy.scrollTo(id, anchor: .center) }
             }
         }
     }
