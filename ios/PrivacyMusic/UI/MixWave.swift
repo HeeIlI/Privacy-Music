@@ -1,12 +1,23 @@
 import SwiftUI
 
-/// One song's waveform in three layers of real loudness: the whole of it, its bass and its middle.
+/// One song's waveform in three layers of real loudness: its lows show at the rim, its highs at the core.
 struct MixWave: View {
     /// One column per `pitch` points; every value 0…1 is a share of half the lane's height.
     struct Column: Equatable {
         var outer: Float = 0
         var middle: Float = 0
         var core: Float = 0
+
+        /// Three nested layers of one column. The height is the loudest band's; how deep the two inner layers
+        /// reach follows the share of the middle and the high band, so all three colours can be read whatever
+        /// the song is made of: a bass-heavy moment has a wide outer rim, a bright one a thick core.
+        static func layered(low: Float, mid: Float, high: Float) -> Column {
+            let top = min(1, max(low, mid, high))
+            guard top > 0 else { return Column() }
+            let sum = low + mid + high
+            return Column(outer: top, middle: top * (0.45 + 0.35 * (mid + high) / sum),
+                          core: top * (0.2 + 0.45 * high / sum))
+        }
     }
 
     let columns: [Column]

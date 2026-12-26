@@ -236,7 +236,6 @@ private struct MixSegments: View {
     @Binding var selection: String
     let options: [(value: String, title: String)]
     @Environment(\.dynamicTypeSize) private var type
-    var palette = PhonePalette()
 
     var body: some View {
         let stacked = type >= .accessibility1
@@ -246,10 +245,11 @@ private struct MixSegments: View {
                 let selected = selection == option.value
                 Button { selection = option.value } label: {
                     Text(option.title).font(PT.tile).lineLimit(1).minimumScaleFactor(0.75)
-                        .foregroundStyle(selected ? palette.base : Color.primary)
+                        // Fixed colours, as «Свій» in the editor: the system's own turn grey on the sheet's glass.
+                        .foregroundStyle(selected ? Color(rgb: 0x1E1915) : Color.primary)
                         .padding(.horizontal, 6)
                         .frame(maxWidth: .infinity, minHeight: PD.chipHeight)
-                        .background(Capsule().fill(selected ? Color.primary : Color.clear))
+                        .background(Capsule().fill(selected ? Color(rgb: 0xF4ECE4) : Color.clear))
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)

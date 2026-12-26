@@ -51,6 +51,31 @@ final class MixBandsTests: XCTestCase {
         XCTAssertGreaterThan(mean(bands.mid, middle), mean(bands.high, middle))
     }
 
+    /// The wave's three colours have to be read on every column, whatever band is the loud one.
+    func testTheLayersAreNestedAndEachOneShows() {
+        let levels: [Float] = [0, 0.1, 0.3, 0.7, 1]
+        for low in levels {
+            for mid in levels {
+                for high in levels {
+                    let column = MixWave.Column.layered(low: low, mid: mid, high: high)
+                    XCTAssertEqual(column.outer, max(low, mid, high))
+                    guard column.outer > 0 else { continue }
+                    let middle = column.middle / column.outer, core = column.core / column.outer
+                    XCTAssertTrue((0.45...0.81).contains(middle), "\(low) \(mid) \(high)")
+                    XCTAssertTrue((0.19...0.66).contains(core), "\(low) \(mid) \(high)")
+                    XCTAssertGreaterThanOrEqual(middle - core, 0.14)
+                }
+            }
+        }
+        let even = MixWave.Column.layered(low: 0.6, mid: 0.6, high: 0.6)
+        XCTAssertEqual(even.middle / even.outer, 0.68, accuracy: 0.02)
+        XCTAssertEqual(even.core / even.outer, 0.35, accuracy: 0.02)
+        let bass = MixWave.Column.layered(low: 1, mid: 0.2, high: 0.1)
+        let bright = MixWave.Column.layered(low: 0.1, mid: 0.2, high: 1)
+        XCTAssertLessThan(bass.middle, bright.middle)
+        XCTAssertLessThan(bass.core, bright.core)
+    }
+
     func testTheBandsAreKeptOnDisk() async throws {
         let url = try tone(440)
         let kept = MixBandsStore.cacheFile(for: url)

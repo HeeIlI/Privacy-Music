@@ -7,7 +7,9 @@ final class MixUITests: XCTestCase {
     private func launch(_ screen: String, textSize: String?, on: Bool = true, extra: [String] = []) {
         app = XCUIApplication()
         app.launchArguments += ["-phone.tasteComplete", "YES", "-phone.offline", "YES", "-ui_lang", "uk",
-                                "-phone.mix.on", on ? "YES" : "NO", screen] + extra
+                                "-phone.mix.on", on ? "YES" : "NO",
+                                // Repeat one, left over in a simulator, would be the reason on every panel frame.
+                                "-repeatMode", "0", screen] + extra
         if let textSize { app.launchArguments += ["-UIPreferredContentSizeCategoryName", textSize] }
         app.launch()
     }

@@ -454,7 +454,7 @@ struct MixEditor: View {
             let low = Float(bands.low[range].max() ?? 0) / 255
             let mid = Float(bands.mid[range].max() ?? 0) / 255
             let high = Float(bands.high[range].max() ?? 0) / 255
-            return MixWave.Column(outer: min(1, max(low, mid, high)), middle: min(0.85, low), core: min(0.7, mid))
+            return .layered(low: low, mid: mid, high: high)
         }
     }
 
@@ -652,10 +652,11 @@ struct MixEditor: View {
         Button(action: action) {
             HStack(spacing: 5) {
                 if let icon { Image(systemName: icon).font(.caption.weight(.semibold)) }
-                Text(label).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                Text(label).font(.subheadline.weight(.semibold)).lineLimit(1)
             }
             .foregroundStyle(selected ? Look.back : Look.text)
-            .padding(.horizontal, 8).frame(width: 91, height: 46)
+            // One type size for all: a long name makes its button wider, and the row scrolls.
+            .padding(.horizontal, 14).fixedSize(horizontal: true, vertical: false).frame(minWidth: 91).frame(height: 46)
             .background(selected ? Look.light : Look.hex(0xFFF0E1, 0.09),
                         in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
