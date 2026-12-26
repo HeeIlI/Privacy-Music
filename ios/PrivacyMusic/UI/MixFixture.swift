@@ -382,7 +382,8 @@ final class SoundTraceFixture {
             guard Thread.isMainThread, changed.rate == 0 || changed.volume == 0 else { return }
             MainActor.assumeIsolated {
                 guard let self, let id = self.playing[owner], self.seen.contains(id) else { return }
-                self.clock.follow(id, nil)
+                // A pause needs nothing: the reader skips a timebase that stands.
+                if changed.volume == 0 { self.clock.follow(id, nil) }
                 if self.stopped[id] == nil { self.stopped[id] = now }
             }
         }
