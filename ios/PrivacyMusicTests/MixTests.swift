@@ -97,6 +97,8 @@ final class MixResetTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "MixReset"))
         defaults.removePersistentDomain(forName: "MixReset")
         defaults.set(true, forKey: MixSettings.onKey)
+        // The earlier one-time switch-off has already run on this phone: it does not count.
+        defaults.set(true, forKey: "phone.mix.reset073")
         MixSettings.switchOldOff(defaults)
         XCTAssertNil(defaults.object(forKey: MixSettings.onKey))
         // Switched on again by the person: it stays.

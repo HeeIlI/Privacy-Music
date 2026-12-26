@@ -2788,7 +2788,8 @@ final class PlayerController: ObservableObject {
             on: MixSettings.active, why: mixWhy, pending: mixPending, nextStyle: style,
             learned: mixNext?.learned != nil, repeatOne: repeatMode == .one, canMix: PhonePolicy.canMix,
             otherDevice: externalRoute,
-            sameAlbum: current.flatMap { current in next.map { albumJoin(current, $0) } } == true))
+            // Not even the album is looked up with the mixer off.
+            sameAlbum: MixSettings.active && current.flatMap { current in next.map { albumJoin(current, $0) } } == true))
     }
 
     /// The chip between queue[i] and queue[i + 1] for a pair after the coming one.

@@ -30,9 +30,9 @@ enum MixSettings {
     /// for a phone that had it on by default too.
     /// `bool(forKey:)`, not a cast: a launch argument ("-phone.mix.on YES", the UI tests) arrives as a string.
     static var on: Bool { UserDefaults.standard.bool(forKey: onKey) }
-    static let resetKey = "phone.mix.reset073"
+    static let resetKey = "phone.mix.reset073b"
     /// Once, on the first start of this build: a mixer switched on in an earlier one goes off with its stored
-    /// choice (it heats the phone and is being redone). After that the switch is the person's again.
+    /// choice (build 1375 hung and fell silent with it on; a new key asks again). After that the switch is the person's again.
     static func switchOldOff(_ defaults: UserDefaults = .standard) {
         guard !defaults.bool(forKey: resetKey) else { return }
         defaults.removeObject(forKey: onKey)
