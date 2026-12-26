@@ -639,7 +639,9 @@ final class PlayerController: ObservableObject {
         if integrated { refreshLatency() }
         startup?.event("Play requested")
         started = true
-        player.playImmediately(atRate: startRate)
+        // A song that came in by a mix or a join is already sounding on its own clock: playing it again would set
+        // that clock anew, and it would no longer meet the sound it was timed against.
+        if player.timeControlStatus != .playing || player.rate != startRate { player.playImmediately(atRate: startRate) }
         monitorProgress()
         prepareNext()
     }
@@ -2421,6 +2423,8 @@ final class PlayerController: ObservableObject {
         let heard = AVPlayer(playerItem: AVPlayerItem(url: bridge.file))
         heard.automaticallyWaitsToMinimizeStalling = false
         heard.allowsExternalPlayback = false
+        // Set before B sounds: it takes over the queue while playing, and nothing about it should change then.
+        waiting.allowsExternalPlayback = true
         bridgePlayer = heard
         bridgeFile = bridge.file
         BridgeRenderer.taken(bridge.file)
@@ -2477,16 +2481,26 @@ final class PlayerController: ObservableObject {
             guard self.stitching else { return }
             guard self.loadGeneration == generation, self.index + 1 < self.queue.count,
                   self.queue[self.index + 1] == next, self.repeatMode != .one else { self.cancelStitch(); return }
+            // B against the clock it was started on, before the queue moves and at the joint: in «Діагностика».
+            let taps = self.bridgeTaps == nil ? "0" : "1"
+            func behind() -> String {
+                let now = CMClockGetTime(CMClockGetHostTimeClock())
+                let late = BridgeTiming.late(itemTime: waiting.currentTime().seconds, comingStart: comingStart,
+                                             sinceStart: CMTimeGetSeconds(CMTimeSubtract(now, host)) - bridge.handOver)
+                return String(format: "%.0f", late * 1000)
+            }
+            let before = behind()
             self.stitching = false
             self.handingOver = true
             self.index += 1
             self.loadCurrent(autoplay: true, by: "mix4")
             self.handingOver = false
-            self.player.automaticallyWaitsToMinimizeStalling = true
             // With the taps the file fades out by itself and is left to end; with volume B takes over inside it.
             let over = self.bridgeTaps == nil ? BridgeTiming.switchAt(length: bridge.seconds) : bridge.seconds + 0.2
-            let rest = over - bridge.handOver - 0.05
+            // Counted on the bridge's own clock: the time the queue took to move must not push the switch past it.
+            let rest = CMTimeGetSeconds(CMTimeSubtract(host, CMClockGetTime(CMClockGetHostTimeClock()))) + over
             do { try await Task.sleep(nanoseconds: UInt64(max(0, rest) * 1e9)) } catch { return }
+            Diag.log("joint", ["taps": taps, "lateBefore": before, "lateEnd": behind()])
             self.cancelBridge()
         }
     }
@@ -2516,6 +2530,8 @@ final class PlayerController: ObservableObject {
         if let bridgeFile { try? FileManager.default.removeItem(at: bridgeFile) }
         bridgeFile = nil
         bridgeSounding = false
+        // Off only while the parts are timed against each other; also when the bridge is cut short.
+        player.automaticallyWaitsToMinimizeStalling = true
         bridgeTaps?.leaving.mix.arm(nil)
         bridgeTaps?.coming.mix.arm(nil)
         bridgeTaps = nil

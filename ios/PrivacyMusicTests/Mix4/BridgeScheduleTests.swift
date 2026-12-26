@@ -2,6 +2,11 @@ import XCTest
 @testable import PrivacyMusic
 
 final class BridgeScheduleTests: XCTestCase {
+    func testHowFarTheComingSongIsBehind() {
+        XCTAssertEqual(BridgeTiming.late(itemTime: 8.5, comingStart: 8, sinceStart: 0.5), 0, accuracy: 1e-9)
+        XCTAssertEqual(BridgeTiming.late(itemTime: 8.45, comingStart: 8, sinceStart: 0.5), 0.05, accuracy: 1e-9)
+    }
+
     func testTheComingSongArrivesAtItsPlaceAsTheBridgeEnds() throws {
         let start = try XCTUnwrap(BridgeTiming.comingStart(bTo: 24.5, length: 17, handOver: 16.5))
         XCTAssertEqual(start + (17 - 16.5), 24.5, accuracy: 0.001)

@@ -10,6 +10,11 @@ enum BridgeTiming {
         return start >= 0 ? start : nil
     }
 
+    /// How far B is behind the place it should be, `sinceStart` seconds after it was started at `comingStart`.
+    static func late(itemTime: Double, comingStart: Double, sinceStart: Double) -> Double {
+        comingStart + sinceStart - itemTime
+    }
+
     /// How long the songs and the bridge cross at both joints.
     static let fade = 0.01
 
