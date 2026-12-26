@@ -83,7 +83,9 @@ final class MixTests: XCTestCase {
         XCTAssertNil(equalizer.tap(for: waiting))
         XCTAssertNil(equalizer.tap(for: playing))
 
-        UserDefaults.standard.set(true, forKey: MixSettings.onKey)
+        // As a launch argument gives it: a string.
+        UserDefaults.standard.set("YES", forKey: MixSettings.onKey)
+        XCTAssertTrue(MixSettings.on)
         let mixed = AVPlayerItem(url: url)
         _ = equalizer.bind(mixed, song: "mixed")
         XCTAssertNotNil(equalizer.tap(for: mixed))
