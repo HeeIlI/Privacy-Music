@@ -3300,7 +3300,7 @@ final class PlayerController: ObservableObject {
                 if self.stitching { continue }
                 // Moved back by a seek in the meantime: the item is not at its end any more.
                 let forced = item.forwardPlaybackEndTime.seconds
-                let end = forced.isFinite ? forced : item.duration.seconds
+                let end = forced.isFinite ? forced : item.duration.seconds // length-ok: the end the player itself reports
                 guard end.isFinite, item.currentTime().seconds >= end - 0.5 else { return }
                 Diag.log("transition", ["tag": Diag.tag(self.current?.videoId), "kind": "endAfterCancel"])
                 self.finishedCurrent(ObjectIdentifier(item), generation: generation)
