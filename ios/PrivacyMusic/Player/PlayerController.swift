@@ -2102,26 +2102,16 @@ final class PlayerController: ObservableObject {
             self.mixNext = MixSummary(plan: plan, from: a.bpm, to: b.bpm, next: next, automatic: automatic,
                                       a: a, b: b, aFile: mine, bFile: theirs, pair: pair)
             // The learned mix takes the old one's place once it is rendered; until then, and whenever it cannot be
-            // made, the old one stays planned. A pair changed in the editor is left as the person set it.
-            // Models that answer wrongly on this phone leave the plain overlap too.
-            guard MixSettings.engine4, MixSettings.styles, MixOverrides.shared[pair] == nil else {
-                self.noteWhy(.oldMix, tag: tag)
-                return
-            }
-            guard a.source == "model", b.source == "model" else {
-                self.noteWhy(.mapDSP, tag: tag, extra: ["a": a.source, "b": b.source])
-                return
-            }
-            guard let learned = MixPlanner4.plan(a: a, b: b) else {
-                self.noteWhy(.noPlan4, tag: tag)
-                return
-            }
-            guard self.position < learned.aStart - 1 - MixSettings.lead - 8 else {
-                self.noteWhy(.tooLate, tag: tag)
-                return
-            }
-            guard await PlayerController.modelsHealthy() else {
-                self.noteWhy(.modelsUnhealthy, tag: tag)
+            // made, the old one stays planned.
+            let choice = await PlayerController.learnedChoice(
+                a: a, b: b, change: MixOverrides.shared[pair], engine4: MixSettings.engine4,
+                styles: MixSettings.styles, position: self.position,
+                healthy: { await PlayerController.modelsHealthy() })
+            let learned: MixPlan4
+            switch choice {
+            case .render(let plan4): learned = plan4
+            case .old(let why, let extra):
+                self.noteWhy(why, tag: tag, extra: extra)
                 return
             }
             guard let bridge = await BridgeRenderer.render(plan: learned, a: a, b: b, aFile: mine, bFile: theirs) else {
@@ -2139,6 +2129,27 @@ final class PlayerController: ObservableObject {
             self.mixNext?.aFrom = bridge.aFrom
             self.noteWhy(.mix4, tag: tag, extra: ["style": "\(learned.style)"])
         }
+    }
+
+    /// What the learned mix does with a pair: renders it, or why the old one stays.
+    enum LearnedChoice: Equatable {
+        case render(MixPlan4)
+        case old(MixWhy, [String: String])
+    }
+
+    /// Everything asked between the old plan and the render, in one place, so that a test can walk all of it.
+    /// A pair changed in the editor is left as the person set it (`change` is empty for every other pair).
+    /// Models that answer wrongly on this phone leave the plain overlap too.
+    static func learnedChoice(a: TrackMap, b: TrackMap, change: MixOverride, engine4: Bool, styles: Bool,
+                              position: Double, healthy: () async -> Bool) async -> LearnedChoice {
+        guard engine4, styles, change.isEmpty else { return .old(.oldMix, [:]) }
+        guard a.source == "model", b.source == "model" else {
+            return .old(.mapDSP, ["a": a.source, "b": b.source])
+        }
+        guard let plan = MixPlanner4.plan(a: a, b: b) else { return .old(.noPlan4, [:]) }
+        guard position < plan.aStart - 1 - MixSettings.lead - 8 else { return .old(.tooLate, [:]) }
+        guard await healthy() else { return .old(.modelsUnhealthy, [:]) }
+        return .render(plan)
     }
 
     /// The phone's verdict on the models. Only the first check waits for its turn at the gate: a verdict already
