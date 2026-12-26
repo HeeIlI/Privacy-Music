@@ -144,11 +144,8 @@ struct MixSheet: View {
         if player.mixStatus == .pending {
             coming = true
         } else {
+            // It stays: a mark gone after a second was missed, on a slow phone before it was even drawn.
             withAnimation(PM.quick) { highlighted = true }
-            Task {
-                try? await Task.sleep(for: .seconds(1))
-                withAnimation(PM.quick) { highlighted = false }
-            }
         }
     }
 
@@ -181,9 +178,9 @@ struct MixSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(palette.tint.opacity(highlighted ? 0.22 : 0)).padding(-6))
+                .fill(palette.tint.opacity(highlighted && player.mixNext == nil ? 0.22 : 0)).padding(-6))
             .accessibilityElement(children: .contain)
-            .accessibilityIdentifier(highlighted ? "mix.status.highlighted" : "mix.status")
+            .accessibilityIdentifier(highlighted && player.mixNext == nil ? "mix.status.highlighted" : "mix.status")
         }
     }
 

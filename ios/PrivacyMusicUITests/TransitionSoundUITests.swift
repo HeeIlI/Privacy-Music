@@ -61,7 +61,11 @@ final class TransitionSoundUITests: XCTestCase {
     func testSkipSilencesOldSongAtOnce() {
         let result = run("manualNext") { app in
             self.openPlayer(app)
-            app.buttons["Наступна"].firstMatch.tap()
+            let next = app.buttons["Наступна"].firstMatch
+            XCTAssertTrue(next.waitForExistence(timeout: 6))
+            // By coordinate: an element tap first runs XCTest's interruption check, which takes the player's modal
+            // elements for alerts and fails while the time on them moves.
+            next.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         }
         XCTAssertLessThanOrEqual(result.old, 0.06)
         XCTAssertLessThanOrEqual(result.gap, 0.25)
@@ -70,7 +74,13 @@ final class TransitionSoundUITests: XCTestCase {
     func testSwipeSilencesOldSongAtOnce() {
         let result = run("swipe") { app in
             self.openPlayer(app)
-            app.buttons["Збільшити обкладинку"].firstMatch.swipeLeft()
+            let cover = app.buttons["Збільшити обкладинку"].firstMatch
+            XCTAssertTrue(cover.waitForExistence(timeout: 6))
+            // By coordinate, as in the test above.
+            cover.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+                .press(forDuration: 0.05,
+                       thenDragTo: cover.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)),
+                       withVelocity: .fast, thenHoldForDuration: 0)
         }
         XCTAssertLessThanOrEqual(result.old, 0.06)
     }

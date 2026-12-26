@@ -13,10 +13,11 @@ struct MixChip: View {
     var palette = PhonePalette()
 
     var body: some View {
-        HStack(spacing: PD.tight + 2) {
-            Capsule().fill(Color.primary.opacity(0.16)).frame(width: 2).padding(.leading, PD.rowArt / 2 - 1)
-                .accessibilityHidden(true)
-            Button(action: action) {
+        // The whole row is the button: a tap in its middle, past the pill, is a tap on the transition too.
+        Button(action: action) {
+            HStack(spacing: PD.tight + 2) {
+                Capsule().fill(Color.primary.opacity(0.16)).frame(width: 2).padding(.leading, PD.rowArt / 2 - 1)
+                    .accessibilityHidden(true)
                 HStack(spacing: 6) {
                     Image(systemName: symbol).font(.footnote.weight(.semibold))
                     Text(text).font(PT.tile).lineLimit(1)
@@ -27,15 +28,15 @@ struct MixChip: View {
                 .background(Capsule().fill(fill))
                 .overlay(Capsule().strokeBorder(edge))
                 .frame(minHeight: PD.hit)              // the touch area
-                .contentShape(Rectangle())
+                if let note {
+                    Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85)
+                }
+                Spacer(minLength: 0)
             }
-            .buttonStyle(.plain)
-            if let note {
-                Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85)
-            }
-            Spacer(minLength: 0)
+            .frame(minHeight: 40)
+            .contentShape(Rectangle())
         }
-        .frame(minHeight: 40)
+        .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(T("Перехід") + ", " + text + (note.map { ", " + $0 } ?? ""))
         .accessibilityAddTraits(opens ? .isButton : [])

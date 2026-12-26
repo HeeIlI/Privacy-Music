@@ -133,6 +133,8 @@ final class SoundTraceFixture {
     private var acted: Double?
     private var after: Set<ObjectIdentifier> = []
     private var timer: Timer?
+    private var sampled: Double?
+    private var waiting: [ObjectIdentifier: String] = [:]
     private var began = CACurrentMediaTime()
     /// Song time against host time of each tapped item, while it was heard.
     private var clock: [ObjectIdentifier: [(at: Double, host: Double)]] = [:]
@@ -249,7 +251,9 @@ final class SoundTraceFixture {
         let settings: [String: Any] = [AVFormatIDKey: kAudioFormatAppleLossless, AVSampleRateKey: rate,
                                        AVNumberOfChannelsKey: 1]
         do {
-            try AVAudioFile(forWriting: url, settings: settings).write(from: buffer)
+            let file = try AVAudioFile(forWriting: url, settings: settings)
+            // A skip has to find its song still playing, however late it comes.
+            for _ in 0..<(manual ? 8 : 1) { try file.write(from: buffer) }
         } catch { return false }
         return true
     }
@@ -299,7 +303,15 @@ final class SoundTraceFixture {
     private func sample() {
         let now = CACurrentMediaTime()
         if interrupts { return interrupt(now) }
+        if let sampled, now - sampled > 0.2 { SoundTrace.shared.mark(String(format: "main.blocked(%.2f)", now - sampled)) }
+        sampled = now
         for candidate in player.tracedPlayers {
+            let reason = candidate.timeControlStatus == .waitingToPlayAtSpecifiedRate && candidate.rate > 0
+                ? candidate.reasonForWaitingToPlay?.rawValue : nil
+            if waiting[ObjectIdentifier(candidate)] != reason {
+                waiting[ObjectIdentifier(candidate)] = reason
+                SoundTrace.shared.mark(reason.map { "waiting(\($0))" } ?? "waiting.end")
+            }
             guard let item = candidate.currentItem, let tap = Equalizer.shared.tap(for: item) else { continue }
             let id = ObjectIdentifier(tap.mix), owner = ObjectIdentifier(candidate)
             playing[owner] = id
@@ -319,6 +331,9 @@ final class SoundTraceFixture {
             if now - gesture >= 3 { finish(from: gesture - 0.5, to: gesture + 2.5, gesture: gesture) }
         } else if !manual, let changed, now - changed >= 3 {
             finish(from: windowFrom ?? changed - 3, to: changed + 2.5, gesture: nil)
+        } else if manual {
+            // XCUITest may get to the gesture minutes late: without it there is nothing to measure.
+            if now - began > 240, SoundTrace.shared.host(of: "gesture") == nil { report("ok=NO noGesture") }
         } else if now - began > 50 {
             finish(from: windowFrom ?? now - 10, to: now - 0.5, gesture: nil)
         }

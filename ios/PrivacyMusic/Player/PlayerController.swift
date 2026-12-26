@@ -1905,7 +1905,11 @@ final class PlayerController: ObservableObject {
         let budget = MixPreparationBudget(state)
         let previous = observedBudget
         observedBudget = budget
-        if !budget.canBufferAhead, !joining { cancelStitch(); standby = nil }
+        if !budget.canBufferAhead, !joining {
+            step("power.noBuffer", "thermal=\(ProcessInfo.processInfo.thermalState.rawValue)")
+            cancelStitch()
+            standby = nil
+        }
         if !PhonePolicy.canResolveAhead { cancelPreparation(); aheadTask?.cancel() }
         let clockChanged = limitedPower != PhonePolicy.energySaving(state) || observedBackground != state.background
         guard previous != budget || clockChanged else { return }
@@ -2177,7 +2181,10 @@ final class PlayerController: ObservableObject {
         step("stitch.planned", String(format: "len=%.2f,pos=%.2f", length, position))
         let point = NSValue(time: CMTime(seconds: length - TransitionPlan.lead, preferredTimescale: 600))
         transitionPoint = player.addBoundaryTimeObserver(forTimes: [point], queue: .main) { [weak self] in
-            Task { @MainActor in self?.stitch(item, next: next, nextID: nextID, length: length) }
+            Task { @MainActor in
+                self?.step("stitch.point")
+                self?.stitch(item, next: next, nextID: nextID, length: length)
+            }
         }
     }
 
@@ -3116,7 +3123,7 @@ final class PlayerController: ObservableObject {
         prepareNext()
     }
 
-    private func cancelTransition() {
+    private func cancelTransition(by caller: String = #function) {
         listenedPair = nil
         cancelStitch()
         if mixNext != nil { mixNext = nil }
@@ -3125,7 +3132,10 @@ final class PlayerController: ObservableObject {
         awaitingBuffer = false
         mixTask?.cancel()
         mixTask = nil
-        if let transitionPoint { player.removeTimeObserver(transitionPoint) }
+        if let transitionPoint {
+            step("plan.cancel", caller)
+            player.removeTimeObserver(transitionPoint)
+        }
         transitionPoint = nil
     }
 
