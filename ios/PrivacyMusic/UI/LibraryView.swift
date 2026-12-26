@@ -192,7 +192,6 @@ struct TrackRow: View {
     /// The queue shows the song's tempo and key while the mix is on.
     var showsFacts = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var type
     @ObservedObject private var filter = RussianFilter.shared
     @ObservedObject private var mixFacts = MixFacts.shared
     @AppStorage(MixSettings.onKey) private var mixOn = false
