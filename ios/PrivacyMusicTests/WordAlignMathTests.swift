@@ -118,3 +118,24 @@ final class WordAlignMathTests: XCTestCase {
         XCTAssertNil(probe.probabilities)
     }
 }
+
+final class WordAlignLinesTests: XCTestCase {
+    private func line(_ text: String, _ start: Double) -> PhoneLyrics.Line { .init(text: text, start: start) }
+
+    func testFewSureLinesLeaveTheWholeSongAsItWas() {
+        let lines = [line("one two", 1), line("three", 5), line("four", 9)]
+        XCTAssertNil(WordAlignMath.lines(lines, with: [[1, 2], nil, nil]))
+        XCTAssertNil(WordAlignMath.lines(lines, with: [nil, nil, nil]))
+        XCTAssertNil(WordAlignMath.lines(lines, with: [[1, 2]]))
+        XCTAssertNotNil(WordAlignMath.lines(lines, with: [[1, 2], [5], nil]))
+    }
+
+    func testTheLastWordDoesNotCrawlAcrossAPause() throws {
+        let result = try XCTUnwrap(WordAlignMath.lines([line("go on", 1), line("again", 20)], with: [[1, 1.5], [20]]))
+        let words = try XCTUnwrap(result[0].words)
+        XCTAssertEqual(words.map(\.text).joined(), "go on")
+        XCTAssertEqual(words.last?.text, "")
+        XCTAssertEqual(try XCTUnwrap(words.last).start, 2.4, accuracy: 0.001)
+        XCTAssertEqual(SungText.fraction("go on", timed: words, start: 1, end: 20, at: 3), 1, accuracy: 0.001)
+    }
+}
