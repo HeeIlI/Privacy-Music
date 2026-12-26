@@ -2810,7 +2810,7 @@ final class PlayerController: ObservableObject {
     private func prepareNext(keepingPlan: Bool = false) {
         // A mix under way runs for many seconds; queue changes are checked again before it hands over.
         guard !(stitching && (armedMix != nil || bridgePlayer != nil)) else { return }
-        if keepingPlan, !onPrefix, MixSettings.active, mixTask != nil, transitionPoint != nil, index + 1 < queue.count,
+        if keepingPlan, !onPrefix, MixSettings.active, mixNext != nil || mixPending, transitionPoint != nil, index + 1 < queue.count,
            let current, let id = queue[index + 1].videoId, listenedPair == id, standby?.id == id,
            !albumJoin(current, queue[index + 1]) {
             prefetchAhead()
@@ -3041,8 +3041,9 @@ final class PlayerController: ObservableObject {
     private func dropIncoming() {
         let coming = standby?.player
         standby = nil
-        // Its own curve stays on: without it the song would be louder for that second.
-        armedMix?.leaving.mix.arm(nil)
+        // Both curves stay on: without its own the coming song would be louder for that second, and the leaving one,
+        // already fading, would jump back to full. With repeat on it plays again, so there its curve goes.
+        if repeatMode == .one { armedMix?.leaving.mix.arm(nil) }
         armedMix = nil
         cancelStitch()
         if let coming {
