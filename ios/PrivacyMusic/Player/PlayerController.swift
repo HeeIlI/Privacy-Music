@@ -2919,6 +2919,7 @@ final class PlayerController: ObservableObject {
     private func cancelStitch() {
         stitchTask?.cancel()
         stitchTask = nil
+        joint = nil
         mixWatch?.cancel()
         mixWatch = nil
         guard stitching else { return }
