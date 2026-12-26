@@ -151,16 +151,37 @@ jobs:
         if: matrix.part != 'ipa'
         run: |
           set -euo pipefail
+          # The owner's phone is 393×852 points: a simulator of that size is taken, or made, before any other iPhone.
           UDID=$(xcrun simctl list devices available -j | python3 -c '
-          import json, re, sys
+          import json, re, subprocess, sys
           devices = json.load(sys.stdin)["devices"]
           def version(runtime):
               m = re.search(r"iOS-(\d+)-(\d+)", runtime)
               return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
-          phones = [(version(rt), d["udid"]) for rt, ds in devices.items() if version(rt)[0] == 26 for d in ds if d["name"].startswith("iPhone")]
+          SAME = ["iPhone 15 Pro", "iPhone 16", "iPhone 15"]
+          runtimes = sorted((r for r in devices if version(r)[0] == 26), key=version, reverse=True)
+          for rt in runtimes:
+              for name in SAME:
+                  for d in devices[rt]:
+                      if d["name"] == name:
+                          print(d["udid"]); sys.exit()
+          for rt in runtimes:
+              for name in SAME:
+                  kind = "com.apple.CoreSimulator.SimDeviceType." + name.replace(" ", "-")
+                  made = subprocess.run(["xcrun", "simctl", "create", name, kind, rt], capture_output=True, text=True)
+                  if made.returncode == 0:
+                      print(made.stdout.strip()); sys.exit()
+          phones = [(version(rt), d["udid"]) for rt in runtimes for d in devices[rt] if d["name"].startswith("iPhone")]
+          print("::warning::No 393-point iPhone simulator: another size is used", file=sys.stderr)
           print(max(phones)[1] if phones else "")')
           if [ -z "$UDID" ]; then echo "::error::No iPhone simulator available"; xcrun simctl list devices available; exit 1; fi
           xcrun simctl list devices available | grep "$UDID" | tee build/logs/simulator.txt
+          # Its width in points, for the log.
+          xcrun simctl bootstatus "$UDID" -b > /dev/null
+          xcrun simctl io "$UDID" screenshot build/logs/size.png > /dev/null
+          PIXELS=$(sips -g pixelWidth build/logs/size.png | awk '/pixelWidth/ {print $2}')
+          echo "Simulator width: $((PIXELS / 3)) pt ($PIXELS px at 3x)" | tee -a build/logs/simulator.txt
+          rm build/logs/size.png
           if [ "${{ matrix.part }}" != unit ]; then exit 0; fi
           xcodebuild test \
             -project PrivacyMusic.xcodeproj -scheme PrivacyMusic \
