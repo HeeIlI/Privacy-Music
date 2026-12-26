@@ -2,6 +2,20 @@ import XCTest
 @testable import PrivacyMusic
 
 final class LibraryArtistsTests: XCTestCase {
+    func testCollectionInputsKeepOrderAndRefreshMetadata() {
+        let first = Song(id: "a", title: "First")
+        let second = Song(id: "b", title: "Second")
+        let third = Song(id: "c", title: "Third")
+        let list = UserPlaylist(id: "p", name: "List", songs: [second, third], created: 0, modified: 0)
+        let local = Track(id: "local", title: "Local", fileName: "local.m4a", hasCover: false, addedAt: Date())
+        let input = LibraryCollectionInput(liked: [first], downloaded: [first, second], playlists: [list], local: [local])
+        XCTAssertEqual(input.tracks.map(\.id), ["yt:a", "yt:b", "yt:c", "local"])
+        let edited = LibraryCollectionInput(liked: [Song(id: "a", title: "New")], downloaded: input.downloaded,
+                                            playlists: input.playlists, local: input.local)
+        XCTAssertNotEqual(input, edited)
+        XCTAssertEqual(edited.tracks.first?.title, "New")
+    }
+
     private func track(_ id: String, _ artists: [NameRef], thumbnail: String? = nil) -> Track {
         var song = Song(id: id, title: id, artists: artists)
         song.thumbnail = thumbnail

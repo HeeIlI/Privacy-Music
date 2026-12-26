@@ -1,28 +1,24 @@
 import ImageIO
 import SwiftUI
 
-/// The phone's Library (approved mockup, plans/HANDOFF-ios-073-library.md): section chips, then History,
-/// Playlists and Artists with their music. An empty section is not shown.
-///
-/// It watches neither the player nor download progress: the playing mark reads only the song's id.
-struct LibraryHome: View {
+struct LibraryCollectionInput: Equatable {
+    let liked: [Song]
+    let downloaded: [Song]
+    let playlists: [UserPlaylist]
+    let local: [Track]
+
+    var tracks: [Track] {
+        var seen = Set<String>()
+        let songs = liked + downloaded + playlists.flatMap(\.songs)
+        return songs.filter { seen.insert($0.id).inserted }.map(\.track) + local
+    }
+}
+
+private struct LibraryHistoryRow<Content: View>: View {
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var music: MusicLibrary
-    @ObservedObject private var log = PlayLog.shared // redraws when a song is added to the log
-    @Environment(\.dynamicTypeSize) private var type
-    @State private var downloaded: [Song] = [] // the publisher sends the current list at once
-    @State private var artists: [LibraryArtists.Group] = []
-    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
-    /// The «На цьому пристрої» page, built by the Library screen.
-    let onDevice: AnyView
-
-    init(onDevice: AnyView) { self.onDevice = onDevice }
-
-    private var collection: [Track] {
-        var seen = Set<String>()
-        let songs = music.liked + downloaded + music.playlists.flatMap(\.songs)
-        return songs.filter { seen.insert($0.id).inserted }.map(\.track) + library.tracks
-    }
+    @ObservedObject private var log = PlayLog.shared
+    let content: ([Track]) -> Content
 
     /// The last dozen songs played, newest first; the whole log is not walked for them.
     private var recent: [Track] {
@@ -42,12 +38,34 @@ struct LibraryHome: View {
     }
 
     var body: some View {
-        let collection = self.collection
-        let recent = self.recent
+        let tracks = recent
+        if !tracks.isEmpty { content(tracks) }
+    }
+}
+
+/// The phone's Library (approved mockup, plans/HANDOFF-ios-073-library.md): section chips, then History,
+/// Playlists and Artists with their music. An empty section is not shown.
+///
+/// It watches neither the player nor download progress: the playing mark reads only the song's id.
+struct LibraryHome: View {
+    @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var music: MusicLibrary
+    @Environment(\.dynamicTypeSize) private var type
+    @State private var downloaded: [Song] = [] // the publisher sends the current list at once
+    @State private var artists: [LibraryArtists.Group] = []
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+    /// The «На цьому пристрої» page, built by the Library screen.
+    let onDevice: AnyView
+
+    init(onDevice: AnyView) { self.onDevice = onDevice }
+
+    @State private var collection: [Track] = []
+
+    var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 chips(collection)
-                if !recent.isEmpty { history(recent) }
+                LibraryHistoryRow { history($0) }
                 if !music.playlists.isEmpty { playlists }
                 if !artists.isEmpty { performers(collection) }
             }
@@ -56,7 +74,10 @@ struct LibraryHome: View {
         }
         .diagScroll()
         .onReceive(Downloads.shared.$songs) { if $0 != downloaded { downloaded = $0 } }
-        .task(id: collection.map(\.id)) {
+        .onChange(of: LibraryCollectionInput(liked: music.liked, downloaded: downloaded,
+                                             playlists: music.playlists, local: library.tracks),
+                  initial: true) { _, input in collection = input.tracks }
+        .task(id: collection) {
             let tracks = collection
             let groups = await Task.detached(priority: .utility) {
                 Array(LibraryArtists.groups(tracks).sorted { $0.tracks.count > $1.tracks.count }.prefix(10))
