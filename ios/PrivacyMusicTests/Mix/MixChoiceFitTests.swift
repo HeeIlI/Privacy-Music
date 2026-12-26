@@ -38,4 +38,32 @@ final class MixChoiceFitTests: XCTestCase {
         XCTAssertTrue(MixEdit.usable(change, a: a, b: b).isEmpty)
         XCTAssertEqual(MixEdit.apply(change, to: base, a: a, b: b), base)
     }
+
+    func testThePreferredTransitionHoldsWhereThePairCanCarryIt() {
+        let a = map(bpm: 120), b = map(bpm: 120)
+        let preferred = MixOverride.preferred(MixStyle.echo.rawValue)
+        XCTAssertEqual(MixEdit.effective(saved: MixOverride(), preferred: preferred, a: a, b: b), preferred)
+    }
+
+    func testAPreferredTransitionThePairCannotCarryLeavesTheAutomaticMix() {
+        let preferred = MixOverride.preferred(MixStyle.beatMix.rawValue)
+        let effective = MixEdit.effective(saved: MixOverride(), preferred: preferred, a: map(bpm: 125),
+                                          b: map(bpm: 150))
+        XCTAssertTrue(effective.isEmpty)
+    }
+
+    func testAChoiceMadeByHandBeatsThePreferredOne() {
+        let a = map(bpm: 120), b = map(bpm: 120)
+        let preferred = MixOverride.preferred(MixStyle.echo.rawValue)
+        let own = MixOverride(style: MixStyle.filterDown.rawValue)
+        XCTAssertEqual(MixEdit.effective(saved: own, preferred: preferred, a: a, b: b), own)
+        let auto = MixOverride(style: MixOverride.auto)
+        XCTAssertTrue(MixEdit.effective(saved: auto, preferred: preferred, a: a, b: b).isEmpty)
+    }
+
+    func testWhatIsKeptInTheSettingsReadsBack() {
+        XCTAssertTrue(MixOverride.preferred("").isEmpty)
+        XCTAssertEqual(MixOverride.preferred("voice.bOnA"), MixOverride(voice: .bOnA))
+        XCTAssertEqual(MixOverride.preferred("rise"), MixOverride(style: "rise"))
+    }
 }

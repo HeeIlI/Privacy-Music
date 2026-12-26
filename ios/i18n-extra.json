@@ -9098,5 +9098,17 @@
     "pt": "Andamentos muito diferentes",
     "tr": "Tempolar çok farklı",
     "zh": "节奏差异过大"
+  },
+  "Бажаний перехід": {
+    "de": "Bevorzugter Übergang",
+    "en": "Preferred transition",
+    "es": "Transición preferida",
+    "fr": "Transition préférée",
+    "it": "Transizione preferita",
+    "ja": "優先する切り替え",
+    "pl": "Preferowane przejście",
+    "pt": "Transição preferida",
+    "tr": "Tercih edilen geçiş",
+    "zh": "首选过渡"
   }
 }

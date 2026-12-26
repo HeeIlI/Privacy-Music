@@ -24,6 +24,24 @@ struct MixOverride: Codable, Equatable, Sendable {
     static func key(_ lane: Lane, _ kind: Kind) -> String { "\(lane.rawValue).\(kind.rawValue)" }
     var isEmpty: Bool { self == MixOverride() }
 
+    /// «Авто» picked for one pair while a preferred transition is set: that pair stays automatic.
+    static let auto = "auto"
+
+    /// A preferred transition as it is kept in the settings: a style's name, or «voice.» and a voice's.
+    static func preferred(_ name: String) -> MixOverride {
+        if name.hasPrefix("voice.") { return MixOverride(voice: Voice(rawValue: String(name.dropFirst(6)))) }
+        return MixOverride(style: MixStyle(rawValue: name)?.rawValue)
+    }
+
+    /// The name the queue shows for a pair set by hand; nil where only the plan can tell.
+    var chipTitle: String? {
+        switch voice {
+        case .bOnA?: return T("Мешап")
+        case .aOnB?: return MixStyle4.voiceOverBeat.title
+        case nil: return style.flatMap(MixStyle.init(rawValue:))?.title
+        }
+    }
+
     /// Smooth between neighbours, held before the first and after the last.
     static func value(_ points: [Point], at x: Double) -> Float {
         guard let first = points.first, let last = points.last else { return 0 }
@@ -160,6 +178,14 @@ enum MixEdit {
         }
         if let voice = change.voice, refusal(voice, a: a, b: b) != nil { result.voice = nil }
         return result
+    }
+
+    /// What holds for a pair: what was set for it by hand, else the preferred transition if the pair can carry
+    /// it, else nothing (the automatic mix).
+    static func effective(saved: MixOverride, preferred: MixOverride, a: TrackMap, b: TrackMap) -> MixOverride {
+        let own = usable(saved, a: a, b: b)
+        if own == MixOverride(style: MixOverride.auto) { return MixOverride() }
+        return own.isEmpty ? usable(preferred, a: a, b: b) : own
     }
 
     static func apply(_ change: MixOverride, to base: MixPlan2, a: TrackMap, b: TrackMap) -> MixPlan2 {

@@ -2303,7 +2303,8 @@ final class PlayerController: ObservableObject {
             // What the person changed about this pair in the editor.
             let pair = MixOverrides.pair(key, nextID)
             // A choice this pair cannot carry counts as none: it must not stand in the automatic mix's way.
-            let change = MixEdit.usable(MixOverrides.shared[pair, in: playlist], a: a, b: b)
+            let saved = MixOverrides.shared[pair, in: playlist]
+            var change = MixEdit.effective(saved: saved, preferred: MixSettings.preferred, a: a, b: b)
             let plan = MixEdit.apply(change, to: automatic, a: a, b: b)
             guard let self, !Task.isCancelled, !self.stitching, self.transitionPoint != nil,
                   self.player.currentItem === item, self.index + 1 < self.queue.count,
@@ -2336,6 +2337,8 @@ final class PlayerController: ObservableObject {
                 return
             }
             guard !Task.isCancelled else { return }
+            // A preferred voice that could not be made leaves the automatic mix, not the plain overlap.
+            if saved.isEmpty, change.voice != nil { change = MixOverride() }
             let choice = await PlayerController.learnedChoice(
                 a: a, b: b, change: change, engine4: MixSettings.engine4,
                 styles: MixSettings.styles, position: self.position,
@@ -2777,6 +2780,12 @@ final class PlayerController: ObservableObject {
     }
 
     /// The mixer was switched in Settings.
+    /// The preferred transition was changed: it is for transitions not begun yet. One being heard is left alone;
+    /// the pair after it is planned afresh anyway.
+    func mixPreferenceChanged() {
+        if !mixBusy { mixChanged() }
+    }
+
     func mixChanged() {
         if !MixSettings.on {
             MixModels.unload()
@@ -3048,8 +3057,9 @@ final class PlayerController: ObservableObject {
         let a = queue[i], b = queue[i + 1]
         if shownAlbumJoin(a, b) { return (T("Склейка"), false, true) }
         if let first = a.videoId, let second = b.videoId,
-           MixOverrides.shared[MixOverrides.pair(first, second), in: source(of: a, b)] != MixOverride() {
-            return (T("Авто"), true, false)
+           case let saved = MixOverrides.shared[MixOverrides.pair(first, second), in: source(of: a, b)],
+           !saved.isEmpty {
+            return (saved.chipTitle ?? T("Авто"), true, false)
         }
         return (T("Авто"), false, false)
     }

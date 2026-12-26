@@ -8,6 +8,11 @@ enum MixSettings {
     static var styles: Bool { UserDefaults.standard.string(forKey: styleKey) != "soft" }
     /// What a mix may fetch over mobile data: "next" (the default) only the coming song near the end of this one,
     /// "wifi" nothing, "always" every song of a mix.
+    static let preferredKey = "phone.mix.preferred"
+    /// The transition the person would rather have wherever a pair can carry it; nothing with «Лише плавно».
+    static var preferred: MixOverride {
+        styles ? MixOverride.preferred(UserDefaults.standard.string(forKey: preferredKey) ?? "") : MixOverride()
+    }
     static let onlineKey = "phone.mix.online"
     static var online: String { UserDefaults.standard.string(forKey: onlineKey) ?? "next" }
     static var mobile: Bool { online == "always" }

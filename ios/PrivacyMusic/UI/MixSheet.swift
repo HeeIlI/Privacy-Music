@@ -7,6 +7,7 @@ struct MixSheet: View {
     @EnvironmentObject private var player: PlayerController
     @AppStorage(MixSettings.onKey) private var on = false
     @AppStorage(MixSettings.styleKey) private var style = "auto"
+    @AppStorage(MixSettings.preferredKey) private var preferred = ""
     @AppStorage("phone.gapless") private var gapless = true
     @AppStorage(MixSettings.onlineKey) private var online = "next"
     @State private var editing: MixSummary?
@@ -36,6 +37,11 @@ struct MixSheet: View {
         .onChange(of: style) { _, _ in apply() }
         .onChange(of: online) { _, _ in apply() }
         .onChange(of: gapless) { _, _ in apply() }
+        // Not `apply()`: a transition being heard is not cut short for it.
+        .onChange(of: preferred) { _, _ in
+            player.mixPreferenceChanged()
+            player.objectWillChange.send()
+        }
     }
 
     private var sheet: some View {
@@ -234,6 +240,11 @@ struct MixSheet: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
             PhoneDivider()
+            if style != "soft" {
+                PhoneChoiceLine(title: T("Бажаний перехід"), selection: $preferred, options: preferredOptions)
+                    .accessibilityIdentifier("mix.preferred")
+                PhoneDivider()
+            }
             VStack(alignment: .leading, spacing: PD.tight) {
                 Text(T("Онлайн-пісні на мобільному")).font(.body)
                     .fixedSize(horizontal: false, vertical: true)
@@ -247,6 +258,14 @@ struct MixSheet: View {
             PhoneDivider()
             gaplessRow
         }
+    }
+
+    /// The editor's presets, in its order.
+    private var preferredOptions: [PhoneOption<String>] {
+        [PhoneOption("", T("Авто")), PhoneOption(MixStyle.soft.rawValue, MixStyle.soft.title),
+         PhoneOption(MixStyle.rise.rawValue, MixStyle.rise.title), PhoneOption("voice.bOnA", T("Мешап")),
+         PhoneOption("voice.aOnB", T("Голос на біті"))]
+            + [MixStyle.beatMix, .echo, .filterDown, .cut].map { PhoneOption($0.rawValue, $0.title) }
     }
 
     private var onlineNote: String {

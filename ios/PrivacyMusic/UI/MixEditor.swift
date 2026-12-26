@@ -111,8 +111,9 @@ struct MixEditor: View {
         self.summary = summary
         self.leaving = leaving
         self.autoplay = autoplay
-        let saved = MixEdit.usable(MixOverrides.shared[summary.pair, in: summary.playlist],
-                                   a: summary.a, b: summary.b)
+        // What will be heard: the pair's own choice, else the preferred transition.
+        let saved = MixEdit.effective(saved: MixOverrides.shared[summary.pair, in: summary.playlist],
+                                      preferred: MixSettings.preferred, a: summary.a, b: summary.b)
         initial = saved
         _change = State(initialValue: saved)
         _expanded = State(initialValue: Self.asked("-uiTestMixRows"))
@@ -687,8 +688,10 @@ struct MixEditor: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 if edited { preset(T("Свій"), selected: true) {} }
-                preset(T("Авто"), icon: "sparkles", selected: !edited && change.style == nil && change.voice == nil) {
-                    change = MixOverride()
+                preset(T("Авто"), icon: "sparkles", selected: !edited && change.voice == nil
+                       && (change.style == nil || change.style == MixOverride.auto)) {
+                    note = nil
+                    change = MixOverride(style: MixSettings.preferred.isEmpty ? nil : MixOverride.auto)
                 }
                 ForEach([MixStyle.soft, .rise], id: \.self) { style in stylePreset(style) }
                 preset(T("Мешап"), selected: change.voice == .bOnA, dimmed: refused["bOnA"] != nil) { setVoice(.bOnA) }
