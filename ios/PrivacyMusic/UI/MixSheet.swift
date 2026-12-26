@@ -12,6 +12,10 @@ struct MixSheet: View {
     @State private var editing: MixSummary?
     @State private var autoplay = false
     @State private var contentHeight: CGFloat = 0
+    /// What a tap on the chip answers with while there is no plan to open.
+    @State private var coming = false
+    @State private var highlighted = false
+    @ScaledMetric(relativeTo: .subheadline) private var lineHeight: CGFloat = 20
     var palette = PhonePalette()
 
     var body: some View {
@@ -111,7 +115,11 @@ struct MixSheet: View {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 4) {
                     song(current)
-                    MixNextChip { editing = player.mixNext }
+                    MixNextChip(opens: player.mixNext != nil) { tapChip(status) }
+                    if coming, player.mixNext == nil {
+                        Text(T("План з'явиться за кілька секунд")).font(.footnote).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("mix.coming")
+                    }
                     song(next)
                 }
                 .padding(16)
@@ -121,6 +129,25 @@ struct MixSheet: View {
                     actions(status)
                 }
                 .padding(16)
+            }
+        }
+    }
+
+    /// The chip always answers: the editor, or the plan asked for, or the reason shown up.
+    private func tapChip(_ status: MixStatus) {
+        if let next = player.mixNext {
+            autoplay = false
+            editing = next
+            return
+        }
+        player.planNow()
+        if player.mixStatus == .pending {
+            coming = true
+        } else {
+            withAnimation(PM.quick) { highlighted = true }
+            Task {
+                try? await Task.sleep(for: .seconds(1))
+                withAnimation(PM.quick) { highlighted = false }
             }
         }
     }
@@ -139,10 +166,13 @@ struct MixSheet: View {
 
     @ViewBuilder private func statusLine(_ status: MixStatus) -> some View {
         if let line = status.line {
-            HStack(alignment: .firstTextBaseline, spacing: PD.tight) {
+            HStack(alignment: .top, spacing: PD.tight) {
+                // As tall as the first line, so that the mark stands level with it: a spinner has no baseline.
                 statusMark(status)
+                    .frame(width: 22, height: lineHeight)
+                    .accessibilityIdentifier("mix.status.icon")
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(line).font(.subheadline.weight(.semibold))
+                    Text(line).font(.subheadline.weight(.semibold)).accessibilityIdentifier("mix.status.text")
                     if let detail = status.detail {
                         Text(detail).font(.footnote).foregroundStyle(.secondary)
                     }
@@ -150,7 +180,10 @@ struct MixSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .accessibilityElement(children: .combine)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(palette.tint.opacity(highlighted ? 0.22 : 0)).padding(-6))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(highlighted ? "mix.status.highlighted" : "mix.status")
         }
     }
 
@@ -158,7 +191,8 @@ struct MixSheet: View {
         switch status {
         case .ready: Image(systemName: "checkmark.circle.fill").foregroundStyle(palette.tint)
         case .blocked: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-        case .pending: ProgressView()
+        case .pending: ProgressView().controlSize(.small)
+        case .later: Image(systemName: "clock")
         case .album: Image(systemName: "link")
         case .plain: Image(systemName: "waveform")
         case .off: EmptyView()

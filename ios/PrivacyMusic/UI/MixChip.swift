@@ -7,6 +7,8 @@ struct MixChip: View {
     let text: String
     let kind: Kind
     var note: String? = nil
+    /// Whether a tap opens something: without, no chevron and no button for VoiceOver.
+    var opens = true
     var action: () -> Void
     var palette = PhonePalette()
 
@@ -18,7 +20,7 @@ struct MixChip: View {
                 HStack(spacing: 6) {
                     Image(systemName: symbol).font(.footnote.weight(.semibold))
                     Text(text).font(PT.tile).lineLimit(1)
-                    Image(systemName: "chevron.forward").font(.caption2.weight(.bold)).opacity(0.7)
+                    if opens { Image(systemName: "chevron.forward").font(.caption2.weight(.bold)).opacity(0.7) }
                 }
                 .padding(.horizontal, 12).frame(minHeight: 32)
                 .foregroundStyle(ink)
@@ -36,7 +38,7 @@ struct MixChip: View {
         .frame(minHeight: 40)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(T("Перехід") + ", " + text + (note.map { ", " + $0 } ?? ""))
-        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(opens ? .isButton : [])
         .accessibilityAction { action() }
         .accessibilityIdentifier("mix.chip")
     }
@@ -81,7 +83,7 @@ extension MixStatus {
         case .ready: return .ready
         case .album: return .album
         case .blocked: return .warn
-        case .off, .pending, .plain: return .auto
+        case .off, .pending, .later, .plain: return .auto
         }
     }
 }
@@ -89,6 +91,7 @@ extension MixStatus {
 /// The chip of the coming pair, as the queue and the panel both show it: a planned mix counts down to its start.
 struct MixNextChip: View {
     @EnvironmentObject private var player: PlayerController
+    var opens = true
     var action: () -> Void
 
     var body: some View {
@@ -102,7 +105,7 @@ struct MixNextChip: View {
     }
 
     private func chip(_ status: MixStatus) -> some View {
-        MixChip(text: status.chip, kind: status.chipKind, note: note(status), action: action)
+        MixChip(text: status.chip, kind: status.chipKind, note: note(status), opens: opens, action: action)
     }
 
     private func note(_ status: MixStatus) -> String? {

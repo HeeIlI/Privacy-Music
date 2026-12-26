@@ -5,7 +5,7 @@ import Foundation
 enum MixWhy: String, Sendable, CaseIterable {
     case mixOff, notEligible, albumNeighbours, sameAlbumNotNeighbours, noFileA, noFileB, mobileBlocked,
          hot, analysisLate, mapDSP, modelsUnhealthy, noPlan4, tooLate, bridgeFailed, noTap, notBuffered,
-         onPrefix, mix4, oldMix
+         onPrefix, mix4, oldMix, noPlan, analysisFailed
 
     private static let lock = NSLock()
     private static var last = ""

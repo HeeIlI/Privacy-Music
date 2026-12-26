@@ -4,8 +4,8 @@ import XCTest
 final class MixStatusTests: XCTestCase {
     private func status(on: Bool = true, why: MixWhy? = nil, nextStyle: String? = nil, learned: Bool = false,
                         repeatOne: Bool = false, canMix: Bool = true, otherDevice: Bool = false,
-                        sameAlbum: Bool = false) -> MixStatus {
-        MixStatus.of(.init(on: on, why: why, pending: false, nextStyle: nextStyle, learned: learned,
+                        sameAlbum: Bool = false, pending: Bool = false) -> MixStatus {
+        MixStatus.of(.init(on: on, why: why, pending: pending, nextStyle: nextStyle, learned: learned,
                            repeatOne: repeatOne, canMix: canMix, otherDevice: otherDevice, sameAlbum: sameAlbum))
     }
 
@@ -21,5 +21,33 @@ final class MixStatusTests: XCTestCase {
     func testReady() { XCTAssertEqual(status(nextStyle: "A", learned: true), .ready(style: "A")) }
     func testNotEligible() { XCTAssertEqual(status(why: .notEligible), .plain(note: .noMashup)) }
     func testNoTap() { XCTAssertEqual(status(why: .noTap, nextStyle: "A"), .plain(note: .noMashup)) }
-    func testPending() { XCTAssertEqual(status(), .pending) }
+    func testPending() { XCTAssertEqual(status(pending: true), .pending) }
+    func testNothingRunningIsNotASpinner() { XCTAssertEqual(status(), .later) }
+
+    func testNoReasonSpinsWhenNothingRuns() {
+        for why in MixWhy.allCases { XCTAssertNotEqual(status(why: why), .pending, why.rawValue) }
+    }
+
+    /// Every reason, while nothing is read and while the pair is.
+    func testEveryReason() {
+        let expected: [MixWhy: (idle: MixStatus, reading: MixStatus)] = [
+            .mixOff: (.later, .pending), .notEligible: (.plain(note: .noMashup), .plain(note: .noMashup)),
+            .albumNeighbours: (.album, .album),
+            .sameAlbumNotNeighbours: (.plain(note: .noMashup), .pending),
+            .noFileA: (.plain(note: .notSaved), .pending), .noFileB: (.plain(note: .notSaved), .pending),
+            .mobileBlocked: (.blocked(reason: .noWifi), .blocked(reason: .noWifi)),
+            .hot: (.blocked(reason: .hot), .blocked(reason: .hot)),
+            .analysisLate: (.blocked(reason: .late), .blocked(reason: .late)),
+            .mapDSP: (.later, .pending), .modelsUnhealthy: (.plain(note: .modelsOff), .plain(note: .modelsOff)),
+            .noPlan4: (.later, .pending), .tooLate: (.blocked(reason: .late), .blocked(reason: .late)),
+            .bridgeFailed: (.later, .pending), .noTap: (.plain(note: .noMashup), .plain(note: .noMashup)),
+            .notBuffered: (.blocked(reason: .late), .blocked(reason: .late)),
+            .onPrefix: (.plain(note: .notSaved), .pending), .mix4: (.later, .pending), .oldMix: (.later, .pending),
+            .noPlan: (.plain(note: .noMashup), .pending), .analysisFailed: (.plain(note: .noMashup), .pending),
+        ]
+        for why in MixWhy.allCases {
+            XCTAssertEqual(status(why: why), expected[why]?.idle, why.rawValue)
+            XCTAssertEqual(status(why: why, pending: true), expected[why]?.reading, why.rawValue)
+        }
+    }
 }

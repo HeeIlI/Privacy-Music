@@ -5,12 +5,13 @@ import Foundation
 enum MixStatus: Equatable {
     case off
     case album
-    case pending
+    case pending                       // the pair is being read right now
+    case later                         // nothing is running: the plan is made nearer the end of the song
     case ready(style: String)          // a learned or planned style that will be heard
     case plain(note: Note)             // the mixer runs, but this pair gets the smooth overlap
     case blocked(reason: Reason)
 
-    enum Note: Equatable { case noMashup, modelsOff }
+    enum Note: Equatable { case noMashup, modelsOff, notSaved }
     enum Reason: Equatable { case noWifi, hot, otherDevice, repeatOne, late }
 
     struct Input: Equatable {
@@ -39,12 +40,17 @@ enum MixStatus: Equatable {
         case .noPlan4?, .mapDSP?, .bridgeFailed?:
             if i.nextStyle != nil, !i.learned { return .plain(note: .noMashup) }
         case .albumNeighbours?: return .album
+        // Said only while nothing was planned since and nothing is being read: the file may have arrived.
+        case .noFileA?, .noFileB?, .onPrefix?:
+            if i.nextStyle == nil, !i.pending { return .plain(note: .notSaved) }
+        case .sameAlbumNotNeighbours?, .noPlan?, .analysisFailed?:
+            if i.nextStyle == nil, !i.pending { return .plain(note: .noMashup) }
         // Both are overlapped plainly, whatever was planned.
         case .notEligible?, .noTap?: return .plain(note: .noMashup)
         default: break
         }
         if let style = i.nextStyle { return .ready(style: style) }
-        return .pending
+        return i.pending ? .pending : .later
     }
 }
 
@@ -55,6 +61,7 @@ extension MixStatus {
         case .off: return nil
         case .album: return T("Склейка — той самий альбом")
         case .pending: return T("Готую перехід…")
+        case .later: return T("Підготую перед кінцем пісні")
         case .ready: return T("Готово — спрацює")
         case .plain: return T("Буде плавний перехід")
         case .blocked(let reason): return T("Не спрацює — {0}", reason.text)
@@ -65,6 +72,7 @@ extension MixStatus {
         switch self {
         case .plain(.noMashup): return T("Для мешапу ця пара не підійшла")
         case .plain(.modelsOff): return T("Моделі міксу не працюють на цьому iPhone")
+        case .plain(.notSaved): return T("Пісні ще немає на телефоні — буде плавний перехід")
         case .blocked(.hot): return T("Мікс повернеться, коли телефон охолоне")
         default: return nil
         }
@@ -77,7 +85,7 @@ extension MixStatus {
         switch self {
         case .off: return T("Плавно")
         case .album: return T("Склейка")
-        case .pending: return T("Авто")
+        case .pending, .later: return T("Авто")
         case .ready(let style): return style
         case .plain: return T("Плавно")
         case .blocked: return T("Плавно")

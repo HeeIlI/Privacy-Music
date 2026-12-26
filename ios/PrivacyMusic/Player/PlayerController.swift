@@ -2125,10 +2125,15 @@ final class PlayerController: ObservableObject {
             guard let b = await MixAnalysisQueue.shared.map(for: nextID, file: theirs, urgent: true),
                   !Task.isCancelled,
                   let a = await MixAnalysisQueue.shared.map(for: key, file: mine, urgent: true) else {
-                if !Task.isCancelled, !PhonePolicy.analysisNextAllowed(.now) { self?.noteWhy(.hot, tag: tag) }
+                if !Task.isCancelled {
+                    self?.noteWhy(PhonePolicy.analysisNextAllowed(.now) ? .analysisFailed : .hot, tag: tag)
+                }
                 return
             }
-            guard let automatic = MixPlanner.plan(a: a, b: b, style: forced, recent: recent) else { return }
+            guard let automatic = MixPlanner.plan(a: a, b: b, style: forced, recent: recent) else {
+                if !Task.isCancelled { self?.noteWhy(.noPlan, tag: tag) }
+                return
+            }
             // What the person changed about this pair in the editor.
             let pair = MixOverrides.pair(key, nextID)
             let plan = MixEdit.apply(MixOverrides.shared[pair, in: playlist], to: automatic, a: a, b: b)
@@ -2698,6 +2703,7 @@ final class PlayerController: ObservableObject {
             return
         }
         extendIfNeeded()
+        askJoinsAgain()
         guard isPlaying, started, !resolving, repeatMode != .one else { clearPreloading(); return }
         resolveAhead()
         if let dependencies {
@@ -2783,23 +2789,55 @@ final class PlayerController: ObservableObject {
         listen(to: mine, and: theirs, item: item, next: next, nextID: nextID)
     }
 
+    /// The person asks for the coming pair's plan now: whatever of the planning can start, does. Both steps
+    /// check for themselves that there is something to do.
+    func planNow() {
+        guard MixSettings.active, mixNext == nil, !mixPending else { return }
+        if transitionPoint == nil { planStitch() } else { mixSourceArrived() }
+    }
+
+    /// Album neighbours as the screens show them: asked off the main thread, never waited for in a body.
+    private var shownJoins: [String: Bool] = [:]
+
+    private func shownAlbumJoin(_ a: Track, _ b: Track) -> Bool {
+        guard TransitionPlan.gapless else { return false }
+        let key = a.id + "\u{1F}" + b.id
+        if let known = shownJoins[key] { return known }
+        shownJoins[key] = false
+        Task.detached(priority: .userInitiated) { [weak self] in
+            guard AlbumBook.shared.neighbours(a, b) ?? false else { return }
+            await self?.showJoin(key)
+        }
+        return false
+    }
+
+    private func showJoin(_ key: String) {
+        objectWillChange.send()
+        shownJoins[key] = true
+    }
+
+    /// The albums may be better known now: pairs that were not neighbours are asked about again.
+    private func askJoinsAgain() {
+        shownJoins = shownJoins.filter(\.value)
+    }
+
     /// The state of the coming pair, for the screens. Reads only what the player already publishes or holds.
     var mixStatus: MixStatus {
         let next = index + 1 < queue.count ? queue[index + 1] : nil
         let style = mixNext.map { $0.learned?.title ?? $0.plan.style.title }
-        // `albumJoin` already honours «Без пауз в альбомах».
+        // `shownAlbumJoin` honours «Без пауз в альбомах».
         return MixStatus.of(.init(
             on: MixSettings.active, why: mixWhy, pending: mixPending, nextStyle: style,
             learned: mixNext?.learned != nil, repeatOne: repeatMode == .one, canMix: PhonePolicy.canMix,
             otherDevice: externalRoute,
-            sameAlbum: current.flatMap { current in next.map { albumJoin(current, $0) } } == true))
+            sameAlbum: current.flatMap { current in next.map { shownAlbumJoin(current, $0) } } == true))
     }
 
     /// The chip between queue[i] and queue[i + 1] for a pair after the coming one.
     func laterChip(after i: Int) -> (text: String, edited: Bool, album: Bool) {
         guard queue.indices.contains(i), queue.indices.contains(i + 1) else { return (T("Авто"), false, false) }
         let a = queue[i], b = queue[i + 1]
-        if albumJoin(a, b) { return (T("Склейка"), false, true) }
+        if shownAlbumJoin(a, b) { return (T("Склейка"), false, true) }
         if let first = a.videoId, let second = b.videoId,
            MixOverrides.shared[MixOverrides.pair(first, second), in: source(of: a, b)] != MixOverride() {
             return (T("Авто"), true, false)

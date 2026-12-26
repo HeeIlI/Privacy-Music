@@ -1,0 +1,106 @@
+import XCTest
+
+/// The mix's controls, really tapped, in the classic navigation and at a larger text size: each tap has to change
+/// something on the screen (FIX-ios-073-mix-stable).
+final class MixControlsUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    private func launch(_ extra: [String], classic: Bool = true) {
+        app = XCUIApplication()
+        app.launchArguments += ["-phone.tasteComplete", "YES", "-phone.offline", "YES", "-ui_lang", "uk",
+                                "-phone.mix.on", "YES", "-repeatMode", "0",
+                                "-phone.classicTabs", classic ? "YES" : "NO",
+                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXL"] + extra
+        app.launch()
+    }
+
+    private func element(_ identifier: String) -> XCUIElement {
+        app.descendants(matching: .any)[identifier].firstMatch
+    }
+
+    private func frame(_ name: String) {
+        Thread.sleep(forTimeInterval: 1)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    private func openQueue(classic: Bool) {
+        launch(["-uiTestQueue"], classic: classic)
+        let mini = app.staticTexts["Bad Romance"].firstMatch
+        XCTAssertTrue(mini.waitForExistence(timeout: 20))
+        mini.tap()
+        let queue = app.buttons["Черга"].firstMatch
+        XCTAssertTrue(queue.waitForExistence(timeout: 10))
+        queue.tap()
+    }
+
+    private func queueChipsOpenThePanel(classic: Bool) {
+        openQueue(classic: classic)
+        for place in 0...1 {
+            let chip = app.descendants(matching: .any).matching(identifier: "mix.chip").element(boundBy: place)
+            XCTAssertTrue(chip.waitForExistence(timeout: 10), "chip \(place)")
+            frame("controls-queue-\(place)")
+            chip.tap()
+            let panel = app.switches["mix.switch"].firstMatch
+            XCTAssertTrue(panel.waitForExistence(timeout: 3), "chip \(place)")
+            frame("controls-panel-\(place)")
+            // Down by the grabber: the sheet is as tall as what it holds.
+            panel.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+            XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
+        }
+    }
+
+    func testQueueChips() { queueChipsOpenThePanel(classic: true) }
+    func testQueueChipsWithTheGlassBar() { queueChipsOpenThePanel(classic: false) }
+
+    /// The chip in the panel opens the editor, or says what is happening. Something has to change.
+    func testPanelChipAlwaysAnswers() {
+        for extra in [["-uiTestMixSheet"], ["-uiTestMixSheet", "-uiTestMixWhy", "noFileB"]] {
+            launch(extra)
+            let chip = element("mix.chip")
+            XCTAssertTrue(chip.waitForExistence(timeout: 20))
+            chip.tap()
+            let answered = element("mix.editor.stage").waitForExistence(timeout: 3)
+                || element("mix.coming").exists || element("mix.status.highlighted").exists
+            XCTAssertTrue(answered, extra.joined(separator: " "))
+            frame("controls-chip")
+            app.terminate()
+        }
+    }
+
+    func testSegmentsAndSwitches() {
+        launch(["-uiTestMixSheet"])
+        for (first, second) in [("Як діджей", "Лише плавно"), ("Наступну", "Лише Wi‑Fi"), ("Лише Wi‑Fi", "Завжди")] {
+            XCTAssertTrue(app.buttons[second].firstMatch.waitForExistence(timeout: 20))
+            app.buttons[second].firstMatch.tap()
+            XCTAssertTrue(app.buttons[second].firstMatch.isSelected, second)
+            XCTAssertFalse(app.buttons[first].firstMatch.isSelected, first)
+        }
+        let gapless = app.switches.matching(NSPredicate(format: "label CONTAINS %@", "Без пауз")).firstMatch
+        if !gapless.isHittable { app.swipeUp() }
+        let before = gapless.value as? String
+        gapless.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertNotEqual(gapless.value as? String, before)
+        gapless.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertEqual(gapless.value as? String, before)
+        app.swipeDown()
+        // The launch argument outranks what the switch stores, so only the tap itself is asked for here.
+        XCTAssertTrue(app.switches["mix.switch"].firstMatch.isHittable)
+        frame("controls-segments")
+    }
+
+    /// The mark of the status line stands level with its first line.
+    func testStatusMarkIsLevel() {
+        launch(["-uiTestMixSheet", "-uiTestMixWhy", "noFileB"])
+        let text = element("mix.status.text"), icon = element("mix.status.icon")
+        XCTAssertTrue(text.waitForExistence(timeout: 20))
+        XCTAssertTrue(icon.exists)
+        // The first line of a text that may wrap: half of one line down from its top.
+        let line = min(text.frame.height, 24)
+        XCTAssertEqual(icon.frame.midY, text.frame.minY + line / 2, accuracy: 3)
+        frame("controls-status")
+    }
+}

@@ -9049,5 +9049,41 @@
     "pt": "Salvo para este par de músicas",
     "tr": "Bu şarkı çifti için kaydedilir",
     "zh": "为这两首歌保存"
+  },
+  "Пісні ще немає на телефоні — буде плавний перехід": {
+    "de": "Der Song ist noch nicht auf dem Gerät – es wird sanft übergeblendet",
+    "en": "The song isn't on the phone yet: a smooth transition",
+    "es": "La canción aún no está en el teléfono: habrá un fundido suave",
+    "fr": "Le titre n'est pas encore sur le téléphone : fondu simple",
+    "it": "Il brano non è ancora sul telefono: dissolvenza semplice",
+    "ja": "曲がまだ端末にないため、なめらかにつなぎます",
+    "pl": "Utworu nie ma jeszcze w telefonie – będzie płynne przejście",
+    "pt": "A música ainda não está no telefone: transição suave",
+    "tr": "Şarkı henüz telefonda değil: yumuşak geçiş olacak",
+    "zh": "歌曲尚未在手机上，将使用平滑过渡"
+  },
+  "Підготую перед кінцем пісні": {
+    "de": "Wird vor Ende des Songs vorbereitet",
+    "en": "I'll prepare it before the song ends",
+    "es": "Se preparará antes de que acabe la canción",
+    "fr": "Préparation avant la fin du titre",
+    "it": "Lo preparo prima della fine del brano",
+    "ja": "曲が終わる前に準備します",
+    "pl": "Przygotuję przed końcem utworu",
+    "pt": "Preparo antes do fim da música",
+    "tr": "Şarkı bitmeden hazırlanacak",
+    "zh": "将在歌曲结束前准备"
+  },
+  "План з'явиться за кілька секунд": {
+    "de": "Der Plan erscheint in ein paar Sekunden",
+    "en": "The plan will appear in a few seconds",
+    "es": "El plan aparecerá en unos segundos",
+    "fr": "Le plan apparaît dans quelques secondes",
+    "it": "Il piano apparirà tra pochi secondi",
+    "ja": "数秒でプランが表示されます",
+    "pl": "Plan pojawi się za kilka sekund",
+    "pt": "O plano aparece em alguns segundos",
+    "tr": "Plan birkaç saniye içinde görünecek",
+    "zh": "方案将在几秒后显示"
   }
 }
