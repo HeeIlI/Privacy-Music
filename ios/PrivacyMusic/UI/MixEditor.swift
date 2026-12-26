@@ -109,7 +109,19 @@ struct MixEditor: View {
         let saved = MixOverrides.shared[summary.pair]
         initial = saved
         _change = State(initialValue: saved)
+        _expanded = State(initialValue: Self.asked("-uiTestMixRows"))
     }
+
+    /// Frames of states a UI test cannot reach without sound.
+    private static func asked(_ argument: String) -> Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains(argument)
+        #else
+        return false
+        #endif
+    }
+
+    private let posed = MixEditor.asked("-uiTestMixPlaying")
 
     private var plan: MixPlan2 {
         if change.voice != nil, let voicePlan { return drawn(voicePlan) }
@@ -274,6 +286,11 @@ struct MixEditor: View {
                 curves(plan, .b, view: view, size: CGSize(width: width, height: lane)).offset(y: Self.laneTopB * scale)
                 if change.voice != nil, voicePlan != nil { voiceLine(view: view, width: width, scale: scale) }
                 if sound != nil { playhead(view: view, size: proxy.size) }
+                if posed {
+                    Rectangle().fill(Look.playhead).frame(width: 2, height: proxy.size.height)
+                        .offset(x: Self.leftInset + inner * 0.4)
+                        .allowsHitTesting(false)
+                }
                 if let note {
                     Text(note).font(.footnote.weight(.medium)).multilineTextAlignment(.center)
                         .padding(.horizontal, 12).padding(.vertical, 6)
@@ -347,7 +364,7 @@ struct MixEditor: View {
                 if preparing != nil && change.voice != nil {
                     ProgressView().controlSize(.small).tint(Look.text)
                 } else {
-                    Image(systemName: sound == nil ? "play.fill" : "stop.fill").font(.system(size: 12, weight: .bold))
+                    Image(systemName: sound == nil && !posed ? "play.fill" : "stop.fill").font(.system(size: 12, weight: .bold))
                         .foregroundStyle(Look.text).opacity(preparing == nil ? 1 : 0.4)
                 }
             }
@@ -724,6 +741,7 @@ struct MixEditor: View {
                         }
                     }
                 } label: { rowValue(value(row, plan)) }
+                .accessibilityIdentifier("mix.editor.value.effect")
             } else if row == .voice {
                 Menu {
                     Button(T("Як є")) {
@@ -737,6 +755,7 @@ struct MixEditor: View {
                         }
                     }
                 } label: { rowValue(value(row, plan)) }
+                .accessibilityIdentifier("mix.editor.value.voice")
             } else {
                 Button { select(row) } label: { rowValue(value(row, plan)) }
             }

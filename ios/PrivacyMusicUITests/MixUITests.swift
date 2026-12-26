@@ -20,19 +20,61 @@ final class MixUITests: XCTestCase {
         add(shot)
     }
 
-    private func editor(textSize: String?, suffix: String) {
-        launch("-uiTestMixEditor", textSize: textSize)
+    private func openEditor(_ extra: [String] = [], textSize: String? = nil) {
+        launch("-uiTestMixEditor", textSize: textSize, extra: extra)
         XCTAssertTrue(app.staticTexts["Перехід"].waitForExistence(timeout: 20))
+    }
+
+    private func element(_ identifier: String) -> XCUIElement {
+        app.descendants(matching: .any)[identifier].firstMatch
+    }
+
+    private func editor(textSize: String?, suffix: String) {
+        openEditor(textSize: textSize)
         frame("mix-editor\(suffix)")
-        app.buttons["Баси"].tap()
+        XCTAssertFalse(app.buttons["mix.editor.save"].isEnabled)
+        for identifier in ["mix.editor.stage", "mix.editor.bars", "mix.editor.presets"] {
+            XCTAssertTrue(element(identifier).exists, identifier)
+        }
+        element("mix.editor.rows").tap()
+        app.buttons["mix.editor.row.bass"].tap()
         frame("mix-editor-bass\(suffix)")
-        app.buttons["Луна"].firstMatch.tap()
+        element("mix.editor.value.effect").tap()
+        app.collectionViews.buttons["Луна"].firstMatch.tap()
         frame("mix-editor-echo\(suffix)")
+        XCTAssertTrue(app.buttons["mix.editor.save"].isEnabled)
     }
 
     func testEditor() { editor(textSize: nil, suffix: "") }
 
     func testEditorLargeText() { editor(textSize: "UICTContentSizeCategoryXL", suffix: "-xl") }
+
+    /// The four rows: all there, one under another, inside the screen.
+    private func rows(textSize: String?, suffix: String) {
+        openEditor(["-uiTestMixRows"], textSize: textSize)
+        frame("mix-editor-rows\(suffix)")
+        let window = app.windows.firstMatch.frame
+        var above: CGRect?
+        for row in ["volume", "bass", "effect", "voice"] {
+            let button = app.buttons["mix.editor.row." + row]
+            XCTAssertTrue(button.exists, row)
+            XCTAssertGreaterThanOrEqual(button.frame.minX, window.minX - 1, row)
+            XCTAssertLessThanOrEqual(button.frame.maxX, window.maxX + 1, row)
+            XCTAssertLessThanOrEqual(button.frame.maxY, window.maxY + 1, row)
+            if let above { XCTAssertGreaterThanOrEqual(button.frame.minY, above.maxY - 1, row) }
+            above = button.frame
+        }
+        XCTAssertFalse(app.buttons["mix.editor.save"].isEnabled)
+    }
+
+    func testEditorRows() { rows(textSize: nil, suffix: "") }
+
+    func testEditorRowsLargeText() { rows(textSize: "UICTContentSizeCategoryXL", suffix: "-xl") }
+
+    func testEditorPlaying() {
+        openEditor(["-uiTestMixPlaying"])
+        frame("mix-editor-playing")
+    }
 
     /// The panel on the screen: nothing sticks out sideways, and no empty room is left under the last row.
     private func panel(_ name: String, on: Bool = true, extra: [String] = [], textSize: String? = nil) {

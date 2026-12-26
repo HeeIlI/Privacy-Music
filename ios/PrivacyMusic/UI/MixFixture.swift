@@ -36,7 +36,7 @@ struct UITestMix: View {
 /// Simulator only: a planned transition between two synthetic songs, so the mix screens can be photographed.
 enum MixFixture {
     static func summary() -> MixSummary? {
-        guard let aFile = tone("mix-a.caf", pitch: 220), let bFile = tone("mix-b.caf", pitch: 330) else { return nil }
+        guard let aFile = tone("mix-a.caf", seed: 1), let bFile = tone("mix-b.caf", seed: 2) else { return nil }
         let a = map(), b = map()
         guard let plan = MixPlanner.plan(a: a, b: b) else { return nil }
         var next = Track.testTone
@@ -62,19 +62,26 @@ enum MixFixture {
                         loudness: -12, key: 0, vocalsKnown: true, endsWithFade: false)
     }
 
-    /// 64 s of beats, so that the outline has a shape.
-    private static func tone(_ name: String, pitch: Double) -> URL? {
+    /// 64 s of beats at 120 with something in all three bands, so that the waves show their layers.
+    private static func tone(_ name: String, seed: UInt32) -> URL? {
         let rate = 22050.0, frames = Int(rate * 64)
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
         guard let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)),
               let data = buffer.floatChannelData else { return nil }
         buffer.frameLength = AVAudioFrameCount(frames)
+        var random = seed
+        var smooth: Float = 0
         for i in 0..<frames {
             let time = Double(i) / rate
             let beat = time.truncatingRemainder(dividingBy: 0.5)
-            let swell = 0.6 + 0.4 * sin(time * 1.7) * sin(time * 0.31)
-            data[0][i] = Float(sin(2 * .pi * pitch * time) * (0.15 + 0.6 * exp(-beat * 14)) * swell)
+            let envelope = beat < 0.01 ? beat / 0.01 : exp(-(beat - 0.01) / 0.2)
+            let swell = 0.7 + 0.3 * sin(time * 1.7) * sin(time * 0.31)
+            random = random &* 1_664_525 &+ 1_013_904_223
+            let noise = Float(random >> 8) / Float(1 << 23) - 1
+            smooth += 0.5 * (noise - smooth)
+            let tones = 0.5 * sin(2 * .pi * 110 * time) + 0.3 * sin(2 * .pi * 1000 * time)
+            data[0][i] = (Float(tones) + 0.15 * (noise - smooth)) * Float(envelope * swell)
         }
         try? FileManager.default.removeItem(at: url)
         do {
