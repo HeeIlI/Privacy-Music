@@ -28,6 +28,7 @@ final class SoundTrace: @unchecked Sendable {
     }
 
     func snapshot() -> [Block] { lock.lock(); defer { lock.unlock() }; return blocks }
+    func marks() -> [(name: String, host: Double)] { lock.lock(); defer { lock.unlock() }; return marked }
     func host(of name: String) -> Double? { lock.lock(); defer { lock.unlock() }; return marked.first { $0.name == name }?.host }
 
     /// Longest stretch between `from` and `to` (host seconds) that none of the heard spans covers.

@@ -120,8 +120,8 @@ final class SoundTraceFixture {
     private var manual: Bool { scenario == "manualNext" || scenario == "swipe" }
     private var timer: Timer?
     private var began = CACurrentMediaTime()
-    /// Host time minus song time of each tapped item, while it was heard.
-    private var offsets: [ObjectIdentifier: [Double]] = [:]
+    /// Song time against host time of each tapped item, while it was heard.
+    private var clock: [ObjectIdentifier: [(at: Double, host: Double)]] = [:]
     private var lastPlayed: [ObjectIdentifier: Double] = [:]
     private var stopped: [ObjectIdentifier: Double] = [:]
     private var order: [ObjectIdentifier] = []
@@ -210,7 +210,7 @@ final class SoundTraceFixture {
             let at = item.currentTime().seconds
             guard at.isFinite, at > 0 else { continue }
             if !order.contains(id) { order.append(id) }
-            offsets[id, default: []].append(now - at)
+            clock[id, default: []].append((at, now))
             lastPlayed[id] = now
             stopped[id] = nil
             if order.first == id, at >= 26, windowFrom == nil { windowFrom = now }
@@ -241,16 +241,37 @@ final class SoundTraceFixture {
                           candidate.observe(\.volume) { player, _ in silenced(player) }]
     }
 
+    /// When a moment of the song was heard, between the samples around it: the simulator may play slower than the
+    /// clock, so one offset for a whole song puts holes where there are none.
+    private static func host(of at: Double, _ samples: [(at: Double, host: Double)]) -> Double {
+        guard let i = samples.firstIndex(where: { $0.at >= at }) else {
+            let last = samples[samples.count - 1]
+            return last.host + (at - last.at)
+        }
+        if i == 0 { return samples[0].host - (samples[0].at - at) }
+        let a = samples[i - 1], b = samples[i]
+        return a.host + (b.host - a.host) * (at - a.at) / max(b.at - a.at, 1e-6)
+    }
+
+    /// The first song's seconds played per second of the clock over the last ten before the names changed.
+    private func rate(before moment: Double) -> Double {
+        guard let first = order.first,
+              let samples = clock[first]?.filter({ $0.host >= moment - 10 && $0.host <= moment }),
+              let start = samples.first, let end = samples.last, end.host - start.host > 1 else { return .nan }
+        return (end.at - start.at) / (end.host - start.host)
+    }
+
     private func finish(from: Double, to: Double, gesture: Double?) {
         timer?.invalidate()
         SoundTrace.shared.enabled = false
         var heard: [(Double, Double)] = []
         var old = 0.0
         var spans: [ObjectIdentifier: [(Double, Double)]] = [:]
+        let sorted = clock.mapValues { $0.sorted { $0.at < $1.at } }
         for block in SoundTrace.shared.snapshot() where block.db > -50 {
-            guard let all = offsets[block.item]?.sorted(), let played = lastPlayed[block.item] else { continue }
-            let start = all[all.count / 2] + block.at
-            let end = min(start + block.seconds, stopped[block.item] ?? played + 0.02)
+            guard let samples = sorted[block.item], let played = lastPlayed[block.item] else { continue }
+            let start = Self.host(of: block.at, samples)
+            let end = min(Self.host(of: block.at + block.seconds, samples), stopped[block.item] ?? played + 0.02)
             guard end > start else { continue }
             heard.append((start, end))
             spans[block.item, default: []].append((start, end))
@@ -273,9 +294,12 @@ final class SoundTraceFixture {
                 .map { String(format: "%.2f~%.2f", $0.0 - from, $0.1 - from) }
             return "s\(number)=" + shown.joined(separator: ",")
         }.joined(separator: " ")
-        show(String(format: "gap=%.3f oldAfter=%.3f ok=%@ songs=%d blocks=%d mix=%d window=%.2f ", gap, old,
-                    ok ? "YES" : "NO", order.count, SoundTrace.shared.snapshot().count, MixSettings.on ? 1 : 0,
-                    to - from) + when)
+        let head = String(format: "gap=%.3f oldAfter=%.3f ok=%@ songs=%d blocks=%d mix=%d window=%.2f", gap, old,
+                          ok ? "YES" : "NO", order.count, SoundTrace.shared.snapshot().count, MixSettings.on ? 1 : 0,
+                          to - from)
+        let speed = String(format: "rateA=%.3f", rate(before: changed ?? to))
+        let marks: [String] = SoundTrace.shared.marks().map { $0.name + String(format: "@%.2f", $0.host - from) }
+        show([head, when, speed, "SOUNDMARKS", marks.joined(separator: " ")].joined(separator: " "))
     }
 
     /// In a window of its own: the player covers the app's screens.
