@@ -177,14 +177,16 @@ enum MixPlanner4 {
                 let fitA = Harmony.fit(coming, leaving, shifts: [0, 1, -1, 2, -2])
                 let late = 0.3 * Float(i - 8) / Float(tail.count)
                 if wordsB && fitB.ok {
-                    let score = 2 + 0.3 * drop.jump + fitB.cosine + 0.5 * Float(8 - sung) / 8 + late
-                        - 0.3 * Float(abs(fitB.shift))
+                    let quiet: Float = 0.5 * Float(8 - sung) / 8
+                    let moved: Float = 0.3 * Float(abs(fitB.shift))
+                    let score: Float = 2 + 0.3 * drop.jump + fitB.cosine + quiet + late - moved
                     if best == nil || score > best!.score {
                         best = (score, true, i, j, fitB.keyA, fitB.keyB, fitB.shift)
                     }
                 }
                 if wordsA && fitA.ok {
-                    let score = 1.8 + 0.3 * drop.jump + fitA.cosine + late - 0.3 * Float(abs(fitA.shift))
+                    let moved: Float = 0.3 * Float(abs(fitA.shift))
+                    let score: Float = 1.8 + 0.3 * drop.jump + fitA.cosine + late - moved
                     if best == nil || score > best!.score {
                         best = (score, false, i, j, fitA.keyB, fitA.keyA, fitA.shift)
                     }
