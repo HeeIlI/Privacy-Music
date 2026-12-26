@@ -34,8 +34,8 @@ struct MixSheet: View {
         .onDisappear { player.mixWatched(false) }
         .fullScreenCover(item: $editing) { MixEditor(summary: $0, leaving: player.current, autoplay: autoplay) }
         .onChange(of: on) { _, _ in apply() }
-        .onChange(of: style) { _, _ in apply() }
-        .onChange(of: online) { _, _ in apply() }
+        .onChange(of: style) { _, _ in applyAfterSlide() }
+        .onChange(of: online) { _, _ in applyAfterSlide() }
         .onChange(of: gapless) { _, _ in apply() }
         // Not `apply()`: a transition being heard is not cut short for it.
         .onChange(of: preferred) { _, _ in
@@ -59,6 +59,11 @@ struct MixSheet: View {
             : [.medium])
         .presentationDragIndicator(.visible)
         .phoneChoiceHost()
+    }
+
+    /// Planning anew is main-thread work: in the frame the glass starts to slide it was seen as a jump.
+    private func applyAfterSlide() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { apply() }
     }
 
     private func apply() {
@@ -183,8 +188,10 @@ struct MixSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            // The plate keeps to the card's own margins, under the covers; what it holds steps in from its edge.
+            .padding(.horizontal, highlighted && player.mixNext == nil ? 10 : 0)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(palette.tint.opacity(highlighted && player.mixNext == nil ? 0.22 : 0)).padding(-6))
+                .fill(palette.tint.opacity(highlighted && player.mixNext == nil ? 0.22 : 0)).padding(.vertical, -6))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(highlighted && player.mixNext == nil ? "mix.status.highlighted" : "mix.status")
         }
@@ -235,7 +242,7 @@ struct MixSheet: View {
         PhoneCard {
             VStack(alignment: .leading, spacing: PD.tight) {
                 Text(T("Стиль")).font(.body)
-                MixSegments(selection: $style, options: [("auto", T("Як діджей")), ("soft", T("Лише плавно"))])
+                MixSegments(title: T("Стиль"), selection: $style, options: [("auto", T("Як діджей")), ("soft", T("Лише плавно"))])
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
@@ -248,7 +255,7 @@ struct MixSheet: View {
             VStack(alignment: .leading, spacing: PD.tight) {
                 Text(T("Онлайн-пісні на мобільному")).font(.body)
                     .fixedSize(horizontal: false, vertical: true)
-                MixSegments(selection: $online,
+                MixSegments(title: T("Онлайн-пісні на мобільному"), selection: $online,
                             options: [("wifi", T("Лише Wi‑Fi")), ("next", T("Наступну")), ("always", T("Завжди"))])
                 Text(onlineNote).font(.footnote).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -281,35 +288,22 @@ struct MixSheet: View {
     }
 }
 
-/// Choices side by side in one capsule, in the theme's colours; stacked at the accessibility text sizes.
+/// The system's segments, as «Черга / Схожі» in the player: the glass slides to the choice, can be dragged, and
+/// keeps still with «Зменшення руху». At the accessibility sizes the names do not fit side by side: a menu.
 private struct MixSegments: View {
+    let title: String
     @Binding var selection: String
     let options: [(value: String, title: String)]
     @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
-        let stacked = type >= .accessibility1
-        let layout = stacked ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
-        layout {
-            ForEach(options, id: \.value) { option in
-                let selected = selection == option.value
-                Button { selection = option.value } label: {
-                    Text(option.title).font(PT.tile).lineLimit(1).minimumScaleFactor(0.75)
-                        // Fixed colours, as «Свій» in the editor: the system's own turn grey on the sheet's glass.
-                        .foregroundStyle(selected ? Color(rgb: 0x1E1915) : Color.primary)
-                        .padding(.horizontal, 6)
-                        .frame(maxWidth: .infinity, minHeight: PD.chipHeight)
-                        .background(Capsule().fill(selected ? Color(rgb: 0xF4ECE4) : Color.clear))
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            }
+        if type >= .accessibility1 { picker.pickerStyle(.menu) } else { picker.pickerStyle(.segmented) }
+    }
+
+    private var picker: some View {
+        Picker(title, selection: $selection) {
+            ForEach(options, id: \.value) { Text($0.title).tag($0.value) }
         }
-        .padding(4)
-        .background(Color.black.opacity(0.28),
-                    in: RoundedRectangle(cornerRadius: stacked ? PD.panelRadius : (PD.chipHeight + 8) / 2,
-                                         style: .continuous))
-        .animation(PM.quick, value: selection)
+        .labelsHidden()
     }
 }
