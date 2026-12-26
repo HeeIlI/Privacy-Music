@@ -9,6 +9,15 @@ struct PlaybackDiagnosticsView: View {
         String(format: "%.0f мс", max(0, value) * 1000)
     }
 
+    /// The highest the mix has taken in this build, red past its limit.
+    private var mixMemory: some View {
+        let analysis = MixMemory.saved(.analysis), bridge = MixMemory.saved(.bridge)
+        let value = analysis == nil && bridge == nil ? "—"
+            : T("аналіз +{0} МБ · міст +{1} МБ", analysis ?? 0, bridge ?? 0)
+        return LabeledContent(T("Пам'ять міксу"), value: value)
+            .foregroundStyle(max(analysis ?? 0, bridge ?? 0) > MixMemory.limit ? Color.red : Color.primary)
+    }
+
     var body: some View {
         Form {
             #if PM_DIAGNOSTICS
@@ -16,6 +25,7 @@ struct PlaybackDiagnosticsView: View {
             DiagSections { cleared += 1 }
             Section {
                 LabeledContent(T("Збірка"), value: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?")
+                mixMemory
                 if MusicLibrary.shared.statsUnavailable {
                     LabeledContent(T("Статистика"), value: MusicLibrary.shared.statsFailure ?? "Keychain \(StatsVault.lastKeyStatus)")
                 }
@@ -24,6 +34,7 @@ struct PlaybackDiagnosticsView: View {
             Section {
                 Toggle("Вимірювати час запуску", isOn: $metrics.enabled).disabled(offline)
                 LabeledContent(T("Збірка"), value: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?")
+                mixMemory
                 if MusicLibrary.shared.statsUnavailable {
                     LabeledContent(T("Статистика"), value: MusicLibrary.shared.statsFailure ?? "Keychain \(StatsVault.lastKeyStatus)")
                 }

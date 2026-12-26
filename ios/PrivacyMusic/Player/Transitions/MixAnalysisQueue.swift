@@ -64,7 +64,7 @@ actor MixAnalysisQueue {
             guard Self.cool(urgent), !Task.isCancelled else { return nil }
             let began = Date()
             await ModelGate.shared.enter()
-            let analysed = Task.isCancelled ? nil : await read(file)
+            let analysed: TrackMap? = Task.isCancelled ? nil : await MixMemory.track(.analysis) { await read(file) }
             await ModelGate.shared.leave()
             guard let map = analysed, !Task.isCancelled else { return nil }
             store.save(map, for: key)

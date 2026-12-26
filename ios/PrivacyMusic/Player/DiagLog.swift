@@ -1,8 +1,21 @@
+import Darwin
 import Foundation
 
 /// Developer diagnostics. Calls compile to nothing without PM_DIAGNOSTICS (removed before a public release).
 /// Never titles (unless switched on), ids, addresses, IPs or names of devices.
 enum Diag {
+    /// The app's memory as iOS counts it, in MB; 0 when it cannot be read.
+    static func footprintMB() -> Int {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let status = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return status == KERN_SUCCESS ? Int(info.phys_footprint / 1_048_576) : 0
+    }
+
     static func log(_ kind: String, _ fields: [String: String] = [:]) {
         #if PM_DIAGNOSTICS
         DiagLog.shared.add(kind, fields)

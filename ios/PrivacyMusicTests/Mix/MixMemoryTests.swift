@@ -62,4 +62,17 @@ final class MixMemoryTests: XCTestCase {
         XCTAssertTrue(MixAnalysisQueue.learns(600))
         XCTAssertFalse(MixAnalysisQueue.learns(700))
     }
+
+    func testTrackingReturnsTheResultAndKeepsTheHighest() async throws {
+        let name = "mix-memory-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let result = await MixMemory.track(.analysis, defaults: defaults) { 7 }
+        XCTAssertEqual(result, 7)
+        let first = try XCTUnwrap(MixMemory.saved(.analysis, defaults))
+        MixMemory.record(.analysis, peak: first + 50, defaults)
+        MixMemory.record(.analysis, peak: 1, defaults)
+        XCTAssertEqual(MixMemory.saved(.analysis, defaults), first + 50)
+        XCTAssertNil(MixMemory.saved(.bridge, defaults))
+    }
 }

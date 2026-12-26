@@ -261,6 +261,7 @@ final class DiagSystem: NSObject, MXMetricManagerSubscriber {
                     "phone.classicTabs", Customize.backgroundKey, "phone.themeID"] {
             lines.append("\(key)=\(defaults.object(forKey: key).map { "\($0)" } ?? "default")")
         }
+        lines.append("mixMem analysis=+\(MixMemory.saved(.analysis).map { "\($0)" } ?? "-") bridge=+\(MixMemory.saved(.bridge).map { "\($0)" } ?? "-")")
         let battery = UIDevice.current.batteryState
         lines.append("charging=\(battery == .charging || battery == .full)")
         lines.append("plays=\(MusicLibrary.shared.plays.count) liked=\(MusicLibrary.shared.liked.count) downloads=\(Downloads.shared.songs.count)")

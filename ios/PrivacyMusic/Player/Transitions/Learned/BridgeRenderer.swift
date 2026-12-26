@@ -76,14 +76,17 @@ enum BridgeRenderer {
             return Stems(voice: [Float](repeating: 0, count: pcm.count), music: pcm, start: start)
         }
         let began = Date()
-        guard let first = await part(aFile, span.a.lowerBound, span.a.upperBound), !Task.isCancelled,
-              let second = await part(bFile, span.b.lowerBound, span.b.upperBound), !Task.isCancelled,
-              let output = mix(plan: plan, a: first, b: second) else { return nil }
-        guard let file = write(faded(output.samples)) else { return nil }
+        let made: Bridge? = await MixMemory.track(.bridge) {
+            guard let first = await part(aFile, span.a.lowerBound, span.a.upperBound), !Task.isCancelled,
+                  let second = await part(bFile, span.b.lowerBound, span.b.upperBound), !Task.isCancelled,
+                  let output = mix(plan: plan, a: first, b: second),
+                  let file = write(faded(output.samples)) else { return nil }
+            return Bridge(file: file, aFrom: output.aFrom, bTo: output.bTo, handOver: output.handOver,
+                          seconds: Double(output.samples.count / 2) / rate, plan: plan)
+        }
+        guard let bridge = made else { return nil }
         Diag.log("mixBridge", ["ms": "\(Int(Date().timeIntervalSince(began) * 1000))", "style": plan.style.rawValue,
                                "thermal": "\(ProcessInfo.processInfo.thermalState.rawValue)"])
-        let bridge = Bridge(file: file, aFrom: output.aFrom, bTo: output.bTo, handOver: output.handOver,
-                            seconds: Double(output.samples.count / 2) / rate, plan: plan)
         keep(bridge, aFile, bFile)
         return bridge
     }

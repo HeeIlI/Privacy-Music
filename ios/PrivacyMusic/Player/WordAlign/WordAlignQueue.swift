@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 
 /// Finds the words of one song at a time, off the main thread, and keeps them.
@@ -61,7 +60,7 @@ actor WordAlignQueue {
             report["nan"] = "\(nan)"
             report["lang"] = WordAlignMath.whisperLanguage(lines.map(\.text)) ?? "?"
             report["load"] = "\(load)"
-            report["mem"] = "\(Self.footprintMB())"
+            report["mem"] = "\(Diag.footprintMB())"
             Diag.model(since: began)
             Diag.log("wordAlign", report)
             guard let words else { return nil }
@@ -74,17 +73,6 @@ actor WordAlignQueue {
         running[key] = (task, 1)
         last = task
         return await wait(for: task, key: key)
-    }
-
-    private static func footprintMB() -> Int {
-        var info = task_vm_info_data_t()
-        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
-        let status = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
-            }
-        }
-        return status == KERN_SUCCESS ? Int(info.phys_footprint / 1_048_576) : 0
     }
 
     /// Waits for the work; when the last one who wanted it has given up (the panel closed), it stops.

@@ -8737,5 +8737,29 @@
     "pt": "Transições, estilo, dados móveis",
     "tr": "Geçişler, stil, mobil veri",
     "zh": "过渡、风格、移动数据"
+  },
+  "Пам'ять міксу": {
+    "de": "Speicher für den Mix",
+    "en": "Mix memory",
+    "es": "Memoria de la mezcla",
+    "fr": "Mémoire du mix",
+    "it": "Memoria del mix",
+    "ja": "ミックスのメモリ",
+    "pl": "Pamięć miksu",
+    "pt": "Memória da mixagem",
+    "tr": "Miks belleği",
+    "zh": "混音内存"
+  },
+  "аналіз +{0} МБ · міст +{1} МБ": {
+    "de": "Analyse +{0} MB · Übergang +{1} MB",
+    "en": "analysis +{0} MB · bridge +{1} MB",
+    "es": "análisis +{0} MB · puente +{1} MB",
+    "fr": "analyse +{0} Mo · pont +{1} Mo",
+    "it": "analisi +{0} MB · ponte +{1} MB",
+    "ja": "解析 +{0} MB・つなぎ +{1} MB",
+    "pl": "analiza +{0} MB · most +{1} MB",
+    "pt": "análise +{0} MB · ponte +{1} MB",
+    "tr": "analiz +{0} MB · köprü +{1} MB",
+    "zh": "分析 +{0} MB · 过渡 +{1} MB"
   }
 }
