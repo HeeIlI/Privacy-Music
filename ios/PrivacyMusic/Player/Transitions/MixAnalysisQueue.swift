@@ -89,7 +89,8 @@ actor MixAnalysisQueue {
     private static func analyse(_ file: URL) async -> TrackMap? {
         // A phone whose models answer wrongly keeps the old analysis.
         // A very long file keeps it too (`learnedLongest`).
-        let learned = MixModels.ready && learns(await AudioPCM.headerSeconds(file)) && MixHealth.healthy()
+        let header = await AudioPCM.headerSeconds(file)
+        let learned = MixModels.ready && learns(header) && MixHealth.healthy()
             ? await LearnedBeats.analyse(file) : nil
         guard !Task.isCancelled,
               let features = await AudioFeatures.read(file, listening: learned == nil),
