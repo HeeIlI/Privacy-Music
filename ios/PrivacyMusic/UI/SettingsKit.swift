@@ -5,7 +5,7 @@ import SwiftUI
 
 /// The icons of Settings, drawn on a 24-pt grid with a 1.75 line and round ends.
 enum PhoneGlyph: String, CaseIterable {
-    case sound, play, lyrics, palette, home, globe, offline, spark, devices, shield, about, person
+    case sound, play, lyrics, palette, home, globe, offline, spark, devices, shield, about, person, mix
 
     /// SVG path data of the approved mock-up.
     var data: String {
@@ -22,6 +22,7 @@ enum PhoneGlyph: String, CaseIterable {
         case .shield: return "M12 3l7 2.8v5.6c0 4.3-2.9 8.1-7 9.6-4.1-1.5-7-5.3-7-9.6V5.8z M9 12.2l2.1 2.1 4-4"
         case .about: return "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0z M12 11v5.2M12 7.7v.1"
         case .person: return "M8.2 8.5a3.8 3.8 0 1 0 7.6 0a3.8 3.8 0 1 0 -7.6 0z M4.8 20c.9-3.6 3.8-5.6 7.2-5.6s6.3 2 7.2 5.6"
+        case .mix: return "M2.5 12h3l2.2-5.5 3.3 11 3.2-13 3 10 1.8-2.5h2.5"
         }
     }
 }
@@ -62,6 +63,7 @@ extension PhoneGlyph {
         case .shield: return (0x8F9AAE, 0x5A667C)
         case .about: return (0xA5ACB9, 0x6E7686)
         case .person: return (0xFF8A70, 0xE0533A)
+        case .mix: return (0xFFB27A, 0xE5793D)
         }
     }
 
