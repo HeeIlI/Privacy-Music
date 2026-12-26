@@ -5,6 +5,8 @@ struct MixOverride: Codable, Equatable, Sendable {
     enum Lane: String, Codable, Sendable { case a, b }
     enum Kind: String, Codable, Sendable, CaseIterable { case volume, bass, effect }
     enum Effect: String, Codable, Sendable, CaseIterable { case none, rise, fall, echo }
+    /// Whose voice sounds over whose beat: the split voice of one song over the music of the other.
+    enum Voice: String, Codable, Sendable, CaseIterable { case bOnA, aOnB }
     /// x: 0…1 across the transition. y: 0…1 (volume: silent…full; bass: cut…full; effect: off…full).
     struct Point: Codable, Equatable, Sendable {
         var x: Double
@@ -16,6 +18,7 @@ struct MixOverride: Codable, Equatable, Sendable {
     /// Bars later (+) or earlier (−) than the automatic place.
     var shift = 0
     var effect = Effect.none
+    var voice: Voice?
     var curves: [String: [Point]] = [:]
 
     static func key(_ lane: Lane, _ kind: Kind) -> String { "\(lane.rawValue).\(kind.rawValue)" }
