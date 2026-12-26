@@ -7,7 +7,7 @@ final class MixWhyTests: XCTestCase {
         XCTAssertEqual(MixWhy.allCases.map(\.rawValue), [
             "mixOff", "notEligible", "albumNeighbours", "sameAlbumNotNeighbours", "noFileA", "noFileB",
             "mobileBlocked", "hot", "analysisLate", "mapDSP", "modelsUnhealthy", "noPlan4", "tooLate",
-            "bridgeFailed", "noTap", "notBuffered", "onPrefix", "mix4", "oldMix", "noPlan", "analysisFailed"])
+            "bridgeFailed", "noTap", "notBuffered", "onPrefix", "mix4", "oldMix", "noPlan", "analysisFailed", "modelsWaiting"])
     }
 
     func testARepeatedLineIsWrittenOnce() {

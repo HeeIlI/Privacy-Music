@@ -1,3 +1,4 @@
+import CoreML
 import XCTest
 @testable import PrivacyMusic
 
@@ -17,20 +18,86 @@ final class MixHealthTests: XCTestCase {
         XCTAssertGreaterThan(MixHealth.vocalsApart([], golden), 0.15)
     }
 
-    func testAGoodVerdictIsNotCheckedAgain() {
-        let runner = MixHealth.runner
-        defer {
-            MixHealth.runner = runner
-            UserDefaults.standard.removeObject(forKey: MixHealth.key)
+    /// The check replaced by `answer`, with nothing kept from before, and everything put back after.
+    private func withRunner(_ answer: @escaping () throws -> Bool, _ test: () async -> Void) async {
+        let runner = MixHealth.runner, keeps = MixHealth.keepsFailures
+        let keys = [MixHealth.key, MixHealth.failedKey, MixHealth.errorsKey, "mix.health.failed.build"]
+        func clear() {
+            keys.forEach { UserDefaults.standard.removeObject(forKey: $0) }
             MixHealth.forget()
         }
-        UserDefaults.standard.removeObject(forKey: MixHealth.key)
-        MixHealth.forget()
+        clear()
+        defer {
+            MixHealth.runner = runner
+            MixHealth.keepsFailures = keeps
+            clear()
+        }
+        MixHealth.runner = answer
+        MixHealth.keepsFailures = true
+        await test()
+    }
+
+    func testAGoodVerdictIsNotCheckedAgain() async {
         var runs = 0
-        MixHealth.runner = { runs += 1; return true }
-        XCTAssertTrue(MixHealth.healthy())
-        MixHealth.forget()
-        XCTAssertTrue(MixHealth.healthy())
+        await withRunner({ runs += 1; return true }) {
+            XCTAssertEqual(MixHealth.verify(), true)
+            MixHealth.forget()
+            XCTAssertEqual(MixHealth.verify(), true)
+            XCTAssertTrue(MixHealth.healthy())
+        }
         XCTAssertEqual(runs, 1)
+    }
+
+    func testACheckCutShortIsNotAVerdictAndIsTriedTwice() async {
+        var runs = 0
+        await withRunner({ runs += 1; throw CancellationError() }) {
+            XCTAssertNil(MixHealth.verify())
+            XCTAssertNil(MixHealth.known)
+            XCTAssertNil(UserDefaults.standard.string(forKey: MixHealth.failedKey))
+            XCTAssertEqual(MixHealth.refusal, .modelsWaiting)
+            XCTAssertNil(MixHealth.verify())
+            XCTAssertNil(MixHealth.verify())
+            XCTAssertEqual(MixHealth.refusal, .modelsUnhealthy)
+        }
+        XCTAssertEqual(runs, 2)
+    }
+
+    func testWrongNumbersAreKeptForTheModels() async {
+        await withRunner({ false }) {
+            XCTAssertEqual(MixHealth.verify(), false)
+            XCTAssertEqual(UserDefaults.standard.string(forKey: MixHealth.failedKey), MixModels.modelsKey)
+            XCTAssertEqual(MixHealth.refusal, .modelsUnhealthy)
+        }
+    }
+
+    func testTheOldFailedMarkDoesNotCount() async {
+        await withRunner({ true }) {
+            let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+            UserDefaults.standard.set(build, forKey: "mix.health.failed.build")
+            XCTAssertNil(MixHealth.known)
+            XCTAssertEqual(MixHealth.verify(), true)
+        }
+    }
+
+    func testAskingFromACancelledTaskDoesNotStartTheCheck() async {
+        var runs = 0
+        await withRunner({ runs += 1; return true }) {
+            let task = Task { () -> Bool in
+                withUnsafeCurrentTask { $0?.cancel() }
+                return await PlayerController.modelsHealthy() || MixHealth.healthy()
+            }
+            let healthy = await task.value
+            XCTAssertFalse(healthy)
+        }
+        XCTAssertEqual(runs, 0)
+    }
+
+    func testTheVoiceModelGoesToTheProcessorOnlyWhenMeasuredSo() {
+        XCTAssertEqual(MixModels.units("BeatThisSmall", stored: nil, stamp: "s"), .cpuOnly)
+        XCTAssertEqual(MixModels.units("VocalsUMXHQ", stored: nil, stamp: "s"), .cpuAndNeuralEngine)
+        XCTAssertEqual(MixModels.units("VocalsUMXHQ", stored: "s cpu", stamp: "s"), .cpuOnly)
+        XCTAssertEqual(MixModels.units("VocalsUMXHQ", stored: "old cpu", stamp: "s"), .cpuAndNeuralEngine)
+        XCTAssertTrue(MixModels.processorWillDo(processor: 1.5, engine: 1))
+        XCTAssertFalse(MixModels.processorWillDo(processor: 1.6, engine: 1))
     }
 }

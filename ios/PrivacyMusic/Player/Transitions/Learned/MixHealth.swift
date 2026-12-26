@@ -2,7 +2,7 @@ import CoreML
 import Foundation
 
 /// Whether the app's fp16 models compute on this phone what the reference computes: each answers one known piece
-/// once per build. The answer is kept: running both models at every start warmed the phone. CI cannot tell (on its
+/// once per build, on the charger. The answer is kept: running both models at every start warmed the phone. CI cannot tell (on its
 /// Intel simulator fp16 Core ML returns zeros), so the phone checks itself.
 /// Where it says no, the mixer only lays one song over the other, plainly.
 enum MixHealth {
@@ -13,11 +13,29 @@ enum MixHealth {
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var verdict: Bool?
-    /// The check itself; tests count its runs.
-    nonisolated(unsafe) static var runner: () -> Bool = { check() }
+    /// The check itself; tests count its runs. It throws when a model could not answer at all, which says nothing
+    /// about the numbers.
+    nonisolated(unsafe) static var runner: () throws -> Bool = { try check() }
+    /// The simulator's "no" is known to be wrong, so it is not kept there; tests of the keeping turn this on.
+    nonisolated(unsafe) static var keepsFailures: Bool = {
+        #if targetEnvironment(simulator)
+        return false
+        #else
+        return true
+        #endif
+    }()
+
+    private static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "" }
 
     /// Where the good verdict of this build is kept.
-    static var key: String { "mix.health." + (Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") }
+    static var key: String { "mix.health." + build }
+    /// A "no" from the numbers, kept by the models it was said about. The earlier key (`mix.health.failed.build`)
+    /// was also written for a check cut short, so it is not read any more.
+    static let failedKey = "mix.health.v2.failed"
+    /// How many times in this build the check could not be run to an answer.
+    static var errorsKey: String { "mix.health.errors." + build }
+    static let mostErrors = 2
+    static var gaveUp: Bool { UserDefaults.standard.integer(forKey: errorsKey) >= mostErrors }
 
     /// Tests: as after a new start.
     static func forget() {
@@ -26,97 +44,113 @@ enum MixHealth {
         verdict = nil
     }
 
-    static let failedKey = "mix.health.failed.build"
-
     /// A "no" is kept for the models it was said about: an update with the same ones does not load them again.
     static func failedBefore(_ defaults: UserDefaults = .standard, build: String? = nil) -> Bool {
         defaults.string(forKey: failedKey) == (build ?? MixModels.modelsKey)
     }
 
-    /// The verdict already reached, without waiting; nil: none yet, or the check is running right now.
+    /// The verdict already reached; nil: none yet.
     static var known: Bool? {
-        guard lock.try() else { return nil }
-        defer { lock.unlock() }
-        return verdict ?? (UserDefaults.standard.bool(forKey: key) ? true : failedBefore() ? false : nil)
-    }
-
-    /// Off the main thread: the first call runs both models.
-    static func healthy() -> Bool {
-        // The defaults are written after the lock: a write wakes observers that may wait for the main thread.
-        var keep: Bool?
-        defer {
-            if keep == true { UserDefaults.standard.set(true, forKey: key) }
-            if keep == false { keepFailed() }
-        }
         lock.lock()
-        defer { lock.unlock() }
-        if let verdict { return verdict }
-        if UserDefaults.standard.bool(forKey: key) {
-            verdict = true
-            return true
-        }
-        if failedBefore() {
-            verdict = false
-            return false
-        }
-        let result = runner()
-        verdict = result
-        keep = result
-        return result
+        let reached = verdict
+        lock.unlock()
+        if let reached { return reached }
+        return UserDefaults.standard.bool(forKey: key) ? true : failedBefore() ? false : nil
     }
 
-    /// Only a "no" from the models themselves is kept: the simulator's is known to be wrong.
-    private static func keepFailed() {
-        #if !targetEnvironment(simulator)
-        UserDefaults.standard.set(MixModels.modelsKey, forKey: failedKey)
-        #endif
+    /// Whether the models may be used. Only reads: nothing here starts the check.
+    static func healthy() -> Bool { known == true }
+
+    /// Why the models are not used, as the pair's reason.
+    static var refusal: MixWhy { known == false || gaveUp ? .modelsUnhealthy : .modelsWaiting }
+
+    /// Runs the check, off the main thread, in a task nobody cancels. Only `MixModels.prewarmIfIdle` calls it.
+    /// nil: no answer (a model threw), nothing kept.
+    @discardableResult
+    static func verify() -> Bool? {
+        if let known { return known }
+        guard !gaveUp else { return nil }
+        do {
+            let result = try runner()
+            lock.lock()
+            verdict = result
+            lock.unlock()
+            // The defaults are written outside the lock: a write wakes observers that may wait for the main thread.
+            if result {
+                UserDefaults.standard.set(true, forKey: key)
+            } else if keepsFailures {
+                UserDefaults.standard.set(MixModels.modelsKey, forKey: failedKey)
+            }
+            return result
+        } catch {
+            UserDefaults.standard.set(UserDefaults.standard.integer(forKey: errorsKey) + 1, forKey: errorsKey)
+            return nil
+        }
     }
 
-    private static func check() -> Bool {
+    private static func check() throws -> Bool {
         #if targetEnvironment(simulator)
         // Known to be wrong there (fp16 gives zeros on an Intel Mac), and running both models takes minutes.
         Diag.log("mixCheck", ["result": "simulator"])
         return false
         #else
-        return run()
+        return try run()
         #endif
     }
 
-    private static func run() -> Bool {
+    private static func run() throws -> Bool {
         guard let beats = MixModels.beats(), let vocals = MixModels.vocals(),
               let goldenURL = Bundle.main.url(forResource: "check_golden", withExtension: "json"),
               let spectURL = Bundle.main.url(forResource: "check_spect_1500x128_f32", withExtension: "bin"),
               let golden = try? JSONDecoder().decode(Golden.self, from: Data(contentsOf: goldenURL)),
-              let data = try? Data(contentsOf: spectURL) else {
+              let data = try? Data(contentsOf: spectURL), data.count == 1500 * 128 * 4 else {
             Diag.log("mixCheck", ["result": "missing"])
-            return false
+            throw CocoaError(.fileReadCorruptFile)
         }
-        let began = Date()
-        defer { Diag.model(since: began) }
+        let whole = Date()
+        defer { Diag.model(since: whole) }
         let spect = data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
-        var fields: [String: String] = [:]
+        var fields = ["units": "\(MixModels.unitsName("BeatThisSmall"))/\(MixModels.unitsName("VocalsUMXHQ"))"]
         var beatsGood = false, vocalsGood = false
-        if spect.count == 1500 * 128, let logits = try? LearnedBeats.logits(spect: spect, frames: 1500, model: beats) {
+        var failure: Error?
+        var began = Date()
+        do {
+            let logits = try LearnedBeats.logits(spect: spect, frames: 1500, model: beats)
             let found = LearnedBeats.peaks(logits.beat)
             beatsGood = beatsAgree(found, golden.beat_frames)
             fields["beats"] = "\(found.count)/\(golden.beat_frames.count)"
+            fields["near"] = "\(near(found, golden.beat_frames))"
+        } catch {
+            failure = error
+            fields["beats"] = "\(type(of: error))"
         }
-        if let sums = try? voiceSums(vocals) {
-            let apart = vocalsApart(sums, golden.umx_V_sum_per_frame)
+        fields["beatsMs"] = "\(Int(Date().timeIntervalSince(began) * 1000))"
+        began = Date()
+        do {
+            let apart = vocalsApart(try voiceSums(vocals), golden.umx_V_sum_per_frame)
             vocalsGood = apart <= 0.15
             fields["vocals"] = String(format: "%.3f", apart)
+        } catch {
+            failure = error
+            fields["vocals"] = "\(type(of: error))"
         }
+        fields["vocalsMs"] = "\(Int(Date().timeIntervalSince(began) * 1000))"
         let good = beatsGood && vocalsGood
-        fields["result"] = good ? "ok" : "failed"
+        fields["result"] = failure != nil ? "error" : good ? "ok" : "failed"
         Diag.log("mixCheck", fields)
+        if let failure { throw failure }
         return good
+    }
+
+    /// How many of the known beats have a found one within two frames (40 ms).
+    static func near(_ found: [Int], _ golden: [Int]) -> Int {
+        golden.filter { frame in found.contains { abs($0 - frame) <= 2 } }.count
     }
 
     /// Nine of ten known beats found within two frames (40 ms), and not many more than there are.
     static func beatsAgree(_ found: [Int], _ golden: [Int]) -> Bool {
         guard !golden.isEmpty, found.count * 10 <= golden.count * 11 else { return false }
-        let near = golden.filter { frame in found.contains { abs($0 - frame) <= 2 } }
-        return near.count * 10 >= golden.count * 9
+        return near(found, golden) * 10 >= golden.count * 9
     }
 
     /// The mean share by which the voice of a frame is off.

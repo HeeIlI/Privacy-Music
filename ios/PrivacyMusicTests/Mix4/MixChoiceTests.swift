@@ -17,7 +17,8 @@ final class MixChoiceTests: XCTestCase {
     private func choice(change: MixOverride? = nil, a: TrackMap? = nil, engine4: Bool = true, styles: Bool = true,
                         position: Double = 30, healthy: Bool = true) async -> PlayerController.LearnedChoice {
         await PlayerController.learnedChoice(a: a ?? self.a, b: b, change: change ?? untouched(), engine4: engine4,
-                                             styles: styles, position: position, healthy: { healthy })
+                                             styles: styles, position: position, healthy: { healthy },
+                                             refusal: { .modelsUnhealthy })
     }
 
     func testAnOrdinaryPairGetsTheLearnedMix() async throws {
@@ -53,5 +54,10 @@ final class MixChoiceTests: XCTestCase {
         XCTAssertEqual(late, .old(.tooLate, [:]))
         let sick = await choice(healthy: false)
         XCTAssertEqual(sick, .old(.modelsUnhealthy, [:]))
+        // While the check is still to come the maps are the plain ones: the reason is the waiting, not them.
+        let waiting = await PlayerController.learnedChoice(
+            a: old, b: b, change: untouched(), engine4: true, styles: true, position: 30, healthy: { false },
+            refusal: { .modelsWaiting })
+        XCTAssertEqual(waiting, .old(.modelsWaiting, [:]))
     }
 }

@@ -8414,6 +8414,18 @@
     "tr": "Bu ikili mashup için uygun değil",
     "zh": "这两首不适合做混搭"
   },
+  "Мікс підготується на зарядці, коли музика не грає": {
+    "de": "Der Mix wird beim Laden vorbereitet, wenn keine Musik läuft",
+    "en": "The mix will get ready while charging, when no music is playing",
+    "es": "La mezcla se preparará mientras se carga, sin música sonando",
+    "fr": "Le mix se préparera pendant la charge, sans musique en cours",
+    "it": "Il mix si preparerà durante la ricarica, senza musica in riproduzione",
+    "ja": "充電中に音楽を再生していないとき、ミックスの準備をします",
+    "pl": "Miks przygotuje się podczas ładowania, gdy nic nie gra",
+    "pt": "O mix vai se preparar durante a carga, sem música tocando",
+    "tr": "Miks, şarj olurken müzik çalmadığında hazırlanacak",
+    "zh": "混音将在充电且未播放音乐时完成准备"
+  },
   "Моделі міксу не працюють на цьому iPhone": {
     "de": "Die Mix-Modelle laufen auf diesem iPhone nicht",
     "en": "The mix models don't work on this iPhone",

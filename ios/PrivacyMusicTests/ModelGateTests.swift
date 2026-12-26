@@ -46,9 +46,4 @@ final class ModelLimitsTests: XCTestCase {
         XCTAssertFalse(AudioPCM.tooLong(.nan))
         XCTAssertFalse(AudioPCM.tooLong(0))
     }
-
-    func testAVerdictOnceReachedIsReadWithoutRunningTheModels() {
-        let verdict = MixHealth.healthy()
-        XCTAssertEqual(MixHealth.known, verdict)
-    }
 }

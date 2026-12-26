@@ -11,7 +11,7 @@ enum MixStatus: Equatable {
     case plain(note: Note)             // the mixer runs, but this pair gets the smooth overlap
     case blocked(reason: Reason)
 
-    enum Note: Equatable { case noMashup, modelsOff, notSaved }
+    enum Note: Equatable { case noMashup, modelsOff, modelsWaiting, notSaved }
     enum Reason: Equatable { case noWifi, hot, otherDevice, repeatOne, late }
 
     struct Input: Equatable {
@@ -36,6 +36,7 @@ enum MixStatus: Equatable {
         case .mobileBlocked?: return .blocked(reason: .noWifi)
         case .analysisLate?, .tooLate?, .notBuffered?: return .blocked(reason: .late)
         case .modelsUnhealthy?: return .plain(note: .modelsOff)
+        case .modelsWaiting?: return .plain(note: .modelsWaiting)
         // Not `.oldMix`: «Лише плавно» and a pair set by hand in the editor keep the planned style on purpose.
         case .noPlan4?, .mapDSP?, .bridgeFailed?:
             if i.nextStyle != nil, !i.learned { return .plain(note: .noMashup) }
@@ -72,6 +73,7 @@ extension MixStatus {
         switch self {
         case .plain(.noMashup): return T("Для мешапу ця пара не підійшла")
         case .plain(.modelsOff): return T("Моделі міксу не працюють на цьому iPhone")
+        case .plain(.modelsWaiting): return T("Мікс підготується на зарядці, коли музика не грає")
         case .plain(.notSaved): return T("Пісні ще немає на телефоні — буде плавний перехід")
         case .blocked(.hot): return T("Мікс повернеться, коли телефон охолоне")
         default: return nil

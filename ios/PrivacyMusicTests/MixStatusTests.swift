@@ -17,6 +17,7 @@ final class MixStatusTests: XCTestCase {
     func testNoWifi() { XCTAssertEqual(status(why: .mobileBlocked), .blocked(reason: .noWifi)) }
     func testLate() { XCTAssertEqual(status(why: .tooLate), .blocked(reason: .late)) }
     func testModelsOff() { XCTAssertEqual(status(why: .modelsUnhealthy), .plain(note: .modelsOff)) }
+    func testModelsWaiting() { XCTAssertEqual(status(why: .modelsWaiting), .plain(note: .modelsWaiting)) }
     func testNoMashup() { XCTAssertEqual(status(why: .noPlan4, nextStyle: "A"), .plain(note: .noMashup)) }
     func testReady() { XCTAssertEqual(status(nextStyle: "A", learned: true), .ready(style: "A")) }
     func testNotEligible() { XCTAssertEqual(status(why: .notEligible), .plain(note: .noMashup)) }
@@ -44,6 +45,7 @@ final class MixStatusTests: XCTestCase {
             .notBuffered: (.blocked(reason: .late), .blocked(reason: .late)),
             .onPrefix: (.plain(note: .notSaved), .pending), .mix4: (.later, .pending), .oldMix: (.later, .pending),
             .noPlan: (.plain(note: .noMashup), .pending), .analysisFailed: (.plain(note: .noMashup), .pending),
+            .modelsWaiting: (.plain(note: .modelsWaiting), .plain(note: .modelsWaiting)),
         ]
         for why in MixWhy.allCases {
             XCTAssertEqual(status(why: why), expected[why]?.idle, why.rawValue)

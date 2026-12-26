@@ -960,12 +960,19 @@ struct MixEditor: View {
         }
         note = T("Готую голос…")
         var bridge: Bridge?
-        if await PlayerController.modelsHealthy() {
+        let healthy = await PlayerController.modelsHealthy()
+        if healthy {
             bridge = await BridgeRenderer.render(plan: learned, a: summary.a, b: summary.b, aFile: summary.aFile,
                                                  bFile: summary.bFile)
         }
         guard !Task.isCancelled else { return nil }
         guard let bridge else {
+            if !healthy {
+                note = MixHealth.refusal == .modelsWaiting
+                    ? T("Мікс підготується на зарядці, коли музика не грає")
+                    : T("Моделі міксу не працюють на цьому iPhone")
+                return nil
+            }
             note = BridgeRenderer.maySplit(learned, .now) ? T("Ці пісні не підходять для цього")
                 : T("Телефон гарячий — спробуйте пізніше")
             return nil

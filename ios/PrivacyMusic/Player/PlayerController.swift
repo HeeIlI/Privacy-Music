@@ -2275,27 +2275,23 @@ final class PlayerController: ObservableObject {
     /// A pair changed in the editor is left as the person set it (`change` is empty for every other pair).
     /// Models that answer wrongly on this phone leave the plain overlap too.
     static func learnedChoice(a: TrackMap, b: TrackMap, change: MixOverride, engine4: Bool, styles: Bool,
-                              position: Double, healthy: () async -> Bool) async -> LearnedChoice {
+                              position: Double, healthy: () async -> Bool,
+                              refusal: () -> MixWhy = { MixHealth.refusal }) async -> LearnedChoice {
         guard engine4, styles, change.isEmpty else { return .old(.oldMix, [:]) }
+        // Asked first: while the models wait for their check, no map is a model's, and that is not the reason.
+        guard await healthy() else { return .old(refusal(), [:]) }
         guard a.source == "model", b.source == "model" else {
             return .old(.mapDSP, ["a": a.source, "b": b.source])
         }
         guard let plan = MixPlanner4.plan(a: a, b: b) else { return .old(.noPlan4, [:]) }
         guard position < plan.aStart - 1 - MixSettings.lead - 8 else { return .old(.tooLate, [:]) }
-        guard await healthy() else { return .old(.modelsUnhealthy, [:]) }
         return .render(plan)
     }
 
-    /// The phone's verdict on the models. Only the first check waits for its turn at the gate: a verdict already
-    /// reached must not leave this pair's plan behind another model.
+    /// The phone's verdict on the models. Only reads: the check runs on the charger (`MixModels.prewarmIfIdle`).
     nonisolated static func modelsHealthy() async -> Bool {
         // Not loaded once on this build yet: not now, during music.
-        guard MixModels.ready else { return false }
-        if let known = MixHealth.known { return known }
-        await ModelGate.shared.enter()
-        let healthy = await Task.detached { MixHealth.healthy() }.value
-        await ModelGate.shared.leave()
-        return healthy
+        MixModels.ready && MixHealth.healthy()
     }
 
     private func scheduleBridge(_ bridge: Bridge, item: AVPlayerItem, next: Track, nextID: String) {
