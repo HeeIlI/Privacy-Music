@@ -45,3 +45,52 @@ enum MixStatus: Equatable {
         return .pending
     }
 }
+
+extension MixStatus {
+    /// The status line under the pair; nil = the panel shows nothing there.
+    var line: String? {
+        switch self {
+        case .off: return nil
+        case .album: return T("Склейка — той самий альбом")
+        case .pending: return T("Готую перехід…")
+        case .ready: return T("Готово — спрацює")
+        case .plain: return T("Буде плавний перехід")
+        case .blocked(let reason): return T("Не спрацює — {0}", reason.text)
+        }
+    }
+
+    var detail: String? {
+        switch self {
+        case .plain(.noMashup): return T("Для мешапу ця пара не підійшла")
+        case .plain(.modelsOff): return T("Моделі міксу не працюють на цьому iPhone")
+        case .blocked(.hot): return T("Мікс повернеться, коли телефон охолоне")
+        default: return nil
+        }
+    }
+
+    var warns: Bool { if case .blocked = self { return true } else { return false } }
+
+    /// The chip between the pair: its text.
+    var chip: String {
+        switch self {
+        case .off: return T("Плавно")
+        case .album: return T("Склейка")
+        case .pending: return T("Авто")
+        case .ready(let style): return style
+        case .plain: return T("Плавно")
+        case .blocked: return T("Плавно")
+        }
+    }
+}
+
+extension MixStatus.Reason {
+    var text: String {
+        switch self {
+        case .noWifi: return T("немає Wi‑Fi")
+        case .hot: return T("телефон гарячий або енергозбереження")
+        case .otherDevice: return T("звук іде на інший пристрій")
+        case .repeatOne: return T("повтор однієї пісні")
+        case .late: return T("не встиг підготуватися")
+        }
+    }
+}
