@@ -17,6 +17,8 @@ final class MixGridTests: XCTestCase {
         plan.aStart = a.bars[16].start
         plan.aEnd = a.bars[24].start
         plan.aRate = 1
+        // Echo and cut have no frame to move.
+        plan.style = .soft
         return (a, plan)
     }
 
