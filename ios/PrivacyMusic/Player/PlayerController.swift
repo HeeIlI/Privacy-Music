@@ -1913,7 +1913,7 @@ final class PlayerController: ObservableObject {
             Task { await MixAnalysisQueue.shared.cancelDisallowed() }
         }
         // Low Power Mode still allows a buffered fallback. Leave its boundary and any audible joint alone.
-        if previous.canAnalyse && !budget.canAnalyse && !awaitingBuffer {
+        if previous.canAnalyse && !budget.canAnalyse && !awaitingBuffer && listenedPair != nil {
             mixTask?.cancel()
             mixTask = nil
             mixPending = false
@@ -3225,7 +3225,8 @@ final class PlayerController: ObservableObject {
 
     private func planTransition(_ item: AVPlayerItem) {
         let maximum = UserDefaults.standard.double(forKey: "phone.transition")
-        guard maximum >= 0.5, MixPreparationBudget(.now).canAnalyse, !externalRoute, isPlaying, repeatMode != .one,
+        // The plain crossfade only reads two quiet ends: energy saving keeps it, heat does not.
+        guard maximum >= 0.5, PhonePolicy.canMix, !externalRoute, isPlaying, repeatMode != .one,
               index + 1 < queue.count, let current, !current.isBundled,
               let url = (item.asset as? AVURLAsset)?.url, url.isFileURL else { return }
         let next = queue[index + 1]
