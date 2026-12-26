@@ -38,11 +38,18 @@ enum LearnedBeats {
     static let fps = 50.0, chunk = 1500, border = 6
     static let inputName = "spect", beatName = "beat", downbeatName = "downbeat"
 
-    /// nil: the model is missing, the work was cancelled, or the sound cannot be read.
+    /// Whether so many samples are a song short enough for the model.
+    static func fits(_ samples: Int) -> Bool {
+        Double(samples) <= MixAnalysisQueue.learnedLongest * MelSpectrogram.rate
+    }
+
+    /// nil: the model is missing, the work was cancelled, the song is too long, or the sound cannot be read.
     static func analyse(_ url: URL) async -> LearnedBeatsResult? {
         guard let model = MixModels.beats(),
-              let samples = await MixSound.read(url, from: 0, length: nil, rate: MelSpectrogram.rate, channels: 1),
-              !Task.isCancelled else { return nil }
+              // One second past the limit at most: enough to see that a song is over it.
+              let samples = await MixSound.read(url, from: 0, length: MixAnalysisQueue.learnedLongest + 1,
+                                                rate: MelSpectrogram.rate, channels: 1),
+              fits(samples.count), !Task.isCancelled else { return nil }
         let began = Date()
         let spect = MelSpectrogram.compute(samples)
         guard spect.frames > 0 else { return nil }

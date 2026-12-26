@@ -80,7 +80,9 @@ actor MixAnalysisQueue {
     /// fifteen minutes took close to 180 MB.
     static let learnedLongest = 600.0
 
-    static func learns(_ seconds: Double?) -> Bool { seconds.map { !($0.isFinite && $0 > learnedLongest) } ?? true }
+    /// The rough filter by the file's header, which for a YouTube file says twice the real length: the real one is
+    /// checked on the sound itself (`LearnedBeats.fits`).
+    static func learns(_ header: Double?) -> Bool { header.map { !($0.isFinite && $0 > 2 * learnedLongest) } ?? true }
 
     /// The model's beats first: where they are found, the system's voice classifier (the dearest part of the old
     /// analysis) does not run, and the splitter measures the voice instead.
