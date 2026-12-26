@@ -7,6 +7,7 @@ struct PhonePlayerArt: View {
     let title: String
     var thumbnail: String? = nil
     var image: UIImage? = nil
+    var playlistID: String? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var downloaded: UIImage?
     @State private var failed = false
@@ -57,6 +58,11 @@ struct PhonePlayerArt: View {
         .task(id: attempt) {
             guard image == nil else { return }
             failed = false
+            if let playlistID, let local = await CoverMemory.localPicture(PlaylistArt.file(playlistID)) {
+                if !Task.isCancelled { downloaded = local }
+                return
+            }
+            guard !Task.isCancelled else { return }
             if let thumbnail, let file = await ImageCache.shared.load(thumbnail), !Task.isCancelled {
                 downloaded = UIImage(contentsOfFile: file.path)
             }

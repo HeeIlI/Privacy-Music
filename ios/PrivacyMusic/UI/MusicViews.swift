@@ -30,7 +30,7 @@ struct RemoteImage: View {
     var body: some View {
         let side: Int? = thumbnail ? 150 : nil
         let image = picture?.0 == imageKey ? picture?.1
-            : url.flatMap { url in imageKey.flatMap { CoverMemory.now(url, key: $0, side: side) } }
+            : url.flatMap { url in imageKey.flatMap { CoverMemory.now(url, key: $0, side: side, memoryOnly: true) } }
         // A tall portrait in a circle keeps its top, where the face is (F9).
         let tall = round && image.map { $0.size.height > $0.size.width * 1.15 } == true
         return Rectangle().fill(.quaternary)

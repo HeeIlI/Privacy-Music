@@ -235,11 +235,8 @@ struct UserPlaylistView: View {
             Button(T("Закрити"), role: .cancel) {}
         }
         .fullScreenCover(isPresented: $showArtwork) {
-            if let image = UIImage(contentsOfFile: PlaylistArt.file(list.id).path) {
-                PhonePlayerArt(title: list.name, image: image)
-            } else {
-                PhonePlayerArt(title: list.name, thumbnail: YTParser.resize(list.songs.first?.thumbnail, 544))
-            }
+            PhonePlayerArt(title: list.name, thumbnail: YTParser.resize(list.songs.first?.thumbnail, 544),
+                           playlistID: list.id)
         }
     }
 

@@ -46,7 +46,9 @@ final class ArtworkEnergyTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: file) }
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try XCTUnwrap(image.jpegData(compressionQuality: 0.8)).write(to: file)
+        XCTAssertNil(CoverMemory.now(url, key: url, memoryOnly: true))
         XCTAssertNotNil(CoverMemory.now(url, key: url))
+        XCTAssertNotNil(CoverMemory.now(url, key: url, memoryOnly: true))
         XCTAssertNotNil(CoverMemory.hit(url))
     }
 

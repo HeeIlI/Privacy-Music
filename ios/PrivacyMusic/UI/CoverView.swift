@@ -141,10 +141,14 @@ enum CoverMemory {
         return await decoders[Int(UInt(bitPattern: key.hashValue) % UInt(decoders.count))].read(key, file: file, side: side)
     }
 
-    /// A small picture already on disk is read in the frame that asks for it, so a row is never drawn
-    /// empty first and filled in after (F38.8). Larger files and missing ones go the asynchronous way.
-    static func now(_ url: String, key: String, side: Int? = nil) -> UIImage? {
+    // Mutable profile artwork has no stable cache key.
+    static func localPicture(_ file: URL) async -> UIImage? {
+        UIImage(contentsOfFile: file.path)
+    }
+
+    static func now(_ url: String, key: String, side: Int? = nil, memoryOnly: Bool = false) -> UIImage? {
         if let saved = hit(key) { return saved }
+        guard !memoryOnly else { return nil }
         guard let first = YTParser.videoThumbnails(url).first, let file = ImageCache.cached(first),
               let bytes = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, bytes <= 20_000 else { return nil }
         let marked = Diag.now()

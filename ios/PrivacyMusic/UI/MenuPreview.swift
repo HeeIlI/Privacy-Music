@@ -16,7 +16,7 @@ struct MenuPreview: View {
     private var picture: UIImage? {
         if let ready { return ready }
         guard let url = YTParser.resize(artwork, 120) else { return nil }
-        return CoverMemory.now(url, key: url + "#square150", side: 150)
+        return CoverMemory.now(url, key: url + "#square150", side: 150, memoryOnly: true)
     }
 
     var body: some View {

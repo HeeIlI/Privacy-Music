@@ -556,6 +556,7 @@ struct ProfileEditor: View {
     @State private var bio: String
     @State private var avatarPick: PhotosPickerItem?
     @State private var bannerPick: PhotosPickerItem?
+    @State private var existingPictures = Set<URL>()
     @State private var banner: UIImage?
     @State private var revision = UUID()
     @State private var error: String?
@@ -600,7 +601,11 @@ struct ProfileEditor: View {
             }
         }
         .presentationDetents([.large])
-        .onAppear { banner = UIImage(contentsOfFile: ProfileCard.banner(in: directory).path) }
+        .task(id: directory) {
+            let files = [ProfileCard.banner(in: directory), avatarURL]
+            existingPictures = Set(files.filter { FileManager.default.fileExists(atPath: $0.path) })
+            banner = UIImage(contentsOfFile: ProfileCard.banner(in: directory).path)
+        }
         .task(id: avatarPick) { await load(avatarPick, avatar: true) }
         .task(id: bannerPick) { await load(bannerPick, avatar: false) }
         .fullScreenCover(item: $cropping) { crop in
@@ -649,7 +654,7 @@ struct ProfileEditor: View {
             Spacer(minLength: PD.tight)
             PhotosPicker(selection: selection, matching: .images) { Image(systemName: "photo") }
                 .buttonStyle(.pmIcon).accessibilityLabel(T("Вибрати"))
-            if FileManager.default.fileExists(atPath: file.path) {
+            if existingPictures.contains(file) {
                 Button {
                     if let image = UIImage(contentsOfFile: file.path) { cropping = Crop(image: image, avatar: avatar) }
                 } label: { Image(systemName: "crop") }
@@ -718,6 +723,7 @@ struct ProfileEditor: View {
     private func remove(_ file: URL) {
         do {
             try FileManager.default.removeItem(at: file)
+            existingPictures.remove(file)
             banner = UIImage(contentsOfFile: ProfileCard.banner(in: directory).path)
             revision = UUID()
             NotificationCenter.default.post(name: ProfileAvatar.changed, object: nil)
@@ -748,6 +754,7 @@ struct ProfileEditor: View {
             guard let data = picture.jpegData(compressionQuality: 0.85) else { throw CocoaError(.fileWriteUnknown) }
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try Storage.write(data, to: url)
+            existingPictures.insert(url)
             banner = UIImage(contentsOfFile: ProfileCard.banner(in: directory).path)
             revision = UUID()
             NotificationCenter.default.post(name: ProfileAvatar.changed, object: nil)
@@ -769,17 +776,18 @@ struct ProfileShareSheet: View {
     @State private var songPicture: UIImage?
     @State private var image: Image?
 
+    @State private var avatar: (profile: String, image: UIImage?)?
+
     private var picture: ProfileShareCard {
-        let directory = PhoneProfile.directory(for: store.active)
         return ProfileShareCard(name: card.nick ?? store.currentName, bio: card.bio,
                                 nickColor: palette.nickColor(card.color), tint: palette.tint, base: palette.base,
                                 card: palette.card, dark: palette.dark, banner: banner,
-                                avatar: UIImage(contentsOfFile: directory.appendingPathComponent("avatar.jpg").path),
+                                avatar: avatar?.profile == store.active ? avatar?.image : nil,
                                 month: month, artistPicture: artistPicture, songPicture: songPicture, parts: parts)
     }
 
     private var hasStats: Bool { (month?.streams ?? 0) > 0 }
-    private var partsKey: String { "\(parts.bio)\(parts.figures)\(parts.artist)\(parts.song)\(artistPicture != nil)\(songPicture != nil)" }
+    private var partsKey: String { "\(store.active):\(avatar?.profile == store.active):\(parts.bio)\(parts.figures)\(parts.artist)\(parts.song)\(artistPicture != nil)\(songPicture != nil)" }
 
     var body: some View {
         NavigationStack {
@@ -818,7 +826,17 @@ struct ProfileShareSheet: View {
                 else { artistPicture = songPicture }
             }
         }
+        .task(id: store.active) {
+            let profile = store.active
+            guard avatar?.profile != profile else { return }
+            image = nil
+            let file = PhoneProfile.directory(for: profile).appendingPathComponent("avatar.jpg")
+            let local = await CoverMemory.localPicture(file)
+            guard !Task.isCancelled, store.active == profile else { return }
+            avatar = (profile, local)
+        }
         .task(id: partsKey) {
+            guard avatar?.profile == store.active else { return }
             let renderer = ImageRenderer(content: picture)
             renderer.scale = 3
             image = renderer.uiImage.map { Image(uiImage: $0) }
