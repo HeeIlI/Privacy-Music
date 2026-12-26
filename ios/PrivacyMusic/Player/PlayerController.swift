@@ -331,6 +331,35 @@ final class PlayerController: ObservableObject {
     @Published private(set) var mixNext: MixSummary?
     /// The next pair's plan is being worked out (or waits for the song's last 150 s): the menu says so.
     @Published private(set) var mixPending = false
+    /// The last answer of the mixer for the coming pair, for the panel, the queue and the player's pill.
+    @Published private(set) var mixWhy: MixWhy?
+    /// A mix is being heard now: the pill says so and the play button glows.
+    @Published private(set) var mixing = false
+    /// The song being mixed in. Kept apart from the queue: half way through, the queue already stands on it.
+    private(set) var mixingTitle = ""
+    private var mixingGeneration = 0
+
+    /// MixWhy's line for the diagnostics, and the same answer for the screens.
+    private func noteWhy(_ why: MixWhy, tag: String, extra: [String: String] = [:]) {
+        MixWhy.log(why, tag: tag, extra: extra)
+        if mixWhy != why { mixWhy = why }
+    }
+
+    private func markMixing(for seconds: Double, into title: String) {
+        mixingGeneration += 1
+        let generation = mixingGeneration
+        mixingTitle = title
+        mixing = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(1, seconds)) { [weak self] in
+            guard let self, self.mixingGeneration == generation else { return }
+            self.mixing = false
+        }
+    }
+
+    private func endMixing() {
+        mixingGeneration += 1
+        if mixing { mixing = false }
+    }
     /// The mix menu or sheet is on screen: the plan is wanted now.
     private var mixWatchers = 0
     func mixWatched(_ on: Bool) { mixWatchers = max(0, mixWatchers + (on ? 1 : -1)) }
@@ -926,6 +955,8 @@ final class PlayerController: ObservableObject {
     private func loadCurrent(autoplay: Bool, startAt: Double = 0, retry: Bool = false, fresh: Bool = true,
                              avoiding: String? = nil, by: String = "tap") {
         if !retry { endTrace(.skipped); unheard = false }
+        // A song picked by hand ends the mix that was being heard; a mix moving the queue on does not.
+        if by != "mix" && by != "mix4" { endMixing() }
         let marked = Diag.now()
         defer { Diag.mark("load", since: marked) }
         loadGeneration = UUID()
@@ -1931,10 +1962,10 @@ final class PlayerController: ObservableObject {
             let mine = mixFile(current, asset: item.asset)
             let theirs = mixFile(next, asset: standby.player.currentItem?.asset)
             if mine == nil {
-                MixWhy.log(.noFileA, tag: Diag.tag(nextID))
+                noteWhy(.noFileA, tag: Diag.tag(nextID))
             } else if theirs == nil {
                 let blocked = !PhoneResources.shared.unmetered && !MixSettings.nextOnMobile
-                MixWhy.log(blocked ? .mobileBlocked : .noFileB, tag: Diag.tag(nextID))
+                noteWhy(blocked ? .mobileBlocked : .noFileB, tag: Diag.tag(nextID))
             }
             // Where this file's sound was found to end, if its end has been read.
             let heard = mine.flatMap { $0.path == soundEnd?.path ? soundEnd?.found.quiet60 : nil }
@@ -1948,9 +1979,9 @@ final class PlayerController: ObservableObject {
             return
         }
         if !MixSettings.active {
-            MixWhy.log(.mixOff, tag: Diag.tag(nextID))
+            noteWhy(.mixOff, tag: Diag.tag(nextID))
         } else {
-            MixWhy.log(sameAlbum ? .albumNeighbours : .notEligible, tag: Diag.tag(nextID),
+            noteWhy(sameAlbum ? .albumNeighbours : .notEligible, tag: Diag.tag(nextID),
                        extra: ["canMix": PhonePolicy.canMix ? "1" : "0"])
         }
         // With the mixer on, a pair it does not take is still overlapped; only album neighbours are joined.
@@ -2053,7 +2084,7 @@ final class PlayerController: ObservableObject {
             guard let b = await MixAnalysisQueue.shared.map(for: nextID, file: theirs, urgent: true),
                   !Task.isCancelled,
                   let a = await MixAnalysisQueue.shared.map(for: key, file: mine, urgent: true) else {
-                if !Task.isCancelled, !PhonePolicy.analysisNextAllowed(.now) { MixWhy.log(.hot, tag: tag) }
+                if !Task.isCancelled, !PhonePolicy.analysisNextAllowed(.now) { self?.noteWhy(.hot, tag: tag) }
                 return
             }
             guard let automatic = MixPlanner.plan(a: a, b: b, style: forced, recent: recent) else { return }
@@ -2064,7 +2095,7 @@ final class PlayerController: ObservableObject {
                   self.player.currentItem === item, self.index + 1 < self.queue.count,
                   self.queue[self.index + 1] == next else { return }
             guard self.position < plan.aStart - MixSettings.lead - 0.2 else {
-                MixWhy.log(.analysisLate, tag: tag)
+                noteWhy(.analysisLate, tag: tag)
                 return
             }
             self.scheduleMix(plan, item: item, next: next, nextID: nextID)
@@ -2074,38 +2105,38 @@ final class PlayerController: ObservableObject {
             // made, the old one stays planned. A pair changed in the editor is left as the person set it.
             // Models that answer wrongly on this phone leave the plain overlap too.
             guard MixSettings.engine4, MixSettings.styles, MixOverrides.shared[pair] == nil else {
-                MixWhy.log(.oldMix, tag: tag)
+                noteWhy(.oldMix, tag: tag)
                 return
             }
             guard a.source == "model", b.source == "model" else {
-                MixWhy.log(.mapDSP, tag: tag, extra: ["a": a.source, "b": b.source])
+                noteWhy(.mapDSP, tag: tag, extra: ["a": a.source, "b": b.source])
                 return
             }
             guard let learned = MixPlanner4.plan(a: a, b: b) else {
-                MixWhy.log(.noPlan4, tag: tag)
+                noteWhy(.noPlan4, tag: tag)
                 return
             }
             guard self.position < learned.aStart - 1 - MixSettings.lead - 8 else {
-                MixWhy.log(.tooLate, tag: tag)
+                noteWhy(.tooLate, tag: tag)
                 return
             }
             guard await PlayerController.modelsHealthy() else {
-                MixWhy.log(.modelsUnhealthy, tag: tag)
+                noteWhy(.modelsUnhealthy, tag: tag)
                 return
             }
             guard let bridge = await BridgeRenderer.render(plan: learned, a: a, b: b, aFile: mine, bFile: theirs) else {
-                if !Task.isCancelled { MixWhy.log(.bridgeFailed, tag: tag) }
+                if !Task.isCancelled { noteWhy(.bridgeFailed, tag: tag) }
                 return
             }
             guard !Task.isCancelled, !self.stitching, self.transitionPoint != nil, self.player.currentItem === item,
                   self.index + 1 < self.queue.count, self.queue[self.index + 1] == next else { return }
             guard self.position < bridge.aFrom - MixSettings.lead - 0.2 else {
-                MixWhy.log(.tooLate, tag: tag)
+                noteWhy(.tooLate, tag: tag)
                 return
             }
             self.scheduleBridge(bridge, item: item, next: next, nextID: nextID)
             self.mixNext?.learned = learned.style
-            MixWhy.log(.mix4, tag: tag, extra: ["style": "\(learned.style)"])
+            noteWhy(.mix4, tag: tag, extra: ["style": "\(learned.style)"])
         }
     }
 
@@ -2144,6 +2175,7 @@ final class PlayerController: ObservableObject {
         cancelTransition()
         cancelBridge()
         stitching = true
+        markMixing(for: MixSettings.lead + bridge.seconds, into: next.displayTitle)
         let generation = loadGeneration
         let waiting = standby.player
         waiting.automaticallyWaitsToMinimizeStalling = false
@@ -2247,6 +2279,7 @@ final class PlayerController: ObservableObject {
         bridgeTaps?.leaving.mix.arm(nil)
         bridgeTaps?.coming.mix.arm(nil)
         bridgeTaps = nil
+        endMixing()
         applyVolume(player, 1, track: current)
     }
 
@@ -2321,7 +2354,7 @@ final class PlayerController: ObservableObject {
         guard let standby, standby.id == nextID, let coming = standby.player.currentItem,
               coming.status == .readyToPlay, standby.player.status == .readyToPlay else {
             // Not buffered in time: the pair is overlapped as soon as the song arrives.
-            MixWhy.log(.notBuffered, tag: Diag.tag(nextID))
+            noteWhy(.notBuffered, tag: Diag.tag(nextID))
             cancelTransition()
             if MixSettings.working {
                 awaitBuffer(item, next: next, nextID: nextID)
@@ -2341,7 +2374,7 @@ final class PlayerController: ObservableObject {
         guard !tapsOff, let a = Equalizer.shared.tap(for: item), let b = Equalizer.shared.tap(for: coming),
               a.mix.lastRenderedTime >= 0, abs(a.mix.lastRenderedTime - item.currentTime().seconds) < 5 else {
             Diag.log("transition", ["tag": Diag.tag(nextID), "kind": "noTap"])
-            MixWhy.log(.noTap, tag: Diag.tag(nextID))
+            noteWhy(.noTap, tag: Diag.tag(nextID))
             fallbackOverlap(item, next: next, nextID: nextID)
             return
         }
@@ -2349,6 +2382,7 @@ final class PlayerController: ObservableObject {
         b.mix.arm(plan.b)
         armedMix = (a, b)
         stitching = true
+        markMixing(for: MixSettings.lead + MixEdit.span(plan) / plan.aRate, into: next.displayTitle)
         let generation = loadGeneration
         let waiting = standby.player
         waiting.automaticallyWaitsToMinimizeStalling = false
@@ -2586,7 +2620,7 @@ final class PlayerController: ObservableObject {
         cancelTransition()
         // The next song, the transitions and the radio's continuation wait until the whole file plays.
         if onPrefix {
-            if MixSettings.active, index + 1 < queue.count { MixWhy.log(.onPrefix, tag: Diag.tag(queue[index + 1].videoId)) }
+            if MixSettings.active, index + 1 < queue.count { noteWhy(.onPrefix, tag: Diag.tag(queue[index + 1].videoId)) }
             overlapOffPrefix()
             return
         }
@@ -2729,6 +2763,7 @@ final class PlayerController: ObservableObject {
         mixWatch = nil
         guard stitching else { return }
         stitching = false
+        endMixing()
         cancelBridge()
         standby?.player.pause()
         standby?.player.automaticallyWaitsToMinimizeStalling = true
@@ -2744,6 +2779,7 @@ final class PlayerController: ObservableObject {
         cancelStitch()
         if mixNext != nil { mixNext = nil }
         if mixPending { mixPending = false }
+        if mixWhy != nil { mixWhy = nil }
         awaitingBuffer = false
         mixTask?.cancel()
         mixTask = nil
@@ -3276,6 +3312,7 @@ final class PlayerController: ObservableObject {
 
     /// The reason goes into the diagnostics report, so that an unexpected pause can be explained.
     func pause(reason: String) {
+        endMixing()
         if isPlaying {
             Diag.log("pause", ["reason": reason, "started": "\(started)", "resolving": "\(resolving)"])
         }
@@ -3388,6 +3425,15 @@ final class PlayerController: ObservableObject {
         guard index == i else { return }
         loadCurrent(autoplay: wasPlaying)
         if isPlaying { resolveAhead() }
+    }
+
+    /// The mix panel's «Вимкнути повтор»: repeating one song leaves nothing to mix into.
+    func repeatOff() {
+        guard repeatMode != .off else { return }
+        repeatMode = .off
+        prepareNext()
+        if integrated { UserDefaults.standard.set(repeatMode.rawValue, forKey: "repeatMode") }
+        publishState()
     }
 
     func cycleRepeat() {
