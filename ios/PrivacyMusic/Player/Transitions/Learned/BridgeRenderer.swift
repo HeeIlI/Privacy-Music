@@ -87,8 +87,8 @@ enum BridgeRenderer {
                           seconds: Double(output.samples.count / 2) / rate, plan: plan)
         }
         guard let bridge = made else { return nil }
-        Diag.log("mixBridge", ["ms": "\(Int(Date().timeIntervalSince(began) * 1000))", "style": plan.style.rawValue, "reason": plan.reason,
-                               "shift": "\(plan.shift)",
+        Diag.log("mixBridge", ["ms": "\(Int(Date().timeIntervalSince(began) * 1000))", "style": plan.style.rawValue,
+                               "reason": plan.reason, "shift": "\(plan.shift)",
                                "thermal": "\(ProcessInfo.processInfo.thermalState.rawValue)"])
         keep(bridge, aFile, bFile)
         return bridge
@@ -419,7 +419,6 @@ enum BridgeRenderer {
         let voiceA = bands(taken(a.voice, a, from: clock.start, frames: n))
         let rest = sum(taken(a.music, a, from: clock.start, frames: n), voiceA.low)
         let split = bands(rest)
-        // A's bass leaves in the last two bars, so that the drop lands.
         var bed = split.high
         // A's bass leaves in the last two bars so that the drop lands; on a chorus there is no drop to land, it stays.
         add(split.low, to: &bed) {
@@ -437,7 +436,9 @@ enum BridgeRenderer {
         let k0 = clock.index(s), m = ke - k0
         let gain = decibels(plan.gainDb)
         let high = bands(b.voice).high
-        var words = Wsola.pitched(high, channels: 2, outputFrames: m, semitones: plan.shift) { u in mapped(s + u, plan.mapOut, plan.mapIn) - b.start }
+        var words = Wsola.pitched(high, channels: 2, outputFrames: m, semitones: plan.shift) { u in
+            mapped(s + u, plan.mapOut, plan.mapIn) - b.start
+        }
         let fade = Int(0.02 * rate)
         for i in 0..<min(fade, words.count / 2) {
             let f = Float(i) / Float(fade)
