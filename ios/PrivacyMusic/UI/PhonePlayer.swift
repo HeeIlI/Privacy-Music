@@ -56,6 +56,8 @@ struct PhonePlayer: View {
     /// The song the large picture (backdrop, zoom) belongs to.
     @State private var artworkID: String?
     var palette = PhonePalette()
+    /// The mix panel: from the pill at the top, and from «•••» once that menu has closed.
+    @State private var mixPanel = false
     @AppStorage("phone.offline") private var offline = false
     @AppStorage(Customize.backgroundKey) private var playerBackground = "cover"
     private var remote: Bool { player.current?.isRemote == true }
@@ -113,7 +115,7 @@ struct PhonePlayer: View {
         .onChange(of: closed) { _, now in
             // As the old cover did: the next opening starts on the artwork, and the panels' loads stop.
             // The lists go too: a hidden queue was counted again at every song and every change of the queue.
-            if now { panel = nil; queueEditing = false; sheet = nil; listsReady = false }
+            if now { panel = nil; queueEditing = false; sheet = nil; mixPanel = false; listsReady = false }
         }
         .task(id: closed ? nil : player.current?.id) {
             guard !closed, let track = player.current else { return }
@@ -153,7 +155,7 @@ struct PhonePlayer: View {
                 PhonePlayerActions(track: track, route: { openCredit($0); return true }, showInfo: {
                     sheet = nil
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { show(.about) }
-                })
+                }, openMix: { mixPanel = true })
                 .phoneSheet()
             case .credit(let target): PlayerCreditPage(credit: target).phoneSheet()
             }
@@ -163,6 +165,7 @@ struct PhonePlayer: View {
                              set: { music.addToPlaylist = $0 })) { pick in
             AddToPlaylistSheet(songs: pick.songs)
         }
+        .sheet(isPresented: $mixPanel) { MixSheet().phoneSheet() }
     }
 
     private var backdrop: some View {
@@ -269,16 +272,63 @@ struct PhonePlayer: View {
             }
     }
 
+    /// The pill says something only while there is a coming pair, or a mix is being heard.
+    private var showsMixPill: Bool {
+        player.mixing || (MixSettings.active && player.queue.indices.contains(player.index + 1))
+    }
+
     private var header: some View {
         ZStack {
-            Capsule().fill(Color.secondary.opacity(0.5)).frame(width: 36, height: 5).accessibilityHidden(true)
-            HStack {
+            if !showsMixPill {
+                Capsule().fill(Color.secondary.opacity(0.5)).frame(width: 36, height: 5).accessibilityHidden(true)
+            }
+            HStack(spacing: PD.tight) {
                 Button { close() } label: { icon("chevron.down").opticalWidth(glyph("chevron.down", 20)) }
                     .accessibilityLabel(T("Закрити"))
-                Spacer()
+                Spacer(minLength: 0)
+                if showsMixPill { mixPill }
+                Spacer(minLength: 0)
                 more
             }
         }.frame(height: PD.hit)
+    }
+
+    private var mixPill: some View {
+        let status = player.mixStatus
+        let warns = !player.mixing && status.warns
+        let colour = warns ? Color.orange : palette.tint
+        return Button { mixPanel = true } label: {
+            HStack(spacing: 6) {
+                Image(systemName: warns ? "exclamationmark.triangle.fill" : "waveform.path")
+                mixPillText(status)
+            }
+            .font(PT.tile)
+            .lineLimit(1).minimumScaleFactor(0.8)
+            .foregroundStyle(warns ? Color.orange : Color.primary)
+            .padding(.horizontal, 14)
+            .frame(height: PD.chipHeight)
+            .background(Capsule().fill(colour.opacity(0.22)))
+            .overlay(Capsule().strokeBorder(colour.opacity(0.55)))
+            .frame(height: PD.hit)
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("mix.pill")
+    }
+
+    @ViewBuilder private func mixPillText(_ status: MixStatus) -> some View {
+        if player.mixing {
+            Text(T("Мікшую → {0}", player.mixingTitle))
+        } else if case .ready(let style) = status {
+            // A timer only while there is a time to count down.
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                Text(player.mixCountdown.map { T("Мікс · {0} за {1}", style, $0) } ?? style)
+                    .monospacedDigit()
+            }
+        } else if case .blocked(let reason) = status {
+            Text(T("Не спрацює — {0}", reason.text))
+        } else {
+            Text(status.chip)
+        }
     }
 
     /// The cover carousel, and over it the open panel with its small heading. The carousel stays built while a
@@ -486,6 +536,18 @@ struct PhonePlayer: View {
                     .foregroundStyle(palette.base).tint(palette.base)
                     .frame(width: 76, height: 76)
                     .background(Color.primary, in: Circle())
+                    .overlay {
+                        ZStack {
+                            if player.mixing {
+                                Circle().strokeBorder(palette.tint, lineWidth: 3)
+                                    .shadow(color: reduceMotion ? .clear : palette.tint.opacity(0.5), radius: 12)
+                                    .padding(-5)
+                                    .transition(.opacity)
+                            }
+                        }
+                        .animation(PM.standard, value: player.mixing)
+                        .allowsHitTesting(false)
+                    }
             }
             column {
                 Button { player.next() } label: { skip("forward.fill") }
