@@ -69,12 +69,12 @@ jobs:
   build:
     name: ${{ matrix.part }}
     if: ${{ !inputs.ruList }}
-    # Side by side: the IPA does not wait for the UI tests, and the UI suite is split three ways. "rest" takes every
-    # UI test class the other two do not name, so a new one is never lost.
+    # Side by side: the IPA does not wait for the UI tests, and the UI suite is split four ways. "rest" takes every
+    # UI test class the other three do not name, so a new one is never lost. "rest2" also records the film.
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.only && inputs.ipaOnly && '["unit","only","ipa"]' || inputs.only && '["only"]' || inputs.ipaOnly && '["ipa"]' || inputs.audit && '["audit"]' || inputs.live && '["unit","ipa"]' || '["unit","frames","layout","rest","ipa"]') }}
+        part: ${{ fromJSON(inputs.only && inputs.ipaOnly && '["unit","only","ipa"]' || inputs.only && '["only"]' || inputs.ipaOnly && '["ipa"]' || inputs.audit && '["audit"]' || inputs.live && '["unit","ipa"]' || '["unit","frames","layout","rest","rest2","ipa"]') }}
     # Forks use the Intel image (same macOS 26 and Xcode 26.6): Apple silicon runners there were not assigned for
     # lack of capacity ("The job was not acquired by Runner of type hosted").
     runs-on: ${{ github.repository_owner == 'CEOofFameIndustry' && 'macos-26' || 'macos-26-intel' }}
@@ -181,6 +181,8 @@ jobs:
         env:
           PART: ${{ matrix.part }}
           ONLY: ${{ inputs.only }}
+          # In one job with the others and the film they did not fit the 100 minutes.
+          REST2: HomeEditUITests NavigationSmokeTests TabWidthUITests TransitionFramesTests
         run: |
           set -euo pipefail
           UDID=$(grep -Eo '[A-F0-9-]{36}' build/logs/simulator.txt | head -1)
@@ -190,7 +192,9 @@ jobs:
             layout) SELECT=(-only-testing:$U/LayoutAuditTests -only-testing:$U/ContextMenuTests) ;;
             audit) SELECT=(-only-testing:$U/LayoutAuditTests) ;;
             rest) SELECT=(-only-testing:$U -skip-testing:$U/AnimationFilmTests -skip-testing:$U/AcceptanceFramesTests
-                          -skip-testing:$U/LayoutAuditTests -skip-testing:$U/ContextMenuTests) ;;
+                          -skip-testing:$U/LayoutAuditTests -skip-testing:$U/ContextMenuTests)
+                  for test in $REST2; do SELECT+=("-skip-testing:$U/$test"); done ;;
+            rest2) SELECT=(); for test in $REST2; do SELECT+=("-only-testing:$U/$test"); done ;;
             only) SELECT=(); for test in $ONLY; do SELECT+=("-only-testing:$U/$test"); done ;;
           esac
           # Where the app's threads are, taken every half minute: a test that finds it not answering is explained
@@ -225,7 +229,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Animation film (simulator video)
-        if: matrix.part == 'rest'
+        if: matrix.part == 'rest2'
         continue-on-error: true
         run: |
           set -euo pipefail
@@ -398,7 +402,7 @@ jobs:
         run: |
           set -euo pipefail
           LOGS=(build/logs/ui-test.log)
-          if [ "${{ matrix.part }}" = rest ]; then LOGS+=(build/logs/film.log); fi
+          if [ "${{ matrix.part }}" = rest2 ]; then LOGS+=(build/logs/film.log); fi
           for log in "${LOGS[@]}"; do
             grep -q "Test Case '-\[" "$log" || { echo "::error::no UI test started ($log)"; exit 1; }
           done
