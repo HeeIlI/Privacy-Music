@@ -337,7 +337,6 @@ private struct PhoneQueueEndRow: View {
     }
 }
 
-/// Row ids that survive removing or moving other rows: the n-th occurrence of a track keeps its id.
 enum PhoneQueueLayout {
     /// The queue's list: indices of songs, with nil where the "Up next" line stands, after the shown song.
     static func order(count: Int, shown: Int) -> [Int?] {
@@ -347,6 +346,7 @@ enum PhoneQueueLayout {
     }
 }
 
+/// Row ids that survive removing or moving other rows: the n-th occurrence of a track keeps its id.
 enum PhoneQueueIDs {
     /// The queue and the cover carousel ask several times per redraw with the same list (P7).
     private static let lock = NSLock()
