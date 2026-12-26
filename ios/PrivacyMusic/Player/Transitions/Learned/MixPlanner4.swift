@@ -59,7 +59,9 @@ enum MixPlanner4 {
     }
 
     /// nil: this pair goes the old way. The order: mashup, then voice over beat, beat mix or a cappella, then soft.
-    static func plan(a: TrackMap, b: TrackMap, context: MixContext = MixContext()) -> MixPlan4? {
+    /// With a `voice` chosen by hand only that voice over that beat will do: nil when the pair cannot carry it.
+    static func plan(a: TrackMap, b: TrackMap, context: MixContext = MixContext(),
+                     voice: MixOverride.Voice? = nil) -> MixPlan4? {
         guard a.source == "model", b.source == "model", !context.sameAlbum, !context.repeatOne, !context.airPlay,
               a.beats.count >= 2, b.beats.count >= 2, !a.voiceTail.isEmpty, !b.voiceHead.isEmpty,
               b.levelHead.count == b.voiceHead.count, a.tailFirstBar + a.voiceTail.count <= a.bars.count,
@@ -98,8 +100,18 @@ enum MixPlanner4 {
                         diff: diff, bar: 240 / ta, barB: 240 / tb, gain: max(-9, min(4, a.loudness - b.loudness)),
                         keysAgree: keysAgree)
         // Half and double tempo are not for words: they would be sung at twice the speed.
-        if diff <= 0.15 && abs(ratio - plain) < 1e-6, let found = mashup(pair) { return found }
-        if diff <= 0.08 && sure >= 0.8 && tail.count >= 10 && head.count >= 10, let found = beatLaid(pair) { return found }
+        let forWords = diff <= 0.15 && abs(ratio - plain) < 1e-6
+        let forBeats = diff <= 0.08 && sure >= 0.8 && tail.count >= 10 && head.count >= 10
+        if let voice {
+            switch voice {
+            case .bOnA: return forWords ? mashup(pair, only: .mashupWords) : nil
+            case .aOnB:
+                if forWords, let found = mashup(pair, only: .mashupMusic) { return found }
+                return forBeats ? beatLaid(pair, voiceOnly: true) : nil
+            }
+        }
+        if forWords, let found = mashup(pair) { return found }
+        if forBeats, let found = beatLaid(pair) { return found }
         if diff > 0.08 && diff <= 0.15 && sure >= 0.8 && tail.count >= 6 && head.count >= 6,
            let found = acapella(pair) { return found }
         return soft(pair, reason: diff > 0.15 ? "tempo" : "other")
@@ -113,7 +125,7 @@ enum MixPlanner4 {
     }
 
     /// B's words over A's music, or A's words over B's music before B's drop; then a hard switch on the drop.
-    private static func mashup(_ p: Pair) -> MixPlan4? {
+    private static func mashup(_ p: Pair, only: MixStyle4? = nil) -> MixPlan4? {
         let a = p.a, b = p.b
         guard a.chromaTail.count == a.voiceTail.count, a.musicLowTail.count == a.voiceTail.count,
               b.chromaHead.count == b.voiceHead.count else { return nil }
@@ -160,8 +172,8 @@ enum MixPlanner4 {
                 let loud = levels.reduce(0, +) / 8 >= a.bodyLevel - 4
                     && window.allSatisfy { a.musicLowTail[tail[$0].k] >= a.bodyLevel - 10 }
                 let sung = voices.filter { $0 > sing }.count
-                let wordsB = loud && b.voiceBleed <= bleedLimit
-                let wordsA = sung >= 6 && a.voiceBleed <= bleedLimit
+                let wordsB = only != .mashupMusic && loud && b.voiceBleed <= bleedLimit
+                let wordsA = only != .mashupWords && sung >= 6 && a.voiceBleed <= bleedLimit
                 guard wordsA || wordsB else { continue }
                 let aFrom = tail[i - 8].start, aTo = tail[i].start
                 let bFrom = b.bars[j - 8].start, bTo = b.bars[j].start
@@ -210,7 +222,7 @@ enum MixPlanner4 {
     }
 
     /// 8 bars of A over B's beat, B's beats pulled onto A's.
-    private static func beatLaid(_ p: Pair) -> MixPlan4? {
+    private static func beatLaid(_ p: Pair, voiceOnly: Bool = false) -> MixPlan4? {
         var best: (score: Double, i: Int, j: Int, voiceA: Double, voiceB: Double)?
         for i in 8..<p.tail.count {
             let window = Array(p.va[(i - 8)..<i])
@@ -228,6 +240,7 @@ enum MixPlanner4 {
         guard let found = best else { return nil }
         var style: MixStyle4 = found.voiceA >= 0.5 && found.voiceB == 0 ? .voiceOverBeat : .beatMix
         if style == .voiceOverBeat && (!p.keysAgree || p.a.voiceBleed > bleedLimit) { style = .beatMix }
+        if voiceOnly && style != .voiceOverBeat { return nil }
         let aStart = p.tail[found.i - 8], aEnd = p.tail[found.i], bEntry = p.head[found.j]
         let out = p.a.beats.filter { $0 >= aStart - 0.02 && $0 <= aEnd + 0.02 }
         var into = p.b.beats.filter { $0 >= bEntry - 0.02 }

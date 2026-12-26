@@ -2104,6 +2104,22 @@ final class PlayerController: ObservableObject {
             // The learned mix takes the old one's place once it is rendered; until then, and whenever it cannot be
             // made, the old one stays planned. A pair changed in the editor is left as the person set it.
             // Models that answer wrongly on this phone leave the plain overlap too.
+            // A voice chosen by hand in the editor is rendered the same way; if it cannot be, the old plan stays.
+            if let voice = MixOverrides.shared[pair].voice, MixSettings.engine4, MixSettings.styles,
+               a.source == "model", b.source == "model",
+               let learned = MixPlanner4.plan(a: a, b: b, voice: voice),
+               self.position < learned.aStart - 1 - MixSettings.lead - 8,
+               await PlayerController.modelsHealthy(),
+               let bridge = await BridgeRenderer.render(plan: learned, a: a, b: b, aFile: mine, bFile: theirs),
+               !Task.isCancelled, !self.stitching, self.transitionPoint != nil, self.player.currentItem === item,
+               self.index + 1 < self.queue.count, self.queue[self.index + 1] == next,
+               self.position < bridge.aFrom - MixSettings.lead - 0.2 {
+                self.scheduleBridge(bridge, item: item, next: next, nextID: nextID)
+                self.mixNext?.learned = learned.style
+                self.mixNext?.aFrom = bridge.aFrom
+                self.noteWhy(.mix4, tag: tag, extra: ["style": "\(learned.style)", "voice": voice.rawValue])
+                return
+            }
             guard MixSettings.engine4, MixSettings.styles, MixOverrides.shared[pair] == nil else {
                 self.noteWhy(.oldMix, tag: tag)
                 return
@@ -2143,7 +2159,7 @@ final class PlayerController: ObservableObject {
 
     /// The phone's verdict on the models. Only the first check waits for its turn at the gate: a verdict already
     /// reached must not leave this pair's plan behind another model.
-    private nonisolated static func modelsHealthy() async -> Bool {
+    nonisolated static func modelsHealthy() async -> Bool {
         if let known = MixHealth.known { return known }
         await ModelGate.shared.enter()
         let healthy = await Task.detached { MixHealth.healthy() }.value

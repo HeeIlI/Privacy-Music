@@ -44,6 +44,16 @@ final class MixEditTests: XCTestCase {
         XCTAssertEqual(apply(MixOverride(style: "soft"), summary).style, .soft)
     }
 
+    func testTheVoiceChoiceIsKeptAndOldEditsStillRead() throws {
+        let old = Data(#"{"shift":1,"effect":"none","curves":{}}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(MixOverride.self, from: old).voice)
+        let new = Data(#"{"shift":0,"effect":"none","curves":{},"voice":"bOnA"}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(MixOverride.self, from: new).voice, .bOnA)
+        let change = MixOverride(voice: .aOnB)
+        XCTAssertFalse(change.isEmpty)
+        XCTAssertEqual(try JSONDecoder().decode(MixOverride.self, from: JSONEncoder().encode(change)), change)
+    }
+
     func testEditsAreKeptPerPair() throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
         defer { try? FileManager.default.removeItem(at: file) }

@@ -6,32 +6,35 @@ private enum Look {
         Color(.sRGB, red: Double(value >> 16 & 255) / 255, green: Double(value >> 8 & 255) / 255,
               blue: Double(value & 255) / 255, opacity: opacity)
     }
-    static let back = hex(0x17130F)
-    static let text = hex(0xF3EBE1)
-    static let secondary = hex(0xF3EBE1, 0.55)
-    static let accent = hex(0xEADBC6)
-    static let onAccent = hex(0x22180F)
-    static let waveA = hex(0xE9D7BC, 0.9)
-    static let waveB = hex(0xD3D9E6, 0.9)
+    static let back = hex(0x1E1915)
+    static let text = hex(0xF4ECE4)
+    static let secondary = hex(0xF4ECE4, 0.55)
+    static let sand = hex(0xE9D6BF)
+    static let onSand = hex(0x2A1D14)
+    static let light = hex(0xF4ECE4)
+    static let playhead = hex(0xA9DE6E)
+    static let voice = hex(0xF39BB0)
     static func curve(_ kind: MixOverride.Kind) -> Color {
         switch kind {
-        case .volume: return hex(0xF3E9DC)
-        case .bass: return hex(0xD8A85E)
-        case .effect: return hex(0xC48BB0)
+        case .volume: return hex(0x7CC6EA)
+        case .bass: return hex(0xF5B82E)
+        case .effect: return hex(0xB7A6F5)
         }
     }
+    static func width(_ kind: MixOverride.Kind) -> CGFloat { kind == .volume ? 1.5 : 2 }
 }
 
 private extension View {
-    @ViewBuilder func mixGlass(_ radius: CGFloat) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+    /// The glass of the rows that slide up over the lower song.
+    @ViewBuilder func mixPanel() -> some View {
+        let shape = UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24, style: .continuous)
+        let tint = LinearGradient(colors: [Look.hex(0x342A23, 0.86), Look.hex(0x241D18, 0.94)],
+                                  startPoint: .top, endPoint: .bottom)
         if #available(iOS 26.0, *) {
-            glassEffect(.regular, in: shape)
+            background(tint, in: shape).glassEffect(.regular, in: shape)
         } else {
-            background(LinearGradient(colors: [Look.hex(0xFFF4E6, 0.13), Look.hex(0xFFF4E6, 0.06)],
-                                      startPoint: .top, endPoint: .bottom), in: shape)
-                .background(.ultraThinMaterial, in: shape)
-                .overlay(shape.strokeBorder(Look.hex(0xFFF4E6, 0.2), lineWidth: 0.5))
+            background(tint, in: shape).background(.ultraThinMaterial, in: shape)
+                .overlay(shape.stroke(.white.opacity(0.16), lineWidth: 0.5))
         }
     }
 }
@@ -40,28 +43,56 @@ private extension View {
 struct MixEditor: View {
     let summary: MixSummary
     let leaving: Track?
+    /// «Прослухати» in the panel: the preview starts as the editor opens.
+    private let autoplay: Bool
+    @State private var played = false
     @EnvironmentObject private var player: PlayerController
     @Environment(\.dismiss) private var dismiss
     @State private var change: MixOverride
     private let initial: MixOverride
     @State private var kind = MixOverride.Kind.volume
+    /// The row whose points can be dragged; nil until one is tapped.
+    @State private var picked: Row?
+    /// The learned transition behind a chosen voice: the stage shows its window.
+    @State private var voicePlan: MixPlan4?
+    /// Why the voice cannot be had, or that it is being made ready.
+    @State private var note: String?
+    @State private var expanded = false
+    @State private var bandsA: MixBands?
+    @State private var bandsB: MixBands?
+    /// Only read when the bands could not be counted.
     @State private var outlineA: [Float] = []
     @State private var outlineB: [Float] = []
-    @State private var bars = 16.0
-    @State private var pinch: Double?
+    /// Counted when the plan or the width changes, never while a frame is drawn.
+    @State private var columnsA: [MixWave.Column] = []
+    @State private var columnsB: [MixWave.Column] = []
+    /// The view as it was when the finger went down, so that the waves do not rescale under it.
+    @State private var frozen: Span?
+    @State private var pinch: Int?
     @State private var drag: Drag?
     /// What is being dragged, for the small label beside the finger.
     @State private var reading: (at: CGPoint, text: String)?
-    @State private var colorA = Look.waveA
-    @State private var colorB = Look.waveB
-    @State private var choosingEffect = false
     @State private var sound: AVAudioPlayer?
     @State private var soundFrom = 0.0
     @State private var preparing: Task<Void, Never>?
     @State private var resumeAfter = false
 
-    /// The strip under the lanes where the frame's handles sit.
-    private static let handles: CGFloat = 22
+    private enum Row: String, CaseIterable { case volume, bass, effect, voice }
+
+    /// What of the leaving song's clock the stage shows, from its left edge to its right one.
+    private struct Span: Equatable {
+        var start: Double
+        var window: Double
+    }
+
+    /// Room left and right of the frame, as in the mockup: 59 + 56 of 390.
+    private static let leftInset: CGFloat = 59
+    private static let rightInset: CGFloat = 56
+    /// The stage is 330 high; the lanes are placed in it.
+    private static let stageHeight: CGFloat = 330
+    private static let laneTopA: CGFloat = 19
+    private static let laneTopB: CGFloat = 174
+    private static let laneHeight: CGFloat = 136
 
     private enum Drag {
         case point(MixOverride.Lane, Int)
@@ -71,181 +102,313 @@ struct MixEditor: View {
         case nothing
     }
 
-    init(summary: MixSummary, leaving: Track?) {
+    init(summary: MixSummary, leaving: Track?, autoplay: Bool = false) {
         self.summary = summary
         self.leaving = leaving
+        self.autoplay = autoplay
         let saved = MixOverrides.shared[summary.pair]
         initial = saved
         _change = State(initialValue: saved)
+        _expanded = State(initialValue: Self.asked("-uiTestMixRows"))
     }
 
-    private var plan: MixPlan2 { MixEdit.apply(change, to: summary.automatic, a: summary.a, b: summary.b) }
+    /// Frames of states a UI test cannot reach without sound.
+    private static func asked(_ argument: String) -> Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains(argument)
+        #else
+        return false
+        #endif
+    }
+
+    private let posed = MixEditor.asked("-uiTestMixPlaying")
+
+    private var plan: MixPlan2 {
+        if change.voice != nil, let voicePlan { return drawn(voicePlan) }
+        return MixEdit.apply(change, to: summary.automatic, a: summary.a, b: summary.b)
+    }
+
+    /// The learned window on the stage: both songs at their own speed, the coming one from where it is entered.
+    private func drawn(_ learned: MixPlan4) -> MixPlan2 {
+        var plan = summary.automatic
+        plan.style = .beatMix
+        plan.aStart = learned.aStart
+        plan.aEnd = learned.aEnd
+        plan.bStart = learned.aStart
+        plan.bEntry = learned.bFrom
+        plan.aRate = 1
+        plan.bRate = 1
+        plan.bassSwapAt = nil
+        return plan
+    }
     private var bar: Double { summary.a.bpm > 0 ? 240 / summary.a.bpm : MixEdit.span(summary.automatic) / 8 }
-    private var window: Double { bars * bar }
-    /// The view stays put while the frame is dragged: it is centred on the automatic transition.
-    private var viewStart: Double { (summary.automatic.aStart + summary.automatic.aEnd) / 2 - window / 2 }
     private var overlapping: Bool { plan.style != .echo && plan.style != .cut }
+    private var barCount: Int { max(1, Int((MixEdit.span(plan) / bar).rounded())) }
+
+    /// The frame holds the transition; an echo or a cut is shorter than two bars and sits in its middle.
+    private func shown(_ plan: MixPlan2, width: CGFloat) -> Span {
+        if let frozen { return frozen }
+        let inner = max(1, width - Self.leftInset - Self.rightInset)
+        let length = max(MixEdit.span(plan), 2 * bar)
+        let window = length * Double(width / inner)
+        let start = plan.aStart - (length - MixEdit.span(plan)) / 2 - window * Double(Self.leftInset / max(1, width))
+        return Span(start: start, window: window)
+    }
+
+    private func x(_ clock: Double, _ view: Span, _ width: CGFloat) -> CGFloat {
+        CGFloat((clock - view.start) / view.window) * width
+    }
+
+    private func clock(_ x: CGFloat, _ view: Span, _ width: CGFloat) -> Double {
+        view.start + Double(x / max(1, width)) * view.window
+    }
 
     var body: some View {
         let plan = self.plan
-        VStack(spacing: 10) {
+        VStack(spacing: 0) {
             header
-            title(leaving, T("стихає"))
-            timeline(plan)
-            title(summary.next, T("вступає"))
-            panel(plan)
+            gap(37)
+            trackCard(leaving, summary.a)
+            gap(35)
+            stage(plan)
+            gap(39)
+            trackCard(summary.next, summary.b)
+            gap(28)
+            divider
+            gap(14)
+            presets
+            Spacer(minLength: 0)
+            Color.clear.frame(height: 58)
         }
-        .padding(.horizontal, PD.margin).padding(.top, 6).padding(.bottom, 4)
+        .padding(.top, 9)
         .foregroundStyle(Look.text)
         // The stack has to reach the safe edges, or the backdrop stops there and leaves black strips.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(backdrop.ignoresSafeArea())
+        .overlay(alignment: .bottom) {
+            if expanded { panel(plan) } else { folded(plan) }
+        }
+        .background(Look.back.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .task {
-            if let color = await MixColor.wave(leaving) { colorA = color }
-            if let color = await MixColor.wave(summary.next) { colorB = color }
+            // The plan is read afresh: a saved voice has been planned by now.
+            if autoplay && !played {
+                played = true
+                preview(self.plan)
+            }
         }
         .task {
-            outlineA = await MixSound.outline(summary.aFile)
-            outlineB = await MixSound.outline(summary.bFile)
+            bandsA = await MixBandsStore.bands(summary.aFile)
+            if bandsA == nil { outlineA = await MixSound.outline(summary.aFile) }
+            bandsB = await MixBandsStore.bands(summary.bFile)
+            if bandsB == nil { outlineB = await MixSound.outline(summary.bFile) }
         }
         .onDisappear { stop() }
         .onChange(of: change) { _, _ in stop() }
+        .onChange(of: change.voice, initial: true) { _, voice in planVoice(voice) }
         .sensoryFeedback(.selection, trigger: "\(change.shift) \(change.bars ?? 0)")
-        .confirmationDialog(T("Ефект"), isPresented: $choosingEffect, titleVisibility: .visible) {
-            ForEach(MixOverride.Effect.allCases, id: \.self) { effect in
-                Button(name(effect)) { choose(effect) }
-            }
-        }
     }
 
-    private var backdrop: some View {
-        ZStack {
-            Look.back
-            CoverView(track: leaving, size: 160).scaleEffect(2.6).blur(radius: 90).opacity(0.38).offset(x: -120, y: -260)
-            CoverView(track: summary.next, size: 160).scaleEffect(2.7).blur(radius: 90).opacity(0.3).offset(x: 130, y: 260)
-            LinearGradient(colors: [Look.back.opacity(0.35), Look.back.opacity(0.55), Look.back.opacity(0.9)],
-                           startPoint: .top, endPoint: .bottom)
-        }
-        .accessibilityHidden(true)
+    private func gap(_ height: CGFloat) -> some View {
+        Spacer(minLength: 6).frame(maxHeight: height)
     }
 
     private var header: some View {
         ZStack {
-            Text(T("Перехід")).font(.body.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            VStack(spacing: 2) {
+                Text(T("Перехід")).font(.headline.weight(.bold)).accessibilityAddTraits(.isHeader)
+                Text(T("Бета")).font(.caption2.weight(.bold)).foregroundStyle(Look.onSand)
+                    .padding(.horizontal, 6).padding(.vertical, 1)
+                    .background(Look.sand, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            }
             HStack {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark").font(.system(size: 14, weight: .bold)).frame(width: 40, height: 40).mixGlass(20)
-                }
-                .accessibilityLabel(T("Закрити"))
+                Button { dismiss() } label: { Text(T("Скасувати")).frame(minHeight: 44) }
                 Spacer()
                 Button { save() } label: {
-                    Text(T("Готово")).font(.body.weight(.semibold)).padding(.horizontal, 16).frame(height: 40).mixGlass(20)
+                    Text(T("Зберегти")).foregroundStyle(Look.sand.opacity(change == initial ? 0.38 : 1))
+                        .frame(minHeight: 44)
                 }
+                .disabled(change == initial)
+                .accessibilityIdentifier("mix.editor.save")
             }
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(1)
         }
+        .padding(.horizontal, PD.margin)
         .buttonStyle(.plain)
     }
 
-    private func title(_ track: Track?, _ role: String) -> some View {
+    private func trackCard(_ track: Track?, _ map: TrackMap) -> some View {
         HStack(spacing: 12) {
-            CoverView(track: track, size: 36, corner: 8)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(track?.title ?? "").font(.body.weight(.semibold)).lineLimit(1)
-                Text(track?.displayArtist ?? "").font(.subheadline).foregroundStyle(Look.secondary).lineLimit(1)
+            CoverView(track: track, size: 47, corner: 4)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(track?.title ?? "").font(.subheadline.weight(.medium)).lineLimit(1)
+                Text(track?.displayArtist ?? "").font(.footnote).foregroundStyle(Look.secondary).lineLimit(1)
             }
             Spacer(minLength: 8)
-            Text(role).font(.subheadline).foregroundStyle(Look.secondary)
+            VStack(alignment: .trailing, spacing: 3) {
+                if map.bpm > 0 { Text(T("{0} BPM", Int(map.bpm.rounded()))).font(.subheadline) }
+                HStack(spacing: 6) {
+                    if let key = map.key {
+                        Text("\(Camelot.number(key))\(key < 12 ? "B" : "A")").font(.caption.weight(.bold))
+                            .foregroundStyle(Look.onSand).padding(.horizontal, 5).padding(.vertical, 1)
+                            .background(Look.sand, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    }
+                    Text(time(map.duration)).font(.subheadline).foregroundStyle(Look.secondary) // length-ok: the analysed file
+                }
+            }
+            .monospacedDigit().lineLimit(1)
         }
+        .padding(.horizontal, PD.margin)
         .accessibilityElement(children: .combine)
+    }
+
+    private func time(_ seconds: Double) -> String {
+        let whole = max(0, Int(seconds.rounded()))
+        return "\(whole / 60):" + String(format: "%02d", whole % 60)
     }
 
     // MARK: - The two lanes
 
-    private func timeline(_ plan: MixPlan2) -> some View {
-        VStack(spacing: 4) {
-            ZStack {
-                barNumbers(plan)
-                Text(T("Грають разом · {0} с", Int(((overlapping ? MixEdit.span(plan) : 0) / plan.aRate).rounded())))
-                    .font(.footnote.weight(.medium)).opacity(overlapping ? 0.85 : 0).lineLimit(1)
+    private func stage(_ plan: MixPlan2) -> some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width, scale = proxy.size.height / Self.stageHeight
+            let view = shown(plan, width: width)
+            let lane = Self.laneHeight * scale
+            let inner = max(0, width - Self.leftInset - Self.rightInset)
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Look.hex(0xFFF0E1, 0.065))
+                    .frame(width: inner, height: proxy.size.height).offset(x: Self.leftInset)
+                grid(plan, view: view)
+                MixWave(columns: columnsA).frame(width: width, height: lane).offset(y: Self.laneTopA * scale)
+                MixWave(columns: columnsB).frame(width: width, height: lane).offset(y: Self.laneTopB * scale)
+                curves(plan, .a, view: view, size: CGSize(width: width, height: lane)).offset(y: Self.laneTopA * scale)
+                curves(plan, .b, view: view, size: CGSize(width: width, height: lane)).offset(y: Self.laneTopB * scale)
+                if change.voice != nil, voicePlan != nil { voiceLine(view: view, width: width, scale: scale) }
+                if sound != nil { playhead(view: view, size: proxy.size) }
+                if posed {
+                    Rectangle().fill(Look.playhead).frame(width: 2, height: proxy.size.height)
+                        .offset(x: Self.leftInset + inner * 0.4)
+                        .allowsHitTesting(false)
+                }
+                if let note {
+                    Text(note).font(.footnote.weight(.medium)).multilineTextAlignment(.center)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Look.hex(0x342C26), in: Capsule())
+                        .frame(width: width).offset(y: 2)
+                        .allowsHitTesting(false)
+                }
+                if let reading {
+                    Text(reading.text).font(.subheadline.weight(.medium)).monospacedDigit()
+                        .padding(.horizontal, 12).frame(height: 34)
+                        .background(Look.hex(0x342C26), in: Capsule()).fixedSize()
+                        .position(x: min(max(reading.at.x + 80, 70), width - 70), y: max(17, reading.at.y))
+                        .allowsHitTesting(false)
+                }
             }
-            .frame(height: 20)
-            GeometryReader { proxy in
-                let size = proxy.size
-                let lane = (size.height - 16 - Self.handles) / 2
-                ZStack(alignment: .topLeading) {
-                    grid(plan, size: size)
-                    laneView(plan, .a, size: CGSize(width: size.width, height: lane))
-                    laneView(plan, .b, size: CGSize(width: size.width, height: lane)).offset(y: lane + 16)
-                    if sound != nil { playhead(size: size) }
-                    if let reading {
-                        Text(reading.text).font(.subheadline.weight(.medium)).monospacedDigit()
-                            .padding(.horizontal, 12).frame(height: 34).mixGlass(17).fixedSize()
-                            .position(x: min(max(reading.at.x + 80, 70), size.width - 70), y: max(17, reading.at.y))
-                            .allowsHitTesting(false)
+            .frame(width: width, height: proxy.size.height, alignment: .topLeading)
+            .contentShape(Rectangle())
+            .gesture(dragGesture(width: width, scale: scale))
+            .simultaneousGesture(MagnifyGesture()
+                .onChanged { value in
+                    let from = pinch ?? barCount
+                    pinch = from
+                    if overlapping, change.voice == nil {
+                        change.bars = nearestLength(Int((Double(from) / value.magnification).rounded()))
                     }
                 }
-                .contentShape(Rectangle())
-                .gesture(dragGesture(size: size, lane: lane))
-                .simultaneousGesture(MagnifyGesture()
-                    .onChanged { value in
-                        let from = pinch ?? bars
-                        pinch = from
-                        bars = max(8, min(32, from / value.magnification))
-                    }
-                    .onEnded { _ in pinch = nil })
+                .onEnded { _ in pinch = nil })
+            .overlay(alignment: .topLeading) {
+                playButton(plan).position(x: Self.leftInset + inner / 2, y: 150 * scale)
             }
-            .frame(minHeight: 240, maxHeight: 338)
+            .overlay(alignment: .topLeading) {
+                if overlapping, change.voice == nil {
+                    barsChip.position(x: Self.leftInset + inner / 2, y: proxy.size.height + 1)
+                }
+            }
+            .onChange(of: columnKey(plan, width: width), initial: true) { _, _ in layoutColumns(plan, width: width) }
         }
+        .frame(minHeight: 230, maxHeight: Self.stageHeight)
+        .layoutPriority(1)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(T("Перехід"))
+        .accessibilityIdentifier("mix.editor.stage")
     }
 
-    /// 1, 5, 9… above the lanes, left out where the transition and its caption are.
-    private func barNumbers(_ plan: MixPlan2) -> some View {
-        GeometryReader { proxy in
-            ForEach(Array(stride(from: 0, to: Int(bars), by: 4)), id: \.self) { index in
-                let time = viewStart + Double(index) * bar
-                if time < plan.aStart - 2.5 * bar || time > plan.aEnd + bar {
-                    Text("\(index + 1)").font(.caption2).monospacedDigit().foregroundStyle(Look.hex(0xF3EBE1, 0.38))
-                        .position(x: x(time, proxy.size.width) + 8, y: 12)
-                }
+    /// Whose voice is heard: a line along the top of that song.
+    private func voiceLine(view: Span, width: CGFloat, scale: CGFloat) -> some View {
+        let top = (change.voice == .bOnA ? Self.laneTopB : Self.laneTopA) * scale + 5
+        let right = change.voice == .bOnA ? width : width - Self.rightInset
+        return Path { path in
+            path.move(to: CGPoint(x: Self.leftInset, y: top))
+            path.addLine(to: CGPoint(x: right, y: top))
+        }
+        .stroke(Look.voice, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+        .allowsHitTesting(false)
+    }
+
+    /// One line at every bar of the frame, counted back from its end.
+    private func grid(_ plan: MixPlan2, view: Span) -> some View {
+        Canvas { context, size in
+            var time = plan.aEnd - bar
+            while time > plan.aStart + bar / 2 {
+                context.fill(Path(CGRect(x: x(time, view, size.width), y: 0, width: 1, height: size.height)),
+                             with: .color(Look.hex(0xFFF0E1, 0.07)))
+                time -= bar
             }
         }
         .accessibilityHidden(true)
     }
 
-    private func x(_ clock: Double, _ width: CGFloat) -> CGFloat { CGFloat((clock - viewStart) / window) * width }
-    private func clock(_ x: CGFloat, _ width: CGFloat) -> Double { viewStart + Double(x / max(1, width)) * window }
-
-    private func grid(_ plan: MixPlan2, size: CGSize) -> some View {
-        Canvas { context, size in
-            let beat = bar / 4
-            var time = plan.aEnd - (((plan.aEnd - viewStart) / beat).rounded(.down)) * beat
-            var index = Int(((time - plan.aEnd) / beat).rounded())
-            while time <= viewStart + window {
-                let strong = ((index % 4) + 4) % 4 == 0
-                let line = CGRect(x: x(time, size.width), y: 0, width: strong ? 0.6 : 0.5,
-                                  height: size.height - Self.handles)
-                context.fill(Path(line), with: .color(Look.text.opacity(strong ? 0.1 : 0.035)))
-                time += beat
-                index += 1
-            }
-            let left = x(plan.aStart, size.width), right = x(plan.aEnd, size.width)
-            context.fill(Path(CGRect(x: left, y: 0, width: right - left, height: size.height - Self.handles)),
-                         with: .color(Look.text.opacity(0.045)))
-            let bottom = size.height - Self.handles
-            for edge in [left, right] {
-                context.fill(Path(CGRect(x: edge - 0.5, y: 0, width: 1, height: bottom)),
-                             with: .color(Look.text.opacity(0.55)))
-                // An echo or a cut has no length to pull at.
-                if plan.style != .echo && plan.style != .cut {
-                    context.fill(Path(roundedRect: CGRect(x: edge - 2, y: bottom + 4, width: 4, height: 18), cornerRadius: 2),
-                                 with: .color(Look.text.opacity(0.75)))
+    private func playButton(_ plan: MixPlan2) -> some View {
+        Button { preview(plan) } label: {
+            Group {
+                if preparing != nil && change.voice != nil {
+                    ProgressView().controlSize(.small).tint(Look.text)
+                } else {
+                    Image(systemName: sound == nil && !posed ? "play.fill" : "stop.fill").font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Look.text).opacity(preparing == nil ? 1 : 0.4)
                 }
             }
+                .frame(width: 48, height: 30)
+                .background(Look.hex(0x3A322C), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .frame(height: 44).contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .disabled(preparing != nil)
+        .accessibilityLabel(sound == nil ? T("Прослухати") : T("Стоп"))
+    }
+
+    private var barsChip: some View {
+        Menu {
+            ForEach([2, 4, 8, 16], id: \.self) { value in
+                Button(barsTitle(value)) { change.bars = value }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(barsTitle(barCount))
+                Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+            }
+            .font(.footnote.weight(.medium)).foregroundStyle(Look.text)
+            .padding(.horizontal, 12).frame(height: 30)
+            .background(Look.hex(0x342C26), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .fixedSize()
+        .accessibilityIdentifier("mix.editor.bars")
+    }
+
+    private func barsTitle(_ count: Int) -> String {
+        count < 5 ? T("{0} такти", count) : T("{0} тактів", count)
+    }
+
+    private func columnKey(_ plan: MixPlan2, width: CGFloat) -> String {
+        "\(plan.aStart) \(plan.aEnd) \(plan.bStart) \(plan.bEntry) \(plan.aRate) \(plan.bRate) \(Int(width)) "
+            + "\(frozen == nil) \(bandsA?.count ?? -1) \(bandsB?.count ?? -1) \(outlineA.count) \(outlineB.count)"
+    }
+
+    private func layoutColumns(_ plan: MixPlan2, width: CGFloat) {
+        columnsA = columns(plan, .a, width: width)
+        columnsB = columns(plan, .b, width: width)
     }
 
     /// 0…1 of one curve at a moment of the leaving song's clock, inside the transition or beside it.
@@ -269,109 +432,145 @@ struct MixEditor: View {
                              level: lane == .a ? 1 : MixEdit.level(plan))
     }
 
-    private func heights(_ plan: MixPlan2, _ lane: MixOverride.Lane, width: CGFloat) -> [Float] {
+    private func columns(_ plan: MixPlan2, _ lane: MixOverride.Lane, width: CGFloat) -> [MixWave.Column] {
+        let bands = lane == .a ? bandsA : bandsB
         let outline = lane == .a ? outlineA : outlineB
-        let count = MixWave.count(width: width)
-        let step = window * Double(MixWave.pitch / max(1, width))
-        return (0..<count).map { column -> Float in
-            let time = clock(CGFloat(column) * MixWave.pitch, width)
+        let total = bands?.count ?? outline.count
+        let view = shown(plan, width: width)
+        let step = view.window * Double(MixWave.pitch / max(1, width))
+        return (0..<MixWave.count(width: width)).map { column -> MixWave.Column in
+            let time = clock(CGFloat(column) * MixWave.pitch, view, width)
             let item: Double
             if lane == .a {
                 item = time < plan.aStart ? time : plan.aStart + (time - plan.aStart) * plan.aRate
             } else {
-                if time < plan.bStart { return 0 }
+                if time < plan.bStart { return MixWave.Column() }
                 item = plan.bEntry + (time - plan.bStart) * plan.bRate / plan.aRate
             }
-            let from = Int(item * 100), to = Int((item + step) * 100)
-            guard from >= 0, from < outline.count else { return 0 }
-            let loudest = outline[from...min(outline.count - 1, max(from, to))].max() ?? 0
-            return loudest * value(plan, lane, .volume, at: time) * 0.85
+            let from = Int((item * 100).rounded(.down)), to = Int(((item + step) * 100).rounded(.down))
+            guard from >= 0, from < total else { return MixWave.Column() }
+            let range = from...min(total - 1, max(from, to))
+            guard let bands else { return MixWave.Column(core: (outline[range].max() ?? 0) * 0.85) }
+            let low = Float(bands.low[range].max() ?? 0) / 255
+            let mid = Float(bands.mid[range].max() ?? 0) / 255
+            let high = Float(bands.high[range].max() ?? 0) / 255
+            return MixWave.Column(outer: min(1, max(low, mid, high)), middle: min(0.85, low), core: min(0.7, mid))
         }
     }
 
     private func y(_ value: Float, _ height: CGFloat) -> CGFloat { 5 + CGFloat(1 - value) * (height - 10) }
 
-    private func path(_ plan: MixPlan2, _ lane: MixOverride.Lane, _ kind: MixOverride.Kind, size: CGSize) -> Path {
+    /// The bass curve sits as an equaliser does: untouched is the middle of the lane, cut is its bottom.
+    private func y(_ kind: MixOverride.Kind, _ value: Float, _ height: CGFloat) -> CGFloat {
+        y(kind == .bass ? value / 2 : value, height)
+    }
+
+    private func path(_ plan: MixPlan2, _ lane: MixOverride.Lane, _ kind: MixOverride.Kind, view: Span,
+                      size: CGSize) -> Path {
         var path = Path()
-        var at: CGFloat = 0
-        while at <= size.width {
-            let point = CGPoint(x: at, y: y(value(plan, lane, kind, at: clock(at, size.width)), size.height))
-            if at == 0 { path.move(to: point) } else { path.addLine(to: point) }
-            at += 2
+        // The leaving song's lines end with the frame, the coming one's go on to the edge of the screen.
+        let from = Self.leftInset
+        let to = lane == .a ? size.width - Self.rightInset : size.width
+        var at = from
+        while true {
+            let point = CGPoint(x: at, y: y(kind, value(plan, lane, kind, at: clock(at, view, size.width)), size.height))
+            if at == from { path.move(to: point) } else { path.addLine(to: point) }
+            if at >= to { break }
+            at = min(to, at + 2)
         }
         return path
+    }
+
+    private var dotted: Bool { picked != nil && picked != .voice && change.voice == nil }
+
+    /// Under a chosen voice only its own line is drawn.
+    private func visible(_ plan: MixPlan2) -> [MixOverride.Kind] {
+        if change.voice != nil { return [] }
+        return change.effect != .none || picked == .effect ? [.volume, .bass, .effect] : [.volume, .bass]
+    }
+
+    private func curves(_ plan: MixPlan2, _ lane: MixOverride.Lane, view: Span, size: CGSize) -> some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(visible(plan), id: \.self) { kind in
+                path(plan, lane, kind, view: view, size: size)
+                    .stroke(Look.curve(kind), style: StrokeStyle(lineWidth: Look.width(kind), lineCap: .round,
+                                                                 lineJoin: .round))
+            }
+            if dotted {
+                ForEach(Array(points(plan, lane).enumerated()), id: \.offset) { _, point in
+                    Circle().fill(Look.back).overlay(Circle().strokeBorder(Look.curve(kind), lineWidth: 1.5))
+                        .frame(width: 9, height: 9)
+                        .position(dot(plan, point, view: view, size: size))
+                }
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .allowsHitTesting(false)
     }
 
     private func points(_ plan: MixPlan2, _ lane: MixOverride.Lane) -> [MixOverride.Point] {
         change.curves[MixOverride.key(lane, kind)] ?? MixEdit.points(plan, lane, kind)
     }
 
-    private func dot(_ plan: MixPlan2, _ point: MixOverride.Point, size: CGSize) -> CGPoint {
-        CGPoint(x: x(plan.aStart + point.x * MixEdit.span(plan), size.width), y: y(point.y, size.height))
+    private func dot(_ plan: MixPlan2, _ point: MixOverride.Point, view: Span, size: CGSize) -> CGPoint {
+        CGPoint(x: x(plan.aStart + point.x * MixEdit.span(plan), view, size.width), y: y(kind, point.y, size.height))
     }
 
-    private func laneView(_ plan: MixPlan2, _ lane: MixOverride.Lane, size: CGSize) -> some View {
-        ZStack(alignment: .topLeading) {
-            MixWave(heights: heights(plan, lane, width: size.width), color: lane == .a ? colorA : colorB)
-            ForEach(MixOverride.Kind.allCases.filter { $0 != kind }, id: \.self) { other in
-                path(plan, lane, other, size: size).stroke(Look.curve(other).opacity(0.3), lineWidth: 1.1)
-            }
-            path(plan, lane, kind, size: size).stroke(Look.curve(kind).opacity(0.35), lineWidth: 5).blur(radius: 3.2)
-            path(plan, lane, kind, size: size).stroke(Look.curve(kind), lineWidth: 1.75)
-            ForEach(Array(points(plan, lane).enumerated()), id: \.offset) { _, point in
-                Circle().fill(Look.back).overlay(Circle().strokeBorder(Look.curve(kind), lineWidth: 1.5))
-                    .frame(width: 9, height: 9)
-                    .position(dot(plan, point, size: size))
-            }
-        }
-        .frame(width: size.width, height: size.height)
-    }
-
-    private func playhead(size: CGSize) -> some View {
+    private func playhead(view: Span, size: CGSize) -> some View {
         TimelineView(.animation) { _ in
             let time = soundFrom + (sound?.currentTime ?? 0)
-            Rectangle().fill(.white).frame(width: 1.5, height: size.height).offset(x: x(time, size.width))
+            Rectangle().fill(Look.playhead).frame(width: 2, height: size.height)
+                .offset(x: x(time, view, size.width))
         }
         .allowsHitTesting(false)
     }
 
-    private func target(_ plan: MixPlan2, at start: CGPoint, size: CGSize, lane: CGFloat) -> Drag {
-        let side: MixOverride.Lane = start.y < lane + 8 ? .a : .b
-        let local = CGPoint(x: start.x, y: side == .a ? start.y : start.y - lane - 16)
-        let distances = points(plan, side).enumerated().map { index, point -> (Int, CGFloat) in
-            let at = dot(plan, point, size: CGSize(width: size.width, height: lane))
-            return (index, hypot(at.x - local.x, at.y - local.y))
+    private func target(_ plan: MixPlan2, at start: CGPoint, width: CGFloat, scale: CGFloat) -> Drag {
+        let view = shown(plan, width: width)
+        let side: MixOverride.Lane = start.y < 164 * scale ? .a : .b
+        let top = (side == .a ? Self.laneTopA : Self.laneTopB) * scale
+        let local = CGPoint(x: start.x, y: start.y - top)
+        if dotted {
+            let size = CGSize(width: width, height: Self.laneHeight * scale)
+            let distances = points(plan, side).enumerated().map { index, point -> (Int, CGFloat) in
+                let at = dot(plan, point, view: view, size: size)
+                return (index, hypot(at.x - local.x, at.y - local.y))
+            }
+            if let nearest = distances.min(by: { $0.1 < $1.1 }), nearest.1 < 22 { return .point(side, nearest.0) }
         }
-        if let nearest = distances.min(by: { $0.1 < $1.1 }), nearest.1 < 22 { return .point(side, nearest.0) }
-        guard overlapping else { return .nothing }
-        let left = x(plan.aStart, size.width), right = x(plan.aEnd, size.width)
-        let length = max(2, Int((MixEdit.span(plan) / bar).rounded()))
-        if abs(start.x - left) < 22 { return .left(shift: change.shift, bars: length) }
-        if abs(start.x - right) < 22 { return .right(shift: change.shift, bars: length) }
+        guard overlapping, change.voice == nil else { return .nothing }
+        let left = x(plan.aStart, view, width), right = x(plan.aEnd, view, width)
+        if abs(start.x - left) < 22 { return .left(shift: change.shift, bars: barCount) }
+        if abs(start.x - right) < 22 { return .right(shift: change.shift, bars: barCount) }
         return start.x > left && start.x < right ? .frame(shift: change.shift) : .nothing
     }
 
-    private func dragGesture(size: CGSize, lane: CGFloat) -> some Gesture {
+    private func dragGesture(width: CGFloat, scale: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 2)
             .onChanged { value in
                 let plan = self.plan
-                if drag == nil { drag = target(plan, at: value.startLocation, size: size, lane: lane) }
-                let moved = Int((Double(value.translation.width / max(1, size.width)) * window / bar).rounded())
+                if drag == nil {
+                    drag = target(plan, at: value.startLocation, width: width, scale: scale)
+                    frozen = shown(plan, width: width)
+                }
+                let view = shown(plan, width: width)
+                let lane = Self.laneHeight * scale
+                let moved = Int((Double(value.translation.width / max(1, width)) * view.window / bar).rounded())
                 switch drag ?? .nothing {
                 case .point(let side, let index):
                     var all = points(plan, side)
                     guard index < all.count else { return }
-                    let local = side == .a ? value.location.y : value.location.y - lane - 16
-                    all[index].y = Float(max(0, min(1, 1 - (local - 5) / max(1, lane - 10))))
+                    let top = (side == .a ? Self.laneTopA : Self.laneTopB) * scale
+                    let height = Float(1 - (value.location.y - top - 5) / max(1, lane - 10))
+                    all[index].y = max(0, min(1, kind == .bass ? height * 2 : height))
                     if index > 0 && index < all.count - 1 {
-                        let x = (clock(value.location.x, size.width) - plan.aStart) / MixEdit.span(plan)
+                        let x = (clock(value.location.x, view, width) - plan.aStart) / MixEdit.span(plan)
                         all[index].x = max(all[index - 1].x + 0.01, min(all[index + 1].x - 0.01, x))
                     }
                     change.curves[MixOverride.key(side, kind)] = all
                     let moment = plan.aStart + all[index].x * MixEdit.span(plan)
-                    let number = max(1, Int(((moment - viewStart) / bar).rounded(.down)) + 1)
-                    let top = side == .a ? 0 : lane + 16
-                    let spot = dot(plan, all[index], size: CGSize(width: size.width, height: lane))
+                    let number = max(1, Int(((moment - plan.aStart) / bar).rounded(.down)) + 1)
+                    let spot = dot(plan, all[index], view: view, size: CGSize(width: width, height: lane))
                     reading = (CGPoint(x: spot.x, y: spot.y + top), label(all[index].y, bar: number))
                 case .frame(let shift):
                     change.shift = shift + moved
@@ -389,6 +588,7 @@ struct MixEditor: View {
             .onEnded { _ in
                 drag = nil
                 reading = nil
+                frozen = nil
             }
     }
 
@@ -408,105 +608,237 @@ struct MixEditor: View {
         [2, 4, 8, 16].min { abs($0 - value) < abs($1 - value) } ?? 8
     }
 
-    // MARK: - The panel
+    // MARK: - Presets
+
+    private var divider: some View {
+        HStack(spacing: 12) {
+            Rectangle().fill(Look.text.opacity(0.18)).frame(height: 0.5)
+            Text(T("Пресети")).font(.subheadline).foregroundStyle(Look.secondary).fixedSize()
+            Rectangle().fill(Look.text.opacity(0.18)).frame(height: 0.5)
+        }
+        .padding(.horizontal, PD.margin)
+    }
+
+    private var edited: Bool {
+        change.bars != nil || change.shift != 0 || !change.curves.isEmpty || change.effect != .none
+    }
+
+    private var presets: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                if edited { preset(T("Свій"), selected: true) {} }
+                preset(T("Авто"), icon: "sparkles", selected: !edited && change.style == nil && change.voice == nil) {
+                    change = MixOverride()
+                }
+                ForEach([MixStyle.soft, .rise], id: \.self) { style in stylePreset(style) }
+                preset(T("Мешап"), selected: change.voice == .bOnA) { setVoice(.bOnA) }
+                preset(T("Голос на біті"), selected: change.voice == .aOnB) { setVoice(.aOnB) }
+                ForEach([MixStyle.beatMix, .echo, .filterDown, .cut], id: \.self) { style in stylePreset(style) }
+            }
+        }
+        .contentMargins(.horizontal, PD.margin, for: .scrollContent)
+        .frame(height: 46)
+        .accessibilityIdentifier("mix.editor.presets")
+    }
+
+    private func stylePreset(_ style: MixStyle) -> some View {
+        preset(style.title, selected: !edited && change.voice == nil && change.style == style.rawValue) {
+            change = MixOverride(style: style.rawValue)
+        }
+    }
+
+    private func preset(_ label: String, icon: String? = nil, selected: Bool,
+                        action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if let icon { Image(systemName: icon).font(.caption.weight(.semibold)) }
+                Text(label).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
+            }
+            .foregroundStyle(selected ? Look.back : Look.text)
+            .padding(.horizontal, 8).frame(width: 91, height: 46)
+            .background(selected ? Look.light : Look.hex(0xFFF0E1, 0.09),
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    // MARK: - The rows
+
+    /// The first two rows, faded under the presets: a touch opens all of them.
+    private func folded(_ plan: MixPlan2) -> some View {
+        Button {
+            withAnimation(PM.standard) { expanded = true }
+        } label: {
+            ZStack {
+                VStack(spacing: 0) {
+                    foldedRow(.volume, plan).opacity(0.55)
+                    foldedRow(.bass, plan).opacity(0.3)
+                }
+                .padding(.horizontal, 18)
+                LinearGradient(colors: [Look.back.opacity(0), Look.back], startPoint: .top, endPoint: .bottom)
+                Image(systemName: "chevron.up").font(.body.weight(.semibold)).foregroundStyle(Look.secondary)
+            }
+            .frame(height: 76, alignment: .top).clipped()
+            .background(Look.back.ignoresSafeArea(edges: .bottom), alignment: .bottom)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("mix.editor.rows")
+    }
+
+    private func foldedRow(_ row: Row, _ plan: MixPlan2) -> some View {
+        HStack(spacing: 10) {
+            tick(color(row))
+            Text(title(row)).font(.body)
+            Spacer()
+            Text(value(row, plan)).font(.subheadline).foregroundStyle(Look.secondary)
+        }
+        .lineLimit(1)
+        .frame(height: 46)
+    }
 
     private func panel(_ plan: MixPlan2) -> some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 4) {
-                segment(.volume, T("Гучність"))
-                segment(.bass, T("Баси"))
-                segment(.effect, T("Ефект"))
-            }
-            .padding(4).background(.black.opacity(0.18), in: Capsule())
-            Text(hint).font(.subheadline).foregroundStyle(Look.secondary)
-                .lineLimit(2).multilineTextAlignment(.center)
-            ZStack {
-                HStack {
-                    Menu {
-                        ForEach([2, 4, 8, 16], id: \.self) { value in
-                            Button(T("Тактів: {0}", value)) { change.bars = value }
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text(T("Тактів: {0}", max(1, Int((MixEdit.span(plan) / bar).rounded()))))
-                            Image(systemName: "chevron.down").font(.caption2.weight(.bold))
-                        }
-                        .font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                    }
-                    .opacity(overlapping ? 1 : 0).disabled(!overlapping)
-                    Spacer()
-                    if !change.isEmpty {
-                        Button(T("Скинути")) { change = MixOverride(style: change.style) }
-                            .font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                    }
+        VStack(spacing: 0) {
+            Button {
+                withAnimation(PM.standard) {
+                    expanded = false
+                    picked = nil
                 }
-                Button { preview(plan) } label: {
-                    Image(systemName: sound == nil ? "play.fill" : "stop.fill").font(.title3)
-                        .foregroundStyle(Look.onAccent).frame(width: 56, height: 56).background(Look.accent, in: Circle())
-                        .opacity(preparing == nil ? 1 : 0.5)
-                }
-                .disabled(preparing != nil)
-                .accessibilityLabel(T("Прослухати"))
+            } label: {
+                Image(systemName: "chevron.down").font(.body.weight(.semibold)).foregroundStyle(Look.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 40).contentShape(Rectangle())
             }
-            .padding(.horizontal, 8)
-            styles
+            .accessibilityLabel(T("Закрити"))
+            ForEach(Row.allCases, id: \.self) { row in
+                rowView(row, plan)
+                if row != Row.allCases.last { Rectangle().fill(Look.text.opacity(0.12)).frame(height: 0.5) }
+            }
+            Text(note ?? T("Голос однієї пісні звучить на біті іншої")).font(.footnote).foregroundStyle(Look.secondary)
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
         }
-        .padding(12)
-        .mixGlass(32)
+        .padding(.horizontal, 18).padding(.bottom, 10)
         .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
+        .background(Color.clear.mixPanel().ignoresSafeArea(edges: .bottom))
+        .transition(.move(edge: .bottom))
     }
 
-    private var hint: String {
-        if sound != nil { return T("Зараз звучать обидві") }
-        switch kind {
-        case .volume: return T("Тягніть точки або край рамки")
-        case .bass: return T("Баси міняються на сильну долю")
-        case .effect: return T("Торкніться ще раз, щоб вибрати ефект")
-        }
-    }
-
-    private func segment(_ value: MixOverride.Kind, _ label: String) -> some View {
-        Button {
-            if kind == value && value == .effect { choosingEffect = true }
-            kind = value
-        } label: {
-            HStack(spacing: 6) {
-                Circle().fill(Look.curve(value)).frame(width: 6, height: 6)
-                Text(label).font(.subheadline.weight(kind == value ? .semibold : .medium))
-                    .foregroundStyle(kind == value ? Look.text : Look.secondary).lineLimit(1).minimumScaleFactor(0.8)
+    private func rowView(_ row: Row, _ plan: MixPlan2) -> some View {
+        HStack(spacing: 10) {
+            tick(color(row))
+            Button { select(row) } label: {
+                Text(title(row)).font(.body.weight(picked == row ? .semibold : .regular))
+                    .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading).contentShape(Rectangle())
             }
-            .frame(maxWidth: .infinity, minHeight: 40)
-            .background(Look.hex(0xFFF4E6, kind == value ? 0.16 : 0), in: Capsule())
-        }
-        .accessibilityAddTraits(kind == value ? .isSelected : [])
-    }
-
-    private var edited: Bool { change.bars != nil || change.shift != 0 || !change.curves.isEmpty }
-
-    private var styles: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
-                if edited { chip(T("Свій"), selected: true) {} }
-                chip(T("Авто"), selected: !edited && change.style == nil) { change = MixOverride() }
-                ForEach([MixStyle.beatMix, .soft, .rise, .echo, .filterDown, .cut], id: \.self) { style in
-                    chip(style.title, selected: !edited && change.style == style.rawValue) {
-                        change = MixOverride(style: style.rawValue)
+            .accessibilityAddTraits(picked == row ? .isSelected : [])
+            .accessibilityIdentifier("mix.editor.row." + row.rawValue)
+            if row == .effect {
+                Menu {
+                    ForEach(MixOverride.Effect.allCases, id: \.self) { effect in
+                        Button(name(effect)) {
+                            select(.effect)
+                            choose(effect)
+                        }
                     }
-                }
+                } label: { rowValue(value(row, plan)) }
+                .accessibilityIdentifier("mix.editor.value.effect")
+            } else if row == .voice {
+                Menu {
+                    Button(T("Як є")) {
+                        select(.voice)
+                        setVoice(nil)
+                    }
+                    ForEach(MixOverride.Voice.allCases, id: \.self) { voice in
+                        Button(name(voice)) {
+                            select(.voice)
+                            setVoice(voice)
+                        }
+                    }
+                } label: { rowValue(value(row, plan)) }
+                .accessibilityIdentifier("mix.editor.value.voice")
+            } else {
+                Button { select(row) } label: { rowValue(value(row, plan)) }
             }
         }
-        .mask(LinearGradient(stops: [.init(color: .black, location: 0.85), .init(color: .clear, location: 1)],
-                             startPoint: .leading, endPoint: .trailing))
+        .lineLimit(1)
     }
 
-    private func chip(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(label).font(.subheadline.weight(selected ? .semibold : .medium))
-                .foregroundStyle(selected ? Look.text : Look.hex(0xF3EBE1, 0.6))
-                .padding(.horizontal, 14).frame(minHeight: 40)
-                .background(Look.hex(0xFFF4E6, selected ? 0.16 : 0), in: Capsule())
+    private func rowValue(_ text: String) -> some View {
+        HStack(spacing: 6) {
+            Text(text).font(.subheadline)
+            Image(systemName: "chevron.down").font(.caption.weight(.semibold))
         }
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .foregroundStyle(Look.secondary)
+        .frame(minHeight: 54).contentShape(Rectangle())
+    }
+
+    private func tick(_ color: Color) -> some View {
+        RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 3, height: 16)
+    }
+
+    private func select(_ row: Row) {
+        picked = row
+        switch row {
+        case .volume: kind = .volume
+        case .bass: kind = .bass
+        case .effect: kind = .effect
+        case .voice: break
+        }
+    }
+
+    private func color(_ row: Row) -> Color {
+        switch row {
+        case .volume: return Look.curve(.volume)
+        case .bass: return Look.curve(.bass)
+        case .effect: return Look.curve(.effect)
+        case .voice: return Look.voice
+        }
+    }
+
+    private func title(_ row: Row) -> String {
+        switch row {
+        case .volume: return T("Гучність")
+        case .bass: return T("Баси")
+        case .effect: return T("Ефект")
+        case .voice: return T("Голос")
+        }
+    }
+
+    private func value(_ row: Row, _ plan: MixPlan2) -> String {
+        switch row {
+        case .volume: return plan.style == .cut ? T("Різко") : T("Накладання")
+        case .bass: return plan.bassSwapAt == nil ? T("Без обміну") : T("Обмін басів")
+        case .effect: return name(change.effect)
+        case .voice: return change.voice.map { name($0) } ?? T("Як є")
+        }
+    }
+
+    private func name(_ voice: MixOverride.Voice) -> String {
+        switch voice {
+        case .bOnA: return T("Голос B на біті A")
+        case .aOnB: return T("Голос A на біті B")
+        }
+    }
+
+    /// A voice is a transition of its own: it takes the place of everything changed by hand.
+    private func setVoice(_ voice: MixOverride.Voice?) {
+        guard change.voice != voice else { return }
+        note = nil
+        change = MixOverride(voice: voice)
+    }
+
+    /// Whether this pair can carry the chosen voice now; if not, the choice goes back and says why.
+    private func planVoice(_ voice: MixOverride.Voice?) {
+        voicePlan = nil
+        guard let voice else { return }
+        let found = MixPlanner4.plan(a: summary.a, b: summary.b, voice: voice)
+        if let found, BridgeRenderer.maySplit(found, .now) {
+            voicePlan = found
+            return
+        }
+        note = found == nil ? T("Ці пісні не підходять для цього") : T("Телефон гарячий — спробуйте пізніше")
+        change.voice = nil
     }
 
     private func name(_ effect: MixOverride.Effect) -> String {
@@ -522,6 +854,7 @@ struct MixEditor: View {
         let off: [MixOverride.Point] = [.init(x: 0, y: 0), .init(x: 1, y: 0)]
         let up: [MixOverride.Point] = [.init(x: 0, y: 0), .init(x: 0.5, y: 0.35), .init(x: 1, y: 1)]
         let down: [MixOverride.Point] = [.init(x: 0, y: 1), .init(x: 0.5, y: 0.35), .init(x: 1, y: 0)]
+        change.voice = nil
         change.effect = effect
         change.curves["a.effect"] = effect == .none ? off : up
         change.curves["b.effect"] = effect == .none || effect == .echo ? off : down
@@ -535,10 +868,12 @@ struct MixEditor: View {
             return
         }
         preparing = Task {
-            let ready = await MixSound.preview(plan: plan, a: summary.aFile, b: summary.bFile)
-            guard !Task.isCancelled else { return }
+            guard let ready = await rendered(plan), !Task.isCancelled else {
+                if !Task.isCancelled { preparing = nil }
+                return
+            }
             preparing = nil
-            guard let ready, let audio = try? AVAudioPlayer(contentsOf: ready.file) else { return }
+            guard let audio = try? AVAudioPlayer(contentsOf: ready.file) else { return }
             if player.isPlaying {
                 resumeAfter = true
                 player.pause()
@@ -551,9 +886,32 @@ struct MixEditor: View {
         }
     }
 
+    /// The transition as a file, and the leaving song's time it starts from. A voice is split only by the
+    /// player's own renderer, with its heat limits.
+    private func rendered(_ plan: MixPlan2) async -> (file: URL, from: Double)? {
+        guard change.voice != nil, let learned = voicePlan else {
+            return await MixSound.preview(plan: plan, a: summary.aFile, b: summary.bFile)
+        }
+        note = T("Готую голос…")
+        var bridge: Bridge?
+        if await PlayerController.modelsHealthy() {
+            bridge = await BridgeRenderer.render(plan: learned, a: summary.a, b: summary.b, aFile: summary.aFile,
+                                                 bFile: summary.bFile)
+        }
+        guard !Task.isCancelled else { return nil }
+        guard let bridge else {
+            note = BridgeRenderer.maySplit(learned, .now) ? T("Ці пісні не підходять для цього")
+                : T("Телефон гарячий — спробуйте пізніше")
+            return nil
+        }
+        note = nil
+        return (bridge.file, bridge.aFrom)
+    }
+
     private func stop() {
         preparing?.cancel()
         preparing = nil
+        if note == T("Готую голос…") { note = nil }
         sound?.stop()
         sound = nil
         if resumeAfter {

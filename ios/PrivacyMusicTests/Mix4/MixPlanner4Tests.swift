@@ -157,6 +157,18 @@ final class MixPlanner4Tests: XCTestCase {
         XCTAssertNil(MixPlanner4.plan(a: a, b: old))
     }
 
+    func testAChosenVoiceGivesOnlyThatVoiceOrNothing() throws {
+        let quiet = Mix4Maps.make(bpm: 120)
+        XCTAssertEqual(try XCTUnwrap(MixPlanner4.plan(a: quiet, b: dropping(), voice: .bOnA)).style, .mashupWords)
+        let singing = Mix4Maps.make(bpm: 120, tailSings: Array(1...8))
+        let over = try XCTUnwrap(MixPlanner4.plan(a: singing, b: Mix4Maps.make(bpm: 122), voice: .aOnB))
+        XCTAssertEqual(over.style, .voiceOverBeat)
+        // Too far apart in tempo, and nothing sung to lay over: no plan instead of another style.
+        XCTAssertNil(MixPlanner4.plan(a: singing, b: Mix4Maps.make(bpm: 150), voice: .aOnB))
+        XCTAssertNil(MixPlanner4.plan(a: quiet, b: Mix4Maps.make(bpm: 122), voice: .aOnB))
+        XCTAssertNil(MixPlanner4.plan(a: quiet, b: Mix4Maps.make(bpm: 122), voice: .bOnA))
+    }
+
     func testInvariantsOnManyPairs() {
         var random: UInt32 = 42
         func next(_ limit: Int) -> Int {
