@@ -4,7 +4,7 @@ import Foundation
 /// or a bridge is rendered. Numbers only; the highest of each build is kept for the diagnostics.
 enum MixMemory {
     enum Kind: String {
-        case analysis, bridge
+        case analysis, bridge, editor
     }
 
     /// What the mix may take on top of the app, in MB.

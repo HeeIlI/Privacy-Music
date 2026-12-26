@@ -890,7 +890,9 @@ struct MixEditor: View {
     /// player's own renderer, with its heat limits.
     private func rendered(_ plan: MixPlan2) async -> (file: URL, from: Double)? {
         guard change.voice != nil, let learned = voicePlan else {
-            return await MixSound.preview(plan: plan, a: summary.aFile, b: summary.bFile)
+            return await MixMemory.track(.editor) {
+                await MixSound.preview(plan: plan, a: summary.aFile, b: summary.bFile)
+            }
         }
         note = T("Готую голос…")
         var bridge: Bridge?
