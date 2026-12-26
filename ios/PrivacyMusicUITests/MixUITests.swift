@@ -48,8 +48,8 @@ final class MixUITests: XCTestCase {
         }
         let bottom = app.descendants(matching: .any)["mix.bottom"].firstMatch
         XCTAssertTrue(bottom.exists)
-        // 40 pt of the panel's own room, and the home indicator's.
-        XCTAssertLessThanOrEqual(window.maxY - bottom.frame.maxY, 74, name)
+        // The home indicator's strip and a little air, nothing more.
+        XCTAssertLessThanOrEqual(window.maxY - bottom.frame.maxY, 50, name)
     }
 
     func testSheet() { panel("MP-panel-ready") }
