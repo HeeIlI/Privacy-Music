@@ -43,6 +43,9 @@ private extension View {
 struct MixEditor: View {
     let summary: MixSummary
     let leaving: Track?
+    /// «Прослухати» in the panel: the preview starts as the editor opens.
+    private let autoplay: Bool
+    @State private var played = false
     @EnvironmentObject private var player: PlayerController
     @Environment(\.dismiss) private var dismiss
     @State private var change: MixOverride
@@ -99,9 +102,10 @@ struct MixEditor: View {
         case nothing
     }
 
-    init(summary: MixSummary, leaving: Track?) {
+    init(summary: MixSummary, leaving: Track?, autoplay: Bool = false) {
         self.summary = summary
         self.leaving = leaving
+        self.autoplay = autoplay
         let saved = MixOverrides.shared[summary.pair]
         initial = saved
         _change = State(initialValue: saved)
@@ -174,6 +178,13 @@ struct MixEditor: View {
         .background(Look.back.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .task {
+            // After the voice has been planned: `onChange(initial:)` runs before this.
+            if autoplay && !played {
+                played = true
+                preview(plan)
+            }
+        }
         .task {
             bandsA = await MixBandsStore.bands(summary.aFile)
             if bandsA == nil { outlineA = await MixSound.outline(summary.aFile) }

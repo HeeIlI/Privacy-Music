@@ -10,6 +10,7 @@ struct MixSheet: View {
     @AppStorage("phone.gapless") private var gapless = true
     @AppStorage(MixSettings.onlineKey) private var online = "next"
     @State private var editing: MixSummary?
+    @State private var autoplay = false
     @State private var contentHeight: CGFloat = 0
     var palette = PhonePalette()
 
@@ -26,7 +27,7 @@ struct MixSheet: View {
         .preferredColorScheme(palette.mode)
         .onAppear { player.mixWatched(true) }
         .onDisappear { player.mixWatched(false) }
-        .fullScreenCover(item: $editing) { MixEditor(summary: $0, leaving: player.current) }
+        .fullScreenCover(item: $editing) { MixEditor(summary: $0, leaving: player.current, autoplay: autoplay) }
         .onChange(of: on) { _, _ in apply() }
         .onChange(of: style) { _, _ in apply() }
         .onChange(of: online) { _, _ in apply() }
@@ -173,9 +174,15 @@ struct MixSheet: View {
         default:
             if let next = player.mixNext {
                 HStack(spacing: PD.tight) {
-                    // The preview is the editor's own: both open it.
-                    Button { editing = next } label: { Text(T("Прослухати")).frame(maxWidth: .infinity) }
-                    Button { editing = next } label: { Text(T("Редагувати")).frame(maxWidth: .infinity) }
+                    // The preview is the editor's own: both open it, the first one playing.
+                    Button {
+                        autoplay = true
+                        editing = next
+                    } label: { Text(T("Прослухати")).frame(maxWidth: .infinity) }
+                    Button {
+                        autoplay = false
+                        editing = next
+                    } label: { Text(T("Редагувати")).frame(maxWidth: .infinity) }
                 }
                 .buttonStyle(.pmSecondary)
             }
