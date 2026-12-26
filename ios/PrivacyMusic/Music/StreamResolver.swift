@@ -117,7 +117,26 @@ actor StreamResolver {
     private var epoch = 0
     private var issued: [String: Int] = [:]
     private var flights = SingleFlight<Resolved>()
-    private var running: [String: (id: UUID, count: Int, urgent: Bool)] = [:]
+    // Quality, language, region and song are already part of key. Urgency is a waiter property.
+    struct Lookup: Hashable, Sendable {
+        let key: String
+        let clients: [String]
+        let avoiding: String?
+        let epoch: Int
+    }
+
+    struct Request {
+        let id = UUID()
+        var count = 0
+        var urgent = false
+
+        mutating func join(urgent: Bool) {
+            count += 1
+            self.urgent = self.urgent || urgent
+        }
+    }
+
+    private var running: [Lookup: Request] = [:]
     private var pendingCode: (url: String, text: String)?
     /// The TV player script (address, signature timestamp) and the guest visitor token, refreshed every few hours.
     private var player: (url: String, sts: Int, visitor: String?, fetched: Date)?
@@ -160,21 +179,28 @@ actor StreamResolver {
             try Task.checkCancellation()
             if let hit = cache[key], hit.expires > Date().addingTimeInterval(120) { return hit }
         }
-        // A tap never waits for a background preparation of the same song (it may be sitting out an ad window).
-        let joined = running[key].map { urgent == false || $0.urgent } ?? false
-        let generation = joined ? running[key]!.id : UUID()
-        running[key] = (generation, (joined ? running[key]!.count : 0) + 1, urgent || (joined && running[key]!.urgent))
+        let ordered = order(avoiding: avoiding)
+        // A client with a recent window goes last for background lookups too: a TV request sitting out its 5 s was
+        // still in flight when the same song was tapped, so it was asked twice (24.12, ec466d).
+        let clients = avoiding != nil ? ordered
+            : Self.urgentOrder(ordered, windowed: Set(Client.all.filter { isWindowed($0) }.map(\.key)))
+        let lookup = Lookup(key: key, clients: clients.map(\.key), avoiding: avoiding, epoch: epoch)
+        let joined = running[lookup] != nil
+        var request = running[lookup] ?? Request()
+        request.join(urgent: urgent)
+        running[lookup] = request
+        let generation = request.id
         defer {
-            if running[key]?.id == generation {
-                running[key]?.count -= 1
-                if running[key]?.count == 0 { running.removeValue(forKey: key) }
+            if running[lookup]?.id == generation {
+                running[lookup]?.count -= 1
+                if running[lookup]?.count == 0 { running.removeValue(forKey: lookup) }
             }
         }
         var resolved: Resolved
         Diag.count(joined ? "resolve.joined" : urgent ? "resolve.tap" : "resolve.background")
         do {
             resolved = try await flights.run(key + generation.uuidString) {
-                try await self.resolve(videoId, quality: quality, urgent: urgent, avoiding: avoiding)
+                try await self.resolve(videoId, quality: quality, urgent: urgent, avoiding: avoiding, clients: clients)
             }
         } catch {
             note(error, for: videoId)
@@ -182,14 +208,14 @@ actor StreamResolver {
         }
         pacer.succeeded()
         if !joined, let s = resolved.stages {
-            Diag.log("resolve", ["tag": Diag.tag(videoId), "client": s.client, "urgent": "\(urgent)",
+            Diag.log("resolve", ["tag": Diag.tag(videoId), "client": s.client, "urgent": "\(running[lookup]?.urgent ?? urgent)",
                                  "setup": "\(Int(s.setup * 1000))", "catalog": "\(Int(s.catalog * 1000))",
                                  "wait": "\(Int(s.wait * 1000))", "window": "\(s.window)",
                                  "processing": "\(Int(s.processing * 1000))"])
         }
         try Task.checkCancellation()
-        guard running[key]?.id == generation, !PhonePolicy.offline else { throw CancellationError() }
-        guard remember else {
+        guard running[lookup]?.id == generation, !PhonePolicy.offline else { throw CancellationError() }
+        guard remember, lookup.epoch == epoch else {
             resolved.joined = joined
             return resolved
         }
@@ -218,7 +244,7 @@ actor StreamResolver {
     func forget(_ videoId: String) {
         refused[videoId] = nil
         cache = cache.filter { !$0.key.hasSuffix(":" + videoId) }
-        running = running.filter { !$0.key.hasSuffix(":" + videoId) }
+        running = running.filter { !$0.key.key.hasSuffix(":" + videoId) }
     }
 
     /// Media requests carry the user agent of the client that issued the address (as yt-dlp does).
@@ -516,12 +542,7 @@ actor StreamResolver {
 
     /// Background preparation asks one client after another (waiting costs nothing there). A tap asks the first client
     /// and, after `hedge` seconds or at once if it fails, the second one too, and keeps the answer that plays soonest.
-    private func best(_ videoId: String, quality: String, urgent: Bool, avoiding: String?) async throws -> Answer {
-        let ordered = order(avoiding: avoiding)
-        // A client with a recent window goes last for background lookups too: a TV request sitting out its 5 s was
-        // still in flight when the same song was tapped, so it was asked twice (24.12, ec466d).
-        let clients = avoiding != nil ? ordered
-            : Self.urgentOrder(ordered, windowed: Set(Client.all.filter { isWindowed($0) }.map(\.key)))
+    private func best(_ videoId: String, quality: String, urgent: Bool, avoiding: String?, clients: [Client]) async throws -> Answer {
         // After a refused address the other client is asked first and alone: no race with the refused one.
         if !urgent || avoiding != nil {
             var last: Error = Failure(message: T("YouTube не віддав цю пісню."))
@@ -578,9 +599,9 @@ actor StreamResolver {
     }
 
     private func resolve(_ videoId: String, quality: String, urgent: Bool,
-                         avoiding: String?) async throws -> Resolved {
+                         avoiding: String?, clients: [Client]) async throws -> Resolved {
         try Task.checkCancellation()
-        let answer = try await best(videoId, quality: quality, urgent: urgent, avoiding: avoiding)
+        let answer = try await best(videoId, quality: quality, urgent: urgent, avoiding: avoiding, clients: clients)
         try Task.checkCancellation()
         let received = answer.received
         guard let format = Self.audioFormat(answer.json, quality: quality) else {
