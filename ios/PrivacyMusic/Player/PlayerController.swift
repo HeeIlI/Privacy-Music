@@ -311,6 +311,10 @@ final class PlayerController: ObservableObject {
     private var mixWatch: Task<Void, Never>?
     /// PLAN-ios-mix4: the rendered transition, while it is being started and heard.
     private var bridgePlayer: AVPlayer?
+    /// The second player of a joint and the host time it was told to start at, for the sound guard.
+    private var joint: (player: AVPlayer, host: CMTime)?
+    private var soundGuard = SoundGuard()
+    private var soundWatch: Task<Void, Never>?
     private var bridgeFile: URL?
     private var bridgeTask: Task<Void, Never>?
     /// While the bridge is heard, the queue's own player is silent under it.
@@ -480,6 +484,12 @@ final class PlayerController: ObservableObject {
         sessionObservers.append(center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
             MixModels.unload()
             Task { await WordAligner.shared.unload() }
+        })
+        sessionObservers.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.dependencies == nil else { return }
+                MixModels.prewarmIfIdle(playing: self.isPlaying)
+            }
         })
         sessionObservers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
             // The audio server started over: the session is no longer ours to assume.
@@ -664,7 +674,56 @@ final class PlayerController: ObservableObject {
         publishState()
     }
 
+    /// Once a second while music should be heard, whatever its source.
+    private func watchSound() {
+        soundWatch?.cancel()
+        soundGuard.rest()
+        guard integrated, dependencies == nil, isPlaying else { return }
+        soundWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
+                guard !Task.isCancelled, let self, self.isPlaying else { return }
+                self.guardSound()
+            }
+        }
+    }
+
+    private func guardSound() {
+        guard started, !resolving, !seaming, pendingSeek == nil, !waitingForSession, failure == nil,
+              recoveryTask == nil, !onPrefix, let track = current, let item = player.currentItem,
+              item.status == .readyToPlay else { return soundGuard.rest() }
+        let time = item.currentTime().seconds
+        let end = tailEnd ?? duration
+        guard time.isFinite else { return soundGuard.rest() }
+        if stitching {
+            // A joint whose second player never started: the leaving song goes on at full volume.
+            guard let joint, joint.player.timeControlStatus != .playing,
+                  CMTimeGetSeconds(CMTimeSubtract(CMClockGetTime(CMClockGetHostTimeClock()), joint.host)) > 1.5
+            else { return soundGuard.rest() }
+            Diag.log("soundGuard", ["tag": Diag.tag(track.videoId), "step": "joint", "at": "\(Int(time))"])
+            cancelStitch()
+            applyVolume(player, 1, track: track)
+            if end > 0, time >= end - 2 { finishedCurrent() }
+            return
+        }
+        let action = soundGuard.check(now: ProcessInfo.processInfo.systemUptime, item: ObjectIdentifier(item),
+                                      song: track.id, time: time, end: end,
+                                      playing: player.timeControlStatus == .playing,
+                                      local: (item.asset as? AVURLAsset)?.url.isFileURL == true)
+        guard action != .wait else { return }
+        Diag.log("soundGuard", ["tag": Diag.tag(track.videoId), "step": "\(action)", "at": "\(Int(time))"])
+        switch action {
+        case .wait: break
+        case .finish:
+            cancelTransition()
+            finishedCurrent()
+        case .nudge: player.playImmediately(atRate: startRate)
+        case .reload: loadCurrent(autoplay: true, startAt: position, retry: true)
+        }
+    }
+
     private func monitorProgress() {
+        watchSound()
         monitor?.cancel()
         timing.reset(now: ProcessInfo.processInfo.systemUptime, position: position)
         guard integrated, isPlaying, streaming else { return }
@@ -2053,6 +2112,7 @@ final class PlayerController: ObservableObject {
         applyVolume(waiting, 1, track: next)
         waiting.setRate(1, time: .invalid, atHostTime: host)
         stitching = true
+        joint = (waiting, host)
         let generation = loadGeneration
         let wait = max(0, CMTimeGetSeconds(CMTimeSubtract(host, now))) + 0.02
         stitchTask = Task { [weak self] in
@@ -2210,6 +2270,8 @@ final class PlayerController: ObservableObject {
     /// The phone's verdict on the models. Only the first check waits for its turn at the gate: a verdict already
     /// reached must not leave this pair's plan behind another model.
     nonisolated static func modelsHealthy() async -> Bool {
+        // Not loaded once on this build yet: not now, during music.
+        guard MixModels.ready else { return false }
         if let known = MixHealth.known { return known }
         await ModelGate.shared.enter()
         let healthy = await Task.detached { MixHealth.healthy() }.value
@@ -2242,6 +2304,7 @@ final class PlayerController: ObservableObject {
         cancelTransition()
         cancelBridge()
         stitching = true
+        joint = nil
         markMixing(for: MixSettings.lead + bridge.seconds, into: next.displayTitle)
         let generation = loadGeneration
         let waiting = standby.player
@@ -2285,6 +2348,7 @@ final class PlayerController: ObservableObject {
             let host = TransitionPlan.stitchHostTime(nowHost: now, position: position, length: bridge.aFrom)
             heard.volume = self.sleepScale
             heard.setRate(1, time: .invalid, atHostTime: host)
+            self.joint = (heard, host)
             waiting.isMuted = false
             waiting.volume = self.bridgeTaps == nil ? 0 : self.sleepScale
             waiting.setRate(1, time: .invalid, atHostTime: CMTimeAdd(host, CMTime(seconds: bridge.handOver,
@@ -2451,6 +2515,7 @@ final class PlayerController: ObservableObject {
         b.mix.arm(plan.b)
         armedMix = (a, b)
         stitching = true
+        joint = nil
         markMixing(for: MixSettings.lead + MixEdit.span(plan) / plan.aRate, into: next.displayTitle)
         let generation = loadGeneration
         let waiting = standby.player
@@ -2476,6 +2541,7 @@ final class PlayerController: ObservableObject {
             waiting.isMuted = false
             self.applyVolume(waiting, 1, track: next)
             waiting.setRate(Float(plan.bRate), time: .invalid, atHostTime: host)
+            self.joint = (waiting, host)
             let wait = max(0, CMTimeGetSeconds(CMTimeSubtract(host, now))) + 0.02
             do { try await Task.sleep(nanoseconds: UInt64(wait * 1e9)) } catch { return }
             guard self.stitching else { return }
@@ -3445,6 +3511,7 @@ final class PlayerController: ObservableObject {
         isBuffering = false
         publishState()
         saveState()
+        if integrated, dependencies == nil { MixModels.prewarmIfIdle(playing: false) }
     }
 
     func next() {
