@@ -246,19 +246,36 @@ final class SoundTraceFixture {
         SoundTrace.shared.enabled = false
         var heard: [(Double, Double)] = []
         var old = 0.0
+        var spans: [ObjectIdentifier: [(Double, Double)]] = [:]
         for block in SoundTrace.shared.snapshot() where block.db > -50 {
             guard let all = offsets[block.item]?.sorted(), let played = lastPlayed[block.item] else { continue }
             let start = all[all.count / 2] + block.at
             let end = min(start + block.seconds, stopped[block.item] ?? played + 0.02)
             guard end > start else { continue }
             heard.append((start, end))
+            spans[block.item, default: []].append((start, end))
             if let gesture, block.item == order.first { old = max(old, end - gesture) }
         }
         let gap = SoundTrace.longestSilence(heard, from: from, to: to)
         let ok = order.count >= 2
         NSLog("SOUNDTRACE %@ gap=%.3f oldAfter=%.3f songs=%d", scenario, gap, old, order.count)
-        show(String(format: "gap=%.3f oldAfter=%.3f ok=%@ songs=%d blocks=%d mix=%d", gap, old, ok ? "YES" : "NO",
-                    order.count, SoundTrace.shared.snapshot().count, MixSettings.on ? 1 : 0))
+        // When each song was heard, in seconds of the window: says where a hole lies and whose it is.
+        let when = order.enumerated().map { number, id -> String in
+            var joined: [(Double, Double)] = []
+            for span in (spans[id] ?? []).sorted(by: { $0.0 < $1.0 }) {
+                if let last = joined.last, span.0 - last.1 < 0.03 {
+                    joined[joined.count - 1].1 = max(last.1, span.1)
+                } else {
+                    joined.append(span)
+                }
+            }
+            let shown = joined.filter { $0.1 > from && $0.0 < to }
+                .map { String(format: "%.2f~%.2f", $0.0 - from, $0.1 - from) }
+            return "s\(number)=" + shown.joined(separator: ",")
+        }.joined(separator: " ")
+        show(String(format: "gap=%.3f oldAfter=%.3f ok=%@ songs=%d blocks=%d mix=%d window=%.2f ", gap, old,
+                    ok ? "YES" : "NO", order.count, SoundTrace.shared.snapshot().count, MixSettings.on ? 1 : 0,
+                    to - from) + when)
     }
 
     /// In a window of its own: the player covers the app's screens.
