@@ -140,6 +140,7 @@ final class SoundTraceFixture {
         let defaults = UserDefaults.standard
         defaults.set(scenario == "slider0" ? 0.0 : 3.0, forKey: "phone.transition")
         defaults.set(scenario == "noTap" || scenario == "slider0", forKey: "phone.debug.noTap")
+        if scenario.hasPrefix("chain") { return startChain(skipping: scenario == "chainSkip") }
         let album = scenario.hasPrefix("album")
         let padded = scenario == "albumPadded"
         var tracks: [Track] = []
@@ -169,6 +170,44 @@ final class SoundTraceFixture {
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+    }
+
+    /// Four songs that have to follow one another to the last one by themselves (build 1375 fell silent 18 s
+    /// before an end). Each is moved near its end once; `skipping` first presses Next twice in a row.
+    private func startChain(skipping: Bool) {
+        let ids = ["chainAAAAAA", "chainBBBBBB", "chainCCCCCC", "chainDDDDDD"]
+        var tracks: [Track] = []
+        for (i, id) in ids.enumerated() {
+            guard write(id, pitch: 330 + 110 * Double(i), lead: 0, tail: 0) else { return show("ok=NO file") }
+            var track = Track(id: "yt:" + id, title: "Chain \(i + 1)", artist: "Privacy Music", album: nil,
+                              duration: nil, fileName: "", hasCover: false, addedAt: Date(timeIntervalSince1970: 0))
+            track.videoId = id
+            tracks.append(track)
+        }
+        player.play(tracks, startAt: 0)
+        let last = ids.count - 1
+        Task { @MainActor in
+            var skipped = !skipping, moved = -1
+            let begun = CACurrentMediaTime()
+            while CACurrentMediaTime() - begun < 110 {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                let index = player.index
+                guard player.isPlaying, player.position > 2 else { continue }
+                if !skipped {
+                    skipped = true
+                    player.next()
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    player.next()
+                } else if index == last, player.position > 4 {
+                    return show("ok=YES index=\(index) mix=\(MixSettings.on ? 1 : 0)")
+                } else if index < last, moved != index, player.position < 20 {
+                    moved = index
+                    player.seek(to: 28)
+                }
+            }
+            show(String(format: "ok=NO index=%d position=%.1f length=%.1f playing=%d mix=%d", player.index,
+                        player.position, player.duration, player.isPlaying ? 1 : 0, MixSettings.on ? 1 : 0))
+        }
     }
 
     /// 40 s of noise and a tone, loud from the first sample to the last, but for the silence asked for.

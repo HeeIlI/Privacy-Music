@@ -27,6 +27,24 @@ final class TransitionSoundUITests: XCTestCase {
         return (value("gap"), value("oldAfter"))
     }
 
+    /// The whole queue, to its last song, with nothing pressed after the start.
+    private func playThrough(_ scenario: String, mix: Bool) {
+        let app = XCUIApplication()
+        app.launchArguments += ["-phone.tasteComplete", "YES", "-ui_lang", "uk", "-phone.snow", "NO",
+                                "-phone.mix.on", mix ? "YES" : "NO", "-repeatMode", "0",
+                                "-uiTestSoundTrace", scenario]
+        app.launch()
+        let label = app.staticTexts["soundtrace"]
+        XCTAssertTrue(label.waitForExistence(timeout: 130), scenario)
+        print("CHAIN \(scenario) \(label.label)")
+        XCTAssertTrue(label.label.hasPrefix("ok=YES"), "\(scenario) mix=\(mix): \(label.label)")
+    }
+
+    func testQueuePlaysToItsEndWithMix() { playThrough("chain", mix: true) }
+    func testQueuePlaysToItsEndWithoutMix() { playThrough("chain", mix: false) }
+    func testQueuePlaysToItsEndAfterQuickSkipsWithMix() { playThrough("chainSkip", mix: true) }
+    func testQueuePlaysToItsEndAfterQuickSkipsWithoutMix() { playThrough("chainSkip", mix: false) }
+
     private func openPlayer(_ app: XCUIApplication) {
         let mini = app.staticTexts.matching(NSPredicate(format: "label == %@", "Trace A")).firstMatch
         XCTAssertTrue(mini.waitForExistence(timeout: 6), "Не видно міні-плеєра")
