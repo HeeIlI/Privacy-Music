@@ -124,6 +124,20 @@ final class BridgeRendererTests: XCTestCase {
         }
     }
 
+    /// On a chorus A's bass stays to the switch and leaves there in a short ramp, not in one sample.
+    func testTheChorusBassStopsWithoutAClick() throws {
+        // 100.3 Hz is at 0.95 of its swing where the window ends, so a hard cut would show.
+        let a = stems(voice: silence(), music: tone(100.3, 0.4))
+        let b = stems(voice: silence(), music: silence())
+        var chorus = plan(.mashupWords, voiceB: 1)
+        chorus.reason = "chorus"
+        let out = try XCTUnwrap(BridgeRenderer.mix(plan: chorus, a: a, b: b))
+        let end = Int(((chorus.aEnd - out.aFrom) * rate).rounded())
+        let around = (end - 2205)..<(end + 2205)
+        let step = around.map { abs(out.samples[($0 + 1) * 2] - out.samples[$0 * 2]) }.max() ?? 1
+        XCTAssertLessThan(step, 0.03)
+    }
+
     func testNeverTwoVoicesAtOnce() throws {
         let a = stems(voice: tone(440, 0.2), music: tone(220, 0.2))
         let sung = stems(voice: tone(660, 0.2), music: tone(330, 0.2))
