@@ -126,9 +126,6 @@ struct PhoneTasteHome: View {
             }
         }
         .animation(PM.standard, value: editing.active)
-        .onChange(of: editing.count, initial: true) { _, _ in
-            if editing.take() { beginEdit() }
-        }
         // Saved by the session; assigned here too, so that this storage does not show the old values.
         .onChange(of: edit.written) { _, changes in
             if let value = changes[HomeTiles.key] { savedTiles = value }

@@ -20,8 +20,6 @@ private struct RootContent: View {
     @AppStorage(I18n.defaultsKey) private var language = I18n.defaultLanguage
     @State private var showNowPlaying = false
     @State private var transition = PlayerTransition()
-    /// How many times Settings asked for Home's edit mode: the system tabs start over from their first pages.
-    @State private var asked = 0
     @State private var selection = RootContent.startTab
     @AppStorage("phone.classicTabs") private var classicTabs = false
     var palette = PhonePalette()
@@ -103,11 +101,7 @@ private struct RootContent: View {
             transition.still = reduceMotion
             if open { transition.open() } else { transition.close() }
         }
-        // Home's edit mode (HM1): Settings opens it on the Home tab; leaving that screen any way counts as "Done".
-        .onReceive(HomeEditRequest.shared.$count.dropFirst()) { count in
-            selection = .home
-            asked = count
-        }
+        // Home's edit mode (HM1): leaving that screen any way counts as "Done".
         .onChange(of: selection) { _, tab in if tab != .home { HomeEditSession.shared.finish() } }
         .onChange(of: showNowPlaying) { _, shown in if shown { HomeEditSession.shared.finish() } }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
@@ -218,7 +212,6 @@ private struct RootContent: View {
             content().phoneSurface(root: true).musicDestinations()
                 .background { if phone { TabSwipe(turn: turnTab) } }
         }
-        .id(asked)
     }
 }
 

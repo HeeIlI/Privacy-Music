@@ -230,7 +230,7 @@ enum SettingsPage: CaseIterable {
         case .mix: return T("Переходи, стиль, мобільний інтернет")
         case .lyrics: return T("Джерела й підсвічування")
         case .appearance: return T("Теми, плеєр, іконка")
-        case .home: return T("Розділи й стартова вкладка")
+        case .home: return T("Стартова вкладка")
         case .offline: return T("Завантаження й кеш")
         case .recommendations: return T("Не цікавить, фільтри, регіон")
         case .computer: return T("Синхронізація й резервні копії")
@@ -269,7 +269,7 @@ enum SettingsPage: CaseIterable {
                               T("Переклад тексту")]
         case .appearance: return [T("Теми й кольори"), T("Фон плеєра"), T("Форма обкладинки"), T("Розмір тексту пісні"),
                                   T("Іконка застосунку"), T("Класична навігація"), T("Тактильний відгук"), T("Сніг")]
-        case .home: return [T("Змінити Головну"), T("Плитки"), T("Розділи"), T("Стартова вкладка")]
+        case .home: return [T("Стартова вкладка")]
         case .language: return [T("Мова інтерфейсу")]
         case .offline: return [T("Офлайн-музика"), T("Кеш"), T("Завантажувати наперед"), T("Завантажувати вподобані"),
                                T("Завантажувати через мобільну мережу"), T("Економити мобільні дані"),
@@ -500,9 +500,6 @@ struct HomeOptions: View {
     var body: some View {
         PhonePage(title: T("Головна")) {
             PhoneCard {
-                Button { HomeEditRequest.shared.ask() } label: { PhoneRow(T("Змінити Головну"), chevron: true) }
-                    .buttonStyle(PhoneRowStyle())
-                PhoneDivider()
                 PhoneChoiceLine(title: T("Стартова вкладка"), selection: $startTab,
                                 options: [PhoneOption("home", T("Головна")), PhoneOption("library", T("Медіатека")),
                                           PhoneOption("search", T("Пошук"))])

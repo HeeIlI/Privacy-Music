@@ -31,13 +31,12 @@ final class HomeEditUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
     }
 
-    /// Settings → Home → "Change Home": the page is at its top, so the tiles are in view.
+    /// The button at the end of Home: the mode opens with the page's top, so the tiles are in view.
     private func enter() {
-        app.navigationBars.buttons["Налаштування"].firstMatch.tap()
-        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "стартова вкладка")).firstMatch
-        for _ in 0..<3 where !(row.waitForExistence(timeout: 3) && row.isHittable) { app.swipeUp() }
-        row.tap()
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Змінити Головну")).firstMatch.tap()
+        app.tab(0).tap()
+        let button = app.buttons["Змінити Головну"].firstMatch
+        for _ in 0..<12 where !(button.waitForExistence(timeout: 1) && button.isHittable) { app.swipeUp() }
+        button.tap()
         XCTAssertTrue(element("home.edit.done").waitForExistence(timeout: 5))
         Thread.sleep(forTimeInterval: 1)
     }

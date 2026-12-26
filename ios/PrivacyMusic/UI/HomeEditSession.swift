@@ -5,19 +5,6 @@ import SwiftUI
 @MainActor final class HomeEditRequest: ObservableObject {
     static let shared = HomeEditRequest()
     @Published var active = false
-    /// Goes up when Settings asks for the mode: the tabs return to their first pages and Home opens it.
-    @Published private(set) var count = 0
-    private var pending = false
-
-    func ask() {
-        pending = true
-        count += 1
-    }
-
-    func take() -> Bool {
-        defer { pending = false }
-        return pending
-    }
 }
 
 /// The draft of the arrangement while the mode is on.

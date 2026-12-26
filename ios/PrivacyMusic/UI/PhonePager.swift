@@ -103,11 +103,6 @@ struct PhonePager<Page: View, Accessory: View>: View {
             // Down into the home indicator's area, where the system bar keeps its own room.
             .padding(.bottom, -sink)
         }
-        // Settings asked for Home's edit mode: the pages pushed over the tabs go.
-        .onReceive(homeEdit.$count.dropFirst()) { _ in
-            for index in pushed { resets[index, default: 0] += 1 }
-            pushed = []
-        }
     }
 
     /// Pages are sized from the whole screen: `containerRelativeFrame` leaves the safe areas out of the size and the
