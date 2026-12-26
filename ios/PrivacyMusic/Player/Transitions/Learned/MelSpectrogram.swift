@@ -20,13 +20,8 @@ struct MelSpectrogram {
         guard count > pad, filters.count == bins * mels,
               let setup = vDSP_create_fftsetup(10, FFTRadix(kFFTRadix2)) else { return ([], 0) }
         defer { vDSP_destroy_fftsetup(setup) }
-        // Reflected edges, without repeating the outer sample.
-        var padded = [Float](repeating: 0, count: count + 2 * pad)
-        for i in 0..<pad {
-            padded[i] = samples[pad - i]
-            padded[pad + count + i] = samples[count - 2 - i]
-        }
-        padded.replaceSubrange(pad..<(pad + count), with: samples)
+        // Reflected edges, without repeating the outer sample: read by index, not from a padded copy of the song.
+        func at(_ i: Int) -> Float { samples[i < 0 ? -i : (i < count ? i : 2 * count - 2 - i)] }
 
         var window = [Float](repeating: 0, count: fft)
         for n in 0..<fft { window[n] = Float(0.5 - 0.5 * cos(2 * Double.pi * Double(n) / Double(fft))) }
@@ -40,10 +35,14 @@ struct MelSpectrogram {
         // zrip gives twice the transform; the frame-length normalisation divides by √1024 = 32.
         var scale: Float = 0.5 / 32
         for t in 0..<frames {
-            let start = t * hop
-            guard start + fft <= padded.count else { break }
-            padded.withUnsafeBufferPointer { source in
-                vDSP_vmul(source.baseAddress! + start, 1, window, 1, &windowed, 1, vDSP_Length(fft))
+            let start = t * hop - pad
+            guard start + fft <= count + pad else { break }
+            if start >= 0, start + fft <= count {
+                samples.withUnsafeBufferPointer { source in
+                    vDSP_vmul(source.baseAddress! + start, 1, window, 1, &windowed, 1, vDSP_Length(fft))
+                }
+            } else {
+                for n in 0..<fft { windowed[n] = at(start + n) * window[n] }
             }
             real.withUnsafeMutableBufferPointer { r in
                 imaginary.withUnsafeMutableBufferPointer { i in
