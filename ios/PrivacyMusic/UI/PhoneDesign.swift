@@ -32,6 +32,33 @@ enum PD {
     static func inner(_ outer: CGFloat, inset: CGFloat) -> CGFloat { max(4, outer - inset) }
 }
 
+/// One type scale for every phone screen: the system font, Dynamic Type styles only.
+/// Bold for titles, semibold for card and tile names, regular for rows. No expanded, rounded or heavy faces.
+enum PT {
+    static let hero = Font.largeTitle.weight(.bold)
+    static let page = Font.title2.weight(.bold)
+    static let section = Font.title3.weight(.bold)
+    static let card = Font.headline
+    static let cardSub = Font.footnote
+    static let tile = Font.subheadline.weight(.semibold)
+    static let tileLarge = Font.headline
+}
+
+/// A tile or chip name: a single word shrinks on one line instead of breaking mid-word
+/// («Завантажен/о», IMG_1099); several words may take two lines.
+struct TileTitle: View {
+    let text: String
+    var font: Font = PT.tile
+
+    var body: some View {
+        Text(text).font(font)
+            .lineLimit(text.contains(" ") ? 2 : 1)
+            .minimumScaleFactor(0.7)
+            .allowsTightening(true)
+            .multilineTextAlignment(.leading)
+    }
+}
+
 extension PhonePalette {
     /// Cards sit on the app's own backdrop instead of the system grey.
     var card: Color { Color(rgb: current.glass).opacity(current.glassAlpha * (0.5 + 0.5 * frost)) }
