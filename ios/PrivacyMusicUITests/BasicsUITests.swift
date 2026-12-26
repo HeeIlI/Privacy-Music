@@ -80,6 +80,19 @@ final class BasicsUITests: XCTestCase {
         assertShows(0, "свайп після дотику")
     }
 
+    func testHeldSwipeThenReverseAndTap() {
+        launch()
+        assertShows(0, "запуск")
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.45))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.45))
+        from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 2.3)
+        assertShows(1, "свайп із затримкою")
+        app.swipeRight()
+        assertShows(0, "зворотний свайп")
+        tabButton(2).tap()
+        assertShows(2, "дотик після свайпу")
+    }
+
     /// Swipes cut short or interrupted still end on one whole tab.
     func testPagesNeverStayBetweenTabs() {
         launch()

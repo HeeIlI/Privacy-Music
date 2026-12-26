@@ -138,6 +138,34 @@ struct PhonePager<Page: View, Accessory: View>: View {
         if page != target { page = target }
     }
 
+    private func watchRest(_ proxy: ScrollViewProxy) {
+        guard let nearest = PagerDrag.unfinished(progress.value, count: items.count) else {
+            progress.rest?.cancel()
+            progress.rest = nil
+            progress.watch = nil
+            return
+        }
+        let next = PagerRest(nearest: nearest, finger: progress.finger)
+        let restart = progress.watch != next
+        progress.watch = next
+        progress.deadline = ContinuousClock.now.advanced(by: next.delay)
+        guard restart else { return }
+        progress.rest?.cancel()
+        progress.rest = Task { @MainActor in
+            // Motion within the same half-page only moves the deadline. Never settle a slow drag early.
+            while !Task.isCancelled {
+                let deadline = progress.deadline
+                do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+                guard !Task.isCancelled, progress.watch == next else { return }
+                if progress.deadline > ContinuousClock.now { continue }
+                progress.rest = nil
+                progress.watch = nil
+                settle(proxy)
+                return
+            }
+        }
+    }
+
     private func scroll(_ size: CGSize, _ proxy: ScrollViewProxy) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
@@ -168,14 +196,12 @@ struct PhonePager<Page: View, Accessory: View>: View {
             if horizontal == nil, let held = progress.drag, abs(value - held) < 0.01 { progress.drag = nil }
             // Watch for pages that stand still between two tabs: a swipe cut short by another gesture, a tap on
             // the bar or a rebuilt screen. A finger resting there is given longer.
+            watchRest(proxy)
+        }
+        .onDisappear {
             progress.rest?.cancel()
-            guard PagerDrag.unfinished(value, count: items.count) != nil else { return }
-            progress.rest = Task { @MainActor in
-                // Two seconds: a busy phone may stall a glide for a moment, and that glide must not be taken back.
-                try? await Task.sleep(for: .seconds(2))
-                if progress.finger { try? await Task.sleep(for: .seconds(2)) }
-                if !Task.isCancelled { settle(proxy) }
-            }
+            progress.rest = nil
+            progress.watch = nil
         }
         .onAppear {
             // The tab chosen before the pager came (Classic navigation switched off on another tab).
@@ -185,7 +211,11 @@ struct PhonePager<Page: View, Accessory: View>: View {
         }
         // The tab changes once the pages stand still: changing it mid-swipe rebuilt the screen under the finger.
         .onScrollPhaseChange { _, phase in
-            progress.finger = phase == .interacting || phase == .tracking
+            let finger = phase == .interacting || phase == .tracking
+            if progress.finger != finger {
+                progress.finger = finger
+                watchRest(proxy)
+            }
             // A finger on the pages takes them over from a tap that is still turning them.
             if progress.finger { stopTurning() }
             if phase == .interacting {
@@ -402,6 +432,14 @@ private struct StablePage<Content: View>: View, Equatable {
     @ObservationIgnored var finger = false
     /// Waits to see whether pages left between two tabs stay there.
     @ObservationIgnored var rest: Task<Void, Never>?
+    @ObservationIgnored var watch: PagerRest?
+    @ObservationIgnored var deadline = ContinuousClock.now
+}
+
+struct PagerRest: Equatable {
+    let nearest: Int
+    let finger: Bool
+    var delay: Duration { .seconds(finger ? 4 : 2) }
 }
 
 enum PagerDrag {

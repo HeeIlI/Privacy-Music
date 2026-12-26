@@ -2,6 +2,18 @@ import XCTest
 @testable import PrivacyMusic
 
 final class PagerDragTests: XCTestCase {
+    func testRestTimerChangesOnlyWithNearestPageOrFinger() throws {
+        func key(_ value: CGFloat, finger: Bool = true) throws -> PagerRest {
+            PagerRest(nearest: try XCTUnwrap(PagerDrag.unfinished(value, count: 3)), finger: finger)
+        }
+        let first = try key(0.1)
+        for i in 11...49 { XCTAssertEqual(try key(CGFloat(i) / 100), first) }
+        XCTAssertNotEqual(try key(0.51), first)
+        XCTAssertNotEqual(try key(0.3, finger: false), first)
+        XCTAssertEqual(first.delay, .seconds(4))
+        XCTAssertEqual(try key(0.3, finger: false).delay, .seconds(2))
+    }
+
     func testTheFingerIsClampedToTheBar() {
         XCTAssertEqual(PagerDrag.position(x: -50, width: 300, count: 3), 0)
         XCTAssertEqual(PagerDrag.position(x: 150, width: 300, count: 3), 1)
