@@ -34,6 +34,11 @@ enum BridgeRenderer {
 
     // MARK: rendering to a file
 
+    /// The voice splitter runs only when the analysis may: a cool phone outside Low Power Mode.
+    static func maySplit(_ plan: MixPlan4, _ state: WorkState) -> Bool {
+        plan.style == .soft || WorkBudget.allowed(.analysis, state)
+    }
+
     static func render(plan: MixPlan4, a: TrackMap, b: TrackMap, aFile: URL, bFile: URL) async -> Bridge? {
         // A seek or a change in the queue plans the same pair again: its bridge is already there.
         if let made = saved(plan, aFile, bFile) { return made }
@@ -41,10 +46,8 @@ enum BridgeRenderer {
         guard window.start.isFinite, window.end.isFinite, window.bTo.isFinite else { return nil }
         let span = spans(plan)
         let needsStems = plan.style != .soft
-        // A hot phone keeps the plain overlap: the splitter is the dearest thing here.
-        if needsStems, ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue {
-            return nil
-        }
+        // A warm phone keeps the plain overlap: the splitter is the dearest thing here.
+        if !maySplit(plan, .now) { return nil }
         func part(_ url: URL, _ from: Double, _ to: Double) async -> Stems? {
             if needsStems {
                 await ModelGate.shared.enter()

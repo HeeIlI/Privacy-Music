@@ -37,6 +37,13 @@ final class BridgeRendererTests: XCTestCase {
         (0..<count).map { first + Double($0) * period }
     }
 
+    func testAWarmPhoneSplitsNoVoices() {
+        XCTAssertTrue(BridgeRenderer.maySplit(plan(.beatMix), WorkState()))
+        XCTAssertFalse(BridgeRenderer.maySplit(plan(.beatMix), WorkState(thermal: .fair)))
+        XCTAssertFalse(BridgeRenderer.maySplit(plan(.beatMix), WorkState(lowPower: true)))
+        XCTAssertTrue(BridgeRenderer.maySplit(plan(.soft), WorkState(thermal: .serious)))
+    }
+
     private func plan(_ style: MixStyle4, voiceA: Float = 0, voiceB: Float = 0, gain: Float = 0) -> MixPlan4 {
         var plan = MixPlan4(style: style, aStart: 10, aEnd: 26, bEntry: 4, gainDb: gain, bar: 2, barB: 2,
                             mapOut: beats(10, 0.5, 33), mapIn: beats(4, 0.5, 33), voiceA: voiceA, voiceB: voiceB,
