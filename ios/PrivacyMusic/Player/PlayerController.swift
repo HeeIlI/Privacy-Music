@@ -1909,7 +1909,7 @@ final class PlayerController: ObservableObject {
               let item = player.currentItem, let current, index + 1 < queue.count else { return }
         let next = queue[index + 1]
         let length = tailEnd ?? duration
-        let sameAlbum = AlbumBook.shared.same(current, next)
+        let sameAlbum = albumJoin(current, next)
         guard let nextID = next.videoId, let standby, standby.id == nextID,
               standby.player.currentItem?.status == .readyToPlay, standby.player.status == .readyToPlay else { return }
         if mixing, MixSettings.active, !sleepAfterSong,
@@ -1938,7 +1938,7 @@ final class PlayerController: ObservableObject {
         if !MixSettings.active {
             MixWhy.log(.mixOff, tag: Diag.tag(nextID))
         } else if mixing {
-            MixWhy.log(sameAlbum ? .sameAlbumNotNeighbours : .notEligible, tag: Diag.tag(nextID),
+            MixWhy.log(sameAlbum ? .albumNeighbours : .notEligible, tag: Diag.tag(nextID),
                        extra: ["canMix": PhonePolicy.canMix ? "1" : "0"])
         }
         guard position < length - TransitionPlan.lead - 0.2,
@@ -2538,7 +2538,7 @@ final class PlayerController: ObservableObject {
               let item = player.currentItem, let current, index + 1 < queue.count else { return }
         let next = queue[index + 1]
         guard let nextID = next.videoId, let standby, standby.id == nextID,
-              MixSettings.eligible(sameAlbum: AlbumBook.shared.same(current, next), externalRoute: externalRoute,
+              MixSettings.eligible(sameAlbum: albumJoin(current, next), externalRoute: externalRoute,
                                    repeatOne: repeatMode == .one, canMix: PhonePolicy.canMix,
                                    length: tailEnd ?? duration, position: position),
               let mine = mixFile(current, asset: item.asset),
@@ -2546,7 +2546,14 @@ final class PlayerController: ObservableObject {
         listen(to: mine, and: theirs, item: item, next: next, nextID: nextID)
     }
 
+    /// Album neighbours (by the album's own order) join without a gap; other songs of one album are an ordinary
+    /// pair, and so is a pair whose order is not known yet: an overlap is safer than a stitch with silence in it.
+    private func albumJoin(_ a: Track, _ b: Track) -> Bool {
+        TransitionPlan.gapless && (AlbumBook.shared.neighbours(a, b) ?? false)
+    }
+
     private var askedAlbums: Set<String> = []
+    private var askedOrders: Set<String> = []
 
     /// A pair from a list that names no album: YouTube is asked once, then the transition is planned again.
     private func learnAlbums() {
@@ -2556,15 +2563,24 @@ final class PlayerController: ObservableObject {
             // A song tapped past needs no albums: ask only for one that stays.
             try? await Task.sleep(for: .seconds(2))
             guard let self, self.loadGeneration == generation, self.index + 1 < self.queue.count else { return }
-            let ids = [self.queue[self.index], self.queue[self.index + 1]]
-                .filter { AlbumBook.shared.keys(for: $0).isEmpty }
+            let pair = [self.queue[self.index], self.queue[self.index + 1]]
+            let ids = pair.filter { AlbumBook.shared.keys(for: $0).isEmpty }
                 .compactMap(\.videoId).filter { !self.askedAlbums.contains($0) }
-            guard !ids.isEmpty else { return }
-            self.askedAlbums.formUnion(ids)
-            guard let found = try? await YTMusic.shared.songs(ids: ids) else { return }
-            AlbumBook.shared.learn(found)
-            guard self.loadGeneration == generation, self.isPlaying, self.started, !self.stitching,
-                  found.contains(where: { $0.album != nil }) else { return }
+            var learned = false
+            if !ids.isEmpty {
+                self.askedAlbums.formUnion(ids)
+                if let found = try? await YTMusic.shared.songs(ids: ids) {
+                    AlbumBook.shared.learn(found)
+                    learned = found.contains { $0.album != nil }
+                }
+            }
+            // Two songs of one album: its page says whether they are neighbours. `browse` records the order.
+            if self.loadGeneration == generation, let album = AlbumBook.shared.unreadAlbum(pair[0], pair[1]),
+               self.askedOrders.insert(album).inserted, (try? await YTMusic.shared.browse(album)) != nil,
+               self.index + 1 < self.queue.count, self.albumJoin(self.queue[self.index], self.queue[self.index + 1]) {
+                learned = true
+            }
+            guard learned, self.loadGeneration == generation, self.isPlaying, self.started, !self.stitching else { return }
             self.prepareNext()
         }
     }
@@ -2638,7 +2654,7 @@ final class PlayerController: ObservableObject {
               index + 1 < queue.count, let current, current.isRemote else { return }
         let next = queue[index + 1]
         guard let nextID = next.videoId,
-              !TransitionPlan.gapless || !AlbumBook.shared.same(current, next) else { return }
+              !albumJoin(current, next) else { return }
         let length = tailEnd ?? duration
         guard length > seconds + 5, position < length - seconds else { return }
         let point = NSValue(time: CMTime(seconds: length - seconds, preferredTimescale: 600))
@@ -2693,7 +2709,7 @@ final class PlayerController: ObservableObject {
               index + 1 < queue.count, let current, !current.isBundled,
               let url = (item.asset as? AVURLAsset)?.url, url.isFileURL else { return }
         let next = queue[index + 1]
-        guard !TransitionPlan.gapless || !AlbumBook.shared.same(current, next),
+        guard !albumJoin(current, next),
               tailEnd == nil, let target = next.fileURL ?? next.videoId.flatMap(OfflineAudio.file) else { return }
         let length = duration
         mixTask = Task { [weak self] in
@@ -2766,7 +2782,7 @@ final class PlayerController: ObservableObject {
         let wantsLength = !PhonePolicy.deferExtras
             && track.videoId.flatMap({ LengthBook.shared.trusted($0) })?.audibleEnd == nil
         var wantsTail = PhonePolicy.canMix && hasNext && repeatMode != .one
-        if wantsTail, AlbumBook.shared.same(track, queue[index + 1 < queue.count ? index + 1 : 0]) {
+        if wantsTail, albumJoin(track, queue[index + 1 < queue.count ? index + 1 : 0]) {
             // Inside an album the silence is part of the record, unless the file itself is clearly inflated.
             wantsTail = (self.length.truth?.shown).flatMap { real in self.length.container.map { $0 > real + 1 } } ?? false
         }
