@@ -6,7 +6,9 @@ final class TransitionSoundUITests: XCTestCase {
     private func run(_ scenario: String, gesture: ((XCUIApplication) -> Void)? = nil) -> (gap: Double, old: Double) {
         let app = XCUIApplication()
         app.launchArguments += ["-phone.tasteComplete", "YES", "-ui_lang", "uk", "-phone.snow", "NO",
-                                "-phone.mix.on", "YES", "-uiTestSoundTrace", scenario]
+                                "-phone.mix.on", "YES",
+                                // Another test may have left "repeat one" on: then no second song is ever prepared.
+                                "-repeatMode", "0", "-uiTestSoundTrace", scenario]
         app.launch()
         if let gesture {
             sleep(15)

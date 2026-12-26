@@ -253,11 +253,13 @@ final class SoundTraceFixture {
         return a.host + (b.host - a.host) * (at - a.at) / max(b.at - a.at, 1e-6)
     }
 
-    /// The first song's seconds played per second of the clock over the last ten before the names changed.
+    /// The first song's seconds played per second of the clock over the last ten of its own samples before the
+    /// names changed: it may end well before they do.
     private func rate(before moment: Double) -> Double {
-        guard let first = order.first,
-              let samples = clock[first]?.filter({ $0.host >= moment - 10 && $0.host <= moment }),
-              let start = samples.first, let end = samples.last, end.host - start.host > 1 else { return .nan }
+        guard let first = order.first, let all = clock[first]?.filter({ $0.host <= moment }),
+              let last = all.map(\.host).max() else { return .nan }
+        let samples = all.filter { $0.host >= last - 10 }
+        guard let start = samples.first, let end = samples.last, end.host - start.host > 1 else { return .nan }
         return (end.at - start.at) / (end.host - start.host)
     }
 
@@ -294,9 +296,9 @@ final class SoundTraceFixture {
                 .map { String(format: "%.2f~%.2f", $0.0 - from, $0.1 - from) }
             return "s\(number)=" + shown.joined(separator: ",")
         }.joined(separator: " ")
-        let head = String(format: "gap=%.3f oldAfter=%.3f ok=%@ songs=%d blocks=%d mix=%d window=%.2f", gap, old,
+        let head = String(format: "gap=%.3f oldAfter=%.3f ok=%@ songs=%d blocks=%d mix=%d window=%.2f repeat=%d", gap, old,
                           ok ? "YES" : "NO", order.count, SoundTrace.shared.snapshot().count, MixSettings.on ? 1 : 0,
-                          to - from)
+                          to - from, player.repeatMode.rawValue)
         let speed = String(format: "rateA=%.3f", rate(before: changed ?? to))
         let marks: [String] = SoundTrace.shared.marks().map { $0.name + String(format: "@%.2f", $0.host - from) }
         show([head, when, speed, "SOUNDMARKS", marks.joined(separator: " ")].joined(separator: " "))

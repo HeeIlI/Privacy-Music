@@ -225,6 +225,14 @@ final class BasicsUITests: XCTestCase {
         // A swipe on the cover changes the song, and the cover that arrives is its own.
         app.buttons["Збільшити обкладинку"].firstMatch.swipeLeft()
         assertCover("Second tone", "свайп обкладинки")
+        // Off again: the mode is saved, and a later test on this simulator must not start with it.
+        let off = app.buttons["Повтор вимкнено"].firstMatch
+        for _ in 0..<3 where !off.exists {
+            let on = app.buttons.matching(NSPredicate(format: "label == %@ OR label == %@", "Повторювати цей трек",
+                                                      "Повторювати чергу / плейлист")).firstMatch
+            tap(on)
+        }
+        XCTAssertTrue(off.exists, "Повтор не вимикається")
         // For the eye: the queue's row, the name and the picture of the same song.
         tap(app.buttons["Черга"].firstMatch)
         frame("cover-черга після свайпу")
