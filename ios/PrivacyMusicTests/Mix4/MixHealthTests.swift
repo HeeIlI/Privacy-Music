@@ -16,4 +16,21 @@ final class MixHealthTests: XCTestCase {
         XCTAssertGreaterThan(MixHealth.vocalsApart([[0, 0], [0, 0]], golden), 0.15)
         XCTAssertGreaterThan(MixHealth.vocalsApart([], golden), 0.15)
     }
+
+    func testAGoodVerdictIsNotCheckedAgain() {
+        let runner = MixHealth.runner
+        defer {
+            MixHealth.runner = runner
+            UserDefaults.standard.removeObject(forKey: MixHealth.key)
+            MixHealth.forget()
+        }
+        UserDefaults.standard.removeObject(forKey: MixHealth.key)
+        MixHealth.forget()
+        var runs = 0
+        MixHealth.runner = { runs += 1; return true }
+        XCTAssertTrue(MixHealth.healthy())
+        MixHealth.forget()
+        XCTAssertTrue(MixHealth.healthy())
+        XCTAssertEqual(runs, 1)
+    }
 }

@@ -2,7 +2,7 @@ import CoreML
 import Foundation
 
 /// Whether the app's fp16 models compute on this phone what the reference computes: each answers one known piece
-/// once per start. CI cannot tell (on its Intel simulator fp16 Core ML returns zeros), so the phone checks itself.
+/// once per build. A good answer is kept; running both models at every start warmed the phone. CI cannot tell (on its Intel simulator fp16 Core ML returns zeros), so the phone checks itself.
 /// Where it says no, the mixer only lays one song over the other, plainly.
 enum MixHealth {
     private struct Golden: Decodable {
@@ -12,6 +12,18 @@ enum MixHealth {
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var verdict: Bool?
+    /// The check itself; tests count its runs.
+    nonisolated(unsafe) static var runner: () -> Bool = { check() }
+
+    /// Where the good verdict of this build is kept.
+    static var key: String { "mix.health." + (Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") }
+
+    /// Tests: as after a new start.
+    static func forget() {
+        lock.lock()
+        defer { lock.unlock() }
+        verdict = nil
+    }
 
     /// The verdict already reached, without waiting; nil: none yet, or the check is running right now.
     static var known: Bool? {
@@ -25,8 +37,14 @@ enum MixHealth {
         lock.lock()
         defer { lock.unlock() }
         if let verdict { return verdict }
-        let result = check()
+        if UserDefaults.standard.bool(forKey: key) {
+            verdict = true
+            return true
+        }
+        let result = runner()
         verdict = result
+        // A failure may have been a passing one: the next start asks again.
+        if result { UserDefaults.standard.set(true, forKey: key) }
         return result
     }
 
