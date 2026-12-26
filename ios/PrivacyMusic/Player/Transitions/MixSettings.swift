@@ -12,6 +12,9 @@ enum MixSettings {
     /// The boundary is planned this long before the overlap: the coming song is rewound and prerolled with its
     /// curve already in place, then started on the host clock.
     static let lead = 2.0
+    /// The overlap a pair gets when the mixer has nothing better; the hidden slider is not read while the mixer
+    /// is on.
+    static let fallbackSeconds = 6.0
     /// Off until the mixer is redone (the owner, 24.12): a switch nobody touched stores nothing, so it is off
     /// for a phone that had it on by default too.
     static var on: Bool { UserDefaults.standard.object(forKey: onKey) as? Bool ?? false }
