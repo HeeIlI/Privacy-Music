@@ -157,7 +157,7 @@ struct PhonePlayerQueue: View {
         } else {
             let chip = player.laterChip(after: row.index)
             MixChip(text: chip.text, kind: chip.album ? .album : .auto,
-                    note: chip.edited ? T("ви змінили") : chip.album ? nil : T("вибере перед піснею"),
+                    note: chip.edited ? T("ви змінили") : nil,
                     action: { mixPanel = true })
         }
     }

@@ -204,7 +204,7 @@ struct TrackRow: View {
         TrackColumns(title: track.displayTitle, subtitle: track.displayArtist,
                      duration: showsDuration ? LengthBook.shared.seconds(for: track) : nil,
                      isCurrent: isCurrent, emphasized: isCurrent, facts: facts) {
-            CoverView(track: track, size: facts != nil && type >= .xLarge ? 52 : 48)
+            CoverView(track: track, size: 48)
                 .clipShape(RoundedRectangle(cornerRadius: PD.rowArtRadius, style: .continuous))
                 .overlay {
                     if playingMark && isCurrent {
