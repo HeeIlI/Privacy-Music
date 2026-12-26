@@ -128,7 +128,7 @@ enum MixHealth {
     private static func voiceSums(_ model: MLModel) throws -> [[Double]] {
         let transform = try VocalSplitter.Transform()
         let pcm = wave()
-        let spectra = transform.spectra([transform.pad(pcm, channel: 0), transform.pad(pcm, channel: 1)], from: 0,
+        let spectra = transform.spectra(pcm, from: 0,
                                         count: VocalSplitter.chunk)
         let estimate = try VocalSplitter.estimate(spectra.magnitudes, model: model)
         let bins = VocalSplitter.bins, frames = VocalSplitter.chunk

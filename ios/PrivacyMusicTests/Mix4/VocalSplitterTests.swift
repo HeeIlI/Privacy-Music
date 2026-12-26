@@ -41,7 +41,7 @@ final class VocalSplitterTests: XCTestCase {
         let golden = try JSONDecoder().decode(Golden.self, from: Data(contentsOf: Mix4Fixtures.url("golden", "json")))
         let pcm = MixHealth.wave()
         let transform = try VocalSplitter.Transform()
-        let spectra = transform.spectra([transform.pad(pcm, channel: 0), transform.pad(pcm, channel: 1)], from: 0, count: 256)
+        let spectra = transform.spectra(pcm, from: 0, count: 256)
         let estimate = try VocalSplitter.estimate(spectra.magnitudes, model: model)
         let bins = VocalSplitter.bins
         XCTAssertEqual(estimate.count, spectra.magnitudes.count)

@@ -36,7 +36,6 @@ enum VocalSplitter {
         let samples = pcm.count / 2
         guard samples > fft / 2 else { return ([Float](repeating: 0, count: pcm.count), pcm) }
         let transform = try Transform()
-        var padded = [transform.pad(pcm, channel: 0), transform.pad(pcm, channel: 1)]
         let frames = 1 + samples / hop
         var out = [[Float]](repeating: [Float](repeating: 0, count: samples + fft), count: 2)
         var norm = [Float](repeating: 0, count: samples + fft)
@@ -45,7 +44,7 @@ enum VocalSplitter {
         var start = 0
         while start < frames {
             try Task.checkCancellation()
-            var spectra = transform.spectra(padded, from: start, count: min(chunk, frames - start))
+            var spectra = transform.spectra(pcm, from: start, count: min(chunk, frames - start))
             var estimate = try self.estimate(spectra.magnitudes, model: model)
             if !carried.isEmpty {
                 for channel in 0..<2 {
@@ -85,18 +84,19 @@ enum VocalSplitter {
             }
             start += done
         }
-        // Let go before the results are made: minutes of sound are tens of megabytes each.
-        padded = []
-        var voice = [Float](repeating: 0, count: pcm.count), music = voice
+        // One result at a time, and each buffer let go as soon as it is read: minutes of sound are tens of
+        // megabytes each.
+        var voice = [Float](repeating: 0, count: pcm.count)
         for channel in 0..<2 {
             for i in 0..<samples {
                 let weight = norm[i + fft / 2]
-                let value = weight > 1e-6 ? out[channel][i + fft / 2] / weight : 0
-                voice[i * 2 + channel] = value
-                music[i * 2 + channel] = pcm[i * 2 + channel] - value
+                voice[i * 2 + channel] = weight > 1e-6 ? out[channel][i + fft / 2] / weight : 0
             }
             out[channel] = []
         }
+        norm = []
+        var music = [Float](repeating: 0, count: pcm.count)
+        for i in 0..<samples * 2 { music[i] = pcm[i] - voice[i] }
         return (voice, music)
     }
 
@@ -142,17 +142,6 @@ enum VocalSplitter {
 
         deinit { vDSP_destroy_fftsetup(setup) }
 
-        func pad(_ pcm: [Float], channel: Int) -> [Float] {
-            let count = pcm.count / 2
-            var result = [Float](repeating: 0, count: count + VocalSplitter.fft)
-            for i in 0..<count { result[half + i] = pcm[i * 2 + channel] }
-            for i in 0..<half {
-                result[half - 1 - i] = pcm[min(count - 1, i + 1) * 2 + channel]
-                result[half + count + i] = pcm[max(0, count - 2 - i) * 2 + channel]
-            }
-            return result
-        }
-
         /// `count` frames from frame `from`. Magnitudes are laid out as the model wants them, unused frames zero.
         /// The packed spectra are vDSP's (twice the transform), ready for the inverse.
         struct Spectra {
@@ -173,17 +162,33 @@ enum VocalSplitter {
             }
         }
 
-        func spectra(_ padded: [[Float]], from: Int, count: Int) -> Spectra {
+        /// Read straight from the interleaved sound, its edges reflected by index: no padded copy of either channel.
+        func spectra(_ pcm: [Float], from: Int, count: Int) -> Spectra {
             let chunk = VocalSplitter.chunk, bins = VocalSplitter.bins, size = VocalSplitter.fft
             var result = Spectra(real: [Float](repeating: 0, count: 2 * chunk * half),
                                  imaginary: [Float](repeating: 0, count: 2 * chunk * half),
                                  magnitudes: [Float](repeating: 0, count: 2 * bins * chunk))
             var windowed = [Float](repeating: 0, count: size)
+            let samples = pcm.count / 2
             for channel in 0..<2 {
                 for t in 0..<count {
                     let start = (from + t) * VocalSplitter.hop
-                    let have = max(0, min(size, padded[channel].count - start))
-                    for n in 0..<size { windowed[n] = n < have ? padded[channel][start + n] * window[n] : 0 }
+                    for n in 0..<size {
+                        // The place in the sound; before it and after it the sound is mirrored.
+                        let place = start + n - half
+                        let index: Int
+                        if start + n >= samples + size {
+                            windowed[n] = 0
+                            continue
+                        } else if place < 0 {
+                            index = min(samples - 1, -place)
+                        } else if place < samples {
+                            index = place
+                        } else {
+                            index = max(0, samples - 2 - (place - samples))
+                        }
+                        windowed[n] = pcm[index * 2 + channel] * window[n]
+                    }
                     let base = (channel * chunk + t) * half
                     result.real.withUnsafeMutableBufferPointer { r in
                         result.imaginary.withUnsafeMutableBufferPointer { i in
