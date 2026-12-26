@@ -183,14 +183,15 @@ struct MixEditor: View {
             gap(14)
             presets
             Spacer(minLength: 0)
-            Color.clear.frame(height: 58)
+            // In the column itself, not over it: whatever the screen and the text size, it cannot cover the presets.
+            folded.opacity(expanded ? 0 : 1).disabled(expanded).accessibilityHidden(expanded)
         }
         .padding(.top, 9)
         .foregroundStyle(Look.text)
         // The stack has to reach the safe edges, or the backdrop stops there and leaves black strips.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .overlay(alignment: .bottom) {
-            if expanded { panel(plan) } else { folded(plan) }
+            if expanded { panel(plan) }
         }
         .background(Look.back.ignoresSafeArea())
         .preferredColorScheme(.dark)
@@ -721,37 +722,19 @@ struct MixEditor: View {
 
     // MARK: - The rows
 
-    /// The first two rows, faded under the presets: a touch opens all of them.
-    private func folded(_ plan: MixPlan2) -> some View {
+    /// The rows are folded away: a touch on the arrow opens all of them.
+    private var folded: some View {
         Button {
             withAnimation(PM.standard) { expanded = true }
         } label: {
-            ZStack {
-                VStack(spacing: 0) {
-                    foldedRow(.volume, plan).opacity(0.55)
-                    foldedRow(.bass, plan).opacity(0.3)
-                }
-                .padding(.horizontal, 18)
-                LinearGradient(colors: [Look.back.opacity(0), Look.back], startPoint: .top, endPoint: .bottom)
-                Image(systemName: "chevron.up").font(.body.weight(.semibold)).foregroundStyle(Look.secondary)
-            }
-            .frame(height: 76, alignment: .top).clipped()
-            .background(Look.back.ignoresSafeArea(edges: .bottom), alignment: .bottom)
-            .contentShape(Rectangle())
+            Image(systemName: "chevron.up").font(.body.weight(.semibold)).foregroundStyle(Look.secondary)
+                .frame(maxWidth: .infinity, minHeight: PD.hit)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .padding(.top, PD.tight)
+        .accessibilityLabel(T("Показати"))
         .accessibilityIdentifier("mix.editor.rows")
-    }
-
-    private func foldedRow(_ row: Row, _ plan: MixPlan2) -> some View {
-        HStack(spacing: 10) {
-            tick(color(row))
-            Text(title(row)).font(.body)
-            Spacer()
-            Text(value(row, plan)).font(.subheadline).foregroundStyle(Look.secondary)
-        }
-        .lineLimit(1)
-        .frame(height: 46)
     }
 
     private func panel(_ plan: MixPlan2) -> some View {

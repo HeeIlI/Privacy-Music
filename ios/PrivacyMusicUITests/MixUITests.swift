@@ -38,6 +38,7 @@ final class MixUITests: XCTestCase {
         for identifier in ["mix.editor.stage", "mix.editor.bars", "mix.editor.presets"] {
             XCTAssertTrue(element(identifier).exists, identifier)
         }
+        presetsAreWhole()
         element("mix.editor.rows").tap()
         app.buttons["mix.editor.row.bass"].tap()
         frame("mix-editor-bass\(suffix)")
@@ -45,6 +46,23 @@ final class MixUITests: XCTestCase {
         app.collectionViews.buttons["Луна"].firstMatch.tap()
         frame("mix-editor-echo\(suffix)")
         XCTAssertTrue(app.buttons["mix.editor.save"].isEnabled)
+    }
+
+    /// Every preset on the screen is all there: inside the window and above the arrow that opens the rows.
+    private func presetsAreWhole() {
+        let window = app.windows.firstMatch.frame
+        let arrow = element("mix.editor.rows").frame
+        XCTAssertLessThanOrEqual(arrow.maxY, window.maxY, "arrow")
+        for name in ["Авто", "Плавно", "Наростання"] {
+            let preset = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+            XCTAssertTrue(preset.exists, name)
+            let frame = preset.frame
+            // The row scrolls sideways: a button past the right edge is not on the screen yet.
+            guard frame.maxX <= window.maxX else { continue }
+            XCTAssertGreaterThanOrEqual(frame.height, 45.5, name)
+            XCTAssertLessThanOrEqual(frame.maxY, arrow.minY, name)
+            XCTAssertTrue(preset.isHittable, name)
+        }
     }
 
     func testEditor() { editor(textSize: nil, suffix: "") }
