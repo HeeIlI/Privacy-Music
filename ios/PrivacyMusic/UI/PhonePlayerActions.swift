@@ -58,11 +58,9 @@ struct PhoneSleepRow: View {
         let minutes = player.sleepMinutes
         VStack(alignment: .leading, spacing: 0) {
             Button { withAnimation(PM.standard) { open.toggle() } } label: {
-                HStack {
-                    PhoneActionRow(title: T("Таймер сну"), symbol: minutes > 0 || player.sleepAfterSong ? "moon.fill" : "moon")
-                    Text(player.sleepAfterSong ? T("До кінця пісні") : (minutes > 0 ? T("{0} хв", minutes) : T("Вимк.")))
-                        .foregroundStyle(.secondary).padding(.trailing, 10)
-                }
+                PhoneStateRow(title: T("Таймер сну"), symbol: minutes > 0 || player.sleepAfterSong ? "moon.fill" : "moon",
+                              state: player.sleepAfterSong ? T("До кінця пісні")
+                                  : (minutes > 0 ? T("{0} хв", minutes) : T("Вимк.")))
             }
             if open {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -101,6 +99,30 @@ struct PhoneActionRow: View {
         }
         .padding(.vertical, 4)
         .frame(minHeight: 48)
+        .contentShape(Rectangle())
+    }
+}
+
+/// A menu row that shows where it stands: the value in small grey under the title, the same in every such row.
+struct PhoneStateRow: View {
+    let title: String
+    let symbol: String
+    let state: String
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).font(.title3).frame(width: 44)
+                .contentTransition(.symbolEffect(.replace))
+            VStack(alignment: .leading, spacing: 2) { // optical: value sits under its title
+                Text(title).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                if !state.isEmpty {
+                    Text(state).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                        .contentTransition(.numericText())
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 8)
+        .frame(minHeight: 60)
         .contentShape(Rectangle())
     }
 }
@@ -231,14 +253,8 @@ struct PhonePlayerActions: View {
             let show = openMix
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { show() }
         } label: {
-            HStack(spacing: PD.tight) {
-                PhoneActionRow(title: T("Мікс переходів"), symbol: "waveform.path")
-                Text(status == .off ? T("Вимкнено") : (status.line ?? ""))
-                    .font(.subheadline).foregroundStyle(status.warns ? Color.orange : Color.secondary)
-                    .multilineTextAlignment(.trailing).lineLimit(2).minimumScaleFactor(0.8)
-                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-            }
-            .padding(.trailing, 10)
+            PhoneStateRow(title: T("Мікс переходів"), symbol: "waveform.path",
+                          state: status == .off ? T("Вимк.") : status.chip)
         }
         .accessibilityIdentifier("actions.mix")
         .onAppear { player.mixWatched(true) }

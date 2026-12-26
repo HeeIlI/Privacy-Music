@@ -321,8 +321,7 @@ struct PhoneQueueActions: View {
     }
 }
 
-/// «Коли черга закінчилась» as the rows around it: icon, title, the value in grey at the right, or under the
-/// title when both do not fit (IMG_1039).
+/// «Коли черга закінчилась» as the rows around it: icon, title, the value in grey under the title.
 private struct PhoneQueueEndRow: View {
     @EnvironmentObject private var player: PlayerController
 
@@ -332,31 +331,13 @@ private struct PhoneQueueEndRow: View {
 
     var body: some View {
         let title = T("Коли черга закінчилась")
-        let value = Text(options.first { $0.0 == player.queueEnd }?.1 ?? "").foregroundStyle(.secondary)
         Menu {
             Picker(title, selection: Binding(get: { player.queueEnd }, set: { player.setQueueEnd($0) })) {
                 ForEach(options, id: \.0) { Text($0.1).tag($0.0) }
             }
         } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "infinity").font(.title3).frame(width: 44)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: PD.gap) {
-                        Text(title).fixedSize()
-                        Spacer(minLength: 0)
-                        value.fixedSize()
-                    }
-                    VStack(alignment: .leading, spacing: 2) { // optical: value sits under its title
-                        Text(title).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                        value.font(.footnote)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding(.trailing, 10)
-            }
-            .padding(.vertical, 4)
-            .frame(minHeight: 48)
-            .contentShape(Rectangle())
+            PhoneStateRow(title: title, symbol: "infinity",
+                          state: options.first { $0.0 == player.queueEnd }?.1 ?? "")
         }
         .tint(Color.primary)
         .foregroundStyle(Color.primary)
