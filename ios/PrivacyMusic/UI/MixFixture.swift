@@ -106,6 +106,44 @@ enum MixFixture {
     }
 }
 
+/// Where each tapped item is in its song against the host clock, read off the main thread: a busy main thread must
+/// not be measured as silence. A CMTimebase may be read from any thread, and follows stalls and pauses.
+private final class SoundClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var bases: [ObjectIdentifier: CMTimebase] = [:]
+    private var samples: [ObjectIdentifier: [(at: Double, host: Double)]] = [:]
+    private let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "soundclock", qos: .userInteractive))
+
+    init() {
+        timer.schedule(deadline: .now(), repeating: .milliseconds(10))
+        timer.setEventHandler { [weak self] in self?.read() }
+        timer.resume()
+    }
+
+    /// nil: silenced, and no longer counted as heard.
+    func follow(_ id: ObjectIdentifier, _ base: CMTimebase?) {
+        lock.lock()
+        defer { lock.unlock() }
+        bases[id] = base
+    }
+
+    private func read() {
+        lock.lock()
+        defer { lock.unlock() }
+        for (id, base) in bases where CMTimebaseGetRate(base) > 0 {
+            let at = CMTimebaseGetTime(base).seconds
+            if at.isFinite, at > 0 { samples[id, default: []].append((at, CACurrentMediaTime())) }
+        }
+    }
+
+    func stop() -> [ObjectIdentifier: [(at: Double, host: Double)]] {
+        timer.cancel()
+        lock.lock()
+        defer { lock.unlock() }
+        return samples
+    }
+}
+
 /// `-uiTestSoundTrace <scenario>`: two local songs played over a transition, and what was heard of them measured
 /// from the taps and the players. The result is shown as "gap=0.012 oldAfter=0.000 ok=YES".
 @MainActor
@@ -137,13 +175,11 @@ final class SoundTraceFixture {
     private var waiting: [ObjectIdentifier: String] = [:]
     private var began = CACurrentMediaTime()
     /// Song time against host time of each tapped item, while it was heard.
-    private var clock: [ObjectIdentifier: [(at: Double, host: Double)]] = [:]
-    private var lastPlayed: [ObjectIdentifier: Double] = [:]
+    private let clock = SoundClock()
+    private var seen: Set<ObjectIdentifier> = []
     private var stopped: [ObjectIdentifier: Double] = [:]
-    private var order: [ObjectIdentifier] = []
     private var watched: [ObjectIdentifier: [NSKeyValueObservation]] = [:]
     private var playing: [ObjectIdentifier: ObjectIdentifier] = [:]
-    private var windowFrom: Double?
     private var changed: Double?
     private var window: UIWindow?
 
@@ -295,6 +331,7 @@ final class SoundTraceFixture {
 
     private func report(_ text: String) {
         timer?.invalidate()
+        _ = clock.stop()
         SoundTrace.shared.enabled = false
         if scenario == "mixOff" { UserDefaults.standard.set(false, forKey: MixSettings.onKey) }
         show(text)
@@ -316,26 +353,24 @@ final class SoundTraceFixture {
             let id = ObjectIdentifier(tap.mix), owner = ObjectIdentifier(candidate)
             playing[owner] = id
             watch(candidate, owner: owner)
-            guard candidate.timeControlStatus == .playing, candidate.rate > 0, candidate.volume > 0,
-                  !candidate.isMuted else { continue }
-            let at = item.currentTime().seconds
-            guard at.isFinite, at > 0 else { continue }
-            if !order.contains(id) { order.append(id) }
-            clock[id, default: []].append((at, now))
-            lastPlayed[id] = now
-            stopped[id] = nil
-            if order.first == id, at >= 26, windowFrom == nil { windowFrom = now }
+            // Followed before it starts, so that its start is measured even if this thread is busy then.
+            guard candidate.volume > 0, !candidate.isMuted else { continue }
+            clock.follow(id, item.timebase)
+            if candidate.timeControlStatus == .playing {
+                seen.insert(id)
+                stopped[id] = nil
+            }
         }
         if changed == nil, player.current?.videoId == Self.ids[1] { changed = now }
         if manual, let gesture = SoundTrace.shared.host(of: "gesture") {
             if now - gesture >= 3 { finish(from: gesture - 0.5, to: gesture + 2.5, gesture: gesture) }
         } else if !manual, let changed, now - changed >= 3 {
-            finish(from: windowFrom ?? changed - 3, to: changed + 2.5, gesture: nil)
+            finish(from: changed - 3, to: changed + 2.5, gesture: nil)
         } else if manual {
             // XCUITest may get to the gesture minutes late: without it there is nothing to measure.
             if now - began > 240, SoundTrace.shared.host(of: "gesture") == nil { report("ok=NO noGesture") }
         } else if now - began > 50 {
-            finish(from: windowFrom ?? now - 10, to: now - 0.5, gesture: nil)
+            finish(from: now - 10, to: now - 0.5, gesture: nil)
         }
     }
 
@@ -346,9 +381,9 @@ final class SoundTraceFixture {
             let now = CACurrentMediaTime()
             guard Thread.isMainThread, changed.rate == 0 || changed.volume == 0 else { return }
             MainActor.assumeIsolated {
-                guard let self, let id = self.playing[owner], self.lastPlayed[id] != nil,
-                      self.stopped[id] == nil else { return }
-                self.stopped[id] = now
+                guard let self, let id = self.playing[owner], self.seen.contains(id) else { return }
+                self.clock.follow(id, nil)
+                if self.stopped[id] == nil { self.stopped[id] = now }
             }
         }
         watched[owner] = [candidate.observe(\.rate) { player, _ in silenced(player) },
@@ -369,25 +404,33 @@ final class SoundTraceFixture {
 
     /// The first song's seconds played per second of the clock over the last ten of its own samples before the
     /// names changed: it may end well before they do.
-    private func rate(before moment: Double) -> Double {
-        guard let first = order.first, let all = clock[first]?.filter({ $0.host <= moment }),
-              let last = all.map(\.host).max() else { return .nan }
-        let samples = all.filter { $0.host >= last - 10 }
+    private static func rate(_ all: [(at: Double, host: Double)], before moment: Double) -> Double {
+        let before = all.filter { $0.host <= moment }
+        guard let last = before.map(\.host).max() else { return .nan }
+        let samples = before.filter { $0.host >= last - 10 }
         guard let start = samples.first, let end = samples.last, end.host - start.host > 1 else { return .nan }
         return (end.at - start.at) / (end.host - start.host)
     }
 
-    private func finish(from: Double, to: Double, gesture: Double?) {
+    private func finish(from given: Double, to: Double, gesture: Double?) {
         timer?.invalidate()
         SoundTrace.shared.enabled = false
+        let followed = clock.stop()
+        // The songs in the order they were first heard.
+        let order = followed.keys.sorted { followed[$0]![0].host < followed[$1]![0].host }
+        let first = order.first.flatMap { followed[$0] } ?? []
+        // Without a gesture the window opens where the first song passes its 26th second.
+        let from = gesture == nil ? first.first(where: { $0.at >= 26 })?.host ?? given : given
         var heard: [(Double, Double)] = []
         var old = 0.0
         var spans: [ObjectIdentifier: [(Double, Double)]] = [:]
-        let sorted = clock.mapValues { $0.sorted { $0.at < $1.at } }
+        let sorted = followed.mapValues { $0.sorted { $0.at < $1.at } }
         for block in SoundTrace.shared.snapshot() where block.db > -50 {
-            guard let samples = sorted[block.item], let played = lastPlayed[block.item] else { continue }
+            guard let samples = sorted[block.item], let played = followed[block.item]?.last?.host else { continue }
+            // A pause that playing followed (a seek) ended nothing.
+            let silenced = stopped[block.item].flatMap { $0 > played - 0.05 ? $0 : nil }
             let start = Self.host(of: block.at, samples)
-            let end = min(Self.host(of: block.at + block.seconds, samples), stopped[block.item] ?? played + 0.02)
+            let end = min(Self.host(of: block.at + block.seconds, samples), silenced ?? played + 0.02)
             guard end > start else { continue }
             heard.append((start, end))
             spans[block.item, default: []].append((start, end))
@@ -413,7 +456,7 @@ final class SoundTraceFixture {
         let head = String(format: "gap=%.3f oldAfter=%.3f ok=%@ songs=%d blocks=%d mix=%d window=%.2f repeat=%d", gap, old,
                           ok ? "YES" : "NO", order.count, SoundTrace.shared.snapshot().count, MixSettings.on ? 1 : 0,
                           to - from, player.repeatMode.rawValue)
-        let speed = String(format: "rateA=%.3f", rate(before: changed ?? to))
+        let speed = String(format: "rateA=%.3f", Self.rate(first, before: changed ?? to))
         let marks: [String] = SoundTrace.shared.marks().map { $0.name + String(format: "@%.2f", $0.host - from) }
         show([head, when, speed, "SOUNDMARKS", marks.joined(separator: " ")].joined(separator: " "))
     }

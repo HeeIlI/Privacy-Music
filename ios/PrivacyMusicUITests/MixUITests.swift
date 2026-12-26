@@ -119,8 +119,12 @@ final class MixUITests: XCTestCase {
         let playlists = app.buttons["Плейлисти"].firstMatch
         XCTAssertTrue(playlists.waitForExistence(timeout: 10))
         playlists.tap()
-        let list = app.staticTexts["Вечірній плейлист для довгої дороги"].firstMatch
-        XCTAssertTrue(list.waitForExistence(timeout: 10))
+        // The same name stands on the page beside this one too, off the screen: the one in sight is tapped.
+        let named = app.staticTexts.matching(identifier: "Вечірній плейлист для довгої дороги")
+        XCTAssertTrue(named.firstMatch.waitForExistence(timeout: 10))
+        guard let list = named.allElementsBoundByIndex.first(where: { $0.isHittable }) else {
+            return XCTFail("the playlist is not on the screen")
+        }
         list.tap()
         XCTAssertTrue(app.staticTexts["Test Drive 1"].firstMatch.waitForExistence(timeout: 10)
             || app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Test Drive 1")).firstMatch.exists)
