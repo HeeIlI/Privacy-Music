@@ -23,10 +23,7 @@ struct PhonePlayerQueue: View {
     var palette = PhonePalette()
     /// The mix panel, opened by a transition's chip.
     @State private var mixPanel = false
-    /// The playing song as the list shows it. It follows the player a frame later and with an animation: changed
-    /// with the song itself, the plate and the "Up next" line jumped in the frame that was busy starting it.
-    @State private var shownID: String?
-    /// The plate and the list on their way to a new song; a newer one takes over.
+    /// The list's way to a new song; a newer one takes over.
     @State private var following: Task<Void, Never>?
 
     private struct Row: Identifiable {
@@ -40,14 +37,15 @@ struct PhonePlayerQueue: View {
         return player.queue.indices.map { Row(id: ids[$0], index: $0, track: player.queue[$0]) }
     }
 
-    /// A row of the list: a song, or the "Up next" line that stands on its own, so that it travels to its new
-    /// place instead of making one row taller and another shorter.
+    /// A row of the list: a song, or the "Up next" line that stands on its own instead of making one row taller
+    /// and another shorter.
     private enum Item: Identifiable {
-        case song(Row), nextHeader, transition(after: Row)
+        case song(Row), nextHeader(after: Row), transition(after: Row)
         var id: String {
             switch self {
             case .song(let row): return row.id
-            case .nextHeader: return "queue.next.header"
+            // A new line for a new song: it fades in at its place instead of travelling across a row.
+            case .nextHeader(let row): return "queue.next." + row.id
             case .transition(let row): return "queue.mix." + row.id
             }
         }
@@ -165,11 +163,12 @@ struct PhonePlayerQueue: View {
     }
 
     private func queueList(rows: [Row], current: String, proxy: ScrollViewProxy) -> some View {
-        let shown = shownID.flatMap { id in rows.firstIndex { $0.id == id } } ?? player.index
+        // The same value the title reads, so the title, the plate and the "Up next" line change in one update.
+        let shown = player.index
         let mix = MixSettings.active && !editing
         // With the mixer on, a transition's chip stands under each song from the shown one on.
         let items: [Item] = PhoneQueueLayout.order(count: rows.count, shown: shown).flatMap { index -> [Item] in
-            guard let index else { return [.nextHeader] }
+            guard let index else { return [.nextHeader(after: rows[shown])] }
             let row = rows[index]
             guard mix, index >= shown, index + 1 < rows.count else { return [.song(row)] }
             return [.song(row), .transition(after: row)]
@@ -200,11 +199,11 @@ struct PhonePlayerQueue: View {
         .environment(\.defaultMinListRowHeight, 1)
         .animation(PM.standard, value: player.queue.count)
         .animation(PM.standard, value: player.autoplayFrom)
+        .animation(PM.standard, value: player.index)
         .contentMargins(.vertical, PD.gap, for: .scrollContent)
         // Rows dissolve under the switch above and before the timeline below instead of being cut.
         .mask { PhoneFadedEdges() }
         .onAppear {
-            shownID = current.isEmpty ? nil : current
             // Back from changing the order: stay where the finger left the list.
             if let top = editRows.rows.min(), rows.indices.contains(top) {
                 editRows.rows.removeAll()
@@ -221,17 +220,12 @@ struct PhonePlayerQueue: View {
             currentVisible = true
             following?.cancel()
             following = Task { @MainActor in
-                // After the frame the song starts in.
-                await Task.yield()
-                let ids = PhoneQueueIDs.stable(player.queue.map(\.id))
-                guard ids.indices.contains(player.index) else { return }
-                let id = ids[player.index]
-                withAnimation(PM.standard) { shownID = id }
                 // The list takes its new rows first. Scrolled in the same update, in which rows leave it, the
                 // collection view was sent to a row it no longer had and the app ended.
                 try? await Task.sleep(nanoseconds: 80_000_000)
-                guard !Task.isCancelled else { return }
-                withAnimation(PM.standard) { proxy.scrollTo(id, anchor: .center) }
+                let ids = PhoneQueueIDs.stable(player.queue.map(\.id))
+                guard !Task.isCancelled, ids.indices.contains(player.index) else { return }
+                withAnimation(PM.standard) { proxy.scrollTo(ids[player.index], anchor: .center) }
             }
         }
     }

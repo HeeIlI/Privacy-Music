@@ -78,15 +78,16 @@ final class AnimationFilmTests: XCTestCase {
         app.launch()
         tap(app.staticTexts["Bad Romance"].firstMatch)
         tap(app.buttons["Черга"].firstMatch)
-        let titles = NSPredicate(format: "label == %@ OR label BEGINSWITH %@", "Monster", "Telephone")
-        tap(app.staticTexts.matching(titles).element(boundBy: 0))
-        tap(app.staticTexts.matching(titles).element(boundBy: 1))
-        tap(app.staticTexts["Alejandro"].firstMatch)
-        tap(app.staticTexts["Poker Face"].firstMatch)
+        // Always the next song: it is on screen, and the one just chosen also stands in the header.
+        for name in ["Monster", "Telephone", "Paparazzi", "LoveGame"] {
+            tap(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch)
+        }
     }
 
     /// HM6: a tile and a section carried by a finger, for the reviewer's frame sheet.
     func testHomeEditFilm() {
+        // The tab is kept between launches; on another one the Home menu is off screen.
+        tap(app.tab(0))
         let tile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Вподобані")).firstMatch
         XCTAssertTrue(tile.waitForExistence(timeout: 10))
         tile.press(forDuration: 1.2)

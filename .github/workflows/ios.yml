@@ -391,3 +391,14 @@ jobs:
           path: ios/build/logs
           if-no-files-found: warn
           retention-days: 14
+
+      # The UI steps do not fail the run on a failed test, but a runner that never started one is not a pass.
+      - name: UI tests started
+        if: ${{ always() && matrix.part != 'unit' && matrix.part != 'ipa' }}
+        run: |
+          set -euo pipefail
+          LOGS=(build/logs/ui-test.log)
+          if [ "${{ matrix.part }}" = rest ]; then LOGS+=(build/logs/film.log); fi
+          for log in "${LOGS[@]}"; do
+            grep -q "Test Case '-\[" "$log" || { echo "::error::no UI test started ($log)"; exit 1; }
+          done
