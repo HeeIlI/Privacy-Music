@@ -2710,6 +2710,30 @@ final class PlayerController: ObservableObject {
         listen(to: mine, and: theirs, item: item, next: next, nextID: nextID)
     }
 
+    /// The state of the coming pair, for the screens. Reads only what the player already publishes or holds.
+    var mixStatus: MixStatus {
+        let next = index + 1 < queue.count ? queue[index + 1] : nil
+        let style = mixNext.map { $0.learned?.title ?? $0.plan.style.title }
+        // `albumJoin` already honours «Без пауз в альбомах».
+        return MixStatus.of(.init(
+            on: MixSettings.active, why: mixWhy, pending: mixPending, nextStyle: style,
+            learned: mixNext?.learned != nil, repeatOne: repeatMode == .one, canMix: PhonePolicy.canMix,
+            otherDevice: externalRoute,
+            sameAlbum: current.flatMap { current in next.map { albumJoin(current, $0) } } == true))
+    }
+
+    /// The chip between queue[i] and queue[i + 1] for a pair after the coming one.
+    func laterChip(after i: Int) -> (text: String, edited: Bool, album: Bool) {
+        guard queue.indices.contains(i), queue.indices.contains(i + 1) else { return (T("Авто"), false, false) }
+        let a = queue[i], b = queue[i + 1]
+        if albumJoin(a, b) { return (T("Склейка"), false, true) }
+        if let first = a.videoId, let second = b.videoId,
+           MixOverrides.shared[MixOverrides.pair(first, second)] != MixOverride() {
+            return (T("Авто"), true, false)
+        }
+        return (T("Авто"), false, false)
+    }
+
     /// Album neighbours (by the album's own order) join without a gap; other songs of one album are an ordinary
     /// pair, and so is a pair whose order is not known yet: an overlap is safer than a stitch with silence in it.
     private func albumJoin(_ a: Track, _ b: Track) -> Bool {
