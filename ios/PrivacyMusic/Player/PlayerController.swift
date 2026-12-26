@@ -1917,16 +1917,29 @@ final class PlayerController: ObservableObject {
                                 canMix: PhonePolicy.canMix, length: length, position: position) {
             // A stream's stated length may end a moment after its sound does.
             let mine = mixFile(current, asset: item.asset)
+            let theirs = mixFile(next, asset: standby.player.currentItem?.asset)
+            if mine == nil {
+                MixWhy.log(.noFileA, tag: Diag.tag(nextID))
+            } else if theirs == nil {
+                let blocked = !PhoneResources.shared.unmetered && !MixSettings.mobile
+                MixWhy.log(blocked ? .mobileBlocked : .noFileB, tag: Diag.tag(nextID))
+            }
             // Where this file's sound was found to end, if its end has been read.
             let heard = mine.flatMap { $0.path == soundEnd?.path ? soundEnd?.found.quiet60 : nil }
             let lastSound = heard.map { min($0, length) } ?? (mine == nil ? length - 1 : length)
             scheduleMix(MixPlanner.fallback(lastSound: lastSound), item: item,
                         next: next, nextID: nextID)
             // With both songs on the phone their maps say where and how.
-            if let mine, let theirs = mixFile(next, asset: standby.player.currentItem?.asset) {
+            if let mine, let theirs {
                 listen(to: mine, and: theirs, item: item, next: next, nextID: nextID)
             }
             return
+        }
+        if !MixSettings.active {
+            MixWhy.log(.mixOff, tag: Diag.tag(nextID))
+        } else if mixing {
+            MixWhy.log(sameAlbum ? .sameAlbumNotNeighbours : .notEligible, tag: Diag.tag(nextID),
+                       extra: ["canMix": PhonePolicy.canMix ? "1" : "0"])
         }
         guard position < length - TransitionPlan.lead - 0.2,
               TransitionPlan.kind(sameAlbum: sameAlbum,
@@ -2017,32 +2030,62 @@ final class PlayerController: ObservableObject {
                 do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
             }
             // The coming song first: its entry is needed whatever the leaving one turns out to be.
+            let tag = Diag.tag(nextID)
             guard let b = await MixAnalysisQueue.shared.map(for: nextID, file: theirs), !Task.isCancelled,
-                  let a = await MixAnalysisQueue.shared.map(for: key, file: mine) else { return }
+                  let a = await MixAnalysisQueue.shared.map(for: key, file: mine) else {
+                if !Task.isCancelled, !PhonePolicy.analysisAllowed(.now) { MixWhy.log(.hot, tag: tag) }
+                return
+            }
             guard let automatic = MixPlanner.plan(a: a, b: b, style: forced, recent: recent) else { return }
             // What the person changed about this pair in the editor.
             let pair = MixOverrides.pair(key, nextID)
             let plan = MixEdit.apply(MixOverrides.shared[pair], to: automatic, a: a, b: b)
             guard let self, !Task.isCancelled, !self.stitching, self.transitionPoint != nil,
                   self.player.currentItem === item, self.index + 1 < self.queue.count,
-                  self.queue[self.index + 1] == next,
-                  self.position < plan.aStart - MixSettings.lead - 0.2 else { return }
+                  self.queue[self.index + 1] == next else { return }
+            guard self.position < plan.aStart - MixSettings.lead - 0.2 else {
+                MixWhy.log(.analysisLate, tag: tag)
+                return
+            }
             self.scheduleMix(plan, item: item, next: next, nextID: nextID)
             self.mixNext = MixSummary(plan: plan, from: a.bpm, to: b.bpm, next: next, automatic: automatic,
                                       a: a, b: b, aFile: mine, bFile: theirs, pair: pair)
             // The learned mix takes the old one's place once it is rendered; until then, and whenever it cannot be
             // made, the old one stays planned. A pair changed in the editor is left as the person set it.
             // Models that answer wrongly on this phone leave the plain overlap too.
-            guard MixSettings.engine4, MixSettings.styles, MixOverrides.shared[pair] == nil,
-                  let learned = MixPlanner4.plan(a: a, b: b),
-                  self.position < learned.aStart - 1 - MixSettings.lead - 8,
-                  await PlayerController.modelsHealthy(),
-                  let bridge = await BridgeRenderer.render(plan: learned, a: a, b: b, aFile: mine, bFile: theirs),
-                  !Task.isCancelled, !self.stitching, self.transitionPoint != nil, self.player.currentItem === item,
-                  self.index + 1 < self.queue.count, self.queue[self.index + 1] == next,
-                  self.position < bridge.aFrom - MixSettings.lead - 0.2 else { return }
+            guard MixSettings.engine4, MixSettings.styles, MixOverrides.shared[pair] == nil else {
+                MixWhy.log(.oldMix, tag: tag)
+                return
+            }
+            guard a.source == "model", b.source == "model" else {
+                MixWhy.log(.mapDSP, tag: tag, extra: ["a": a.source, "b": b.source])
+                return
+            }
+            guard let learned = MixPlanner4.plan(a: a, b: b) else {
+                MixWhy.log(.noPlan4, tag: tag)
+                return
+            }
+            guard self.position < learned.aStart - 1 - MixSettings.lead - 8 else {
+                MixWhy.log(.tooLate, tag: tag)
+                return
+            }
+            guard await PlayerController.modelsHealthy() else {
+                MixWhy.log(.modelsUnhealthy, tag: tag)
+                return
+            }
+            guard let bridge = await BridgeRenderer.render(plan: learned, a: a, b: b, aFile: mine, bFile: theirs) else {
+                if !Task.isCancelled { MixWhy.log(.bridgeFailed, tag: tag) }
+                return
+            }
+            guard !Task.isCancelled, !self.stitching, self.transitionPoint != nil, self.player.currentItem === item,
+                  self.index + 1 < self.queue.count, self.queue[self.index + 1] == next else { return }
+            guard self.position < bridge.aFrom - MixSettings.lead - 0.2 else {
+                MixWhy.log(.tooLate, tag: tag)
+                return
+            }
             self.scheduleBridge(bridge, item: item, next: next, nextID: nextID)
             self.mixNext?.learned = learned.style
+            MixWhy.log(.mix4, tag: tag, extra: ["style": "\(learned.style)"])
         }
     }
 
@@ -2195,6 +2238,7 @@ final class PlayerController: ObservableObject {
         guard let standby, standby.id == nextID, let coming = standby.player.currentItem,
               coming.status == .readyToPlay, standby.player.status == .readyToPlay else {
             // Not buffered in time: the ordinary crossfade, planned for later, still gets its chance.
+            MixWhy.log(.notBuffered, tag: Diag.tag(nextID))
             cancelTransition()
             if current?.isRemote == true { planStreamTransition(item) } else { planTransition(item) }
             return
@@ -2204,6 +2248,7 @@ final class PlayerController: ObservableObject {
         guard let a = Equalizer.shared.tap(for: item), let b = Equalizer.shared.tap(for: coming),
               a.mix.lastRenderedTime >= 0, abs(a.mix.lastRenderedTime - item.currentTime().seconds) < 5 else {
             Diag.log("transition", ["tag": Diag.tag(nextID), "kind": "noTap"])
+            MixWhy.log(.noTap, tag: Diag.tag(nextID))
             planStitch(mixing: false)
             return
         }
@@ -2447,7 +2492,10 @@ final class PlayerController: ObservableObject {
         guard !(stitching && (armedMix != nil || bridgePlayer != nil)) else { return }
         cancelTransition()
         // The next song, the transitions and the radio's continuation wait until the whole file plays.
-        if onPrefix { return }
+        if onPrefix {
+            if MixSettings.active, index + 1 < queue.count { MixWhy.log(.onPrefix, tag: Diag.tag(queue[index + 1].videoId)) }
+            return
+        }
         extendIfNeeded()
         guard isPlaying, started, !resolving, repeatMode != .one else { clearPreloading(); return }
         resolveAhead()
