@@ -175,7 +175,7 @@ struct UserPlaylistView: View {
                 }
                 ForEach(PlaylistRow.rows(songs)) { row in
                     Button {
-                        if let start = PlaylistRow.index(of: row.id, in: songs) { player.playSongs(songs, startAt: start) }
+                        if let start = PlaylistRow.index(of: row.id, in: songs) { player.playSongs(songs, startAt: start, from: id) }
                     } label: {
                         SongRow(song: row.song, marksDownload: true)
                             .animation(PM.quick, value: downloaded.contains(row.song.id))
@@ -263,8 +263,8 @@ struct UserPlaylistView: View {
         if list.seconds > 0 { facts.append(collectionLength(list.seconds)) }
         return CollectionHeader(title: list.name, meta: facts.joined(separator: " · "), note: list.description,
                                 canPlay: !songs.isEmpty,
-                                play: { player.playAll(songs) },
-                                shuffle: { player.playAll(songs, shuffled: true) },
+                                play: { player.playAll(songs, from: id) },
+                                shuffle: { player.playAll(songs, shuffled: true, from: id) },
                                 controls: AnyView(VStack(spacing: PD.gap) {
                                     sortRow
                                     CollectionSearchField(text: $query)
@@ -337,11 +337,11 @@ struct UserPlaylistView: View {
                     .formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(Locale(identifier: I18n.current == "zh" ? "zh-Hans" : I18n.current))))).font(.caption).foregroundStyle(.secondary)
             }
             HStack(spacing: PD.gap) {
-                Button { player.playAll(songs) } label: {
+                Button { player.playAll(songs, from: id) } label: {
                     Label(T("Відтворити"), systemImage: "play.fill")
                         .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
                 }.phoneAction(prominent: true)
-                Button { player.playAll(songs, shuffled: true) } label: {
+                Button { player.playAll(songs, shuffled: true, from: id) } label: {
                     Label(T("Перемішати"), systemImage: "shuffle")
                         .lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
                 }.phoneAction()

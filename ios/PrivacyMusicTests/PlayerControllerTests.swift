@@ -104,6 +104,21 @@ final class PlayerControllerTests: XCTestCase {
         throw URLError(.timedOut)
     }
 
+    /// Only a queue started from a playlist carries its name, also after a relaunch.
+    func testTheQueueRemembersThePlaylistItCameFrom() throws {
+        let file = toneDirectory.appendingPathComponent("state.json")
+        try FileManager.default.createDirectory(at: toneDirectory, withIntermediateDirectories: true)
+        let downloaded = ["a": try tone("a"), "b": try tone("b")]
+        let first = makePlayer(stateFile: file, downloaded: downloaded)
+        first.play([song("a"), song("b")], startAt: 0, from: "p")
+        XCTAssertEqual(first.queueSource, "p")
+        first.saveState()
+        first.waitForSavedState()
+        XCTAssertEqual(makePlayer(stateFile: file, downloaded: downloaded).queueSource, "p")
+        first.play([song("a")], startAt: 0)
+        XCTAssertNil(first.queueSource)
+    }
+
     private func setRepeat(_ mode: PlayerController.RepeatMode, on player: PlayerController) {
         while player.repeatMode != mode { player.cycleRepeat() }
     }

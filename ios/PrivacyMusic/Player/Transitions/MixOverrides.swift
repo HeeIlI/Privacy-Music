@@ -36,6 +36,47 @@ struct MixOverride: Codable, Equatable, Sendable {
     }
 }
 
+/// The leaving song's own bars and beats. A real song drifts, a grid of 240/bpm does not.
+enum MixGrid {
+    /// The middle length of the last sixteen bars; nil with fewer than eight.
+    static func bar(_ a: TrackMap) -> Double? {
+        guard a.bars.count >= 8 else { return nil }
+        let starts = a.bars.suffix(17).map(\.start)
+        let lengths = zip(starts.dropFirst(), starts).map { $0 - $1 }.sorted()
+        let middle = lengths[lengths.count / 2]
+        return middle > 0 ? middle : nil
+    }
+
+    /// `time` moved by `count` of the song's bars; past the grid, or far from it, by plain lengths.
+    static func moved(_ time: Double, by count: Int, a: TrackMap, bar: Double) -> Double {
+        let starts = a.bars.map(\.start)
+        if let i = starts.indices.min(by: { abs(starts[$0] - time) < abs(starts[$1] - time) }),
+           abs(starts[i] - time) < bar / 2, starts.indices.contains(i + count) {
+            return time + starts[i + count] - starts[i]
+        }
+        return time + Double(count) * bar
+    }
+
+    /// The beats and the bar lines to show and to snap to; nil where the beat is not sure enough.
+    static func marks(_ a: TrackMap) -> (beats: [Double], bars: [Double])? {
+        a.beatConfidence >= 0.3 && !a.beats.isEmpty && a.bpm > 0 ? (a.beats, a.bars.map(\.start)) : nil
+    }
+
+    /// A moment of the transition's clock for a moment of the leaving song, which plays at `aRate` inside it.
+    static func clock(_ time: Double, _ plan: MixPlan2) -> Double {
+        plan.aStart + (time - plan.aStart) / (plan.aRate > 0 ? plan.aRate : 1)
+    }
+
+    /// `clock` pulled onto the leaving song's nearest beat, if one is within half a beat.
+    static func snapped(_ clock: Double, a: TrackMap, plan: MixPlan2) -> Double {
+        guard let marks = marks(a) else { return clock }
+        let time = plan.aStart + (clock - plan.aStart) * (plan.aRate > 0 ? plan.aRate : 1)
+        guard let beat = marks.beats.min(by: { abs($0 - time) < abs($1 - time) }),
+              abs(beat - time) <= 30 / a.bpm else { return clock }
+        return self.clock(beat, plan)
+    }
+}
+
 /// The plan of a pair with the person's changes, and the moments both songs' curves are read at.
 enum MixEdit {
     static func span(_ plan: MixPlan2) -> Double { max(0.02, plan.aEnd - plan.aStart) }
@@ -87,9 +128,10 @@ enum MixEdit {
         }
         let overlapping = plan.style != .echo && plan.style != .cut
         if overlapping, change.bars != nil || change.shift != 0, a.bpm > 0 {
-            let bar = 4 * 60 / a.bpm
-            let length = change.bars.map { Double($0) * bar } ?? span(plan)
-            let end = max(length, min(a.lastSound, plan.aEnd + Double(change.shift) * bar))
+            let bar = MixGrid.bar(a) ?? 4 * 60 / a.bpm
+            let target = min(a.lastSound, MixGrid.moved(plan.aEnd, by: change.shift, a: a, bar: bar))
+            let length = change.bars.map { target - MixGrid.moved(target, by: -$0, a: a, bar: bar) } ?? span(plan)
+            let end = max(length, target)
             let start = max(0, end - length)
             let swap = start + (end - start) / 2
             let shape = MixShape(style: plan.style, aStart: start, aEnd: end, bEntry: plan.bEntry, aRate: plan.aRate,
@@ -154,6 +196,19 @@ final class MixOverrides: @unchecked Sendable {
     }
 
     static func pair(_ first: String, _ second: String) -> String { first + "\u{1F}" + second }
+
+    /// A pair heard from a playlist can be set for that playlist alone; what it has not set, the pair's own
+    /// change (made anywhere else) still says. An empty change removes only the key it is written to.
+    subscript(pair: String, in playlist: String?) -> MixOverride {
+        get {
+            if let playlist {
+                let own = self["pl:\(playlist)|" + pair]
+                if !own.isEmpty { return own }
+            }
+            return self[pair]
+        }
+        set { self[playlist.map { "pl:\($0)|" + pair } ?? pair] = newValue }
+    }
 
     subscript(pair: String) -> MixOverride {
         get {

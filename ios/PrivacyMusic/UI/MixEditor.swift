@@ -106,7 +106,7 @@ struct MixEditor: View {
         self.summary = summary
         self.leaving = leaving
         self.autoplay = autoplay
-        let saved = MixOverrides.shared[summary.pair]
+        let saved = MixOverrides.shared[summary.pair, in: summary.playlist]
         initial = saved
         _change = State(initialValue: saved)
         _expanded = State(initialValue: Self.asked("-uiTestMixRows"))
@@ -141,7 +141,9 @@ struct MixEditor: View {
         plan.bassSwapAt = nil
         return plan
     }
-    private var bar: Double { summary.a.bpm > 0 ? 240 / summary.a.bpm : MixEdit.span(summary.automatic) / 8 }
+    private var bar: Double {
+        MixGrid.bar(summary.a) ?? (summary.a.bpm > 0 ? 240 / summary.a.bpm : MixEdit.span(summary.automatic) / 8)
+    }
     private var overlapping: Bool { plan.style != .echo && plan.style != .cut }
     private var barCount: Int { max(1, Int((MixEdit.span(plan) / bar).rounded())) }
 
@@ -347,9 +349,21 @@ struct MixEditor: View {
         .allowsHitTesting(false)
     }
 
-    /// One line at every bar of the frame, counted back from its end.
+    /// The leaving song's own beats and bars inside the frame. Without a sure beat: one line at every bar, counted
+    /// back from the frame's end.
     private func grid(_ plan: MixPlan2, view: Span) -> some View {
         Canvas { context, size in
+            if let marks = MixGrid.marks(summary.a) {
+                for (times, strength) in [(marks.beats, 0.035), (marks.bars, 0.12)] {
+                    for time in times {
+                        let moment = MixGrid.clock(time, plan)
+                        guard moment > plan.aStart + 0.05, moment < plan.aEnd - 0.05 else { continue }
+                        let line = CGRect(x: x(moment, view, size.width), y: 0, width: 1, height: size.height)
+                        context.fill(Path(line), with: .color(Look.hex(0xFFF0E1, strength)))
+                    }
+                }
+                return
+            }
             var time = plan.aEnd - bar
             while time > plan.aStart + bar / 2 {
                 context.fill(Path(CGRect(x: x(time, view, size.width), y: 0, width: 1, height: size.height)),
@@ -564,7 +578,8 @@ struct MixEditor: View {
                     let height = Float(1 - (value.location.y - top - 5) / max(1, lane - 10))
                     all[index].y = max(0, min(1, kind == .bass ? height * 2 : height))
                     if index > 0 && index < all.count - 1 {
-                        let x = (clock(value.location.x, view, width) - plan.aStart) / MixEdit.span(plan)
+                        let beat = MixGrid.snapped(clock(value.location.x, view, width), a: summary.a, plan: plan)
+                        let x = (beat - plan.aStart) / MixEdit.span(plan)
                         all[index].x = max(all[index - 1].x + 0.01, min(all[index + 1].x - 0.01, x))
                     }
                     change.curves[MixOverride.key(side, kind)] = all
@@ -926,7 +941,7 @@ struct MixEditor: View {
     private func save() {
         stop()
         if change != initial {
-            MixOverrides.shared[summary.pair] = change
+            MixOverrides.shared[summary.pair, in: summary.playlist] = change
             player.mixChanged()
         }
         dismiss()

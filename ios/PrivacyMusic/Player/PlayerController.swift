@@ -2102,6 +2102,7 @@ final class PlayerController: ObservableObject {
         guard let current else { return }
         let key = current.videoId ?? mine.path
         let recent = recentMixes
+        let playlist = queueSource
         // With the new mixer in the app the old one only ever overlaps plainly: its styles were turned down (24.12).
         let forced: MixStyle? = MixSettings.styles && !MixSettings.engine4 ? nil : .soft
         mixPending = true
@@ -2128,7 +2129,7 @@ final class PlayerController: ObservableObject {
             guard let automatic = MixPlanner.plan(a: a, b: b, style: forced, recent: recent) else { return }
             // What the person changed about this pair in the editor.
             let pair = MixOverrides.pair(key, nextID)
-            let plan = MixEdit.apply(MixOverrides.shared[pair], to: automatic, a: a, b: b)
+            let plan = MixEdit.apply(MixOverrides.shared[pair, in: playlist], to: automatic, a: a, b: b)
             guard let self, !Task.isCancelled, !self.stitching, self.transitionPoint != nil,
                   self.player.currentItem === item, self.index + 1 < self.queue.count,
                   self.queue[self.index + 1] == next else { return }
@@ -2138,12 +2139,13 @@ final class PlayerController: ObservableObject {
             }
             self.scheduleMix(plan, item: item, next: next, nextID: nextID)
             self.mixNext = MixSummary(plan: plan, from: a.bpm, to: b.bpm, next: next, automatic: automatic,
-                                      a: a, b: b, aFile: mine, bFile: theirs, pair: pair)
+                                      a: a, b: b, aFile: mine, bFile: theirs, pair: pair,
+                                      playlist: playlist)
             // The learned mix takes the old one's place once it is rendered; until then, and whenever it cannot be
             // made, the old one stays planned. A pair changed in the editor is left as the person set it.
             // Models that answer wrongly on this phone leave the plain overlap too.
             // A voice chosen by hand in the editor is rendered the same way; if it cannot be, the old plan stays.
-            if let voice = MixOverrides.shared[pair].voice, MixSettings.engine4, MixSettings.styles,
+            if let voice = MixOverrides.shared[pair, in: playlist].voice, MixSettings.engine4, MixSettings.styles,
                a.source == "model", b.source == "model",
                let learned = MixPlanner4.plan(a: a, b: b, voice: voice),
                self.position < learned.aStart - 1 - MixSettings.lead - 8,
@@ -2159,7 +2161,7 @@ final class PlayerController: ObservableObject {
                 return
             }
             let choice = await PlayerController.learnedChoice(
-                a: a, b: b, change: MixOverrides.shared[pair], engine4: MixSettings.engine4,
+                a: a, b: b, change: MixOverrides.shared[pair, in: playlist], engine4: MixSettings.engine4,
                 styles: MixSettings.styles, position: self.position,
                 healthy: { await PlayerController.modelsHealthy() })
             let learned: MixPlan4
@@ -2797,7 +2799,7 @@ final class PlayerController: ObservableObject {
         let a = queue[i], b = queue[i + 1]
         if albumJoin(a, b) { return (T("Склейка"), false, true) }
         if let first = a.videoId, let second = b.videoId,
-           MixOverrides.shared[MixOverrides.pair(first, second)] != MixOverride() {
+           MixOverrides.shared[MixOverrides.pair(first, second), in: queueSource] != MixOverride() {
             return (T("Авто"), true, false)
         }
         return (T("Авто"), false, false)
@@ -3212,7 +3214,11 @@ final class PlayerController: ObservableObject {
 
     // MARK: User actions
 
-    func play(_ tracks: [Track], startAt start: Int) {
+    /// The playlist the queue was started from, by its id: a transition changed there is kept for that playlist.
+    /// nil: any other queue.
+    private(set) var queueSource: String?
+
+    func play(_ tracks: [Track], startAt start: Int, from playlist: String? = nil) {
         // A song chosen during a call is its own order to play: nothing is left to go on with afterwards.
         resumeAfterCall = false
         guard tracks.indices.contains(start) else { return }
@@ -3224,6 +3230,7 @@ final class PlayerController: ObservableObject {
         resetShuffle()
         // Hidden songs are left out of the queue, so no automatic step can reach them.
         let kept = RussianFilter.shared.queue(tracks, keeping: start)
+        queueSource = playlist
         queue = kept.tracks
         index = kept.start
         resetAutoplay()
@@ -3330,7 +3337,8 @@ final class PlayerController: ObservableObject {
         resolveAhead()
     }
 
-    func playSongs(_ songs: [Song], startAt start: Int, shuffled: Bool = false, tasteSeeds: [String] = []) {
+    func playSongs(_ songs: [Song], startAt start: Int, shuffled: Bool = false, tasteSeeds: [String] = [],
+                   from playlist: String? = nil) {
         var tracks = songs.map(\.track)
         var startIndex = start
         var permutation: [Int]?
@@ -3341,7 +3349,7 @@ final class PlayerController: ObservableObject {
             permutation = mixed
             startIndex = 0
         }
-        play(tracks, startAt: startIndex)
+        play(tracks, startAt: startIndex, from: playlist)
         // The player's button shows it, and turning it off gives the list's own order back.
         if let permutation, permutation.count > 1, queue.count == permutation.count {
             order = permutation
@@ -3366,10 +3374,10 @@ final class PlayerController: ObservableObject {
     }
 
     /// The "Play" button of a whole list: starts with the first song the filter allows.
-    func playAll(_ songs: [Song], shuffled: Bool = false, tasteSeeds: [String] = []) {
+    func playAll(_ songs: [Song], shuffled: Bool = false, tasteSeeds: [String] = [], from playlist: String? = nil) {
         let allowed = RussianFilter.shared.allowed(songs)
         if allowed.isEmpty, !songs.isEmpty { showNotice(T("Усі пісні тут приховані фільтром.")); return }
-        playSongs(allowed, startAt: 0, shuffled: shuffled, tasteSeeds: tasteSeeds)
+        playSongs(allowed, startAt: 0, shuffled: shuffled, tasteSeeds: tasteSeeds, from: playlist)
     }
 
     /// After a filter change: the hidden songs that were still to come leave the queue.
@@ -3750,6 +3758,7 @@ final class PlayerController: ObservableObject {
         officialTrack = nil
         seekToken = UUID()
         player.replaceCurrentItem(with: nil)
+        queueSource = nil
         queue = []
         index = 0
         position = 0
@@ -3995,6 +4004,7 @@ final class PlayerController: ObservableObject {
         /// YouTube Music songs in the queue (they are not in the device library).
         var remote: [Track]?
         var revision: UUID?
+        var source: String?
     }
 
     private var revision = UUID()
@@ -4018,10 +4028,12 @@ final class PlayerController: ObservableObject {
         if changed { revision = UUID() }
         let mark = Bookmark(revision: revision, index: index, position: position)
         let tracks = changed ? queue : []
+        let source = queueSource
         writer.async { [weak self] in
             if changed {
                 let snapshot = SavedState(trackIDs: tracks.map(\.id), index: mark.index, position: mark.position,
-                                          remote: tracks.filter(\.isRemote), revision: mark.revision)
+                                          remote: tracks.filter(\.isRemote), revision: mark.revision,
+                                          source: source)
                 guard let data = try? JSONEncoder().encode(snapshot),
                       (try? Storage.write(data, to: file)) != nil else {
                     // Keep the queue dirty: the next save writes it again instead of a bookmark whose
@@ -4073,6 +4085,7 @@ final class PlayerController: ObservableObject {
         }
         guard !restored.isEmpty else { return }
         let sameTrack = state.trackIDs.indices.contains(state.index) && restored[newIndex].id == state.trackIDs[state.index]
+        queueSource = state.source
         queue = restored
         index = newIndex
         length = lengthOfCurrent()
