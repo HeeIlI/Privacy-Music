@@ -136,6 +136,10 @@ actor StreamResolver {
         }
     }
 
+    /// A tap never waits for a background lookup of the same song: that one asks one client after another and may be
+    /// sitting out an ad window.
+    static func joins(_ running: Request?, urgent: Bool) -> Bool { running.map { !urgent || $0.urgent } ?? false }
+
     private var running: [Lookup: Request] = [:]
     private var pendingCode: (url: String, text: String)?
     /// The TV player script (address, signature timestamp) and the guest visitor token, refreshed every few hours.
@@ -185,8 +189,8 @@ actor StreamResolver {
         let clients = avoiding != nil ? ordered
             : Self.urgentOrder(ordered, windowed: Set(Client.all.filter { isWindowed($0) }.map(\.key)))
         let lookup = Lookup(key: key, clients: clients.map(\.key), avoiding: avoiding, epoch: epoch)
-        let joined = running[lookup] != nil
-        var request = running[lookup] ?? Request()
+        let joined = Self.joins(running[lookup], urgent: urgent)
+        var request = joined ? running[lookup] ?? Request() : Request()
         request.join(urgent: urgent)
         running[lookup] = request
         let generation = request.id

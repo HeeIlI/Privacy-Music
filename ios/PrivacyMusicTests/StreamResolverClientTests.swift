@@ -3,18 +3,22 @@ import XCTest
 @testable import PrivacyMusic
 
 final class StreamResolverClientTests: XCTestCase {
-    func testTapPromotesOnlyMatchingBackgroundLookup() throws {
+    func testLookupsAreSharedOnlyWhenTheyMatchAndATapNeverWaitsForTheBackground() throws {
         let clients = ["tv", "visionos"]
         let key = "uk:UA:high:id"
         let original = StreamResolver.Lookup(key: key, clients: clients, avoiding: nil, epoch: 0)
         var pending = [original: StreamResolver.Request()]
         pending[original]?.join(urgent: false)
         let id = try XCTUnwrap(pending[original]?.id)
+        XCTAssertFalse(StreamResolver.joins(nil, urgent: false))
+        XCTAssertTrue(StreamResolver.joins(pending[original], urgent: false))
+        XCTAssertFalse(StreamResolver.joins(pending[original], urgent: true))
         let tap = StreamResolver.Lookup(key: key, clients: clients, avoiding: nil, epoch: 0)
         pending[tap]?.join(urgent: true)
         XCTAssertEqual(pending[original]?.id, id)
         XCTAssertEqual(pending[original]?.count, 2)
         XCTAssertEqual(pending[original]?.urgent, true)
+        XCTAssertTrue(StreamResolver.joins(pending[original], urgent: true))
         XCTAssertNil(pending[.init(key: "uk:UA:low:id", clients: clients, avoiding: nil, epoch: 0)])
         XCTAssertNil(pending[.init(key: key, clients: Array(clients.reversed()), avoiding: nil, epoch: 0)])
         XCTAssertNil(pending[.init(key: key, clients: clients, avoiding: "VISIONOS", epoch: 0)])
