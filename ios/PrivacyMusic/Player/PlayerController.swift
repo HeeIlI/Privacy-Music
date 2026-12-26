@@ -3106,6 +3106,7 @@ final class PlayerController: ObservableObject {
     #if DEBUG
     /// UI tests only: the card of a song that could not play, without breaking a connection for it.
     func showTestMix(_ summary: MixSummary) { mixNext = summary }
+    func showTestWhy(_ why: MixWhy) { mixWhy = why }
 
     func showTestIssue() {
         guard let current else { return }
