@@ -59,6 +59,46 @@ final class MixMapUpgradeTests: XCTestCase {
         TrackMapStore(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
     }
 
+    private actor Attempts {
+        var count = 0
+        func record() { count += 1 }
+    }
+
+    func testMissingVoiceRetriesOnceAndKeepsTheBetterMap() async throws {
+        try XCTSkipUnless(MixPreparationBudget(.now).canAnalyse, "Analysis is disabled on this device")
+        let store = store()
+        var partial = map("model")
+        partial.voiceHead = [0]
+        store.save(partial, for: "partial")
+        var complete = partial
+        complete.voiceTail = [0]
+        store.save(complete, for: "complete")
+        complete.voiceHead = []
+        store.save(complete, for: "tailOnly")
+        let attempts = Attempts()
+        let dsp = map("dsp")
+        let queue = MixAnalysisQueue(store: store, models: { true }, read: { url in
+            if url.lastPathComponent == "partial" { await attempts.record() }
+            return dsp
+        })
+        let head = await queue.knows("partial")
+        let tail = await queue.knows("tailOnly")
+        let both = await queue.knows("complete")
+        XCTAssertFalse(head)
+        XCTAssertFalse(tail)
+        XCTAssertTrue(both)
+        for i in 0..<3 {
+            let hit = await queue.map(for: "partial", file: URL(fileURLWithPath: "/partial"), urgent: true)
+            XCTAssertEqual(hit?.source, "model")
+            // The queue is serial. A fresh key waits for the preceding upgrade to finish.
+            _ = await queue.map(for: "barrier-\(i)", file: URL(fileURLWithPath: "/barrier"), urgent: true)
+        }
+        let count = await attempts.count
+        XCTAssertEqual(count, 1)
+        let final = await queue.knows("partial")
+        XCTAssertFalse(final)
+    }
+
     func testAnOldMapIsUsedAtOnceAndReadAgain() async throws {
         let store = store()
         store.save(map("dsp"), for: "old")

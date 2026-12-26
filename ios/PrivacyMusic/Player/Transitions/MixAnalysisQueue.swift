@@ -65,7 +65,11 @@ actor MixAnalysisQueue {
     /// Whether the song's saved map is as good as it will get: then asking for it costs nothing.
     func knows(_ key: String) -> Bool {
         guard let map = store.map(for: key) else { return false }
-        return map.source == "model" || models() == false
+        return map.source == "model" ? Self.complete(map) : models() == false
+    }
+
+    private static func complete(_ map: TrackMap) -> Bool {
+        map.source == "model" && !map.voiceHead.isEmpty && !map.voiceTail.isEmpty
     }
 
     /// `key`: the video id, or the path of an imported file. nil: unreadable, cancelled, or the phone is hot.
@@ -73,9 +77,9 @@ actor MixAnalysisQueue {
     /// and read again behind it, for the next time.
     func map(for key: String, file: URL, urgent: Bool = false) async -> TrackMap? {
         if let known = store.map(for: key) {
-            if known.source != "model", models() != false, running[key] == nil, Self.cool(urgent),
+            if !Task.isCancelled, !Self.complete(known), models() != false, running[key] == nil, Self.cool(urgent),
                upgraded.insert(key).inserted {
-                let task = start(key, file: file, urgent: urgent)
+                let task = start(key, file: file, urgent: urgent, requireVoice: known.source == "model")
                 running[key] = (task, 1, urgent)
                 Task { _ = await self.wait(for: task, key: key, urgent: urgent) }
             }
@@ -94,7 +98,7 @@ actor MixAnalysisQueue {
     }
 
     /// The analysis itself, after the one before it.
-    private func start(_ key: String, file: URL, urgent: Bool) -> Task<TrackMap?, Never> {
+    private func start(_ key: String, file: URL, urgent: Bool, requireVoice: Bool = false) -> Task<TrackMap?, Never> {
         let previous = last, store = store, read = read
         let task = Task.detached(priority: .utility) { () -> TrackMap? in
             _ = await previous?.value
@@ -106,6 +110,8 @@ actor MixAnalysisQueue {
                 ? await MixMemory.track(.analysis) { await read(file) } : nil
             await ModelGate.shared.leave()
             guard let map = analysed, !Task.isCancelled else { return nil }
+            // A failed voice retry must not replace the saved beats with a DSP or another partial map.
+            guard !requireVoice || Self.complete(map) else { return nil }
             store.save(map, for: key)
             await MixFacts.shared.forget(key)
             let spent = Int(Date().timeIntervalSince(began) * 1000)
