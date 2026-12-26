@@ -65,6 +65,21 @@ final class BasicsUITests: XCTestCase {
         swipeTabs()
     }
 
+    /// A tap glides the pages themselves, and a finger can take them over on the way.
+    func testTabTapGlides() {
+        launch()
+        assertShows(0, "запуск")
+        tabButton(2).tap()
+        Thread.sleep(forTimeInterval: 0.1)
+        XCTAssertFalse(app.otherElements["pager.tapFade"].exists, "Знімок екрана замість руху сторінок")
+        assertShows(2, "дотик")
+        XCTAssertTrue(tabButton(2).isSelected)
+        tabButton(1).tap()
+        assertShows(1, "дотик")
+        app.swipeRight(velocity: .fast)
+        assertShows(0, "свайп після дотику")
+    }
+
     /// Swipes cut short or interrupted still end on one whole tab.
     func testPagesNeverStayBetweenTabs() {
         launch()

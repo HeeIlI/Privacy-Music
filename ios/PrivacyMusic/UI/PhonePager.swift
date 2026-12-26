@@ -37,8 +37,10 @@ struct PhonePager<Page: View, Accessory: View>: View {
     @Environment(\.snowSeen) private var seen
     /// The tab that has snow: it follows `page` only once the pages stand still.
     @State private var snowPage = 0
-    /// The tab a tap asked for: its page is put in place at once, under the fading picture (`TabTapFade`).
-    @State private var tapped: Int?
+    /// A tap turns the pages through their own scroll view, with the glide of a swipe.
+    @State private var scroller = PagerScroller()
+    /// Commits a turn whose end was never reported.
+    @State private var arrival: Task<Void, Never>?
     /// While Home is arranged the tabs hold still and the dock steps back (HM2).
     @ObservedObject var homeEdit = HomeEditRequest.shared
 
@@ -147,6 +149,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
                 }
             }
             .scrollTargetLayout()
+            .background(PagerScrollerProbe(scroller: scroller))
         }
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $position)
@@ -157,6 +160,7 @@ struct PhonePager<Page: View, Accessory: View>: View {
             progress.value = value
             let nearest = min(max(0, Int(value.rounded())), items.count - 1)
             if progress.under != nearest { progress.under = nearest }
+            if let turning = progress.turning, abs(value - CGFloat(turning)) < 0.002 { arrive(turning) }
             // A let-go capsule waits where it is until the pages reach it; no timer (F33.5).
             if horizontal == nil, let held = progress.drag, abs(value - held) < 0.01 { progress.drag = nil }
             // Watch for pages that stand still between two tabs: a swipe cut short by another gesture, a tap on
@@ -179,12 +183,15 @@ struct PhonePager<Page: View, Accessory: View>: View {
         // The tab changes once the pages stand still: changing it mid-swipe rebuilt the screen under the finger.
         .onScrollPhaseChange { _, phase in
             progress.finger = phase == .interacting || phase == .tracking
+            // A finger on the pages takes them over from a tap that is still turning them.
+            if progress.finger { stopTurning() }
             if phase == .interacting {
-                TabTapFade.cancel()
                 cancelDrag()
                 progress.swiping = true
             }
             if phase == .idle {
+                // The end of a tap's turn is `arrive`: here the pages may still be on their way.
+                guard progress.turning == nil else { return }
                 progress.swiping = false
                 if let position, position != page { page = position }
                 snowPage = page
@@ -197,36 +204,64 @@ struct PhonePager<Page: View, Accessory: View>: View {
         .task {
             try? await Task.sleep(for: .milliseconds(600))
             // Never while the pages move: a page built mid-glide can leave them standing between two tabs.
-            while !Task.isCancelled && (progress.finger || progress.swiping) {
+            while !Task.isCancelled && (progress.finger || progress.swiping || progress.turning != nil) {
                 try? await Task.sleep(for: .milliseconds(100))
             }
             if !Task.isCancelled { mounted = Set(items.indices) }
         }
         .onChange(of: page) { _, value in
             mounted.insert(value)
-            // A tap on the bar names the tab itself: the swipe it cut short has no say any more.
             progress.swiping = false
-            let jump = tapped == value
-            tapped = nil
             guard position != value else { return }
-            if jump {
-                // An animated scroll over the pages still showed one frame: the change is made whole.
-                var still = Transaction()
-                still.disablesAnimations = true
-                withTransaction(still) {
+            // A change that did not come from the bar («Відкрити пошук» on Home) glides there the same way.
+            if !turn(to: value) {
+                withAnimation(PM.standard) {
                     proxy.scrollTo(value, anchor: .leading)
+                    // Inside the same change: set on its own it could cut the slide short.
                     position = value
                 }
-                snowPage = value
-                return
-            }
-            // Not a tap: the pages slide there like a swipe does. The same two lines as `settle`.
-            withAnimation(PM.standard) {
-                proxy.scrollTo(value, anchor: .leading)
-                // Inside the same change: set on its own it could cut the slide short.
-                position = value
             }
         }
+    }
+
+    /// Glides the pages to a tab. The tab itself changes when they get there, as after a swipe: changed before,
+    /// the screen was rebuilt in the first frame of the motion and the pages jumped.
+    private func turn(to index: Int) -> Bool {
+        mounted.insert(index)
+        progress.turning = index
+        guard scroller.turn(to: index, animated: !reduceMotion) else {
+            progress.turning = nil
+            return false
+        }
+        #if PM_DIAGNOSTICS
+        DiagHitch.shared.watch("tab")
+        #endif
+        arrival?.cancel()
+        arrival = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(800))
+            guard !Task.isCancelled, progress.turning == index else { return }
+            scroller.turn(to: index, animated: false)
+            arrive(index)
+        }
+        if abs(progress.value - CGFloat(index)) < 0.002 { arrive(index) }
+        return true
+    }
+
+    private func arrive(_ index: Int) {
+        guard progress.turning == index else { return }
+        arrival?.cancel()
+        position = index
+        if page != index { page = index }
+        progress.turning = nil
+        progress.swiping = false
+        snowPage = index
+        if horizontal == nil { progress.drag = nil }
+        mounted.formUnion([max(0, index - 1), index, min(items.count - 1, index + 1)])
+    }
+
+    private func stopTurning() {
+        arrival?.cancel()
+        if progress.turning != nil { progress.turning = nil }
     }
 
     private func stack(_ index: Int) -> some View {
@@ -323,17 +358,14 @@ struct PhonePager<Page: View, Accessory: View>: View {
     }
 
     private func tap(_ index: Int) {
-        if page == index {
+        // While the pages glide, the tab they are going to counts as the chosen one.
+        if index == progress.turning ?? page {
             // A second tap on the open tab returns to its first page.
-            if pushed.contains(index) { resets[index, default: 0] += 1; pushed.remove(index) }
+            if progress.turning == nil, pushed.contains(index) { resets[index, default: 0] += 1; pushed.remove(index) }
         } else {
             mounted.insert(index)
-            // Arranging Home holds the tabs still: no picture over them then.
-            if !homeEdit.active {
-                TabTapFade.run(dock: barHeight + sink, forward: index > page, slide: !reduceMotion)
-                tapped = index
-            }
-            page = index
+            // Arranging Home holds the tabs still.
+            if homeEdit.active || !turn(to: index) { page = index }
         }
     }
 }
@@ -356,6 +388,8 @@ private struct StablePage<Content: View>: View, Equatable {
     /// The tab mostly on screen. Kept apart from `value`: the system bar reads only this, so it is not redrawn
     /// on every frame of a swipe.
     var under = 0
+    /// The tab a tap is turning the pages to, until they get there.
+    var turning: Int?
     /// Where a finger on the bar holds the highlight, in tabs.
     var drag: CGFloat?
     var lifted = false
@@ -476,7 +510,7 @@ private struct SystemDock<Accessory: View>: View {
     }
 
     private var tabs: some View {
-        TabView(selection: Binding(get: { progress.swiping ? progress.under : page }, set: { select($0) })) {
+        TabView(selection: Binding(get: { progress.turning ?? (progress.swiping ? progress.under : page) }, set: { select($0) })) {
             ForEach(items.indices, id: \.self) { index in
                 Color.clear
                     .background(ClearAbove())
