@@ -191,10 +191,10 @@ struct MixEditor: View {
         .preferredColorScheme(.dark)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .task {
-            // After the voice has been planned: `onChange(initial:)` runs before this.
+            // The plan is read afresh: a saved voice has been planned by now.
             if autoplay && !played {
                 played = true
-                preview(plan)
+                preview(self.plan)
             }
         }
         .task {
@@ -313,7 +313,9 @@ struct MixEditor: View {
                 .onChanged { value in
                     let from = pinch ?? barCount
                     pinch = from
-                    if overlapping, change.voice == nil { change.bars = nearestLength(Int((Double(from) / value.magnification).rounded())) }
+                    if overlapping, change.voice == nil {
+                        change.bars = nearestLength(Int((Double(from) / value.magnification).rounded()))
+                    }
                 }
                 .onEnded { _ in pinch = nil })
             .overlay(alignment: .topLeading) {
@@ -682,7 +684,6 @@ struct MixEditor: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(T("Ефект"))
         .accessibilityIdentifier("mix.editor.rows")
     }
 
