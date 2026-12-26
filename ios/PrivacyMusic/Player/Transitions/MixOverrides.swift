@@ -122,6 +122,85 @@ enum MixEdit {
         }
     }
 
+    /// What a row's menu can set. The names say what the curves then do.
+    enum Choice: Equatable { case overlap, hardCut, bassSwap, bassKept, asIs, dip }
+
+    /// `change` with one row's choice put over it. A split voice is a transition of its own, so it goes.
+    static func choosing(_ choice: Choice, _ kind: MixOverride.Kind, in change: MixOverride,
+                         style: MixStyle) -> MixOverride {
+        var result = change
+        result.voice = nil
+        let a = MixOverride.key(.a, kind), b = MixOverride.key(.b, kind)
+        func line(_ values: [(Double, Float)]) -> [MixOverride.Point] { values.map { .init(x: $0.0, y: $0.1) } }
+        switch choice {
+        case .overlap:
+            // A cut has no overlap of its own to go back to: one is drawn.
+            result.curves[a] = style == .cut ? line([(0, 1), (0.5, 0.71), (1, 0)]) : nil
+            result.curves[b] = style == .cut ? line([(0, 0), (0.5, 0.71), (1, 1)]) : nil
+        case .hardCut:
+            result.curves[a] = line([(0, 1), (0.48, 1), (0.52, 0), (1, 0)])
+            result.curves[b] = line([(0, 0), (0.48, 0), (0.52, 1), (1, 1)])
+        case .bassSwap:
+            result.curves[a] = line([(0, 1), (0.5, 1), (0.52, 0), (1, 0)])
+            result.curves[b] = line([(0, 0), (0.5, 0), (0.52, 1), (1, 1)])
+        case .bassKept:
+            result.curves[a] = line([(0, 1), (1, 1)])
+            result.curves[b] = line([(0, 1), (1, 1)])
+        case .asIs:
+            result.curves[a] = nil
+            result.curves[b] = nil
+        case .dip:
+            result.curves[a] = line([(0, 1), (0.5, 1), (0.75, 0), (1, 0)])
+            result.curves[b] = nil
+        }
+        return result
+    }
+
+    enum Volume: Equatable { case overlap, hardCut, custom }
+
+    static func volume(_ change: MixOverride, style: MixStyle) -> Volume {
+        let keys = [MixOverride.key(.a, .volume), MixOverride.key(.b, .volume)]
+        guard keys.contains(where: { change.curves[$0] != nil }) else { return style == .cut ? .hardCut : .overlap }
+        for (choice, name) in [(Choice.hardCut, Volume.hardCut), (.overlap, .overlap)] {
+            let drawn = choosing(choice, .volume, in: MixOverride(), style: .cut)
+            if keys.allSatisfy({ change.curves[$0] == drawn.curves[$0] }) { return name }
+        }
+        return .custom
+    }
+
+    /// What the two bass curves do: traded, only one song held back, or both left alone.
+    enum Bass: Equatable { case swap, comingWaits, leavingCut, kept }
+
+    static func bass(_ plan: MixPlan2, _ change: MixOverride) -> Bass {
+        func moves(_ lane: MixOverride.Lane) -> Bool {
+            (change.curves[MixOverride.key(lane, .bass)] ?? points(plan, lane, .bass)).contains { $0.y < 0.9 }
+        }
+        switch (moves(.a), moves(.b)) {
+        case (true, true): return .swap
+        case (false, true): return .comingWaits
+        case (true, false): return .leavingCut
+        case (false, false): return .kept
+        }
+    }
+
+    /// The effect that is heard: the chosen one, else the preset's own.
+    static func effect(_ plan: MixPlan2, _ change: MixOverride) -> MixOverride.Effect {
+        if change.effect != .none || change.curves.keys.contains(where: { $0.hasSuffix(".effect") }) {
+            return change.effect
+        }
+        let span = Self.span(plan)
+        var found = MixOverride.Effect.none
+        for step in 1..<16 {
+            let x = Double(step) / 16
+            let a = plan.a.params(at: plan.aStart + x * span)
+            let b = plan.b.params(at: itemTime(plan, .b, x: x))
+            if a.echo > 0.01 || b.echo > 0.01 { return .echo }
+            if a.lowPass > 0 && a.lowPass < 16000 { found = .fall }
+            if a.highPass > 30 || b.highPass > 30 { found = .rise }
+        }
+        return found
+    }
+
     /// What a band's two curves do, in the words of its row.
     enum Band: Equatable { case asIs, dip(Int), custom }
 

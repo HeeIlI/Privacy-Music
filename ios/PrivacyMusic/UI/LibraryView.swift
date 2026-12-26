@@ -193,16 +193,14 @@ struct TrackRow: View {
     var showsFacts = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var filter = RussianFilter.shared
-    @ObservedObject private var mixFacts = MixFacts.shared
     @AppStorage(MixSettings.onKey) private var mixOn = false
 
     var body: some View {
         let hidden = filter.blocks(track)
-        let facts = showsFacts && (mixOn || MixSettings.on) && PhonePolicy.canMix
-            ? (track.videoId ?? track.fileURL?.path).flatMap { mixFacts.facts(for: $0) } : nil
+        let factsKey = showsFacts && (mixOn || MixSettings.on) ? track.videoId ?? track.fileURL?.path : nil
         TrackColumns(title: track.displayTitle, subtitle: track.displayArtist,
                      duration: showsDuration ? LengthBook.shared.seconds(for: track) : nil,
-                     isCurrent: isCurrent, emphasized: isCurrent, facts: facts) {
+                     isCurrent: isCurrent, emphasized: isCurrent, factsKey: factsKey) {
             CoverView(track: track, size: 48)
                 .clipShape(RoundedRectangle(cornerRadius: PD.rowArtRadius, style: .continuous))
                 .overlay {

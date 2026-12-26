@@ -150,6 +150,13 @@ final class MixUITests: XCTestCase {
         let tempo = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS %@", "122 BPM")).firstMatch
         XCTAssertEqual(tempo.waitForExistence(timeout: on ? 10 : 2), on)
+        // The analysis changes nothing in a row's shape: the first two songs have it, the third does not.
+        let rows = [1, 3].map { number in
+            app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Test Drive \(number)")).firstMatch
+        }
+        guard rows.allSatisfy(\.exists) else { return XCTFail("two rows to compare are not on the screen") }
+        XCTAssertEqual(rows[0].frame.height, rows[1].frame.height, accuracy: 0.5)
+        XCTAssertEqual(rows[0].frame.minX, rows[1].frame.minX, accuracy: 0.5)
     }
 
     func testPlaylistFacts() { playlistFacts(on: true) }

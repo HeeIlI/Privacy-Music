@@ -331,6 +331,7 @@ struct MixEditor: View {
                     Text(note).font(.footnote.weight(.medium)).multilineTextAlignment(.center)
                         .padding(.horizontal, 12).padding(.vertical, 6)
                         .background(Look.hex(0x342C26), in: Capsule())
+                        .accessibilityIdentifier("mix.editor.note")
                         .frame(width: width).offset(y: 2)
                         .allowsHitTesting(false)
                 }
@@ -425,6 +426,7 @@ struct MixEditor: View {
         .buttonStyle(.plain)
         .disabled(preparing != nil)
         .accessibilityLabel(sound == nil ? T("Прослухати") : T("Стоп"))
+        .accessibilityIdentifier("mix.editor.play")
     }
 
     private var barsChip: some View {
@@ -484,6 +486,10 @@ struct MixEditor: View {
         let bands = lane == .a ? bandsA : bandsB
         let outline = lane == .a ? outlineA : outlineB
         let total = bands?.count ?? outline.count
+        // For the eye only: each song is drawn against its own loudest moment, so a quiet one is not a flat line.
+        let loudest = bands.map { Float(max($0.low.max() ?? 0, $0.mid.max() ?? 0, $0.high.max() ?? 0)) / 255 }
+            ?? outline.max() ?? 0
+        let gain: Float = loudest > 0.02 ? min(12, 0.95 / loudest) : 1
         let view = shown(plan, width: width)
         let step = view.window * Double(MixWave.pitch / max(1, width))
         return (0..<MixWave.count(width: width)).map { column -> MixWave.Column in
@@ -498,10 +504,10 @@ struct MixEditor: View {
             let from = Int((item * 100).rounded(.down)), to = Int(((item + step) * 100).rounded(.down))
             guard from >= 0, from < total else { return MixWave.Column() }
             let range = from...min(total - 1, max(from, to))
-            guard let bands else { return MixWave.Column(core: (outline[range].max() ?? 0) * 0.85) }
-            let low = Float(bands.low[range].max() ?? 0) / 255
-            let mid = Float(bands.mid[range].max() ?? 0) / 255
-            let high = Float(bands.high[range].max() ?? 0) / 255
+            guard let bands else { return MixWave.Column(core: (outline[range].max() ?? 0) * gain * 0.85) }
+            let low = Float(bands.low[range].max() ?? 0) / 255 * gain
+            let mid = Float(bands.mid[range].max() ?? 0) / 255 * gain
+            let high = Float(bands.high[range].max() ?? 0) / 255 * gain
             return .layered(low: low, mid: mid, high: high)
         }
     }
@@ -539,7 +545,10 @@ struct MixEditor: View {
         return path
     }
 
-    private var dotted: Bool { picked != nil && picked != .voice && change.voice == nil }
+    /// No points on an effect that is not there: dragging them would move a line and change no sound.
+    private var dotted: Bool {
+        picked != nil && picked != .voice && change.voice == nil && !(picked == .effect && change.effect == .none)
+    }
 
     /// Under a chosen voice only its own line is drawn.
     private func visible(_ plan: MixPlan2) -> [MixOverride.Kind] {
@@ -560,6 +569,8 @@ struct MixEditor: View {
                 ForEach(Array(points(plan, lane).enumerated()), id: \.offset) { _, point in
                     Circle().fill(Look.back).overlay(Circle().strokeBorder(Look.curve(kind), lineWidth: 1.5))
                         .frame(width: 9, height: 9)
+                        .accessibilityElement()
+                        .accessibilityIdentifier("mix.editor.dot.\(lane.rawValue)")
                         .position(dot(plan, point, view: view, size: size))
                 }
             }
@@ -634,7 +645,11 @@ struct MixEditor: View {
                     let spot = dot(plan, all[index], view: view, size: CGSize(width: width, height: lane))
                     reading = (CGPoint(x: spot.x, y: spot.y + top), label(all[index].y, bar: number))
                 case .frame(let shift):
-                    change.shift = shift + moved
+                    // A frame already at the song's end stays: it must not count moves that change nothing.
+                    var trial = change
+                    trial.shift = shift + moved
+                    let there = MixEdit.apply(trial, to: summary.automatic, a: summary.a, b: summary.b)
+                    if abs(there.aEnd - plan.aEnd) > 0.01 { change.shift = trial.shift }
                 case .right(let shift, let length):
                     let new = nearestLength(length + moved)
                     change.bars = new
@@ -687,15 +702,15 @@ struct MixEditor: View {
     private var presets: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                if edited { preset(T("Свій"), selected: true) {} }
-                preset(T("Авто"), icon: "sparkles", selected: !edited && change.voice == nil
+                if edited { preset(T("Свій"), id: "own", selected: true) {} }
+                preset(T("Авто"), id: "auto", icon: "sparkles", selected: !edited && change.voice == nil
                        && (change.style == nil || change.style == MixOverride.auto)) {
                     note = nil
                     change = MixOverride(style: MixSettings.preferred.isEmpty ? nil : MixOverride.auto)
                 }
                 ForEach([MixStyle.soft, .rise], id: \.self) { style in stylePreset(style) }
-                preset(T("Мешап"), selected: change.voice == .bOnA, dimmed: refused["bOnA"] != nil) { setVoice(.bOnA) }
-                preset(T("Голос на біті"), selected: change.voice == .aOnB, dimmed: refused["aOnB"] != nil) {
+                preset(T("Мешап"), id: "bOnA", selected: change.voice == .bOnA, dimmed: refused["bOnA"] != nil) { setVoice(.bOnA) }
+                preset(T("Голос на біті"), id: "aOnB", selected: change.voice == .aOnB, dimmed: refused["aOnB"] != nil) {
                     setVoice(.aOnB)
                 }
                 ForEach([MixStyle.beatMix, .echo, .filterDown, .cut], id: \.self) { style in stylePreset(style) }
@@ -708,7 +723,7 @@ struct MixEditor: View {
 
     private func stylePreset(_ style: MixStyle) -> some View {
         let why = refused[style.rawValue]
-        return preset(style.title, selected: !edited && change.voice == nil && change.style == style.rawValue,
+        return preset(style.title, id: style.rawValue, selected: !edited && change.voice == nil && change.style == style.rawValue,
                       dimmed: why != nil) {
             if let why {
                 note = words(why)
@@ -734,7 +749,7 @@ struct MixEditor: View {
         refusal == .tempo ? T("Надто різний темп") : T("Ці пісні не підходять для цього")
     }
 
-    private func preset(_ label: String, icon: String? = nil, selected: Bool, dimmed: Bool = false,
+    private func preset(_ label: String, id: String, icon: String? = nil, selected: Bool, dimmed: Bool = false,
                         action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 5) {
@@ -751,6 +766,7 @@ struct MixEditor: View {
         // Still a button: a touch says why it cannot be had.
         .opacity(dimmed ? 0.4 : 1)
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("mix.editor.preset." + id)
     }
 
     // MARK: - The rows
@@ -766,22 +782,23 @@ struct MixEditor: View {
         }
         .buttonStyle(.plain)
         .padding(.top, PD.tight)
+        .simultaneousGesture(swipe(opens: true))
         .accessibilityLabel(T("Показати"))
         .accessibilityIdentifier("mix.editor.rows")
     }
 
     private func panel(_ plan: MixPlan2) -> some View {
         VStack(spacing: 0) {
+            // The chosen row stays chosen: its points are dragged on both songs once the rows are out of the way.
             Button {
-                withAnimation(PM.standard) {
-                    expanded = false
-                    picked = nil
-                }
+                withAnimation(PM.standard) { expanded = false }
             } label: {
                 Image(systemName: "chevron.down").font(.body.weight(.semibold)).foregroundStyle(Look.secondary)
                     .frame(maxWidth: .infinity, minHeight: 40).contentShape(Rectangle())
             }
+            .simultaneousGesture(swipe(opens: false))
             .accessibilityLabel(T("Закрити"))
+            .accessibilityIdentifier("mix.editor.fold")
             // As tall as the rows; large text on a small screen scrolls them.
             ViewThatFits(in: .vertical) {
                 rowList(plan)
@@ -793,6 +810,14 @@ struct MixEditor: View {
         .frame(maxWidth: .infinity)
         .background(Color.clear.mixPanel().ignoresSafeArea(edges: .bottom))
         .transition(.move(edge: .bottom))
+    }
+
+    private func swipe(opens: Bool) -> some Gesture {
+        DragGesture(minimumDistance: 12).onEnded { value in
+            if opens ? value.translation.height < -12 : value.translation.height > 12 {
+                withAnimation(PM.standard) { expanded = opens }
+            }
+        }
     }
 
     private func rowList(_ plan: MixPlan2) -> some View {
@@ -848,10 +873,41 @@ struct MixEditor: View {
                 } label: { rowValue(value(row, plan)) }
                 .accessibilityIdentifier("mix.editor.value.voice")
             } else {
-                Button { select(row) } label: { rowValue(value(row, plan)) }
+                Menu {
+                    switch row {
+                    case .volume:
+                        option(T("Накладання"), .overlap, row, plan)
+                        option(T("Різко"), .hardCut, row, plan)
+                    case .bass:
+                        option(T("Обмін басів"), .bassSwap, row, plan)
+                        option(T("Без обміну"), .bassKept, row, plan)
+                    default:
+                        option(T("Як є"), .asIs, row, plan)
+                        option(T("Спад"), .dip, row, plan)
+                    }
+                } label: { rowValue(value(row, plan)) }
+                .accessibilityIdentifier("mix.editor.value." + row.rawValue)
             }
         }
         .lineLimit(1)
+    }
+
+    private func option(_ title: String, _ choice: MixEdit.Choice, _ row: Row, _ plan: MixPlan2) -> some View {
+        Button(title) {
+            note = nil
+            select(row)
+            change = MixEdit.choosing(choice, curveKind(of: row), in: change, style: plan.style)
+        }
+    }
+
+    private func curveKind(of row: Row) -> MixOverride.Kind {
+        switch row {
+        case .volume, .voice: return .volume
+        case .bass: return .bass
+        case .mid: return .mid
+        case .high: return .high
+        case .effect: return .effect
+        }
     }
 
     private func rowValue(_ text: String) -> some View {
@@ -902,17 +958,25 @@ struct MixEditor: View {
     }
 
     private func value(_ row: Row, _ plan: MixPlan2) -> String {
+        // Under a split voice the rows below it say nothing of their own.
+        if change.voice != nil && row != .voice && row != .effect { return "—" }
         switch row {
-        case .volume: return plan.style == .cut ? T("Різко") : T("Накладання")
-        case .bass:
-            // From the curves that are drawn: the plain overlap has no swap point and still holds B's bass back.
-            let moves = plan.bassSwapAt != nil || [MixOverride.Lane.a, .b].contains { lane in
-                MixEdit.points(plan, lane, .bass).contains { $0.y < 0.99 }
+        case .volume:
+            switch MixEdit.volume(change, style: plan.style) {
+            case .overlap: return T("Накладання")
+            case .hardCut: return T("Різко")
+            case .custom: return T("Своя крива")
             }
-            return moves ? T("Обмін басів") : T("Без обміну")
+        case .bass:
+            switch MixEdit.bass(plan, change) {
+            case .swap: return T("Обмін басів")
+            case .comingWaits: return T("Нова без басу спершу")
+            case .leavingCut: return T("Стара без басу в кінці")
+            case .kept: return T("Без обміну")
+            }
         case .mid: return words(.mid, plan)
         case .high: return words(.high, plan)
-        case .effect: return name(change.effect)
+        case .effect: return name(MixEdit.effect(plan, change))
         case .voice: return change.voice.map { name($0) } ?? T("Як є")
         }
     }
@@ -983,12 +1047,20 @@ struct MixEditor: View {
             return
         }
         preparing = Task {
+            let failed = T("Не вдалося прослухати")
             guard let ready = await rendered(plan), !Task.isCancelled else {
-                if !Task.isCancelled { preparing = nil }
+                if !Task.isCancelled {
+                    preparing = nil
+                    if note == nil { note = failed }
+                }
                 return
             }
             preparing = nil
-            guard let audio = try? AVAudioPlayer(contentsOf: ready.file) else { return }
+            guard let audio = try? AVAudioPlayer(contentsOf: ready.file) else {
+                note = failed
+                return
+            }
+            if note == failed { note = nil }
             if player.isPlaying {
                 resumeAfter = true
                 player.pause()

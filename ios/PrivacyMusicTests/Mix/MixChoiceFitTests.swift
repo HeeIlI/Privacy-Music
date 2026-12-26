@@ -77,4 +77,50 @@ final class MixChoiceFitTests: XCTestCase {
             XCTAssertEqual(change.chipTitle, MixEdit.apply(change, to: base, a: a, b: b).style.title, style.rawValue)
         }
     }
+
+    /// Each choice of a row's menu is then what the row says, and it changes the sound that is planned.
+    func testEveryRowChoiceIsNamedAndHeard() throws {
+        let a = map(bpm: 120), b = map(bpm: 120)
+        let base = try XCTUnwrap(MixPlanner.plan(a: a, b: b, style: .soft))
+        func chosen(_ choice: MixEdit.Choice, _ kind: MixOverride.Kind) -> (MixOverride, MixPlan2) {
+            let change = MixEdit.choosing(choice, kind, in: MixOverride(), style: base.style)
+            return (change, MixEdit.apply(change, to: base, a: a, b: b))
+        }
+        let cut = chosen(.hardCut, .volume)
+        XCTAssertEqual(MixEdit.volume(cut.0, style: cut.1.style), .hardCut)
+        XCTAssertNotEqual(cut.1.a, base.a)
+        XCTAssertEqual(MixEdit.volume(chosen(.overlap, .volume).0, style: .soft), .overlap)
+        XCTAssertEqual(MixEdit.volume(chosen(.overlap, .volume).0, style: .cut), .overlap)
+        let swap = chosen(.bassSwap, .bass)
+        XCTAssertEqual(MixEdit.bass(swap.1, swap.0), .swap)
+        let kept = chosen(.bassKept, .bass)
+        XCTAssertEqual(MixEdit.bass(kept.1, kept.0), .kept)
+        XCTAssertEqual(kept.1.b.params(at: MixEdit.itemTime(kept.1, .b, x: 0.2)).bass, 0)
+        let dip = chosen(.dip, .mid)
+        guard case .dip = MixEdit.band(dip.0, .mid, span: MixEdit.span(dip.1), bar: 2) else { return XCTFail("no dip") }
+        XCTAssertTrue(MixEdit.choosing(.asIs, .mid, in: dip.0, style: base.style).isEmpty)
+    }
+
+    func testARowChoiceLeavesTheSplitVoice() {
+        let change = MixEdit.choosing(.dip, .high, in: MixOverride(voice: .bOnA), style: .soft)
+        XCTAssertNil(change.voice)
+    }
+
+    /// The bass row says what the curves do: one song held back is not a swap.
+    func testOnlyTheComingSongHeldBackIsNotCalledASwap() throws {
+        let a = map(bpm: 120), b = map(bpm: 120)
+        let base = try XCTUnwrap(MixPlanner.plan(a: a, b: b, style: .soft))
+        var change = MixOverride()
+        change.curves["a.bass"] = [.init(x: 0, y: 1), .init(x: 1, y: 1)]
+        change.curves["b.bass"] = [.init(x: 0, y: 0), .init(x: 0.5, y: 0), .init(x: 1, y: 1)]
+        XCTAssertEqual(MixEdit.bass(MixEdit.apply(change, to: base, a: a, b: b), change), .comingWaits)
+    }
+
+    func testThePresetsOwnEffectIsNamed() throws {
+        let a = map(bpm: 120), b = map(bpm: 120)
+        let base = try XCTUnwrap(MixPlanner.plan(a: a, b: b, style: .soft))
+        XCTAssertEqual(MixEdit.effect(base, MixOverride()), .none)
+        let echo = MixOverride(style: MixStyle.echo.rawValue)
+        XCTAssertEqual(MixEdit.effect(MixEdit.apply(echo, to: base, a: a, b: b), echo), .echo)
+    }
 }

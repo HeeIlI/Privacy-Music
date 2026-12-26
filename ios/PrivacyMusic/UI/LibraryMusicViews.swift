@@ -120,7 +120,6 @@ struct UserPlaylistView: View {
     private var player: PlayerController { PlayerController.shared! } // no state read here: not observed
     @EnvironmentObject private var downloads: Downloads
     @EnvironmentObject private var library: LibraryStore
-    @AppStorage(MixSettings.onKey) private var mixOn = false
     @State private var renaming = false
     @State private var query = ""
     @State private var offline = false
@@ -199,12 +198,6 @@ struct UserPlaylistView: View {
         .environment(\.editMode, $editMode)
         .onAppear { if UIDevice.current.userInterfaceIdiom == .phone { player.preheat(songs) } }
         .coversAhead(songs)
-        // Songs saved on the phone get their tempo and key while the playlist is open.
-        .task(id: "\(mixOn) \(list.songs.count)") {
-            await MixFacts.fill(list.songs.map { song in
-                (id: song.id, local: song.id.hasPrefix("local:") ? historyTrack(song, library: library)?.fileURL : nil)
-            })
-        }
         // Looking for the files touches the disk: once per change, never in body.
         .task(id: "\(offline) \(downloads.songs.count) \(list.songs.count)") {
             guard offline else { playable = nil; return }

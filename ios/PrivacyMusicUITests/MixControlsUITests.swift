@@ -5,12 +5,12 @@ import XCTest
 final class MixControlsUITests: XCTestCase {
     private var app: XCUIApplication!
 
-    private func launch(_ extra: [String], classic: Bool = true) {
+    private func launch(_ extra: [String], classic: Bool = true, textSize: String? = "UICTContentSizeCategoryXL") {
         app = XCUIApplication()
         app.launchArguments += ["-phone.tasteComplete", "YES", "-phone.offline", "YES", "-ui_lang", "uk",
                                 "-phone.mix.on", "YES", "-repeatMode", "0",
-                                "-phone.classicTabs", classic ? "YES" : "NO",
-                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXL"] + extra
+                                "-phone.classicTabs", classic ? "YES" : "NO"] + extra
+        if let textSize { app.launchArguments += ["-UIPreferredContentSizeCategoryName", textSize] }
         app.launch()
     }
 
@@ -131,6 +131,139 @@ final class MixControlsUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [named], timeout: 5), .completed, chip.label)
         frame("controls-saved-style")
     }
+
+    // MARK: - Every control of the editor
+
+    private var save: XCUIElement { app.buttons["mix.editor.save"] }
+
+    private func openEditorFromSheet() {
+        let edit = app.buttons["Редагувати"].firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 20))
+        edit.tap()
+        XCTAssertTrue(element("mix.editor.stage").waitForExistence(timeout: 10))
+    }
+
+    /// The preset row scrolls sideways: brought into view first.
+    private func preset(_ id: String) -> XCUIElement {
+        let button = app.buttons["mix.editor.preset." + id]
+        XCTAssertTrue(button.waitForExistence(timeout: 5), id)
+        let row = element("mix.editor.presets")
+        for _ in 0..<8 where !button.isHittable {
+            if button.frame.midX > row.frame.midX { row.swipeLeft(velocity: .slow) } else { row.swipeRight(velocity: .slow) }
+        }
+        return button
+    }
+
+    private func wait(_ element: XCUIElement, _ format: String, _ argument: String, _ message: String,
+                      for seconds: TimeInterval = 8) {
+        let expected = XCTNSPredicateExpectation(predicate: NSPredicate(format: format, argument), object: element)
+        XCTAssertEqual(XCTWaiter().wait(for: [expected], timeout: seconds), .completed, message + ": " + element.label)
+    }
+
+    private func choose(_ option: String, row: String, shows: String) {
+        let value = element("mix.editor.value." + row)
+        XCTAssertTrue(value.waitForExistence(timeout: 5), row)
+        if !value.isHittable { app.swipeUp() }
+        value.tap()
+        let item = app.collectionViews.buttons[option].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5), row + " opens no choice")
+        item.tap()
+        wait(value, "label CONTAINS %@", shows, row)
+    }
+
+    private func openRows(swiping: Bool = false) {
+        let arrow = element("mix.editor.rows")
+        if swiping { arrow.swipeUp() } else { arrow.tap() }
+        XCTAssertTrue(element("mix.editor.fold").waitForExistence(timeout: 5), "the rows do not open")
+    }
+
+    private func foldRows(swiping: Bool = false) {
+        let fold = element("mix.editor.fold")
+        if swiping { fold.swipeDown() } else { fold.tap() }
+        XCTAssertTrue(fold.waitForNonExistence(timeout: 5), "the rows do not fold")
+    }
+
+    private func drag(_ from: XCUICoordinate, x: CGFloat = 0, y: CGFloat = 0) {
+        from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: x, dy: y)))
+    }
+
+    private func everyControl(textSize: String?, suffix: String) {
+        launch(["-uiTestMixSheet", "-uiTestMixForget"], textSize: textSize)
+        openEditorFromSheet()
+        XCTAssertFalse(save.isEnabled)
+
+        // The frame is dragged along the songs.
+        drag(element("mix.editor.stage").coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.2)), x: -120)
+        XCTAssertTrue(save.isEnabled, "dragging the frame changes nothing")
+        preset("auto").tap()
+        XCTAssertFalse(save.isEnabled, "«Авто» does not undo")
+
+        element("mix.editor.bars").tap()
+        app.collectionViews.buttons["2 такти"].firstMatch.tap()
+        wait(element("mix.editor.bars"), "label CONTAINS %@", "2", "bars")
+        XCTAssertTrue(save.isEnabled)
+        preset("auto").tap()
+
+        let play = element("mix.editor.play")
+        play.tap()
+        wait(play, "label == %@", "Стоп", "preview does not start", for: 60)
+        play.tap()
+        wait(play, "label == %@", "Прослухати", "preview does not stop")
+
+        // A row is chosen, the rows are folded away, and a point of each song is dragged.
+        openRows()
+        app.buttons["mix.editor.row.volume"].tap()
+        foldRows()
+        for (lane, down) in [("a", CGFloat(40)), ("b", CGFloat(-40))] {
+            let dot = app.descendants(matching: .any).matching(identifier: "mix.editor.dot." + lane).firstMatch
+            XCTAssertTrue(dot.waitForExistence(timeout: 5), "no points on song " + lane)
+            let before = dot.frame.midY
+            drag(dot.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)), y: down)
+            XCTAssertGreaterThan(abs(dot.frame.midY - before), 10, "a point of song \(lane) does not move")
+        }
+        XCTAssertTrue(save.isEnabled)
+        frame("editor-points\(suffix)")
+
+        openRows(swiping: true)
+        choose("Різко", row: "volume", shows: "Різко")
+        choose("Накладання", row: "volume", shows: "Накладання")
+        choose("Без обміну", row: "bass", shows: "Без обміну")
+        choose("Обмін басів", row: "bass", shows: "Обмін басів")
+        choose("Спад", row: "mid", shows: "Спад на такті")
+        choose("Як є", row: "mid", shows: "Як є")
+        choose("Спад", row: "high", shows: "Спад на такті")
+        choose("Луна", row: "effect", shows: "Луна")
+        frame("editor-rows-changed\(suffix)")
+        foldRows(swiping: true)
+
+        // Every preset either takes, or says why it cannot.
+        for id in ["soft", "rise", "bOnA", "aOnB", "beatMix", "echo", "filterDown", "cut", "auto"] {
+            let button = preset(id)
+            button.tap()
+            let taken = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == YES"), object: button)
+            XCTAssertTrue(XCTWaiter().wait(for: [taken], timeout: 3) == .completed || element("mix.editor.note").exists,
+                          id)
+        }
+
+        // «Скасувати» keeps nothing.
+        preset("echo").tap()
+        XCTAssertTrue(save.isEnabled)
+        app.buttons["Скасувати"].firstMatch.tap()
+        openEditorFromSheet()
+        XCTAssertFalse(save.isEnabled)
+        XCTAssertTrue(preset("auto").isSelected, "a cancelled change was kept")
+
+        // «Зберегти» keeps it, and the rows say what the preset does.
+        preset("echo").tap()
+        save.tap()
+        openEditorFromSheet()
+        XCTAssertTrue(preset("echo").isSelected, "the saved preset is not there")
+        openRows()
+        wait(element("mix.editor.value.effect"), "label CONTAINS %@", "Луна", "the preset's effect is not named")
+    }
+
+    func testEveryEditorControl() { everyControl(textSize: nil, suffix: "") }
+    func testEveryEditorControlLargeText() { everyControl(textSize: "UICTContentSizeCategoryXL", suffix: "-xl") }
 
     /// The numbers go to the log; a simulator has no real GPU budget, so nothing is asserted on them.
     func testQueueWithChipsScrollHitches() {

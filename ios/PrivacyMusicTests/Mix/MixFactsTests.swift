@@ -32,36 +32,18 @@ final class MixFactsTests: XCTestCase {
         XCTAssertEqual(facts.facts(for: "song")?.bpm, 122)
     }
 
-    func testFillingInStopsForHeatSavingBatteryAndATransition() {
-        func stop(_ state: WorkState = WorkState(), charging: Bool = false, battery: Float = 0.9,
-                  busy: Bool = false) -> String? {
-            MixAnalysisQueue.fillStop(state, charging: charging, battery: battery, busy: busy)
-        }
-        XCTAssertNil(stop())
-        var warm = WorkState()
-        warm.thermal = .fair
-        XCTAssertEqual(stop(warm, charging: true), "hot")
-        var low = WorkState()
-        low.lowPower = true
-        XCTAssertEqual(stop(low), "lowPower")
-        var eco = WorkState()
-        eco.eco = true
-        XCTAssertEqual(stop(eco), "saving")
-        XCTAssertEqual(stop(battery: 0.4), "battery")
-        XCTAssertNil(stop(charging: true, battery: 0.4))
-        XCTAssertEqual(stop(busy: true), "transition")
-    }
-
-    func testAStopAsksForNothing() async {
+    /// A list asks about every one of its songs as it is scrolled. That must read saved maps and nothing else.
+    @MainActor func testAListOfManySavedSongsStartsNoAnalysis() async {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let queue = MixAnalysisQueue(store: TrackMapStore(folder: folder), models: { false }, read: { _ in
-            XCTFail("nothing may be read on a warm phone")
-            return nil
-        })
-        let result = await queue.fill([(key: "a", file: folder)], stop: { "hot" }, pause: 0)
-        XCTAssertEqual(result.queued, 1)
-        XCTAssertEqual(result.done, 0)
-        XCTAssertEqual(result.why, "hot")
+        let store = TrackMapStore(folder: folder)
+        store.save(map(bpm: 122, key: 21), for: "song0")
+        let facts = MixFacts(store: store)
+        let before = await MixAnalysisQueue.shared.started
+        for i in 0..<1100 { await facts.load("song\(i)") }
+        let after = await MixAnalysisQueue.shared.started
+        XCTAssertEqual(after, before)
+        XCTAssertNil(facts.facts(for: "song1099"))
+        XCTAssertNil(store.map(for: "song1"))
     }
 }

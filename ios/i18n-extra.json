@@ -9110,5 +9110,8 @@
     "pt": "Transição preferida",
     "tr": "Tercih edilen geçiş",
     "zh": "首选过渡"
-  }
+  },
+  "Нова без басу спершу": {"de": "Neuer Titel erst ohne Bass", "en": "New song starts without bass", "es": "La nueva empieza sin graves", "fr": "La nouvelle commence sans basses", "it": "Il nuovo parte senza bassi", "ja": "次の曲は低音なしで開始", "pl": "Nowy zaczyna bez basu", "pt": "A nova começa sem graves", "tr": "Yeni şarkı bassız başlar", "zh": "下一首先不带低音"},
+  "Стара без басу в кінці": {"de": "Alter Titel endet ohne Bass", "en": "Old song ends without bass", "es": "La anterior termina sin graves", "fr": "L’ancienne finit sans basses", "it": "Il vecchio finisce senza bassi", "ja": "前の曲は低音なしで終了", "pl": "Stary kończy bez basu", "pt": "A anterior termina sem graves", "tr": "Eski şarkı bassız biter", "zh": "上一首结尾去掉低音"},
+  "Не вдалося прослухати": {"de": "Vorschau nicht möglich", "en": "Couldn’t play the preview", "es": "No se pudo escuchar", "fr": "Impossible d’écouter", "it": "Anteprima non riuscita", "ja": "試聴できませんでした", "pl": "Nie udało się odsłuchać", "pt": "Não foi possível ouvir", "tr": "Önizleme çalınamadı", "zh": "无法试听"}
 }
