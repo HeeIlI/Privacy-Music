@@ -3,6 +3,7 @@ import SwiftUI
 /// Settings → Appearance → Customization.
 struct CustomizeView: View {
     @AppStorage("phone.classicTabs") private var classicTabs = false
+    @AppStorage(Customize.startTabKey) private var startTab = "home"
     @AppStorage(Haptics.key) private var haptics = true
     @AppStorage(Customize.backgroundKey) private var background = "cover"
     @AppStorage(Customize.coverShapeKey) private var coverShape = "rounded"
@@ -45,8 +46,12 @@ struct CustomizeView: View {
                 PhoneChoiceLine(title: T("Розмір тексту пісні"), selection: $lyricsSize,
                                 options: [PhoneOption("s", T("Малий")), PhoneOption("m", T("Середній")), PhoneOption("l", T("Великий"))])
             }
-            if #available(iOS 18.0, *), UIDevice.current.userInterfaceIdiom == .phone {
-                PhoneCard {
+            PhoneCard {
+                PhoneChoiceLine(title: T("Стартова вкладка"), selection: $startTab,
+                                options: [PhoneOption("home", T("Головна")), PhoneOption("library", T("Медіатека")),
+                                          PhoneOption("search", T("Пошук"))])
+                if #available(iOS 18.0, *), UIDevice.current.userInterfaceIdiom == .phone {
+                    PhoneDivider()
                     PhoneToggleRow(title: T("Класична навігація"), isOn: $classicTabs)
                 }
             }

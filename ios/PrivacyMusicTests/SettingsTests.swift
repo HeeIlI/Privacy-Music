@@ -22,7 +22,7 @@ final class SettingsTests: XCTestCase {
     }
 
     @MainActor func testEveryGroupOfSettingsIsListedOnce() {
-        XCTAssertEqual(SettingsPage.allCases, [.sound, .playback, .mix, .lyrics, .appearance, .home, .language, .offline,
+        XCTAssertEqual(SettingsPage.allCases, [.sound, .playback, .mix, .lyrics, .appearance, .language, .offline,
                                                .recommendations, .computer, .privacy, .about])
     }
 
@@ -33,6 +33,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertTrue(SettingsIndex.search("кеш").contains(.offline))
         XCTAssertTrue(SettingsIndex.search("таймер").contains(.playback))
         XCTAssertTrue(SettingsIndex.search("тем").contains(.appearance))
+        XCTAssertTrue(SettingsIndex.search("стартова").contains(.appearance))
         XCTAssertTrue(SettingsIndex.search("приватн").contains(.privacy))
         XCTAssertTrue(SettingsIndex.search("  ").isEmpty)
     }

@@ -77,8 +77,6 @@ struct SettingsView: View {
         PhoneCard(title: T("Вигляд")) {
             link(.appearance)
             PhoneDivider(icon: true)
-            link(.home)
-            PhoneDivider(icon: true)
             link(.language)
         }
         PhoneCard(title: T("Музика і дані")) {
@@ -130,7 +128,6 @@ struct SettingsView: View {
         case .mix: MixSheet(page: true)
         case .lyrics: LyricsOptions()
         case .appearance: CustomizeView()
-        case .home: HomeOptions()
         case .language: LanguageList(language: $language)
         case .offline: OfflineMusicView()
         case .recommendations: RecommendationOptions()
@@ -203,7 +200,7 @@ struct SettingsView: View {
 
 /// The screens of Settings, in the order and groups of the main list.
 enum SettingsPage: CaseIterable {
-    case sound, playback, mix, lyrics, appearance, home, language, offline, recommendations, computer, privacy, about
+    case sound, playback, mix, lyrics, appearance, language, offline, recommendations, computer, privacy, about
 
     var title: String {
         switch self {
@@ -212,7 +209,6 @@ enum SettingsPage: CaseIterable {
         case .mix: return T("Мікс переходів")
         case .lyrics: return T("Тексти пісень")
         case .appearance: return T("Оформлення")
-        case .home: return T("Головна")
         case .language: return T("Мова")
         case .offline: return T("Офлайн і дані")
         case .recommendations: return T("Рекомендації")
@@ -230,7 +226,6 @@ enum SettingsPage: CaseIterable {
         case .mix: return T("Переходи, стиль, мобільний інтернет")
         case .lyrics: return T("Джерела й підсвічування")
         case .appearance: return T("Теми, плеєр, іконка")
-        case .home: return T("Стартова вкладка")
         case .offline: return T("Завантаження й кеш")
         case .recommendations: return T("Не цікавить, фільтри, регіон")
         case .computer: return T("Синхронізація й резервні копії")
@@ -246,7 +241,6 @@ enum SettingsPage: CaseIterable {
         case .mix: return .mix
         case .lyrics: return .lyrics
         case .appearance: return .palette
-        case .home: return .home
         case .language: return .globe
         case .offline: return .offline
         case .recommendations: return .spark
@@ -268,8 +262,7 @@ enum SettingsPage: CaseIterable {
         case .lyrics: return [T("Синхронізовані тексти (LRCLIB)"), T("Відкривати текст автоматично"), T("Поступове підсвічування"), T("Оцінювати час без міток"),
                               T("Переклад тексту")]
         case .appearance: return [T("Теми й кольори"), T("Фон плеєра"), T("Форма обкладинки"), T("Розмір тексту пісні"),
-                                  T("Іконка застосунку"), T("Класична навігація"), T("Тактильний відгук"), T("Сніг")]
-        case .home: return [T("Стартова вкладка")]
+                                  T("Іконка застосунку"), T("Стартова вкладка"), T("Класична навігація"), T("Тактильний відгук"), T("Сніг")]
         case .language: return [T("Мова інтерфейсу")]
         case .offline: return [T("Офлайн-музика"), T("Кеш"), T("Завантажувати наперед"), T("Завантажувати вподобані"),
                                T("Завантажувати через мобільну мережу"), T("Економити мобільні дані"),
@@ -491,20 +484,6 @@ struct LyricsOptions: View {
         }
         .onChange(of: lrclib) { _, _ in Task { await LRCLib.shared.clear() } }
         .onChange(of: wordLyrics) { _, _ in Task { await WordLyricsSource.shared.clear() } }
-    }
-}
-
-struct HomeOptions: View {
-    @AppStorage(Customize.startTabKey) private var startTab = "home"
-
-    var body: some View {
-        PhonePage(title: T("Головна")) {
-            PhoneCard {
-                PhoneChoiceLine(title: T("Стартова вкладка"), selection: $startTab,
-                                options: [PhoneOption("home", T("Головна")), PhoneOption("library", T("Медіатека")),
-                                          PhoneOption("search", T("Пошук"))])
-            }
-        }
     }
 }
 
