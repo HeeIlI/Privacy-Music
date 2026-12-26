@@ -242,7 +242,8 @@ final class SoundTraceFixture {
         } else {
             let since = both ?? now
             both = since
-            if now - since >= 1 {
+            // The coming player counts as playing from the moment it is scheduled, `lead` before its sound.
+            if now - since >= MixSettings.lead + 1.5 {
                 acted = now
                 act()
             }
