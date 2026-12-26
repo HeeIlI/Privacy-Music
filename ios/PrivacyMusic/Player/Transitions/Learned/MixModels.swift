@@ -1,5 +1,6 @@
 import CoreML
 import Foundation
+import UIKit
 
 /// PLAN-ios-mix4: the two small networks of the mixer, loaded once, lazily, off the main thread.
 enum MixModels {
@@ -47,4 +48,46 @@ enum MixModels {
 
     /// Whether the learned analysis can run at all (both models present).
     static var available: Bool { url("BeatThisSmall") != nil && url("VocalsUMXHQ") != nil }
+
+    /// Which models these are, by their size on disk: the same after an update that did not change them.
+    static let modelsKey: String = ["BeatThisSmall", "VocalsUMXHQ"].map { name in
+        guard let folder = url(name), let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.fileSizeKey])
+        else { return "0" }
+        var total = 0
+        for case let file as URL in files { total += (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0 }
+        return String(total)
+    }.joined(separator: "-")
+
+    static let readyKey = "mix.models.ready"
+    /// The first load of an installed build compiles the networks for the Neural Engine (35 s and more on a phone,
+    /// hot): never during music. Until `prewarmIfIdle` has run, the mixer uses its plain analysis.
+    private static var stamp: String {
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") + ":" + modelsKey
+    }
+    static var ready: Bool { !available || UserDefaults.standard.string(forKey: readyKey) == stamp }
+
+    @MainActor private static var warming = false
+
+    /// Only with the mixer on, on the charger, cool, and with nothing playing.
+    @MainActor static func prewarmIfIdle(playing: Bool) {
+        guard MixSettings.on, !ready, !playing, !warming else { return }
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        let battery = UIDevice.current.batteryState
+        guard battery == .charging || battery == .full, ProcessInfo.processInfo.thermalState == .nominal,
+              !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
+        warming = true
+        Task.detached(priority: .background) {
+            await ModelGate.shared.enter()
+            let began = Date()
+            if MixHealth.healthy() {
+                _ = beats()
+                _ = vocals()
+            }
+            unload()
+            UserDefaults.standard.set(stamp, forKey: readyKey)
+            await ModelGate.shared.leave()
+            Diag.log("mixModel", ["name": "prewarm", "ms": "\(Int(Date().timeIntervalSince(began) * 1000))"])
+            await MainActor.run { warming = false }
+        }
+    }
 }
