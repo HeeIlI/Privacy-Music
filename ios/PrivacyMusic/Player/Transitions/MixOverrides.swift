@@ -3,11 +3,11 @@ import Foundation
 /// What the person changed about one pair of songs in the editor. Nothing set = the automatic mix.
 struct MixOverride: Codable, Equatable, Sendable {
     enum Lane: String, Codable, Sendable { case a, b }
-    enum Kind: String, Codable, Sendable, CaseIterable { case volume, bass, effect }
+    enum Kind: String, Codable, Sendable, CaseIterable { case volume, bass, mid, high, effect }
     enum Effect: String, Codable, Sendable, CaseIterable { case none, rise, fall, echo }
     /// Whose voice sounds over whose beat: the split voice of one song over the music of the other.
     enum Voice: String, Codable, Sendable, CaseIterable { case bOnA, aOnB }
-    /// x: 0…1 across the transition. y: 0…1 (volume: silent…full; bass: cut…full; effect: off…full).
+    /// x: 0…1 across the transition. y: 0…1 (volume: silent…full; bass, mid, high: cut…full; effect: off…full).
     struct Point: Codable, Equatable, Sendable {
         var x: Double
         var y: Float
@@ -94,12 +94,30 @@ enum MixEdit {
         switch kind {
         case .volume: return max(0, min(1, params.gain / max(level, 0.01)))
         case .bass: return max(0, min(1, 1 + params.bass / 24))
+        case .mid: return max(0, min(1, 1 + params.mid / 24))
+        case .high: return max(0, min(1, 1 + params.high / 24))
         case .effect:
             var amount: Float = params.echo
             if params.highPass > 20 { amount = max(amount, log(params.highPass / 20) / log(40)) }
             if params.lowPass > 0, params.lowPass < 18000 { amount = max(amount, log(18000 / params.lowPass) / log(60)) }
             return max(0, min(1, amount))
         }
+    }
+
+    /// What a band's two curves do, in the words of its row.
+    enum Band: Equatable { case asIs, dip(Int), custom }
+
+    /// One song's curve going down once is a dip; its bar is counted from 1 at the frame's left edge.
+    static func band(_ change: MixOverride, _ kind: MixOverride.Kind, span: Double, bar: Double) -> Band {
+        let touched = [MixOverride.Lane.a, .b].compactMap { change.curves[MixOverride.key($0, kind)] }
+            .filter { $0.contains { $0.y < 0.99 } }
+        guard let points = touched.first else { return .asIs }
+        guard touched.count == 1, bar > 0 else { return .custom }
+        let steps = zip(points, points.dropFirst()).map { $1.y - $0.y }
+        let falling = steps.indices.filter { steps[$0] < -0.01 }
+        guard let first = falling.first, let last = falling.last, last - first == falling.count - 1,
+              !steps.contains(where: { $0 > 0.01 }), points[0].y >= 0.99 else { return .custom }
+        return .dip(Int(points[first].x * span / bar + 0.001) + 1)
     }
 
     /// The automatic curve as points that can be dragged.
@@ -156,8 +174,10 @@ enum MixEdit {
         let base = lane == .a ? plan.a : plan.b
         let volume = change.curves[MixOverride.key(lane, .volume)]
         let bass = change.curves[MixOverride.key(lane, .bass)]
+        let mid = change.curves[MixOverride.key(lane, .mid)]
+        let high = change.curves[MixOverride.key(lane, .high)]
         let effect = change.curves[MixOverride.key(lane, .effect)]
-        guard volume != nil || bass != nil || effect != nil else { return base }
+        guard volume != nil || bass != nil || mid != nil || high != nil || effect != nil else { return base }
         let level = lane == .a ? 1 : Self.level(plan)
         let first = itemTime(plan, lane, x: 0), last = itemTime(plan, lane, x: 1)
         var points = base.points.filter { $0.time < first - 0.001 || $0.time > last + 0.001 }
@@ -167,6 +187,8 @@ enum MixEdit {
             var params = base.params(at: time)
             if let volume { params.gain = MixOverride.value(volume, at: x) * level }
             if let bass { params.bass = -24 * (1 - MixOverride.value(bass, at: x)) }
+            if let mid { params.mid = -24 * (1 - MixOverride.value(mid, at: x)) }
+            if let high { params.high = -24 * (1 - MixOverride.value(high, at: x)) }
             if let effect {
                 let amount = MixOverride.value(effect, at: x)
                 params.highPass = change.effect == .rise && amount > 0.01 ? 20 * pow(40, amount) : 0

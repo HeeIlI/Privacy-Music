@@ -8977,5 +8977,77 @@
     "pt": "A voz de uma música toca na batida da outra",
     "tr": "Bir şarkının vokali diğerinin ritminde çalar",
     "zh": "一首歌的人声叠在另一首的节拍上"
+  },
+  "Середина": {
+    "de": "Mitten",
+    "en": "Mids",
+    "es": "Medios",
+    "fr": "Médiums",
+    "it": "Medi",
+    "ja": "ミッド",
+    "pl": "Środek",
+    "pt": "Médios",
+    "tr": "Orta",
+    "zh": "中频"
+  },
+  "Верхи": {
+    "de": "Höhen",
+    "en": "Highs",
+    "es": "Agudos",
+    "fr": "Aigus",
+    "it": "Alti",
+    "ja": "ハイ",
+    "pl": "Góra",
+    "pt": "Agudos",
+    "tr": "Tiz",
+    "zh": "高频"
+  },
+  "Спад на такті {0}": {
+    "de": "Absenkung in Takt {0}",
+    "en": "Dip at bar {0}",
+    "es": "Bajada en el compás {0}",
+    "fr": "Baisse à la mesure {0}",
+    "it": "Calo alla battuta {0}",
+    "ja": "{0}小節目で下げる",
+    "pl": "Spadek w takcie {0}",
+    "pt": "Queda no compasso {0}",
+    "tr": "{0}. ölçüde düşüş",
+    "zh": "第 {0} 小节降低"
+  },
+  "Своя крива": {
+    "de": "Eigene Kurve",
+    "en": "Custom curve",
+    "es": "Curva propia",
+    "fr": "Courbe perso",
+    "it": "Curva personale",
+    "ja": "カスタムカーブ",
+    "pl": "Własna krzywa",
+    "pt": "Curva própria",
+    "tr": "Özel eğri",
+    "zh": "自定义曲线"
+  },
+  "Зберігається в цьому плейлисті": {
+    "de": "Wird in dieser Playlist gespeichert",
+    "en": "Saved in this playlist",
+    "es": "Se guarda en esta lista",
+    "fr": "Enregistré dans cette playlist",
+    "it": "Salvato in questa playlist",
+    "ja": "このプレイリストに保存",
+    "pl": "Zapisywane w tej playliście",
+    "pt": "Salvo nesta playlist",
+    "tr": "Bu çalma listesine kaydedilir",
+    "zh": "保存在此播放列表中"
+  },
+  "Зберігається для цієї пари пісень": {
+    "de": "Wird für dieses Songpaar gespeichert",
+    "en": "Saved for this pair of songs",
+    "es": "Se guarda para este par de canciones",
+    "fr": "Enregistré pour cette paire de titres",
+    "it": "Salvato per questa coppia di brani",
+    "ja": "この2曲の組み合わせに保存",
+    "pl": "Zapisywane dla tej pary utworów",
+    "pt": "Salvo para este par de músicas",
+    "tr": "Bu şarkı çifti için kaydedilir",
+    "zh": "为这两首歌保存"
   }
 }

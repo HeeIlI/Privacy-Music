@@ -51,13 +51,13 @@ final class MixUITests: XCTestCase {
 
     func testEditorLargeText() { editor(textSize: "UICTContentSizeCategoryXL", suffix: "-xl") }
 
-    /// The four rows: all there, one under another, inside the screen.
+    /// The six rows: all there, one under another, inside the screen.
     private func rows(textSize: String?, suffix: String) {
         openEditor(["-uiTestMixRows"], textSize: textSize)
         frame("mix-editor-rows\(suffix)")
         let window = app.windows.firstMatch.frame
         var above: CGRect?
-        for row in ["volume", "bass", "effect", "voice"] {
+        for row in ["volume", "bass", "mid", "high", "effect", "voice"] {
             let button = app.buttons["mix.editor.row." + row]
             XCTAssertTrue(button.exists, row)
             XCTAssertGreaterThanOrEqual(button.frame.minX, window.minX - 1, row)
@@ -66,6 +66,7 @@ final class MixUITests: XCTestCase {
             if let above { XCTAssertGreaterThanOrEqual(button.frame.minY, above.maxY - 1, row) }
             above = button.frame
         }
+        XCTAssertTrue(app.staticTexts["mix.editor.saved"].isHittable)
         XCTAssertFalse(app.buttons["mix.editor.save"].isEnabled)
     }
 

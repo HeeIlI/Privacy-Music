@@ -39,6 +39,35 @@ final class MixEditTests: XCTestCase {
         XCTAssertEqual(plan.b, summary.automatic.b)
     }
 
+    func testAMidCurveChangesOnlyTheMids() throws {
+        let summary = try fixture()
+        var change = MixOverride()
+        change.curves["a.mid"] = [.init(x: 0, y: 1), .init(x: 1, y: 0)]
+        let plan = apply(change, summary)
+        let middle = (plan.aStart + plan.aEnd) / 2
+        let edited = plan.a.params(at: middle), automatic = summary.automatic.a.params(at: middle)
+        XCTAssertEqual(edited.mid, -12, accuracy: 0.5)
+        XCTAssertEqual(edited.gain, automatic.gain, accuracy: 0.02)
+        XCTAssertEqual(edited.bass, automatic.bass, accuracy: 0.5)
+        XCTAssertEqual(edited.high, 0)
+        XCTAssertEqual(plan.b, summary.automatic.b)
+    }
+
+    func testEditsMadeBeforeMidAndHighStillRead() throws {
+        let old = Data(#"{"shift":0,"effect":"none","curves":{"a.bass":[{"x":0,"y":1},{"x":1,"y":0}]}}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(MixOverride.self, from: old).curves["a.bass"]?.count, 2)
+    }
+
+    func testABandsRowSaysWhatItsCurveDoes() {
+        func band(_ points: [MixOverride.Point]) -> MixEdit.Band {
+            MixEdit.band(MixOverride(curves: ["a.high": points]), .high, span: 16, bar: 2)
+        }
+        XCTAssertEqual(MixEdit.band(MixOverride(), .high, span: 16, bar: 2), .asIs)
+        XCTAssertEqual(band([.init(x: 0, y: 1), .init(x: 1, y: 1)]), .asIs)
+        XCTAssertEqual(band([.init(x: 0, y: 1), .init(x: 0.25, y: 1), .init(x: 0.5, y: 0), .init(x: 1, y: 0)]), .dip(3))
+        XCTAssertEqual(band([.init(x: 0, y: 1), .init(x: 0.5, y: 0), .init(x: 1, y: 1)]), .custom)
+    }
+
     func testStyleCanBeChosen() throws {
         let summary = try fixture()
         XCTAssertEqual(apply(MixOverride(style: "soft"), summary).style, .soft)

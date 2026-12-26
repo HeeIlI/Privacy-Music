@@ -18,6 +18,8 @@ private enum Look {
         switch kind {
         case .volume: return hex(0x7CC6EA)
         case .bass: return hex(0xF5B82E)
+        case .mid: return hex(0x8DE3C4)
+        case .high: return hex(0xFF8E7A)
         case .effect: return hex(0xB7A6F5)
         }
     }
@@ -77,7 +79,7 @@ struct MixEditor: View {
     @State private var preparing: Task<Void, Never>?
     @State private var resumeAfter = false
 
-    private enum Row: String, CaseIterable { case volume, bass, effect, voice }
+    private enum Row: String, CaseIterable { case volume, bass, mid, high, effect, voice }
 
     /// What of the leaving song's clock the stage shows, from its left edge to its right one.
     private struct Span: Equatable {
@@ -432,7 +434,7 @@ struct MixEditor: View {
         if kind == .volume {
             if position < 0 { return lane == .a ? 1 : 0 }
             if position > 1 { return lane == .a ? 0 : 1 }
-        } else if kind == .bass {
+        } else if kind == .bass || kind == .mid || kind == .high {
             // A keeps what it ends with and B waits with what it starts with: the swap reads as one step.
             if (lane == .a && position < 0) || (lane == .b && position > 1) { return 1 }
             position = min(1, max(0, position))
@@ -474,9 +476,19 @@ struct MixEditor: View {
 
     private func y(_ value: Float, _ height: CGFloat) -> CGFloat { 5 + CGFloat(1 - value) * (height - 10) }
 
-    /// The bass curve sits as an equaliser does: untouched is the middle of the lane, cut is its bottom.
+    /// Where an untouched band lies in its lane, so that the three lines and the volume are all seen; cut is the
+    /// bottom for each. The heights are the approved mockup's.
+    private static func rest(_ kind: MixOverride.Kind) -> Float {
+        switch kind {
+        case .high: return 0.8
+        case .bass: return 0.5
+        case .mid: return 0.3
+        case .volume, .effect: return 1
+        }
+    }
+
     private func y(_ kind: MixOverride.Kind, _ value: Float, _ height: CGFloat) -> CGFloat {
-        y(kind == .bass ? value / 2 : value, height)
+        y(value * Self.rest(kind), height)
     }
 
     private func path(_ plan: MixPlan2, _ lane: MixOverride.Lane, _ kind: MixOverride.Kind, view: Span,
@@ -500,7 +512,9 @@ struct MixEditor: View {
     /// Under a chosen voice only its own line is drawn.
     private func visible(_ plan: MixPlan2) -> [MixOverride.Kind] {
         if change.voice != nil { return [] }
-        return change.effect != .none || picked == .effect ? [.volume, .bass, .effect] : [.volume, .bass]
+        // From the bottom up: volume and bass stay on top of the two newer lines.
+        let always: [MixOverride.Kind] = [.high, .mid, .bass, .volume]
+        return change.effect != .none || picked == .effect ? always + [.effect] : always
     }
 
     private func curves(_ plan: MixPlan2, _ lane: MixOverride.Lane, view: Span, size: CGSize) -> some View {
@@ -576,7 +590,7 @@ struct MixEditor: View {
                     guard index < all.count else { return }
                     let top = (side == .a ? Self.laneTopA : Self.laneTopB) * scale
                     let height = Float(1 - (value.location.y - top - 5) / max(1, lane - 10))
-                    all[index].y = max(0, min(1, kind == .bass ? height * 2 : height))
+                    all[index].y = max(0, min(1, height / Self.rest(kind)))
                     if index > 0 && index < all.count - 1 {
                         let beat = MixGrid.snapped(clock(value.location.x, view, width), a: summary.a, plan: plan)
                         let x = (beat - plan.aStart) / MixEdit.span(plan)
@@ -612,7 +626,7 @@ struct MixEditor: View {
         case .volume:
             let level = value < 0.01 ? "−∞" : "\(Int((20 * log10(value)).rounded()))".replacingOccurrences(of: "-", with: "−")
             return T("{0} дБ · такт {1}", level, number)
-        case .bass:
+        case .bass, .mid, .high:
             return T("{0} дБ · такт {1}", "\(Int((-24 * (1 - value)).rounded()))".replacingOccurrences(of: "-", with: "−"), number)
         case .effect:
             return T("{0} % · такт {1}", Int((value * 100).rounded()), number)
@@ -726,12 +740,11 @@ struct MixEditor: View {
                     .frame(maxWidth: .infinity, minHeight: 40).contentShape(Rectangle())
             }
             .accessibilityLabel(T("Закрити"))
-            ForEach(Row.allCases, id: \.self) { row in
-                rowView(row, plan)
-                if row != Row.allCases.last { Rectangle().fill(Look.text.opacity(0.12)).frame(height: 0.5) }
+            // As tall as the rows; large text on a small screen scrolls them.
+            ViewThatFits(in: .vertical) {
+                rowList(plan)
+                ScrollView(.vertical, showsIndicators: false) { rowList(plan) }
             }
-            Text(note ?? T("Голос однієї пісні звучить на біті іншої")).font(.footnote).foregroundStyle(Look.secondary)
-                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
         }
         .padding(.horizontal, 18).padding(.bottom, 10)
         .buttonStyle(.plain)
@@ -740,12 +753,31 @@ struct MixEditor: View {
         .transition(.move(edge: .bottom))
     }
 
+    private func rowList(_ plan: MixPlan2) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Row.allCases, id: \.self) { row in
+                rowView(row, plan)
+                if row != Row.allCases.last { Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5) }
+            }
+            HStack(spacing: 8) {
+                Image(systemName: "text.alignleft").foregroundStyle(Look.sand).accessibilityHidden(true)
+                Text(summary.playlist == nil ? T("Зберігається для цієї пари пісень")
+                    : T("Зберігається в цьому плейлисті"))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("mix.editor.saved")
+            }
+            .font(.footnote)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 14)
+        }
+    }
+
     private func rowView(_ row: Row, _ plan: MixPlan2) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             tick(color(row))
             Button { select(row) } label: {
-                Text(title(row)).font(.body.weight(picked == row ? .semibold : .regular))
-                    .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading).contentShape(Rectangle())
+                Text(title(row)).font(.callout.weight(picked == row ? .semibold : .regular))
+                    .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading).contentShape(Rectangle())
             }
             .accessibilityAddTraits(picked == row ? .isSelected : [])
             .accessibilityIdentifier("mix.editor.row." + row.rawValue)
@@ -782,11 +814,11 @@ struct MixEditor: View {
 
     private func rowValue(_ text: String) -> some View {
         HStack(spacing: 6) {
-            Text(text).font(.subheadline)
+            Text(text).font(.subheadline).minimumScaleFactor(0.8)
             Image(systemName: "chevron.down").font(.caption.weight(.semibold))
         }
         .foregroundStyle(Look.secondary)
-        .frame(minHeight: 54).contentShape(Rectangle())
+        .frame(minHeight: 50).contentShape(Rectangle())
     }
 
     private func tick(_ color: Color) -> some View {
@@ -798,6 +830,8 @@ struct MixEditor: View {
         switch row {
         case .volume: kind = .volume
         case .bass: kind = .bass
+        case .mid: kind = .mid
+        case .high: kind = .high
         case .effect: kind = .effect
         case .voice: break
         }
@@ -807,6 +841,8 @@ struct MixEditor: View {
         switch row {
         case .volume: return Look.curve(.volume)
         case .bass: return Look.curve(.bass)
+        case .mid: return Look.curve(.mid)
+        case .high: return Look.curve(.high)
         case .effect: return Look.curve(.effect)
         case .voice: return Look.voice
         }
@@ -816,6 +852,8 @@ struct MixEditor: View {
         switch row {
         case .volume: return T("Гучність")
         case .bass: return T("Баси")
+        case .mid: return T("Середина")
+        case .high: return T("Верхи")
         case .effect: return T("Ефект")
         case .voice: return T("Голос")
         }
@@ -825,8 +863,18 @@ struct MixEditor: View {
         switch row {
         case .volume: return plan.style == .cut ? T("Різко") : T("Накладання")
         case .bass: return plan.bassSwapAt == nil ? T("Без обміну") : T("Обмін басів")
+        case .mid: return words(.mid, plan)
+        case .high: return words(.high, plan)
         case .effect: return name(change.effect)
         case .voice: return change.voice.map { name($0) } ?? T("Як є")
+        }
+    }
+
+    private func words(_ kind: MixOverride.Kind, _ plan: MixPlan2) -> String {
+        switch MixEdit.band(change, kind, span: MixEdit.span(plan), bar: bar) {
+        case .asIs: return T("Як є")
+        case .dip(let number): return T("Спад на такті {0}", number)
+        case .custom: return T("Своя крива")
         }
     }
 
