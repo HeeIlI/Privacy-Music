@@ -2107,7 +2107,8 @@ final class PlayerController: ObservableObject {
         let playlist = source(of: current, next)
         // With the new mixer in the app the old one only ever overlaps plainly: its styles were turned down (24.12).
         let forced: MixStyle? = MixSettings.styles && !MixSettings.engine4 ? nil : .soft
-        mixPending = true
+        // The spinner stands only while the songs are read, not through the wait for the thirtieth second.
+        mixPending = mixWatchers > 0
         mixTask = Task { [weak self] in
             // A cancelled task leaves the flag to whoever cancelled it.
             defer { if !Task.isCancelled { self?.mixPending = false } }
@@ -2120,6 +2121,8 @@ final class PlayerController: ObservableObject {
                 if self.mixWatchers > 0 || self.position >= 30 { break }
                 do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
             }
+            guard !Task.isCancelled else { return }
+            self?.mixPending = true
             // The coming song first: its entry is needed whatever the leaving one turns out to be.
             let tag = Diag.tag(nextID)
             guard let b = await MixAnalysisQueue.shared.map(for: nextID, file: theirs, urgent: true),

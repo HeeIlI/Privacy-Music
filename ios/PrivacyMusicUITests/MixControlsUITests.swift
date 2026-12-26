@@ -58,7 +58,7 @@ final class MixControlsUITests: XCTestCase {
 
     /// The chip in the panel opens the editor, or says what is happening. Something has to change.
     func testPanelChipAlwaysAnswers() {
-        for extra in [["-uiTestMixSheet"], ["-uiTestMixSheet", "-uiTestMixWhy", "noFileB"]] {
+        for extra in [["-uiTestMixSheet"], ["-uiTestMixSheet", "-uiTestMixNoPlan", "-uiTestMixWhy", "noFileB"]] {
             launch(extra)
             let chip = element("mix.chip")
             XCTAssertTrue(chip.waitForExistence(timeout: 20))
@@ -94,7 +94,7 @@ final class MixControlsUITests: XCTestCase {
 
     /// The mark of the status line stands level with its first line.
     func testStatusMarkIsLevel() {
-        launch(["-uiTestMixSheet", "-uiTestMixWhy", "noFileB"])
+        launch(["-uiTestMixSheet", "-uiTestMixNoPlan", "-uiTestMixWhy", "noFileB"])
         let text = element("mix.status.text"), icon = element("mix.status.icon")
         XCTAssertTrue(text.waitForExistence(timeout: 20))
         XCTAssertTrue(icon.exists)

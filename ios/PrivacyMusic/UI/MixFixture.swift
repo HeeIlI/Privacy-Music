@@ -22,7 +22,8 @@ struct UITestMix: View {
             // Two songs: the panel shows a coming pair only while there is one.
             player.play([Track.testTone] + (summary.map { [$0.next] } ?? []), startAt: 0)
             player.pause()
-            if let summary { player.showTestMix(summary) }
+            // `-uiTestMixNoPlan`: the pair as it is before anything has been planned for it.
+            if let summary, !ProcessInfo.processInfo.arguments.contains("-uiTestMixNoPlan") { player.showTestMix(summary) }
             // `-uiTestMixWhy mobileBlocked`: the state that says why the mix will not be heard.
             let arguments = ProcessInfo.processInfo.arguments
             if let flag = arguments.firstIndex(of: "-uiTestMixWhy"), flag + 1 < arguments.count,
