@@ -12,12 +12,20 @@ enum MixHealth {
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var verdict: Bool?
+    static let failedKey = "mix.health.failed.build"
+
+    private static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "" }
+
+    /// A "no" is kept for the build it was said in: the models and the phone are the same until an update.
+    static func failedBefore(_ defaults: UserDefaults = .standard, build: String? = nil) -> Bool {
+        defaults.string(forKey: failedKey) == (build ?? Self.build)
+    }
 
     /// The verdict already reached, without waiting; nil: none yet, or the check is running right now.
     static var known: Bool? {
         guard lock.try() else { return nil }
         defer { lock.unlock() }
-        return verdict
+        return verdict ?? (failedBefore() ? false : nil)
     }
 
     /// Off the main thread: the first call runs both models.
@@ -25,6 +33,10 @@ enum MixHealth {
         lock.lock()
         defer { lock.unlock() }
         if let verdict { return verdict }
+        if failedBefore() {
+            verdict = false
+            return false
+        }
         let result = check()
         verdict = result
         return result
@@ -36,7 +48,9 @@ enum MixHealth {
         Diag.log("mixCheck", ["result": "simulator"])
         return false
         #else
-        return run()
+        let good = run()
+        if !good { UserDefaults.standard.set(build, forKey: failedKey) }
+        return good
         #endif
     }
 

@@ -37,3 +37,74 @@ final class MixAnalysisQueueTests: XCTestCase {
         XCTAssertNil(store.map(for: "long"))
     }
 }
+
+/// Maps made without the models are read again; a warm phone still reads the pair about to play.
+final class MixMapUpgradeTests: XCTestCase {
+    private func map(_ source: String) -> TrackMap {
+        var map = TrackMap(duration: 180, firstSound: 0.1, lastSound: 179, beats: [0.5, 1], downbeatPhase: 0, bpm: 120,
+                           beatConfidence: 0.9, downbeatConfidence: 0.8, phraseStarts: [0, 4],
+                           sections: [.init(firstBar: 0, barCount: 4, kind: .intro)],
+                           bars: [.init(start: 0.5, energy: -12, bass: -18, vocal: -1)], loudness: -11, key: nil,
+                           vocalsKnown: false, endsWithFade: false)
+        map.source = source
+        return map
+    }
+
+    private func queue(healthy: Bool, store: TrackMapStore) -> MixAnalysisQueue {
+        let fresh = map("model")
+        return MixAnalysisQueue(store: store, models: { healthy }, read: { _ in fresh })
+    }
+
+    private func store() -> TrackMapStore {
+        TrackMapStore(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+    }
+
+    func testAnOldMapIsUsedAtOnceAndReadAgain() async throws {
+        let store = store()
+        store.save(map("dsp"), for: "old")
+        let queue = queue(healthy: true, store: store)
+        let knows = await queue.knows("old")
+        XCTAssertFalse(knows)
+        let first = await queue.map(for: "old", file: URL(fileURLWithPath: "/nowhere"), urgent: true)
+        XCTAssertEqual(first?.source, "dsp")
+        for _ in 0..<50 where store.map(for: "old")?.source != "model" {
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        let second = await queue.map(for: "old", file: URL(fileURLWithPath: "/nowhere"), urgent: true)
+        XCTAssertEqual(second?.source, "model")
+    }
+
+    func testWithoutHealthyModelsTheOldMapStays() async throws {
+        let store = store()
+        store.save(map("dsp"), for: "old")
+        let queue = queue(healthy: false, store: store)
+        let knows = await queue.knows("old")
+        XCTAssertTrue(knows)
+        _ = await queue.map(for: "old", file: URL(fileURLWithPath: "/nowhere"), urgent: true)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(store.map(for: "old")?.source, "dsp")
+    }
+
+    func testAWarmPhoneReadsOnlyThePairAboutToPlay() {
+        var state = WorkState()
+        state.thermal = .fair
+        XCTAssertFalse(PhonePolicy.analysisAllowed(state))
+        XCTAssertTrue(PhonePolicy.analysisNextAllowed(state))
+        state.thermal = .serious
+        XCTAssertFalse(PhonePolicy.analysisNextAllowed(state))
+        state.thermal = .nominal
+        state.lowPower = true
+        XCTAssertFalse(PhonePolicy.analysisNextAllowed(state))
+    }
+
+    func testAFailedCheckIsRememberedForItsBuildOnly() {
+        let suite = "MixHealthBuildTests"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.removePersistentDomain(forName: suite)
+        XCTAssertFalse(MixHealth.failedBefore(defaults, build: "1358"))
+        defaults.set("1358", forKey: MixHealth.failedKey)
+        XCTAssertTrue(MixHealth.failedBefore(defaults, build: "1358"))
+        XCTAssertFalse(MixHealth.failedBefore(defaults, build: "1359"))
+    }
+}

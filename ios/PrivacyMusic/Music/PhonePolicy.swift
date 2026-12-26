@@ -166,6 +166,13 @@ enum PhonePolicy {
     /// Song maps for the mix are computed only on a cool phone.
     static func analysisAllowed(_ s: WorkState) -> Bool { WorkBudget.allowed(.analysis, s) }
 
+    /// The maps of the pair about to play: also on a warm phone. `phone.mix.fairAnalysis` = false turns that off,
+    /// should the diagnostics show the analysis heats it.
+    static func analysisNextAllowed(_ s: WorkState, defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: "phone.mix.fairAnalysis") as? Bool == false
+            ? analysisAllowed(s) : WorkBudget.allowed(.analysisNext, s)
+    }
+
     /// Saved audio for a mix: Low Data Mode, Low Power Mode and a warm phone stop it either way.
     static func mixFetchAllowed(_ s: WorkState, mobile: Bool) -> Bool {
         WorkBudget.allowed(mobile ? .mixFetchMobile : .mixFetch, s)

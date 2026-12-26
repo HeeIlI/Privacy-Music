@@ -2039,20 +2039,21 @@ final class PlayerController: ObservableObject {
         mixTask = Task { [weak self] in
             // A cancelled task leaves the flag to whoever cancelled it.
             defer { if !Task.isCancelled { self?.mixPending = false } }
-            // A song skipped early is never read: the analysis waits for the last 150 seconds (not before the
-            // thirtieth). Maps already saved cost nothing and are used at once.
+            // A song skipped early is never read: the analysis waits for the thirtieth second. Maps already saved
+            // cost nothing and are used at once.
             var saved = await MixAnalysisQueue.shared.knows(nextID)
             if saved { saved = await MixAnalysisQueue.shared.knows(key) }
             while !saved {
                 guard !Task.isCancelled, let self, self.player.currentItem === item else { return }
-                if self.mixWatchers > 0 || self.position >= max(30, (self.tailEnd ?? self.duration) - 150) { break }
+                if self.mixWatchers > 0 || self.position >= 30 { break }
                 do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
             }
             // The coming song first: its entry is needed whatever the leaving one turns out to be.
             let tag = Diag.tag(nextID)
-            guard let b = await MixAnalysisQueue.shared.map(for: nextID, file: theirs), !Task.isCancelled,
-                  let a = await MixAnalysisQueue.shared.map(for: key, file: mine) else {
-                if !Task.isCancelled, !PhonePolicy.analysisAllowed(.now) { MixWhy.log(.hot, tag: tag) }
+            guard let b = await MixAnalysisQueue.shared.map(for: nextID, file: theirs, urgent: true),
+                  !Task.isCancelled,
+                  let a = await MixAnalysisQueue.shared.map(for: key, file: mine, urgent: true) else {
+                if !Task.isCancelled, !PhonePolicy.analysisNextAllowed(.now) { MixWhy.log(.hot, tag: tag) }
                 return
             }
             guard let automatic = MixPlanner.plan(a: a, b: b, style: forced, recent: recent) else { return }

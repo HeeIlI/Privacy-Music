@@ -4,8 +4,8 @@ import Foundation
 enum Lane: Sendable {
     case tap, next, ahead, bulk, extras
     /// Preparing the next address, buffering its audio, a crossfade, a song map, audio for a mix (over Wi‑Fi only,
-    /// or over mobile data too), the coming song's file near the end of this one, and the voice search of a map.
-    case resolve, buffer, mix, analysis, mixFetch, mixFetchMobile, mixFetchNext, voice
+    /// or over mobile data too), the coming song's file near the end of this one, the map of the pair about to play, and the voice search of a map.
+    case resolve, buffer, mix, analysis, mixFetch, mixFetchMobile, mixFetchNext, analysisNext, voice
 }
 
 /// The conditions background work depends on.
@@ -54,6 +54,8 @@ enum WorkBudget {
         case .mixFetchMobile: return !state.constrained && allowed(.analysis, state)
         // Only a download of what is about to be played anyway: a warm phone may still take it.
         case .mixFetchNext: return !state.constrained && !state.lowPower && !hot
+        // Once a song and once for good: a warm phone may still read the pair that plays next.
+        case .analysisNext: return !state.lowPower && !hot
         case .voice: return state.thermal == .nominal
         }
     }

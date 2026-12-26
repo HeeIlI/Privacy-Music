@@ -4,34 +4,67 @@ import Foundation
 actor MixAnalysisQueue {
     static let shared = MixAnalysisQueue()
     private let store: TrackMapStore
+    /// Whether the models may be used: true, false (none, or they answer wrongly), nil = not checked yet.
+    private let models: @Sendable () -> Bool?
+    private let read: @Sendable (URL) async -> TrackMap?
     private var running: [String: (task: Task<TrackMap?, Never>, waiters: Int)] = [:]
     private var last: Task<TrackMap?, Never>?
+    /// Old maps already sent to be read again in this run of the app.
+    private var upgraded: Set<String> = []
 
-    init(store: TrackMapStore = TrackMapStore()) { self.store = store }
+    init(store: TrackMapStore = TrackMapStore(),
+         models: @escaping @Sendable () -> Bool? = { MixModels.available ? MixHealth.known : false },
+         read: (@Sendable (URL) async -> TrackMap?)? = nil) {
+        self.store = store
+        self.models = models
+        self.read = read ?? { await MixAnalysisQueue.analyse($0) }
+    }
 
-    private static var cool: Bool { PhonePolicy.analysisAllowed(.now) }
+    private static func cool(_ urgent: Bool) -> Bool {
+        urgent ? PhonePolicy.analysisNextAllowed(.now) : PhonePolicy.analysisAllowed(.now)
+    }
 
-    /// Whether the song's map is already saved: then asking for it costs nothing.
-    func knows(_ key: String) -> Bool { store.map(for: key) != nil }
+    /// Whether the song's saved map is as good as it will get: then asking for it costs nothing.
+    func knows(_ key: String) -> Bool {
+        guard let map = store.map(for: key) else { return false }
+        return map.source == "model" || models() == false
+    }
 
     /// `key`: the video id, or the path of an imported file. nil: unreadable, cancelled, or the phone is hot.
-    func map(for key: String, file: URL) async -> TrackMap? {
-        if let known = store.map(for: key) { return known }
+    /// `urgent`: the song is one of the pair about to play. A map made without the models is returned as it is
+    /// and read again behind it, for the next time.
+    func map(for key: String, file: URL, urgent: Bool = false) async -> TrackMap? {
+        if let known = store.map(for: key) {
+            if known.source != "model", models() != false, running[key] == nil, Self.cool(urgent),
+               upgraded.insert(key).inserted {
+                let task = start(key, file: file, urgent: urgent)
+                running[key] = (task, 1)
+                Task { _ = await self.wait(for: task, key: key, urgent: urgent) }
+            }
+            return known
+        }
         if Task.isCancelled { return nil }
         if let job = running[key] {
             running[key] = (job.task, job.waiters + 1)
-            return await wait(for: job.task, key: key)
+            return await wait(for: job.task, key: key, urgent: urgent)
         }
         // Not the `.extras` lane: it stops in the background, and music mostly plays with the screen locked.
-        guard Self.cool else { return nil }
-        let previous = last, store = store
+        guard Self.cool(urgent) else { return nil }
+        let task = start(key, file: file, urgent: urgent)
+        running[key] = (task, 1)
+        return await wait(for: task, key: key, urgent: urgent)
+    }
+
+    /// The analysis itself, after the one before it.
+    private func start(_ key: String, file: URL, urgent: Bool) -> Task<TrackMap?, Never> {
+        let previous = last, store = store, read = read
         let task = Task.detached(priority: .utility) { () -> TrackMap? in
             _ = await previous?.value
             // The phone may have warmed up while the song before was being read.
-            guard Self.cool, !Task.isCancelled else { return nil }
+            guard Self.cool(urgent), !Task.isCancelled else { return nil }
             let began = Date()
             await ModelGate.shared.enter()
-            let analysed = Task.isCancelled ? nil : await Self.analyse(file)
+            let analysed = Task.isCancelled ? nil : await read(file)
             await ModelGate.shared.leave()
             guard let map = analysed, !Task.isCancelled else { return nil }
             store.save(map, for: key)
@@ -39,9 +72,8 @@ actor MixAnalysisQueue {
             Diag.log("mixMap", ["tag": Diag.tag(key), "ms": "\(spent)", "src": map.source])
             return map
         }
-        running[key] = (task, 1)
         last = task
-        return await wait(for: task, key: key)
+        return task
     }
 
     /// The model's beats first: where they are found, the system's voice classifier (the dearest part of the old
@@ -67,8 +99,16 @@ actor MixAnalysisQueue {
         return TrackAnalyzer.voiced(map, head: head, tail: parts[parts.count - 1])
     }
 
-    /// Waits for the analysis; when the last one who wanted it has given up (the song was skipped), it stops.
-    private func wait(for task: Task<TrackMap?, Never>, key: String) async -> TrackMap? {
+    /// Waits for the analysis; when the last one who wanted it has given up (the song was skipped), it stops. So
+    /// does an urgent one on a phone that has become hot.
+    private func wait(for task: Task<TrackMap?, Never>, key: String, urgent: Bool) async -> TrackMap? {
+        let watch = urgent ? Task.detached {
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { return }
+                if !PhonePolicy.analysisNextAllowed(.now) { task.cancel() }
+            }
+        } : nil
+        defer { watch?.cancel() }
         let map = await withTaskCancellationHandler {
             await task.value
         } onCancel: {
