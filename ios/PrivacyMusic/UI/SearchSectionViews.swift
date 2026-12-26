@@ -11,7 +11,7 @@ struct ReleasesSection: View {
         VStack(alignment: .leading, spacing: PD.gap) {
             if available && !sections.releases.isEmpty {
                 HStack(spacing: PD.tight) {
-                    Text(T("Новинки ваших виконавців")).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                    Text(T("Новинки ваших виконавців")).font(PT.section).accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 0)
                     InfoTip(title: T("Новинки ваших виконавців"),
                             text: T("Щоб знайти новинки, застосунок відкриває сторінки ваших виконавців на YouTube. Акаунт не потрібен."))
@@ -49,7 +49,7 @@ struct MoodsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: PD.gap) {
             if !sections.moods.isEmpty {
-                Text(T("Під настрій і заняття")).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                Text(T("Під настрій і заняття")).font(PT.section).accessibilityAddTraits(.isHeader)
                 ScrollView(.horizontal, showsIndicators: false) {
                     // Not a grid: its two rows shared column widths, and the chips stood scattered (IMG_1021).
                     VStack(alignment: .leading, spacing: PD.tight) {
@@ -91,7 +91,7 @@ struct ChartSection: View {
         VStack(alignment: .leading, spacing: PD.gap) {
             if !sections.chart.isEmpty {
                 HStack(spacing: PD.tight) {
-                    Text(title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                    Text(title).font(PT.section).accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 0)
                     NavigationLink {
                         BrowsePageView(browseId: "FEmusic_charts").phoneSurface().phoneBack()

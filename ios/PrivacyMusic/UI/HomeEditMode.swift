@@ -292,7 +292,7 @@ struct HomeEditContent<Face: View>: View {
         let covers = thumbs(section)
         return VStack(alignment: .leading, spacing: PD.tight) {
             HStack(spacing: PD.tight) {
-                Text(section.title).font(.title3.bold()).lineLimit(type >= .xLarge ? 2 : 1)
+                Text(section.title).font(PT.section).lineLimit(type >= .xLarge ? 2 : 1)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("home.section." + section.rawValue)
                 Spacer(minLength: 0)
@@ -340,7 +340,7 @@ struct HomeEditContent<Face: View>: View {
     /// The YouTube Music shelves stay last: they can only be hidden.
     private var youtubeCard: some View {
         HStack {
-            Text(T("Добірки YouTube Music")).font(.title3.bold()).lineLimit(2)
+            Text(T("Добірки YouTube Music")).font(PT.section).lineLimit(2)
             Spacer(minLength: 0)
         }
         .padding(14)

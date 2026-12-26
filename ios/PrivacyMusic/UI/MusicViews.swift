@@ -360,7 +360,7 @@ struct ShelfView: View {
     private var content: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let title = shelf.title {
-                if phone { PhoneSectionHeader(title) } else { Text(title).font(.title3.bold()).padding(.horizontal, side) }
+                if phone { PhoneSectionHeader(title) } else { Text(title).font(PT.section).padding(.horizontal, side) }
             }
             if shelf.style == .carousel {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -821,7 +821,7 @@ struct SearchView: View {
                 if query.isEmpty {
                     if !music.searches.isEmpty {
                         HStack {
-                            Text(T("Нещодавні")).font(.title3.bold())
+                            Text(T("Нещодавні")).font(PT.section)
                             Spacer()
                             Button(T("Очистити")) { music.clearSearches() }
                                 .font(.subheadline.weight(.semibold)).foregroundStyle(palette.tint)
@@ -834,7 +834,7 @@ struct SearchView: View {
                         MoodsSection(spacing: palette.dense ? 14 : 20)
                     }
                     // The title stands as close to its tiles as the titles of the sections above.
-                    Text(T("Жанри")).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                    Text(T("Жанри")).font(PT.section).accessibilityAddTraits(.isHeader)
                         .padding(.bottom, PD.gap - (palette.dense ? 14 : 20))
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: PD.gap), GridItem(.flexible(), spacing: PD.gap)],
                               spacing: PD.gap) {
@@ -1424,7 +1424,7 @@ private struct GenreTile: View {
                 }
             }
             .overlay(alignment: .bottomLeading) {
-                Text(title).font(.title3.bold()).foregroundStyle(.white)
+                Text(title).font(PT.section).foregroundStyle(.white)
                     .lineLimit(1).minimumScaleFactor(0.8)
                     .padding(PD.gap)
             }

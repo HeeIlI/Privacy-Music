@@ -269,7 +269,7 @@ struct AccountView: View {
     }
 
     private func sectionTitle(_ title: String) -> some View {
-        Text(title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+        Text(title).font(PT.section).accessibilityAddTraits(.isHeader)
     }
 
     private var topArtists: some View {
@@ -635,7 +635,7 @@ struct ProfileEditor: View {
                 ProfileAvatar(id: store.active, size: 72, revision: revision)
                     .overlay { Circle().strokeBorder(palette.base, lineWidth: 3) }
             }
-            Text(verbatim: nick.isEmpty ? store.currentName : nick).font(.title3.bold()).lineLimit(1)
+            Text(verbatim: nick.isEmpty ? store.currentName : nick).font(PT.section).lineLimit(1)
                 .foregroundStyle(palette.nickColor(card.color))
             Text(verbatim: bio).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
         }

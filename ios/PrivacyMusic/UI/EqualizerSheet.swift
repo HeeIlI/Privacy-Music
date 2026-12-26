@@ -262,7 +262,7 @@ struct EqualizerSheet: View {
     }
 
     private func heading(_ title: String) -> some View {
-        Text(title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+        Text(title).font(PT.section).accessibilityAddTraits(.isHeader)
     }
 
     private func status(_ text: String, icon: String) -> some View {

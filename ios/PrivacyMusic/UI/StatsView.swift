@@ -149,7 +149,7 @@ struct StatsView: View {
 
     private func block<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: PD.tight) {
-            Text(title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            Text(title).font(PT.section).accessibilityAddTraits(.isHeader)
             content()
         }
         .padding(.top, PD.section - PD.gap - 4)
