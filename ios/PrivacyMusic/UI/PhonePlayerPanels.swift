@@ -395,6 +395,10 @@ enum PhoneQueueIDs {
 
 /// Preserve radio ranking within each group. Refresh favours unseen alternatives.
 enum PhoneQueueChoices {
+    static func request(shown: Bool, refresh: Int, loaded: Int?) -> Int? {
+        shown && loaded != refresh ? refresh : nil
+    }
+
     static func select(_ songs: [Song], excluding: Set<String>, previous: Set<String>) -> [Song] {
         var seen = excluding
         let choices = songs.filter { !$0.id.isEmpty && !$0.isVideo && seen.insert($0.id).inserted }
@@ -408,11 +412,14 @@ struct PhonePlayerRelated: View {
     let track: Track
     /// Counted up by the button beside «Черга / Схожі».
     let refresh: Int
+    let shown: Bool
+    @State private var loaded: Int?
+    @State private var activeLoad: UUID?
     @State private var songs: [Song] = []
     @State private var previous = Set<String>()
     @State private var continuation: String?
     @State private var consumed = Set<String>()
-    @State private var loading = false
+    private var loading: Bool { activeLoad != nil }
     @State private var failed = false
     @State private var retry = 0
 
@@ -442,10 +449,14 @@ struct PhonePlayerRelated: View {
                         }
                         if failed {
                             Button(T("Спробувати ще раз")) {
-                                Task { await load(token: continuation) }
+                                if loaded != refresh + retry { retry += 1 } else { failed = false }
                             }.frame(minHeight: 44).transition(.phoneFade)
                         } else if let token = continuation {
-                            PhoneLoading(rows: choices.isEmpty ? 6 : 2).task(id: token) { await load(token: token) }.transition(.phoneFade)
+                            PhoneLoading(rows: choices.isEmpty ? 6 : 2)
+                                .task(id: shown ? token : nil) {
+                                    guard loaded == refresh + retry else { return }
+                                    await load(token: token)
+                                }.transition(.phoneFade)
                         } else if loading {
                             PhoneLoading(rows: choices.isEmpty ? 6 : 2).transition(.phoneFade)
                         } else if choices.isEmpty {
@@ -462,14 +473,23 @@ struct PhonePlayerRelated: View {
                 .mask { PhoneFadedEdges(top: 8) }
             }
         }
-        .task(id: refresh + retry) { await load(token: continuation, replacing: true) }
+        .onChange(of: shown) { _, visible in
+            if !visible { activeLoad = nil }
+        }
+        .task(id: shown ? refresh + retry : nil) {
+            guard let request = PhoneQueueChoices.request(shown: shown, refresh: refresh + retry, loaded: loaded)
+            else { return }
+            await load(token: continuation, replacing: request)
+        }
     }
 
-    @MainActor private func load(token: String?, replacing: Bool = false) async {
-        guard !loading, !PhonePolicy.offline, let id = track.videoId else { return }
-        loading = true
+    @MainActor private func load(token: String?, replacing: Int? = nil) async {
+        guard shown, !Task.isCancelled, !PhonePolicy.offline, let id = track.videoId,
+              replacing != nil || !loading else { return }
+        let request = UUID()
+        activeLoad = request
         failed = false
-        defer { loading = false }
+        defer { if activeLoad == request { activeLoad = nil } }
         do {
             let page: (songs: [Song], continuation: String?)
             if let token {
@@ -484,8 +504,10 @@ struct PhonePlayerRelated: View {
                 page = (TasteMix.weave([seeded, first.songs], excluding: hidden, limit: 100), first.continuation)
             }
             try Task.checkCancellation()
+            guard activeLoad == request else { return }
+            if let replacing { loaded = replacing }
             if let token { consumed.insert(token) } else { consumed.removeAll() }
-            if replacing && !page.songs.isEmpty {
+            if replacing != nil && !page.songs.isEmpty {
                 previous = Set(songs.map(\.id))
                 songs = page.songs
             } else {
@@ -493,7 +515,7 @@ struct PhonePlayerRelated: View {
             }
             continuation = page.songs.isEmpty ? nil : page.continuation.flatMap { consumed.contains($0) ? nil : $0 }
         } catch {
-            if !Task.isCancelled { failed = true }
+            if activeLoad == request, !Task.isCancelled { failed = true }
         }
     }
 }

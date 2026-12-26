@@ -362,7 +362,7 @@ struct PhonePlayer: View {
                                 .modifier(PanelSide(shown: panel == .queue, offset: -24, still: reduceMotion))
                             // Suggestions ask the network, so they wait until the person opens a list.
                             if panel != nil && (canSuggest || panel == .related) {
-                                PhonePlayerRelated(track: track, refresh: relatedRefresh).id(track.id)
+                                PhonePlayerRelated(track: track, refresh: relatedRefresh, shown: panel == .related).id(track.id)
                                     .padding(.horizontal, PD.playerMargin)
                                     .modifier(PanelSide(shown: panel == .related, offset: 24, still: reduceMotion))
                             }

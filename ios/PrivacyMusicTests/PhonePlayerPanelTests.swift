@@ -2,6 +2,14 @@ import XCTest
 @testable import PrivacyMusic
 
 final class PhonePlayerPanelTests: XCTestCase {
+    func testRelatedWaitsForVisibilityAndKeepsTheLoadedPage() {
+        XCTAssertNil(PhoneQueueChoices.request(shown: false, refresh: 0, loaded: nil))
+        XCTAssertEqual(PhoneQueueChoices.request(shown: true, refresh: 0, loaded: nil), 0)
+        XCTAssertNil(PhoneQueueChoices.request(shown: true, refresh: 0, loaded: 0))
+        XCTAssertNil(PhoneQueueChoices.request(shown: false, refresh: 1, loaded: 0))
+        XCTAssertEqual(PhoneQueueChoices.request(shown: true, refresh: 1, loaded: 0), 1)
+    }
+
     func testQueueFiltersHiddenQueuedAndVideoResultsAndPrioritizesNewTracks() {
         let songs = ["", "a", "a", "b", "ignored", "queued"].map { Song(id: $0, title: $0) }
         let choices = PhoneQueueChoices.select(songs + [Song(id: "video", title: "Video", isVideo: true)],
