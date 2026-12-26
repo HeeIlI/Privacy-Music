@@ -1,27 +1,35 @@
 import SwiftUI
 
-/// One song's waveform. The look is the only thing decided here: thin columns («Б»); a solid fill or
-/// frequency colours can be put in without touching the editor.
+/// One song's waveform in three layers of real loudness: the whole of it, its bass and its middle.
 struct MixWave: View {
-    /// Height of every column, 0…1, evenly across the width.
-    let heights: [Float]
-    let color: Color
-    static let pitch: CGFloat = 2.6
-    static let column: CGFloat = 1.1
+    /// One column per `pitch` points; every value 0…1 is a share of half the lane's height.
+    struct Column: Equatable {
+        var outer: Float = 0
+        var middle: Float = 0
+        var core: Float = 0
+    }
 
-    static func count(width: CGFloat) -> Int { max(0, Int(width / pitch)) }
+    let columns: [Column]
+    static let pitch: CGFloat = 1.5
+    private static let layers: [(KeyPath<Column, Float>, Color)] = [
+        (\.outer, Color(rgb: 0x2F7177)), (\.middle, Color(rgb: 0xC46F33)), (\.core, Color(rgb: 0xF1E4D2)),
+    ]
+
+    static func count(width: CGFloat) -> Int { max(0, Int(width / pitch)) + 1 }
 
     var body: some View {
         Canvas { context, size in
-            var path = Path()
+            guard columns.count > 1 else { return }
             let middle = size.height / 2
-            for (i, height) in heights.enumerated() {
-                let tall = max(1.2, CGFloat(height) * size.height)
-                let x = CGFloat(i) * Self.pitch
-                path.addRoundedRect(in: CGRect(x: x, y: middle - tall / 2, width: Self.column, height: tall),
-                                    cornerSize: CGSize(width: 0.55, height: 0.55))
+            for (value, color) in Self.layers {
+                let top = columns.enumerated().map { i, column in
+                    CGPoint(x: CGFloat(i) * Self.pitch, y: middle - CGFloat(column[keyPath: value]) * middle)
+                }
+                var path = Path()
+                path.addLines(top + top.reversed().map { CGPoint(x: $0.x, y: 2 * middle - $0.y) })
+                path.closeSubpath()
+                context.fill(path, with: .color(color))
             }
-            context.fill(path, with: .color(color))
         }
         .accessibilityHidden(true)
     }
