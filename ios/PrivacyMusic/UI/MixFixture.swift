@@ -248,7 +248,8 @@ final class SoundTraceFixture {
         let gap = SoundTrace.longestSilence(heard, from: from, to: to)
         let ok = order.count >= 2
         NSLog("SOUNDTRACE %@ gap=%.3f oldAfter=%.3f songs=%d", scenario, gap, old, order.count)
-        show(String(format: "gap=%.3f oldAfter=%.3f ok=%@", gap, old, ok ? "YES" : "NO"))
+        show(String(format: "gap=%.3f oldAfter=%.3f ok=%@ songs=%d blocks=%d mix=%d", gap, old, ok ? "YES" : "NO",
+                    order.count, SoundTrace.shared.snapshot().count, MixSettings.on ? 1 : 0))
     }
 
     /// In a window of its own: the player covers the app's screens.

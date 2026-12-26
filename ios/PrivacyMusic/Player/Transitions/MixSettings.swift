@@ -28,7 +28,8 @@ enum MixSettings {
     static let fallbackSeconds = 6.0
     /// Off until the mixer is redone (the owner, 24.12): a switch nobody touched stores nothing, so it is off
     /// for a phone that had it on by default too.
-    static var on: Bool { UserDefaults.standard.object(forKey: onKey) as? Bool ?? false }
+    /// `bool(forKey:)`, not a cast: a launch argument ("-phone.mix.on YES", the UI tests) arrives as a string.
+    static var on: Bool { UserDefaults.standard.bool(forKey: onKey) }
     static let resetKey = "phone.mix.reset073"
     /// Once, on the first start of this build: a mixer switched on in an earlier one goes off with its stored
     /// choice (it heats the phone and is being redone). After that the switch is the person's again.
