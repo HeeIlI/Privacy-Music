@@ -86,7 +86,10 @@ final class SoundTraceFixture {
         guard let flag = arguments.firstIndex(of: "-uiTestSoundTrace"), flag + 1 < arguments.count else { return }
         let fixture = SoundTraceFixture(player: player, scenario: arguments[flag + 1])
         running = fixture
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { fixture.start() }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            fixture.start()
+        }
     }
 
     private static let ids = ["traceAAAAAA", "traceBBBBBB"]
@@ -133,7 +136,12 @@ final class SoundTraceFixture {
         began = CACurrentMediaTime()
         player.play(tracks, startAt: 0)
         // Near enough the end for a short test, early enough for the next song to be buffered first.
-        if !manual { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.player.seek(to: 15) } }
+        if !manual {
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                self.player.seek(to: 15)
+            }
+        }
         let timer = Timer(timeInterval: 0.01, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.sample() }
         }
