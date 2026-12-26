@@ -44,6 +44,12 @@ enum MixHealth {
 
     /// Off the main thread: the first call runs both models.
     static func healthy() -> Bool {
+        // The defaults are written after the lock: a write wakes observers that may wait for the main thread.
+        var keep: Bool?
+        defer {
+            if keep == true { UserDefaults.standard.set(true, forKey: key) }
+            if keep == false { keepFailed() }
+        }
         lock.lock()
         defer { lock.unlock() }
         if let verdict { return verdict }
@@ -57,9 +63,15 @@ enum MixHealth {
         }
         let result = runner()
         verdict = result
-        // A "no" from the models is kept by `check`, for this build.
-        if result { UserDefaults.standard.set(true, forKey: key) }
+        keep = result
         return result
+    }
+
+    /// Only a "no" from the models themselves is kept: the simulator's is known to be wrong.
+    private static func keepFailed() {
+        #if !targetEnvironment(simulator)
+        UserDefaults.standard.set(build, forKey: failedKey)
+        #endif
     }
 
     private static func check() -> Bool {
@@ -68,9 +80,7 @@ enum MixHealth {
         Diag.log("mixCheck", ["result": "simulator"])
         return false
         #else
-        let good = run()
-        if !good { UserDefaults.standard.set(build, forKey: failedKey) }
-        return good
+        return run()
         #endif
     }
 

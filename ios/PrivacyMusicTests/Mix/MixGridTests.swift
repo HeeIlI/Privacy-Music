@@ -45,12 +45,14 @@ final class MixGridTests: XCTestCase {
         store[pair] = MixOverride(bars: 4)
         XCTAssertEqual(store[pair, in: "p"].bars, 4)
         store[pair, in: "p"] = MixOverride(bars: 16)
+        store.flush()
         XCTAssertEqual(MixOverrides(file: file)[pair, in: "p"].bars, 16)
         XCTAssertEqual(store[pair, in: nil].bars, 4)
         XCTAssertEqual(store[pair, in: "other"].bars, 4)
         // «Авто» in the playlist stays «Авто», though the pair has a change of its own.
         store[pair, in: "p"] = MixOverride()
         XCTAssertTrue(store[pair, in: "p"].isEmpty)
+        store.flush()
         XCTAssertTrue(MixOverrides(file: file)[pair, in: "p"].isEmpty)
         XCTAssertEqual(store[pair].bars, 4)
         // With no change of its own there is nothing to say «Авто» against: the playlist follows the pair again.

@@ -209,6 +209,10 @@ final class MixOverrides: @unchecked Sendable {
     private let lock = NSLock()
     private let file: URL
     private var all: [String: MixOverride]
+    /// The file is written here, not under `lock`: the player reads an override on the main thread.
+    private let saves = DispatchQueue(label: "MixOverrides.saves", qos: .utility)
+    private var revision = 0          // under `lock`
+    private var saved = 0             // only on `saves`
 
     init(file: URL? = nil) {
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -242,16 +246,18 @@ final class MixOverrides: @unchecked Sendable {
         return all[key]
     }
 
+    /// Changes the edits under `lock` and writes them on `saves`, where an older snapshot never replaces a newer.
     private func write(_ value: MixOverride?, key: String) {
         lock.lock()
-        defer { lock.unlock() }
         all[key] = value
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        var target = file
-        try? JSONEncoder().encode(all).write(to: target, options: .atomic)
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try? target.setResourceValues(values)
+        revision += 1
+        let number = revision, snapshot = all
+        lock.unlock()
+        saves.async { [self] in
+            guard number > saved else { return }
+            saved = number
+            persist(snapshot)
+        }
     }
 
     subscript(pair: String) -> MixOverride {
@@ -261,5 +267,17 @@ final class MixOverrides: @unchecked Sendable {
             return all[pair] ?? MixOverride()
         }
         set { write(newValue.isEmpty ? nil : newValue, key: pair) }
+    }
+
+    /// For tests: the edits made so far are in the file.
+    func flush() { saves.sync {} }
+
+    private func persist(_ edits: [String: MixOverride]) {
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var target = file
+        try? JSONEncoder().encode(edits).write(to: target, options: .atomic)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? target.setResourceValues(values)
     }
 }

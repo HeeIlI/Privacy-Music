@@ -9,10 +9,13 @@ final class AlbumBook: @unchecked Sendable {
     static let orderLimit = 400
     private static let orderKey = "album.order"
 
-    /// Guards `albums` and `orders` only. Never held while writing `defaults`: the write posts a notification on
-    /// the writing thread, SwiftUI's observer there waits for the main thread, and the main thread reads this book
-    /// while drawing the player (build 1375 hung and was killed for it).
     private let lock = NSLock()
+    /// Saves run here, never under `lock`: a write to UserDefaults wakes SwiftUI's observers on the writing thread,
+    /// and a view body reading this book waits on `lock` while it holds SwiftUI's own lock (build 1375 hung).
+    private let saves = DispatchQueue(label: "AlbumBook.saves", qos: .utility)
+    private var revision = 0          // under `lock`
+    private var savedAlbums = 0       // only on `saves`
+    private var savedOrders = 0       // only on `saves`
     private let defaults: UserDefaults
     private var albums: [String: [String]]
     /// The track order of albums whose page was read, the oldest first: each is the album's key, then its songs.
@@ -41,9 +44,15 @@ final class AlbumBook: @unchecked Sendable {
             albums[song.id] = found
             changed = true
         }
-        let snapshot = changed ? albums : nil
+        revision += 1
+        let number = revision, snapshot = changed ? albums : nil
         lock.unlock()
-        if let snapshot { defaults.set(snapshot, forKey: Self.key) }
+        guard let snapshot else { return }
+        saves.async { [self] in
+            guard number > savedAlbums else { return }   // an older snapshot never replaces a newer one
+            savedAlbums = number
+            defaults.set(snapshot, forKey: Self.key)
+        }
     }
 
     func learnOrder(albumID: String, ids: [String]) {
@@ -57,10 +66,18 @@ final class AlbumBook: @unchecked Sendable {
         orders.removeAll { $0.first == entry[0] }
         orders.append(entry)
         if orders.count > Self.orderLimit { orders.removeFirst(orders.count - Self.orderLimit) }
-        let snapshot = orders
+        revision += 1
+        let number = revision, snapshot = orders
         lock.unlock()
-        defaults.set(snapshot, forKey: Self.orderKey)
+        saves.async { [self] in
+            guard number > savedOrders else { return }
+            savedOrders = number
+            defaults.set(snapshot, forKey: Self.orderKey)
+        }
     }
+
+    /// For tests: the saves asked for so far are in the defaults. Never call it while drawing a view.
+    func flush() { saves.sync {} }
 
     /// Whether `b` is the song right after `a` on the album both belong to; false when the order is known and it
     /// is not; nil when no order is known. Albums count by id only: names like "Greatest Hits" are shared.

@@ -32,6 +32,7 @@ final class AlbumJoinTests: XCTestCase {
         let a = song("wake", album: nil).track, b = song("cry", album: nil).track
         XCTAssertTrue(book.same(a, b))
         XCTAssertTrue(book.same(a, song("cry", album: NameRef(name: "Hurry Up Tomorrow", id: nil)).track))
+        book.flush()
         XCTAssertTrue(AlbumBook(defaults: defaults).same(a, b), "remembered after a restart")
     }
 

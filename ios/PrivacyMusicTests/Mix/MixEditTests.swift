@@ -89,9 +89,11 @@ final class MixEditTests: XCTestCase {
         let store = MixOverrides(file: file)
         let pair = MixOverrides.pair("one", "two")
         store[pair] = MixOverride(style: "echo", bars: 4)
+        store.flush()
         XCTAssertEqual(MixOverrides(file: file)[pair].style, "echo")
         XCTAssertTrue(MixOverrides(file: file)[MixOverrides.pair("two", "one")].isEmpty)
         store[pair] = MixOverride()
+        store.flush()
         XCTAssertTrue(MixOverrides(file: file)[pair].isEmpty)
     }
 }
