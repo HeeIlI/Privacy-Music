@@ -30,6 +30,7 @@ struct PrivacyMusicApp: App {
         SnowSettings.applySeason()
         // Before the player: it decides about the audio tap as soon as it has a song.
         MixSettings.switchOldOff()
+        MixSettings.moveOnlineDefault()
         #if PM_DIAGNOSTICS
         // First: everything after it belongs to this build.
         Diag.log("launch", ["build": DiagSummary.build])

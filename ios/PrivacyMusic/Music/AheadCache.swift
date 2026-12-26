@@ -61,9 +61,22 @@ final class AheadCache {
         allowed(mix: mix) || reserve && PhonePolicy.canBufferAhead && PhoneResources.shared.online
     }
 
-    func prefetch(_ ids: [String], mix: Set<String> = [], reserve: Bool = false, settle: Double = 5) {
-        let ids = ids.filter { PlaylistShare.isID($0) && OfflineAudio.file($0) == nil
-            && Self.allowed(mix: mix.contains($0), reserve: reserve) }
+    /// The ids that may be fetched now: those the general rule lets through, and the one coming song let through
+    /// on its own.
+    nonisolated static func picked(_ ids: [String], nextWhole: String?, allowed: (String) -> Bool) -> [String] {
+        ids.filter { $0 == nextWhole || allowed($0) }
+    }
+
+    /// Whether the coming song's file may still be fetched over this network (asked again as the job runs).
+    nonisolated static var allowedNext: Bool {
+        MixSettings.nextOnMobile && PhonePolicy.canBufferAhead && WorkBudget.allowed(.mixFetchNext, .now)
+    }
+
+    /// `nextWhole`: the coming song, already checked with `MixSource.mayFetchNext`.
+    func prefetch(_ ids: [String], mix: Set<String> = [], reserve: Bool = false, settle: Double = 5,
+                  nextWhole: String? = nil) {
+        let ids = Self.picked(ids.filter { PlaylistShare.isID($0) && OfflineAudio.file($0) == nil },
+                              nextWhole: nextWhole) { Self.allowed(mix: mix.contains($0), reserve: reserve) }
         guard ids != wanted else { return }
         job?.cancel()
         guard !ids.isEmpty else { job = nil; wanted = []; return }
@@ -72,7 +85,8 @@ final class AheadCache {
             // Only once the place in the queue has stood still: skipping through songs fetched ones never heard.
             try? await Task.sleep(nanoseconds: UInt64(settle * 1_000_000_000))
             for id in ids {
-                guard !Task.isCancelled, Self.allowed(mix: mix.contains(id), reserve: reserve) else { return }
+                guard !Task.isCancelled, Self.allowed(mix: mix.contains(id), reserve: reserve)
+                        || id == nextWhole && Self.allowedNext else { return }
                 guard OfflineAudio.file(id) == nil, let file = Self.file(id) else { continue }
                 do {
                     try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)

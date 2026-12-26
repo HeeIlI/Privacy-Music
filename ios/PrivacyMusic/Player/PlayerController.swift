@@ -411,7 +411,10 @@ final class PlayerController: ObservableObject {
         observePlayer()
         sessionObservers.append(NotificationCenter.default.addObserver(forName: AheadCache.saved, object: nil,
                                                                        queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.mixSourceArrived() }
+            Task { @MainActor in
+                self?.bufferFromFile()
+                self?.mixSourceArrived()
+            }
         })
         sessionObservers.append(NotificationCenter.default.addObserver(forName: PhoneResources.networkChanged, object: nil,
                                                                        queue: .main) { [weak self] _ in
@@ -869,6 +872,12 @@ final class PlayerController: ObservableObject {
             letSleep()
         }
         position = seconds
+        // Near the end the coming song of a mix is fetched whole: once a song.
+        if !askedWhole, !onPrefix, dependencies == nil, isPlaying, duration > 0, seconds >= 30,
+           (tailEnd ?? duration) - seconds <= 150 {
+            askedWhole = true
+            if MixSettings.active { prefetchAhead() }
+        }
         if onPrefix, let playable = instant?.playable {
             instantPace?.setPosition(seconds)
             MediaFirst.playing(prefixWithAhead: playable - seconds)
@@ -920,6 +929,8 @@ final class PlayerController: ObservableObject {
         let marked = Diag.now()
         defer { Diag.mark("load", since: marked) }
         loadGeneration = UUID()
+        noteFetchedNext()
+        askedWhole = false
         startRate = 1
         rateTask?.cancel()
         started = false
@@ -1922,7 +1933,7 @@ final class PlayerController: ObservableObject {
             if mine == nil {
                 MixWhy.log(.noFileA, tag: Diag.tag(nextID))
             } else if theirs == nil {
-                let blocked = !PhoneResources.shared.unmetered && !MixSettings.mobile
+                let blocked = !PhoneResources.shared.unmetered && !MixSettings.nextOnMobile
                 MixWhy.log(blocked ? .mobileBlocked : .noFileB, tag: Diag.tag(nextID))
             }
             // Where this file's sound was found to end, if its end has been read.
@@ -2606,8 +2617,44 @@ final class PlayerController: ObservableObject {
             mix = MixSource.wanted(current: current, next: queue[index + 1]) { OfflineAudio.file($0) != nil }
             ids = mix + ids.filter { !mix.contains($0) }
         }
+        let whole = comingWhole()
+        if let whole, !ids.contains(whole) { ids.insert(whole, at: 0) }
         AheadCache.shared.prefetch(ids, mix: Set(mix), reserve: ahead == .reserve,
-                                   settle: mix.isEmpty ? ahead.settleSeconds : 5)
+                                   settle: mix.isEmpty ? ahead.settleSeconds : 5, nextWhole: whole)
+    }
+
+    /// The coming song of a pair that will be mixed, when this one is near enough its end to fetch it whole.
+    private func comingWhole() -> String? {
+        guard MixSettings.active, index + 1 < queue.count, let current,
+              let id = queue[index + 1].videoId, OfflineAudio.file(id) == nil,
+              !AudioVersions.shared.maySwap(queue[index + 1]), !albumJoin(current, queue[index + 1]),
+              MixSource.mayFetchNext(allowed: MixSettings.nextOnMobile, state: .now,
+                                     canBuffer: PhonePolicy.canBufferAhead, heard: position,
+                                     left: (tailEnd ?? duration) - position) else { return nil }
+        if fetchedNext?.id != id {
+            fetchedNext = (current.videoId, id, PhoneResources.shared.unmetered ? "wifi" : "cell")
+        }
+        return id
+    }
+
+    /// Whether the coming song's early file was played or left: the price of fetching it, for the diagnostics.
+    private func noteFetchedNext() {
+        guard let fetched = fetchedNext, current?.videoId != fetched.from else { return }
+        fetchedNext = nil
+        guard let file = OfflineAudio.file(fetched.id) else { return }
+        let bytes = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        Diag.log("mixFetch", ["tag": Diag.tag(fetched.id), "net": fetched.net, "kb": "\(bytes / 1024)",
+                              "used": current?.videoId == fetched.id ? "yes" : "skipped"])
+    }
+
+    /// The coming song arrived as a file while its stream waits: the file is buffered instead, so that it plays
+    /// from the phone and is not fetched twice.
+    private func bufferFromFile() {
+        guard !stitching, index + 1 < queue.count, let id = queue[index + 1].videoId, let standby, standby.id == id,
+              !standby.url.isFileURL, (tailEnd ?? duration) - position > 20,
+              let file = OfflineAudio.file(id), PhonePolicy.canBufferAhead else { return }
+        cancelPreparation()
+        buffer(id, url: file, duration: LengthBook.shared.trusted(id)?.seconds)
     }
 
     /// A song of the pair has arrived after the end was planned blind: now its map can say where and how.
@@ -2633,6 +2680,10 @@ final class PlayerController: ObservableObject {
     private var askedAlbums: Set<String> = []
     /// The end is near and the coming song has not arrived: `awaitBuffer` owns the plan meanwhile.
     private var awaitingBuffer = false
+    /// This song has passed the point where the coming one is fetched whole.
+    private var askedWhole = false
+    /// The coming song fetched early: asked while `from` played, over network `net`.
+    private var fetchedNext: (from: String?, id: String, net: String)?
     private var askedOrders: Set<String> = []
 
     /// A pair from a list that names no album: YouTube is asked once, then the transition is planned again.
