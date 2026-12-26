@@ -276,6 +276,8 @@ final class PlayerController: ObservableObject {
         let duration: Double?
         let player: AVPlayer
     }
+    /// The standby player whose preroll succeeded: only that one is started on the host clock by a plain stitch.
+    private weak var primedStandby: AVPlayer?
     private var standby: Standby? {
         willSet {
             standbyItemObservation = nil
@@ -2022,11 +2024,23 @@ final class PlayerController: ObservableObject {
             standbyItemObservation = nil
             standbyPlayerObservation = nil
             step("standby.ready")
-            candidate.preroll(atRate: 1) { [weak self] _ in
-                Task { @MainActor in self?.planStitch() }
+            candidate.preroll(atRate: 1) { [weak self, weak candidate] ready in
+                Task { @MainActor in
+                    // A refused or cancelled preroll (the standby was replaced) plans nothing: the ordinary end goes on.
+                    guard let self else { return }
+                    let same = candidate != nil && candidate === self.standby?.player
+                    guard Self.stitchAfterPreroll(ready: ready, same: same), let candidate else {
+                        self.step("stitch.skip", "preroll")
+                        return
+                    }
+                    self.primedStandby = candidate
+                    self.planStitch()
+                }
             }
         }
     }
+
+    nonisolated static func stitchAfterPreroll(ready: Bool, same: Bool) -> Bool { ready && same }
 
     /// Albums (and songs the fade does not fit) join with no gap: the buffered next song is started on the host
     /// clock exactly where this one ends.
@@ -2085,6 +2099,11 @@ final class PlayerController: ObservableObject {
                                   length: length, nextReady: true, externalRoute: externalRoute,
                                   repeatOne: repeatMode == .one, gapless: TransitionPlan.gapless) == .stitch else {
             step("stitch.skip", String(format: "kind,len=%.2f,pos=%.2f", length, position))
+            return
+        }
+        // prepareNext() plans too, before the preroll answers: the plain stitch waits for its success.
+        guard primedStandby === standby.player else {
+            step("stitch.skip", "preroll")
             return
         }
         step("stitch.planned", String(format: "len=%.2f,pos=%.2f", length, position))
