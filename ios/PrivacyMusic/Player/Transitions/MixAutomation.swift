@@ -11,13 +11,17 @@ struct MixParams: Equatable, Sendable {
     /// How much of the sound goes into the echo, and how much is still heard directly.
     var echo: Float = 0
     var dry: Float = 1
+    /// A bell at 1 kHz and a shelf above 6 kHz, decibels (0 … −24). No automatic plan sets them.
+    var mid: Float = 0
+    var high: Float = 0
     static let neutral = MixParams()
 
     func mixed(with other: MixParams, _ x: Float) -> MixParams {
         func lerp(_ a: Float, _ b: Float) -> Float { a + (b - a) * x }
         return MixParams(gain: lerp(gain, other.gain), highPass: lerp(highPass, other.highPass),
                          lowPass: lerp(lowPass, other.lowPass), bass: lerp(bass, other.bass),
-                         echo: lerp(echo, other.echo), dry: lerp(dry, other.dry))
+                         echo: lerp(echo, other.echo), dry: lerp(dry, other.dry), mid: lerp(mid, other.mid),
+                         high: lerp(high, other.high))
     }
 }
 

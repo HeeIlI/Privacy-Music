@@ -14,7 +14,7 @@ final class MixProcessor: @unchecked Sendable {
     private var current = MixParams.neutral
     /// The filters' state: one block, 16 values each, taken once so that the audio thread never touches an array.
     private let states: UnsafeMutablePointer<Float>
-    private var high: MixBiquad, low: MixBiquad, shelf: MixBiquad
+    private var high: MixBiquad, low: MixBiquad, shelf: MixBiquad, mid: MixBiquad, top: MixBiquad
     private var echo: [Float] = []
     private var echoFrames = 0
     private var echoAt = 0
@@ -23,11 +23,13 @@ final class MixProcessor: @unchecked Sendable {
     private static let channelLimit = 8
 
     init() {
-        states = .allocate(capacity: 3 * MixBiquad.stateCount)
-        states.initialize(repeating: 0, count: 3 * MixBiquad.stateCount)
+        states = .allocate(capacity: 5 * MixBiquad.stateCount)
+        states.initialize(repeating: 0, count: 5 * MixBiquad.stateCount)
         high = MixBiquad(z: states)
         low = MixBiquad(z: states + MixBiquad.stateCount)
         shelf = MixBiquad(z: states + 2 * MixBiquad.stateCount)
+        mid = MixBiquad(z: states + 3 * MixBiquad.stateCount)
+        top = MixBiquad(z: states + 4 * MixBiquad.stateCount)
     }
 
     deinit { states.deallocate() }
@@ -54,7 +56,7 @@ final class MixProcessor: @unchecked Sendable {
         echo = [Float](repeating: 0, count: echoFrames * Self.channelLimit)
         echoAt = 0
         echoLeft = 0
-        high.reset(); low.reset(); shelf.reset()
+        high.reset(); low.reset(); shelf.reset(); mid.reset(); top.reset()
     }
 
     /// `itemTime` is nil when the system does not say where the block belongs; the sound is then left as it is.
@@ -117,12 +119,14 @@ final class MixProcessor: @unchecked Sendable {
         high.set(.highPass, value: target.highPass, rate: rate)
         low.set(.lowPass, value: target.lowPass, rate: rate)
         shelf.set(.lowShelf, value: target.bass, rate: rate)
+        mid.set(.peaking, value: target.mid, rate: rate)
+        top.set(.highShelf, value: target.high, rate: rate)
 
         let gainStep = (target.gain - previous.gain) / Float(count)
         let dryStep = (target.dry - previous.dry) / Float(count)
         // Copies on the stack: reaching into the object for every sample costs more than the filtering.
-        let high = self.high, low = self.low, shelf = self.shelf
-        let highOn = high.on, lowOn = low.on, shelfOn = shelf.on
+        let high = self.high, low = self.low, shelf = self.shelf, mid = self.mid, top = self.top
+        let highOn = high.on, lowOn = low.on, shelfOn = shelf.on, midOn = mid.on, topOn = top.on
         var channelBase = 0
         for buffer in buffers {
             let width = max(1, Int(buffer.mNumberChannels))
@@ -140,6 +144,8 @@ final class MixProcessor: @unchecked Sendable {
                     if highOn { x = high.process(x, channel: channel) }
                     if lowOn { x = low.process(x, channel: channel) }
                     if shelfOn { x = shelf.process(x, channel: channel) }
+                    if midOn { x = mid.process(x, channel: channel) }
+                    if topOn { x = top.process(x, channel: channel) }
                     var y = x * dry
                     if echoing {
                         let write = (echoAt + offset) % echoFrames
@@ -172,7 +178,7 @@ final class MixProcessor: @unchecked Sendable {
 
 /// One second-order filter (RBJ cookbook) with the state of up to eight channels.
 struct MixBiquad {
-    enum Kind { case highPass, lowPass, lowShelf }
+    enum Kind { case highPass, lowPass, lowShelf, peaking, highShelf }
     private var b0: Float = 1, b1: Float = 0, b2: Float = 0, a1: Float = 0, a2: Float = 0
     static let stateCount = 16
     /// Two values a channel, in the owner's block of memory: copies of the filter share them.
@@ -188,7 +194,7 @@ struct MixBiquad {
         on = false
     }
 
-    /// `value`: cutoff in hertz for the passes, gain in decibels for the shelf; 0 switches the filter off.
+    /// `value`: cutoff in hertz for the passes, gain in decibels for the shelves and the bell; 0 switches the filter off.
     mutating func set(_ kind: Kind, value: Float, rate: Double) {
         guard value != 0, value.isFinite else {
             if on { reset() }
@@ -199,7 +205,13 @@ struct MixBiquad {
         on = true
         lastValue = value
         lastRate = rate
-        let frequency = kind == .lowShelf ? 150 : Double(value)
+        let frequency: Double
+        switch kind {
+        case .highPass, .lowPass: frequency = Double(value)
+        case .lowShelf: frequency = 150
+        case .peaking: frequency = 1000
+        case .highShelf: frequency = 6000
+        }
         let w = 2 * Double.pi * min(max(frequency, 10) / rate, 0.45)
         let cosine = cos(w), alpha = sin(w) / (2 * 0.7071)
         let n0, n1, n2, d0, d1, d2: Double
@@ -218,6 +230,18 @@ struct MixBiquad {
             d0 = (a + 1) + (a - 1) * cosine + root
             d1 = -2 * ((a - 1) + (a + 1) * cosine)
             d2 = (a + 1) + (a - 1) * cosine - root
+        case .peaking:
+            let a = pow(10, Double(value) / 40)
+            n0 = 1 + alpha * a; n1 = -2 * cosine; n2 = 1 - alpha * a
+            d0 = 1 + alpha / a; d1 = -2 * cosine; d2 = 1 - alpha / a
+        case .highShelf:
+            let a = pow(10, Double(value) / 40), root = 2 * a.squareRoot() * alpha
+            n0 = a * ((a + 1) + (a - 1) * cosine + root)
+            n1 = -2 * a * ((a - 1) + (a + 1) * cosine)
+            n2 = a * ((a + 1) + (a - 1) * cosine - root)
+            d0 = (a + 1) - (a - 1) * cosine + root
+            d1 = 2 * ((a - 1) - (a + 1) * cosine)
+            d2 = (a + 1) - (a - 1) * cosine - root
         }
         b0 = Float(n0 / d0); b1 = Float(n1 / d0); b2 = Float(n2 / d0)
         a1 = Float(d1 / d0); a2 = Float(d2 / d0)
