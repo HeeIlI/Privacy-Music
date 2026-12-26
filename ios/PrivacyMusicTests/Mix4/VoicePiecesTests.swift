@@ -51,8 +51,13 @@ final class VoicePiecesTests: XCTestCase {
         XCTAssertEqual(merged.energy, whole.energy, accuracy: whole.energy * 1e-9)
         XCTAssertEqual(merged.head, whole.head)
         XCTAssertEqual(merged.tail, whole.tail)
-        XCTAssertEqual(merged.chromaHead, whole.chromaHead)
-        XCTAssertEqual(merged.chromaTail, whole.chromaTail)
+        // The pitch classes are summed out of a dictionary, in no fixed order: the last bit may differ.
+        for (pieces, one) in [(merged.chromaHead, whole.chromaHead), (merged.chromaTail, whole.chromaTail)] {
+            XCTAssertEqual(pieces.map(\.count), one.map(\.count))
+            for (a, b) in zip(pieces.flatMap { $0 }, one.flatMap { $0 }) {
+                XCTAssertEqual(a, b, accuracy: max(1e-4, abs(b) * 1e-5))
+            }
+        }
         XCTAssertEqual(merged.musicLowTail, whole.musicLowTail)
         let levels = halves.map(StemMeasures.halfLevels)
         XCTAssertEqual(StemMeasures.bleed(voice: levels.flatMap(\.voice), music: levels.flatMap(\.music)),
