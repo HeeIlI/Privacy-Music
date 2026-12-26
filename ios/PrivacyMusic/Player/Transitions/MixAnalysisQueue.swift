@@ -24,6 +24,38 @@ actor MixAnalysisQueue {
         urgent ? PhonePolicy.analysisNextAllowed(.now) : PhonePolicy.analysisAllowed(.now)
     }
 
+    /// Why filling in the maps of a playlist has to stop now; nil = it may go on. `battery` is -1 when unknown.
+    static func fillStop(_ state: WorkState, charging: Bool, battery: Float, busy: Bool) -> String? {
+        if !PhonePolicy.analysisAllowed(state) { return state.lowPower ? "lowPower" : "hot" }
+        if PhonePolicy.energySaving(state) { return "saving" }
+        if !charging && battery <= 0.5 { return "battery" }
+        if busy { return "transition" }
+        return nil
+    }
+
+    /// Reads, one at a time and with a pause between them, songs already on the phone that have no map: at most
+    /// twenty. `stop` is asked before each one.
+    @discardableResult
+    func fill(_ songs: [(key: String, file: URL)], stop: @Sendable () async -> String?,
+              pause: UInt64 = 2_000_000_000) async -> (queued: Int, done: Int, why: String) {
+        let waiting = Array(songs.filter { store.map(for: $0.key) == nil }.prefix(20))
+        var done = 0, why = "end"
+        for (i, song) in waiting.enumerated() {
+            if i > 0 { try? await Task.sleep(nanoseconds: pause) }
+            if Task.isCancelled {
+                why = "left"
+                break
+            }
+            if let reason = await stop() {
+                why = reason
+                break
+            }
+            if await map(for: song.key, file: song.file) != nil { done += 1 }
+        }
+        if !waiting.isEmpty { Diag.log("mixfacts", ["queued": "\(waiting.count)", "done": "\(done)", "stopped": why]) }
+        return (waiting.count, done, why)
+    }
+
     /// Whether the song's saved map is as good as it will get: then asking for it costs nothing.
     func knows(_ key: String) -> Bool {
         guard let map = store.map(for: key) else { return false }
@@ -68,6 +100,7 @@ actor MixAnalysisQueue {
             await ModelGate.shared.leave()
             guard let map = analysed, !Task.isCancelled else { return nil }
             store.save(map, for: key)
+            await MixFacts.shared.forget(key)
             let spent = Int(Date().timeIntervalSince(began) * 1000)
             Diag.log("mixMap", ["tag": Diag.tag(key), "ms": "\(spent)", "src": map.source])
             return map

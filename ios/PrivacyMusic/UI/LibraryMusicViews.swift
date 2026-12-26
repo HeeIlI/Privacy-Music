@@ -119,6 +119,8 @@ struct UserPlaylistView: View {
     @EnvironmentObject private var music: MusicLibrary
     private var player: PlayerController { PlayerController.shared! } // no state read here: not observed
     @EnvironmentObject private var downloads: Downloads
+    @EnvironmentObject private var library: LibraryStore
+    @AppStorage(MixSettings.onKey) private var mixOn = false
     @State private var renaming = false
     @State private var query = ""
     @State private var offline = false
@@ -177,7 +179,7 @@ struct UserPlaylistView: View {
                     Button {
                         if let start = PlaylistRow.index(of: row.id, in: songs) { player.playSongs(songs, startAt: start, from: id) }
                     } label: {
-                        SongRow(song: row.song, marksDownload: true)
+                        SongRow(song: row.song, marksDownload: true, factsKey: mapKey(row.song))
                             .animation(PM.quick, value: downloaded.contains(row.song.id))
                     }.buttonStyle(.plain).moveDisabled(!movable)
                     .swipeToRemove(T("Прибрати")) { remove(row) }
@@ -197,6 +199,12 @@ struct UserPlaylistView: View {
         .environment(\.editMode, $editMode)
         .onAppear { if UIDevice.current.userInterfaceIdiom == .phone { player.preheat(songs) } }
         .coversAhead(songs)
+        // Songs saved on the phone get their tempo and key while the playlist is open.
+        .task(id: "\(mixOn) \(list.songs.count)") {
+            await MixFacts.fill(list.songs.map { song in
+                (id: song.id, local: song.id.hasPrefix("local:") ? historyTrack(song, library: library)?.fileURL : nil)
+            })
+        }
         // Looking for the files touches the disk: once per change, never in body.
         .task(id: "\(offline) \(downloads.songs.count) \(list.songs.count)") {
             guard offline else { playable = nil; return }
@@ -233,6 +241,11 @@ struct UserPlaylistView: View {
                 PhonePlayerArt(title: list.name, thumbnail: YTParser.resize(list.songs.first?.thumbnail, 544))
             }
         }
+    }
+
+    /// What the song's map is saved under: the video id, or an imported file's path.
+    private func mapKey(_ song: Song) -> String? {
+        song.id.hasPrefix("local:") ? historyTrack(song, library: library)?.fileURL?.path : song.id
     }
 
     private func remove(_ row: PlaylistRow) {

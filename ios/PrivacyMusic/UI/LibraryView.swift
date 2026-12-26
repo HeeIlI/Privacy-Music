@@ -189,15 +189,22 @@ struct TrackRow: View {
     var showsDuration = true
     /// The queue draws a moving wave over the playing song's cover.
     var playingMark = false
+    /// The queue shows the song's tempo and key while the mix is on.
+    var showsFacts = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var type
     @ObservedObject private var filter = RussianFilter.shared
+    @ObservedObject private var mixFacts = MixFacts.shared
+    @AppStorage(MixSettings.onKey) private var mixOn = false
 
     var body: some View {
         let hidden = filter.blocks(track)
+        let facts = showsFacts && (mixOn || MixSettings.on) && PhonePolicy.canMix
+            ? (track.videoId ?? track.fileURL?.path).flatMap { mixFacts.facts(for: $0) } : nil
         TrackColumns(title: track.displayTitle, subtitle: track.displayArtist,
                      duration: showsDuration ? LengthBook.shared.seconds(for: track) : nil,
-                     isCurrent: isCurrent, emphasized: isCurrent) {
-            CoverView(track: track, size: 48)
+                     isCurrent: isCurrent, emphasized: isCurrent, facts: facts) {
+            CoverView(track: track, size: facts != nil && type >= .xLarge ? 52 : 48)
                 .clipShape(RoundedRectangle(cornerRadius: PD.rowArtRadius, style: .continuous))
                 .overlay {
                     if playingMark && isCurrent {

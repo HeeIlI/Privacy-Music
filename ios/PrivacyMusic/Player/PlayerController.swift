@@ -298,6 +298,8 @@ final class PlayerController: ObservableObject {
     private var tailDropped = false
     /// The next song is scheduled on the host clock to start where this one ends.
     private var stitching = false
+    /// A transition is being made or heard: no background work then.
+    var mixBusy: Bool { stitching || bridgeSounding || mixing }
     private var stitchTask: Task<Void, Never>?
     /// Mixer: the taps of the pair whose curves are armed but not handed over yet, and of the song mixing in.
     private var armedMix: (leaving: EqualizerAudioTap, coming: EqualizerAudioTap)?

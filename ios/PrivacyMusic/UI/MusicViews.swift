@@ -107,13 +107,19 @@ struct SongRow: View {
     /// The player's lists use the queue's larger cover.
     var art: CGFloat = PD.hit
     var artRadius: CGFloat = 6 // the owner's row (F39, A)
+    /// The key of the song's map, where the list shows tempo and key while the mix is on.
+    var factsKey: String? = nil
+    @ObservedObject private var mixFacts = MixFacts.shared
+    @AppStorage(MixSettings.onKey) private var mixOn = false
 
     var body: some View {
         let _ = Diag.count("row.body")
         let hidden = filter.blocks(song)
+        let facts = (mixOn || MixSettings.on) && PhonePolicy.canMix ? factsKey.flatMap { mixFacts.facts(for: $0) } : nil
+        let cover = facts != nil && type >= .xLarge ? max(art, 52) : art
         TrackColumns(title: song.title, subtitle: song.artistText == hideArtist ? "" : song.artistText,
                      duration: showsDuration ? LengthBook.shared.seconds(for: song) : nil,
-                     isCurrent: playing.videoID == song.id) {
+                     isCurrent: playing.videoID == song.id, facts: facts) {
             if let index {
                 ZStack {
                     if playing.videoID == song.id {
@@ -126,7 +132,7 @@ struct SongRow: View {
                 .frame(width: PD.section)
             } else {
                 RemoteImage(url: YTParser.resize(song.thumbnail ?? fallbackCover, 120), thumbnail: true, sharp: true)
-                    .frame(width: art, height: art)
+                    .frame(width: cover, height: cover)
                     .clipShape(RoundedRectangle(cornerRadius: artRadius, style: .continuous))
                     // The playing song: a small wave over its cover.
                     .overlay {

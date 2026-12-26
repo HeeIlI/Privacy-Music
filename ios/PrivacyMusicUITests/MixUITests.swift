@@ -111,6 +111,29 @@ final class MixUITests: XCTestCase {
         panel("MP-panel-wifi-XL", extra: ["-uiTestMixWhy", "mobileBlocked"], textSize: "UICTContentSizeCategoryXL")
     }
 
+    /// A playlist shows tempo and key while the mix is on, and nothing of it while it is off.
+    private func playlistFacts(on: Bool, textSize: String? = nil) {
+        launch("-uiTestSeed", textSize: textSize, on: on, extra: ["-uiTestPlayer", "-uiTestMixFacts"])
+        XCTAssertTrue(app.tab(1).waitForExistence(timeout: 20))
+        app.tab(1).tap()
+        let playlists = app.buttons["Плейлисти"].firstMatch
+        XCTAssertTrue(playlists.waitForExistence(timeout: 10))
+        playlists.tap()
+        let list = app.staticTexts["Вечірній плейлист для довгої дороги"].firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 10))
+        list.tap()
+        XCTAssertTrue(app.staticTexts["Test Drive 1"].firstMatch.waitForExistence(timeout: 10)
+            || app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Test Drive 1")).firstMatch.exists)
+        frame("mix-facts\(on ? "" : "-off")\(textSize == nil ? "" : "-xl")")
+        let tempo = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "122 BPM")).firstMatch
+        XCTAssertEqual(tempo.waitForExistence(timeout: on ? 10 : 2), on)
+    }
+
+    func testPlaylistFacts() { playlistFacts(on: true) }
+    func testPlaylistFactsLargeText() { playlistFacts(on: true, textSize: "UICTContentSizeCategoryXL") }
+    func testPlaylistWithoutMixHasNoFacts() { playlistFacts(on: false) }
+
     /// Settings' first level has the mix, with an icon in each of the three sets.
     func testSettingsRow() {
         for set in ["theme", "vivid", "glass"] {

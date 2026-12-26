@@ -52,6 +52,14 @@ enum MixFixture {
                           aFile: aFile, bFile: bFile, pair: "uitest")
     }
 
+    /// `-uiTestMixFacts`: maps for the first two seeded songs, so that their rows have a tempo and a key.
+    static func seedMaps() {
+        var seeded = map()
+        seeded.bpm = 122
+        seeded.key = 21
+        for id in ["uiseed0", "uiseed1"] { TrackMapStore().save(seeded, for: id) }
+    }
+
     private static func map() -> TrackMap {
         let bar = 2.0
         var bars: [TrackMap.Bar] = [], sections: [TrackMap.Section] = []

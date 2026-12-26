@@ -100,6 +100,7 @@ struct PrivacyMusicApp: App {
             player.pause()
         }
         if ProcessInfo.processInfo.arguments.contains("-uiTestSeed") { UITestSeed.fill(MusicLibrary.shared) }
+        if ProcessInfo.processInfo.arguments.contains("-uiTestMixFacts") { MixFixture.seedMaps() }
         #endif
         #if PM_DIAGNOSTICS
         DiagWatch.shared.attach(player)

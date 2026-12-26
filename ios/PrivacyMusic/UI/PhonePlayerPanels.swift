@@ -67,7 +67,7 @@ struct PhonePlayerQueue: View {
                     .transition(.phoneFade)
             }
             Button { player.jump(to: index) } label: {
-                TrackRow(track: track, isCurrent: index == shown, playingMark: true)
+                TrackRow(track: track, isCurrent: index == shown, playingMark: true, showsFacts: true)
                     .queuePlayingPlate(index == shown)
                     .contentShape(Rectangle())
             }
