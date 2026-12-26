@@ -33,7 +33,7 @@ struct ArtistAboutSection: View {
         let about = self.about
         if !about.isEmpty || !about.links.isEmpty || !header.subtitle.isEmpty || localRank != nil {
             VStack(alignment: .leading, spacing: 14) {
-                Text(T("Про виконавця")).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                Text(T("Про виконавця")).font(PT.section).accessibilityAddTraits(.isHeader)
                 if about.isEmpty {
                     VStack(alignment: .leading, spacing: PD.tight) {
                         ArtistAboutFacts(header: header, localRank: localRank)
@@ -239,7 +239,7 @@ struct ArtistAboutSheet: View {
     }
 
     private var name: some View {
-        Text(verbatim: header.title).font(.largeTitle.weight(.heavy))
+        Text(verbatim: header.title).font(PT.hero)
             .lineLimit(2).minimumScaleFactor(0.75)
             .accessibilityAddTraits(.isHeader)
     }

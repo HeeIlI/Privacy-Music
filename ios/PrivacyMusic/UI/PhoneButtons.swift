@@ -124,7 +124,7 @@ struct PhoneSectionHeader<Trailing: View>: View {
 
     var body: some View {
         HStack(spacing: PD.tight) {
-            Text(title).font(.title3.weight(.bold)).accessibilityAddTraits(.isHeader)
+            Text(title).font(PT.section).lineLimit(2).minimumScaleFactor(0.85).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
             trailing()
         }

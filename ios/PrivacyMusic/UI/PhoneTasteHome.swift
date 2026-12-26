@@ -321,7 +321,7 @@ struct PhoneTasteHome: View {
                         }
                     VStack(alignment: .leading, spacing: 4) {
                         Text(T("Для вас")).font(.caption.bold()).foregroundStyle(palette.tint)
-                        Text(tracks.first?.title ?? "").font(.headline).lineLimit(type.isAccessibilitySize ? nil : 2)
+                        Text(tracks.first?.title ?? "").font(PT.card).lineLimit(type.isAccessibilitySize ? nil : 2)
                         Text(tracks.first?.artistText ?? "").font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                     }
                     Spacer(minLength: 0)
@@ -343,8 +343,8 @@ struct PhoneTasteHome: View {
                 RemoteImage(url: YTParser.resize(tracks.first?.thumbnail, 420))
                     .frame(width: width, height: width)
                     .clipShape(RoundedRectangle(cornerRadius: PD.heroRadius, style: .continuous))
-                Text(title).font(.headline).lineLimit(type.isAccessibilitySize ? nil : 1)
-                Text(mixSubtitle(tracks)).font(.caption).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
+                Text(title).font(PT.card).lineLimit(type.isAccessibilitySize ? nil : 1)
+                Text(mixSubtitle(tracks)).font(PT.cardSub).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
                     .multilineTextAlignment(.leading)
             }.frame(width: width, alignment: .leading).contentShape(Rectangle())
         }
@@ -477,8 +477,7 @@ struct PhoneTasteHome: View {
         let side: CGFloat = tile.large ? 88 : PD.trackRow
         return HStack(spacing: PD.tight) {
             cover().frame(width: side, height: side).clipped()
-            Text(HomeTileText.title(tile)).font(tile.large ? .headline : .footnote.weight(.semibold)).lineLimit(2)
-                .multilineTextAlignment(.leading)
+            TileTitle(text: HomeTileText.title(tile), font: tile.large ? PT.tileLarge : PT.tile)
             Spacer(minLength: 0)
             if tile.large {
                 Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)

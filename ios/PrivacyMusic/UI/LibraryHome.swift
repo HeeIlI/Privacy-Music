@@ -108,7 +108,7 @@ struct LibraryHome: View {
             destination().phoneSurface().phoneBack()
         } label: {
             HStack(spacing: 10) {
-                Text(title).font(.title3.weight(.bold)).fontWidth(.expanded).lineLimit(1).minimumScaleFactor(0.8)
+                Text(title).font(PT.section).lineLimit(1).minimumScaleFactor(0.8)
                 Image(systemName: "chevron.forward").font(.footnote.bold()).foregroundStyle(.tertiary)
                 Spacer(minLength: 0)
             }
@@ -208,7 +208,7 @@ private struct LibraryChipLabel: View {
             } else {
                 Image(systemName: icon).font(.title3).foregroundStyle(palette.tint).frame(width: height * 0.75, height: height)
             }
-            Text(title).font(.subheadline.weight(.bold)).lineLimit(2).minimumScaleFactor(0.85)
+            TileTitle(text: title)
             Spacer(minLength: 0)
         }
         .padding(.trailing, 6)
@@ -251,9 +251,9 @@ private struct LibraryHistoryCard: View {
                 }
                 .background { shape.fill(palette.base).shadow(color: .black.opacity(0.35), radius: 8, y: 6) }
                 .padding(.bottom, 8)
-            Text(track.displayTitle).font(.subheadline.weight(.bold))
+            Text(track.displayTitle).font(PT.card)
                 .foregroundStyle(playing ? AnyShapeStyle(palette.tint) : AnyShapeStyle(.primary))
-            Text(track.displayArtist).font(.footnote).foregroundStyle(.secondary)
+            Text(track.displayArtist).font(PT.cardSub).foregroundStyle(.secondary)
         }
         .lineLimit(1)
         .frame(width: side, alignment: .leading)
@@ -299,8 +299,8 @@ private struct LibraryStack: View {
             }
             .frame(width: width, height: front, alignment: .leading)
             .padding(.bottom, 8)
-            Text(playlist.name).font(.subheadline.weight(.bold))
-            Text(songCount(playlist.songs.count)).font(.footnote).foregroundStyle(.secondary)
+            Text(playlist.name).font(PT.card)
+            Text(songCount(playlist.songs.count)).font(PT.cardSub).foregroundStyle(.secondary)
         }
         .lineLimit(1)
         .frame(width: width, alignment: .leading)
@@ -358,7 +358,7 @@ private struct LibraryArtistCard: View {
             .padding(.top, 20)
             Spacer(minLength: 10)
             Text(group.name)
-                .font(.title3.weight(.bold)).fontWidth(.expanded)
+                .font(PT.card)
                 .lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16).padding(.bottom, 16)

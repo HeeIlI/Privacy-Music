@@ -88,6 +88,8 @@ final class LayoutAuditTests: XCTestCase {
     private func walk() {
         tab(0); audit("home")
         tab(1); audit("library")
+        // The section titles of the Library («Історія», «Плейлисти») sit below the tiles.
+        app.swipeUp(); audit("library-sections"); app.swipeDown(); app.swipeDown()
         for (row, name) in [("Плейлисти", "playlists"), ("Вподобані", "liked"), ("Виконавці", "artists"),
                             ("Завантажено", "downloads")] {
             open(row, as: name)

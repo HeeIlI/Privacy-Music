@@ -126,7 +126,7 @@ struct BondSheet: View {
 
     private func figure(_ value: String, _ title: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.title3.weight(.heavy).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+            Text(value).font(.title3.weight(.bold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
             Text(title).font(.caption).foregroundStyle(palette.secondaryText).lineLimit(2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

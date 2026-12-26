@@ -252,8 +252,8 @@ struct ItemCard: View {
         VStack(alignment: .leading, spacing: 6) {
             RemoteImage(url: YTParser.resize(item.thumbnail, 400), round: item.isArtist)
                 .frame(width: width, height: wide ? width * 9 / 16 : width)
-            Text(item.title).font(.subheadline.weight(.medium)).lineLimit(2)
-            if !item.subtitle.isEmpty { Text(item.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+            Text(item.title).font(PT.card).lineLimit(2)
+            if !item.subtitle.isEmpty { Text(item.subtitle).font(PT.cardSub).foregroundStyle(.secondary).lineLimit(2) }
         }
         .frame(width: width, alignment: .leading).contentShape(Rectangle())
     }
@@ -360,7 +360,7 @@ struct ShelfView: View {
     private var content: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let title = shelf.title {
-                if phone { PhoneSectionHeader(title) } else { Text(title).font(.title3.bold()).padding(.horizontal, side) }
+                if phone { PhoneSectionHeader(title) } else { Text(title).font(PT.section).padding(.horizontal, side) }
             }
             if shelf.style == .carousel {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -513,7 +513,7 @@ struct HomeView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Text(greeting).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.8)
+                Text(greeting).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.8) // fonts-ok: the greeting keeps her placement (IMG_0981)
                     .accessibilityAddTraits(.isHeader)
             }
         }
@@ -821,7 +821,7 @@ struct SearchView: View {
                 if query.isEmpty {
                     if !music.searches.isEmpty {
                         HStack {
-                            Text(T("Нещодавні")).font(.title3.bold())
+                            Text(T("Нещодавні")).font(PT.section)
                             Spacer()
                             Button(T("Очистити")) { music.clearSearches() }
                                 .font(.subheadline.weight(.semibold)).foregroundStyle(palette.tint)
@@ -834,7 +834,7 @@ struct SearchView: View {
                         MoodsSection(spacing: palette.dense ? 14 : 20)
                     }
                     // The title stands as close to its tiles as the titles of the sections above.
-                    Text(T("Жанри")).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                    Text(T("Жанри")).font(PT.section).accessibilityAddTraits(.isHeader)
                         .padding(.bottom, PD.gap - (palette.dense ? 14 : 20))
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: PD.gap), GridItem(.flexible(), spacing: PD.gap)],
                               spacing: PD.gap) {
@@ -1147,7 +1147,7 @@ struct BrowsePageView: View {
             .accessibilityHidden(true)
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: PD.tight / 2) {
-                    Text(header.title).font(.largeTitle.weight(.bold))
+                    Text(header.title).font(PT.hero)
                         .lineLimit(dynamicType >= .xLarge ? 3 : 2).minimumScaleFactor(0.8)
                         .accessibilityAddTraits(.isHeader)
                     ArtistBondLine(artist: artist(header), subtitle: header.secondSubtitle, faded: collapse > 0.6)
@@ -1424,7 +1424,7 @@ private struct GenreTile: View {
                 }
             }
             .overlay(alignment: .bottomLeading) {
-                Text(title).font(.title3.bold()).foregroundStyle(.white)
+                Text(title).font(PT.section).foregroundStyle(.white)
                     .lineLimit(1).minimumScaleFactor(0.8)
                     .padding(PD.gap)
             }
