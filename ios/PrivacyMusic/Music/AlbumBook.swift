@@ -9,6 +9,9 @@ final class AlbumBook: @unchecked Sendable {
     static let orderLimit = 400
     private static let orderKey = "album.order"
 
+    /// Guards `albums` and `orders` only. Never held while writing `defaults`: the write posts a notification on
+    /// the writing thread, SwiftUI's observer there waits for the main thread, and the main thread reads this book
+    /// while drawing the player (build 1375 hung and was killed for it).
     private let lock = NSLock()
     private let defaults: UserDefaults
     private var albums: [String: [String]]
@@ -30,7 +33,6 @@ final class AlbumBook: @unchecked Sendable {
 
     func learn(_ songs: [Song]) {
         lock.lock()
-        defer { lock.unlock() }
         var changed = false
         for song in songs {
             let found = Self.keys(id: song.album?.id, name: song.album?.name)
@@ -39,19 +41,25 @@ final class AlbumBook: @unchecked Sendable {
             albums[song.id] = found
             changed = true
         }
-        if changed { defaults.set(albums, forKey: Self.key) }
+        let snapshot = changed ? albums : nil
+        lock.unlock()
+        if let snapshot { defaults.set(snapshot, forKey: Self.key) }
     }
 
     func learnOrder(albumID: String, ids: [String]) {
         guard !albumID.isEmpty, ids.count > 1 else { return }
         let entry = ["i:" + albumID] + ids
         lock.lock()
-        defer { lock.unlock() }
-        guard !orders.contains(entry) else { return }
+        guard !orders.contains(entry) else {
+            lock.unlock()
+            return
+        }
         orders.removeAll { $0.first == entry[0] }
         orders.append(entry)
         if orders.count > Self.orderLimit { orders.removeFirst(orders.count - Self.orderLimit) }
-        defaults.set(orders, forKey: Self.orderKey)
+        let snapshot = orders
+        lock.unlock()
+        defaults.set(snapshot, forKey: Self.orderKey)
     }
 
     /// Whether `b` is the song right after `a` on the album both belong to; false when the order is known and it
