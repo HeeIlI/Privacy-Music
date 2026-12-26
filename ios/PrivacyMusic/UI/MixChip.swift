@@ -117,6 +117,6 @@ struct MixNextChip: View {
 extension PlayerController {
     /// Time left to the planned mix, as «1:12».
     var mixCountdown: String? {
-        mixNext.map { formatTime(max(0, $0.plan.aStart - position).rounded()) }
+        mixNext.map { formatTime(max(0, ($0.aFrom ?? $0.plan.aStart) - position).rounded()) }
     }
 }

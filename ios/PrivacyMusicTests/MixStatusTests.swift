@@ -19,5 +19,7 @@ final class MixStatusTests: XCTestCase {
     func testModelsOff() { XCTAssertEqual(status(why: .modelsUnhealthy), .plain(note: .modelsOff)) }
     func testNoMashup() { XCTAssertEqual(status(why: .noPlan4, nextStyle: "A"), .plain(note: .noMashup)) }
     func testReady() { XCTAssertEqual(status(nextStyle: "A", learned: true), .ready(style: "A")) }
+    func testNotEligible() { XCTAssertEqual(status(why: .notEligible), .plain(note: .noMashup)) }
+    func testNoTap() { XCTAssertEqual(status(why: .noTap, nextStyle: "A"), .plain(note: .noMashup)) }
     func testPending() { XCTAssertEqual(status(), .pending) }
 }

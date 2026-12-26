@@ -39,6 +39,8 @@ enum MixStatus: Equatable {
         case .noPlan4?, .mapDSP?, .bridgeFailed?:
             if i.nextStyle != nil, !i.learned { return .plain(note: .noMashup) }
         case .albumNeighbours?: return .album
+        // Both are overlapped plainly, whatever was planned.
+        case .notEligible?, .noTap?: return .plain(note: .noMashup)
         default: break
         }
         if let style = i.nextStyle { return .ready(style: style) }

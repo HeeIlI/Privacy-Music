@@ -2136,6 +2136,7 @@ final class PlayerController: ObservableObject {
             }
             self.scheduleBridge(bridge, item: item, next: next, nextID: nextID)
             self.mixNext?.learned = learned.style
+            self.mixNext?.aFrom = bridge.aFrom
             self.noteWhy(.mix4, tag: tag, extra: ["style": "\(learned.style)"])
         }
     }
@@ -2354,8 +2355,9 @@ final class PlayerController: ObservableObject {
         guard let standby, standby.id == nextID, let coming = standby.player.currentItem,
               coming.status == .readyToPlay, standby.player.status == .readyToPlay else {
             // Not buffered in time: the pair is overlapped as soon as the song arrives.
-            noteWhy(.notBuffered, tag: Diag.tag(nextID))
             cancelTransition()
+            // After the cancel, which forgets the pair's answer.
+            noteWhy(.notBuffered, tag: Diag.tag(nextID))
             if MixSettings.working {
                 awaitBuffer(item, next: next, nextID: nextID)
             } else if current?.isRemote == true {
