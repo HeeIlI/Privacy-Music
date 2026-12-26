@@ -144,13 +144,14 @@ struct PhonePlayerActions: View {
     @ObservedObject private var taste = PhoneTaste.shared
     @Environment(\.dismiss) private var dismiss
     @State private var equalizer = false
-    @State private var mixSheet = false
     @State private var credit: PlayerCredit?
     let track: Track
     var palette = PhonePalette()
     /// Takes an album or artist to the open tab; false = show it here as a sheet.
     var route: (PlayerCredit) -> Bool = { _ in false }
     var showInfo: (() -> Void)? = nil
+    /// Shows the mix panel from the player, once this menu has closed.
+    var openMix: () -> Void = {}
 
     private var song: Song? { MusicLibrary.song(from: track) }
 
@@ -184,7 +185,7 @@ struct PhonePlayerActions: View {
                         }
                     }
                     if player.queue.count > 1 { actionCard { PhoneQueueActions() } }
-                    actionCard { PhoneMixRows(open: { mixSheet = true }) }
+                    actionCard { mixRow }
                     actionCard {
                         Button { player.toggleShuffle() } label: {
                             PhoneActionRow(title: T("Перемішати"), symbol: player.shuffled ? "shuffle.circle.fill" : "shuffle")
@@ -216,11 +217,32 @@ struct PhonePlayerActions: View {
         .presentationDragIndicator(.visible)
         .sheet(item: $credit) { PlayerCreditPage(credit: $0).phoneSheet() }
         .sheet(isPresented: $equalizer) { EqualizerSheet().phoneSheet() }
-        .sheet(isPresented: $mixSheet) { MixSheet().phoneSheet() }
         .sheet(item: Binding(get: { credit == nil ? music.addToPlaylist : nil },
                              set: { if credit == nil { music.addToPlaylist = $0 } })) { pick in
             AddToPlaylistSheet(songs: pick.songs)
         }
+    }
+
+    /// One line for the mix: what it is doing, and the way to its panel.
+    private var mixRow: some View {
+        let status = player.mixStatus
+        return Button {
+            dismiss()
+            let show = openMix
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { show() }
+        } label: {
+            HStack(spacing: PD.tight) {
+                PhoneActionRow(title: T("Мікс переходів"), symbol: "waveform.path")
+                Text(status == .off ? T("Вимкнено") : (status.line ?? ""))
+                    .font(.subheadline).foregroundStyle(status.warns ? Color.orange : Color.secondary)
+                    .multilineTextAlignment(.trailing).lineLimit(2).minimumScaleFactor(0.8)
+                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(.trailing, 10)
+        }
+        .accessibilityIdentifier("actions.mix")
+        .onAppear { player.mixWatched(true) }
+        .onDisappear { player.mixWatched(false) }
     }
 
     private func open(_ target: PlayerCredit) {

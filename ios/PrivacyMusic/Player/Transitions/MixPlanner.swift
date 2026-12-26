@@ -67,6 +67,8 @@ struct MixSummary: Equatable, Identifiable {
     var pair: String
     /// The style of the rendered transition, when one is what will be heard.
     var learned: MixStyle4? = nil
+    /// Where that rendered transition starts on the leaving song's clock; the old plan's `aStart` is another place.
+    var aFrom: Double? = nil
 
     var line: String {
         if let learned { return learned.title }

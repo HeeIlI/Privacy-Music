@@ -3,7 +3,7 @@ import AVFoundation
 import SwiftUI
 import UIKit
 
-/// The editor or the sheet alone, with the synthetic pair.
+/// The editor or the panel alone, with the synthetic pair.
 struct UITestMix: View {
     let player: PlayerController
 
@@ -12,14 +12,23 @@ struct UITestMix: View {
             if ProcessInfo.processInfo.arguments.contains("-uiTestMixEditor"), let summary = MixFixture.summary() {
                 MixEditor(summary: summary, leaving: Track.testTone)
             } else {
-                MixSheet()
+                // A real sheet: the panel is as tall as what it holds, and the frames show that.
+                Color.clear.sheet(isPresented: .constant(true)) { MixSheet().phoneSheet() }
             }
         }
         .environmentObject(player)
         .onAppear {
-            player.play([Track.testTone], startAt: 0)
+            let summary = MixFixture.summary()
+            // Two songs: the panel shows a coming pair only while there is one.
+            player.play([Track.testTone] + (summary.map { [$0.next] } ?? []), startAt: 0)
             player.pause()
-            if let summary = MixFixture.summary() { player.showTestMix(summary) }
+            if let summary { player.showTestMix(summary) }
+            // `-uiTestMixWhy mobileBlocked`: the state that says why the mix will not be heard.
+            let arguments = ProcessInfo.processInfo.arguments
+            if let flag = arguments.firstIndex(of: "-uiTestMixWhy"), flag + 1 < arguments.count,
+               let why = MixWhy(rawValue: arguments[flag + 1]) {
+                player.showTestWhy(why)
+            }
         }
     }
 }

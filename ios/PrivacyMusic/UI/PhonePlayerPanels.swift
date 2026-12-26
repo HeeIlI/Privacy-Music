@@ -21,6 +21,8 @@ struct PhonePlayerQueue: View {
     /// The song just swiped away, so it can be put back.
     @State private var removed: Removed?
     var palette = PhonePalette()
+    /// The mix panel, opened by a transition's chip.
+    @State private var mixPanel = false
     /// The playing song as the list shows it. It follows the player a frame later and with an animation: changed
     /// with the song itself, the plate and the "Up next" line jumped in the frame that was busy starting it.
     @State private var shownID: String?
@@ -39,11 +41,12 @@ struct PhonePlayerQueue: View {
     /// A row of the list: a song, or the "Up next" line that stands on its own, so that it travels to its new
     /// place instead of making one row taller and another shorter.
     private enum Item: Identifiable {
-        case song(Row), nextHeader
+        case song(Row), nextHeader, transition(after: Row)
         var id: String {
             switch self {
             case .song(let row): return row.id
             case .nextHeader: return "queue.next.header"
+            case .transition(let row): return "queue.mix." + row.id
             }
         }
     }
@@ -148,10 +151,27 @@ struct PhonePlayerQueue: View {
             .listRowInsets(EdgeInsets(top: 6, leading: PD.playerMargin, bottom: 6, trailing: PD.playerMargin)) // optical: row rhythm
     }
 
+    @ViewBuilder private func transitionRow(after row: Row) -> some View {
+        if row.index == player.index {
+            MixNextChip { mixPanel = true }
+        } else {
+            let chip = player.laterChip(after: row.index)
+            MixChip(text: chip.text, kind: chip.album ? .album : .auto,
+                    note: chip.edited ? T("ви змінили") : chip.album ? nil : T("вибере перед піснею"),
+                    action: { mixPanel = true })
+        }
+    }
+
     private func queueList(rows: [Row], current: String, proxy: ScrollViewProxy) -> some View {
         let shown = shownID.flatMap { id in rows.firstIndex { $0.id == id } } ?? player.index
-        let items: [Item] = PhoneQueueLayout.order(count: rows.count, shown: shown)
-            .map { index in index.map { Item.song(rows[$0]) } ?? Item.nextHeader }
+        let mix = MixSettings.active && !editing
+        // With the mixer on, a transition's chip stands under each song from the shown one on.
+        let items: [Item] = PhoneQueueLayout.order(count: rows.count, shown: shown).flatMap { index -> [Item] in
+            guard let index else { return [.nextHeader] }
+            let row = rows[index]
+            guard mix, index >= shown, index + 1 < rows.count else { return [.song(row)] }
+            return [.song(row), .transition(after: row)]
+        }
         return List {
             ForEach(items) { item in
                 switch item {
@@ -163,6 +183,11 @@ struct PhonePlayerQueue: View {
                         .listRowInsets(EdgeInsets(top: 6, leading: PD.playerMargin, bottom: 2, trailing: PD.playerMargin)) // optical: row rhythm
                 case .song(let row):
                     songRow(row, shown: shown)
+                case .transition(let row):
+                    transitionRow(after: row)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 0, leading: PD.playerMargin, bottom: 0, trailing: PD.playerMargin))
                 }
             }
         }
@@ -248,6 +273,7 @@ struct PhonePlayerQueue: View {
             try? await Task.sleep(for: .milliseconds(150))
             if !Task.isCancelled { away = true }
         }
+        .sheet(isPresented: $mixPanel) { MixSheet().phoneSheet() }
         .onDisappear { editing = false; away = false }
     }
 }
