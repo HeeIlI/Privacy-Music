@@ -461,7 +461,10 @@ final class PlayerController: ObservableObject {
         for name in [ProcessInfo.thermalStateDidChangeNotification, Notification.Name.NSProcessInfoPowerStateDidChange] {
             sessionObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil,
                                                                            queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.objectWillChange.send() }
+                Task { @MainActor in
+                    self?.powerChanged()
+                    self?.objectWillChange.send()
+                }
             })
         }
         restoreState()
@@ -640,6 +643,7 @@ final class PlayerController: ObservableObject {
 
     // MARK: Observing AVPlayer
 
+    private var observedBudget = MixPreparationBudget(.now)
     private var limitedPower = false
     private var observedBackground = false
     private var lastStep = ""
@@ -1884,10 +1888,24 @@ final class PlayerController: ObservableObject {
     func powerChanged() {
         // A joint that is sounding is already in the buffers: cutting it saves nothing and A would jump back.
         let joining = stitching && (armedMix != nil || bridgePlayer != nil)
-        if !PhonePolicy.canBufferAhead, !joining { cancelStitch(); standby = nil }
+        let state = WorkState.now
+        let budget = MixPreparationBudget(state)
+        let previous = observedBudget
+        observedBudget = budget
+        if !budget.canBufferAhead, !joining { cancelStitch(); standby = nil }
         if !PhonePolicy.canResolveAhead { cancelPreparation(); aheadTask?.cancel() }
-        guard limitedPower != PhonePolicy.energySaving || observedBackground != PhoneResources.shared.inactive else { return }
-        if !PhonePolicy.canBufferAhead {
+        let clockChanged = limitedPower != PhonePolicy.energySaving(state) || observedBackground != state.background
+        guard previous != budget || clockChanged else { return }
+        if previous != budget {
+            Task { await MixAnalysisQueue.shared.cancelDisallowed() }
+        }
+        // Low Power Mode still allows a buffered fallback. Leave its boundary and any audible joint alone.
+        if previous.canAnalyse && !budget.canAnalyse && !awaitingBuffer {
+            mixTask?.cancel()
+            mixTask = nil
+            mixPending = false
+        }
+        if !budget.canBufferAhead {
             if !joining {
                 cancelTransition()
                 if outgoing == nil, bridgePlayer == nil { stopFade() }
@@ -1896,6 +1914,7 @@ final class PlayerController: ObservableObject {
             tailDropped = true
             CoverMemory.clear()
         }
+        guard clockChanged else { return }
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         controlObservation = nil
         observePlayer()
@@ -2194,6 +2213,7 @@ final class PlayerController: ObservableObject {
     }
 
     private func listen(to mine: URL, and theirs: URL, item: AVPlayerItem, next: Track, nextID: String) {
+        guard MixPreparationBudget(.now).canAnalyse else { return }
         step("mix.listen")
         listenedPair = nextID
         mixTask?.cancel()
@@ -2267,6 +2287,7 @@ final class PlayerController: ObservableObject {
                 self.noteWhy(.mix4, tag: tag, extra: ["style": "\(learned.style)", "voice": voice.rawValue])
                 return
             }
+            guard !Task.isCancelled else { return }
             let choice = await PlayerController.learnedChoice(
                 a: a, b: b, change: MixOverrides.shared[pair, in: playlist], engine4: MixSettings.engine4,
                 styles: MixSettings.styles, position: self.position,
@@ -3168,7 +3189,7 @@ final class PlayerController: ObservableObject {
 
     private func planTransition(_ item: AVPlayerItem) {
         let maximum = UserDefaults.standard.double(forKey: "phone.transition")
-        guard maximum >= 0.5, PhonePolicy.canMix, !externalRoute, isPlaying, repeatMode != .one,
+        guard maximum >= 0.5, MixPreparationBudget(.now).canAnalyse, !externalRoute, isPlaying, repeatMode != .one,
               index + 1 < queue.count, let current, !current.isBundled,
               let url = (item.asset as? AVURLAsset)?.url, url.isFileURL else { return }
         let next = queue[index + 1]

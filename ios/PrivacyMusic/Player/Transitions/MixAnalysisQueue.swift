@@ -7,7 +7,7 @@ actor MixAnalysisQueue {
     /// Whether the models may be used: true, false (none, or they answer wrongly), nil = not checked yet.
     private let models: @Sendable () -> Bool?
     private let read: @Sendable (URL) async -> TrackMap?
-    private var running: [String: (task: Task<TrackMap?, Never>, waiters: Int)] = [:]
+    private var running: [String: (task: Task<TrackMap?, Never>, waiters: Int, urgent: Bool)] = [:]
     private var last: Task<TrackMap?, Never>?
     /// Old maps already sent to be read again in this run of the app.
     private var upgraded: Set<String> = []
@@ -21,7 +21,13 @@ actor MixAnalysisQueue {
     }
 
     private static func cool(_ urgent: Bool) -> Bool {
-        urgent ? PhonePolicy.analysisNextAllowed(.now) : PhonePolicy.analysisAllowed(.now)
+        let budget = MixPreparationBudget(.now)
+        return urgent ? budget.canAnalyse : budget.canSplit
+    }
+
+    // Includes cache upgrades without a player waiter. Recheck at the time this actor runs.
+    func cancelDisallowed() {
+        for job in running.values where !Self.cool(job.urgent) { job.task.cancel() }
     }
 
     /// Why filling in the maps of a playlist has to stop now; nil = it may go on. `battery` is -1 when unknown.
@@ -70,20 +76,20 @@ actor MixAnalysisQueue {
             if known.source != "model", models() != false, running[key] == nil, Self.cool(urgent),
                upgraded.insert(key).inserted {
                 let task = start(key, file: file, urgent: urgent)
-                running[key] = (task, 1)
+                running[key] = (task, 1, urgent)
                 Task { _ = await self.wait(for: task, key: key, urgent: urgent) }
             }
             return known
         }
         if Task.isCancelled { return nil }
         if let job = running[key] {
-            running[key] = (job.task, job.waiters + 1)
+            running[key] = (job.task, job.waiters + 1, job.urgent)
             return await wait(for: job.task, key: key, urgent: urgent)
         }
         // Not the `.extras` lane: it stops in the background, and music mostly plays with the screen locked.
         guard Self.cool(urgent) else { return nil }
         let task = start(key, file: file, urgent: urgent)
-        running[key] = (task, 1)
+        running[key] = (task, 1, urgent)
         return await wait(for: task, key: key, urgent: urgent)
     }
 
@@ -96,7 +102,8 @@ actor MixAnalysisQueue {
             guard Self.cool(urgent), !Task.isCancelled else { return nil }
             let began = Date()
             await ModelGate.shared.enter()
-            let analysed: TrackMap? = Task.isCancelled ? nil : await MixMemory.track(.analysis) { await read(file) }
+            let analysed: TrackMap? = !Task.isCancelled && Self.cool(urgent)
+                ? await MixMemory.track(.analysis) { await read(file) } : nil
             await ModelGate.shared.leave()
             guard let map = analysed, !Task.isCancelled else { return nil }
             store.save(map, for: key)
@@ -170,7 +177,7 @@ actor MixAnalysisQueue {
         let watch = urgent ? Task.detached {
             while !Task.isCancelled {
                 do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { return }
-                if !PhonePolicy.analysisNextAllowed(.now) { task.cancel() }
+                if !Self.cool(urgent) { task.cancel() }
             }
         } : nil
         defer { watch?.cancel() }
@@ -186,7 +193,7 @@ actor MixAnalysisQueue {
     private func leave(_ key: String, _ task: Task<TrackMap?, Never>) {
         guard let job = running[key], job.task == task else { return }
         if job.waiters > 1 {
-            running[key] = (job.task, job.waiters - 1)
+            running[key] = (job.task, job.waiters - 1, job.urgent)
         } else {
             job.task.cancel()
             running[key] = nil

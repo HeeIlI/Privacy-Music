@@ -39,6 +39,10 @@ enum BridgeRenderer {
         plan.style == .soft || WorkBudget.allowed(.analysis, state)
     }
 
+    static func mayRender(_ plan: MixPlan4, _ state: WorkState) -> Bool {
+        MixPreparationBudget(state).canAnalyse && maySplit(plan, state)
+    }
+
     /// The most the sound of one bridge may take, in MB.
     static let memoryLimit = 90.0
 
@@ -59,7 +63,7 @@ enum BridgeRenderer {
         let span = spans(plan)
         let needsStems = plan.style != .soft
         // A warm phone keeps the plain overlap: the splitter is the dearest thing here.
-        if !maySplit(plan, .now) { return nil }
+        guard !Task.isCancelled, mayRender(plan, .now) else { return nil }
         // A long pair keeps the plain overlap too: its bridge would not fit in the mix's memory.
         let estimate = memoryEstimate(plan)
         guard estimate <= memoryLimit else {
@@ -69,7 +73,8 @@ enum BridgeRenderer {
         func part(_ url: URL, _ from: Double, _ to: Double) async -> Stems? {
             if needsStems {
                 await ModelGate.shared.enter()
-                let stems = Task.isCancelled ? nil : await VocalSplitter.split(url, from: from, length: to - from)
+                let stems: Stems? = !Task.isCancelled && mayRender(plan, .now)
+                    ? await VocalSplitter.split(url, from: from, length: to - from, forBridge: true) : nil
                 await ModelGate.shared.leave()
                 return stems
             }
@@ -79,9 +84,12 @@ enum BridgeRenderer {
         }
         let began = Date()
         let made: Bridge? = await MixMemory.track(.bridge) {
-            guard let first = await part(aFile, span.a.lowerBound, span.a.upperBound), !Task.isCancelled,
-                  let second = await part(bFile, span.b.lowerBound, span.b.upperBound), !Task.isCancelled,
+            guard let first = await part(aFile, span.a.lowerBound, span.a.upperBound),
+                  !Task.isCancelled, mayRender(plan, .now),
+                  let second = await part(bFile, span.b.lowerBound, span.b.upperBound),
+                  !Task.isCancelled, mayRender(plan, .now),
                   let output = mix(plan: plan, a: first, b: second),
+                  !Task.isCancelled, mayRender(plan, .now),
                   let file = write(faded(output.samples)) else { return nil }
             return Bridge(file: file, aFrom: output.aFrom, bTo: output.bTo, handOver: output.handOver,
                           seconds: Double(output.samples.count / 2) / rate, plan: plan)

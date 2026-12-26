@@ -35,6 +35,19 @@ struct WorkState: Equatable {
     }
 }
 
+/// The clock can already be throttled when a second change rules out analysis.
+struct MixPreparationBudget: Equatable {
+    let canAnalyse: Bool
+    let canBufferAhead: Bool
+    let canSplit: Bool
+
+    init(_ state: WorkState) {
+        canAnalyse = !state.eco && PhonePolicy.analysisNextAllowed(state)
+        canBufferAhead = PhonePolicy.canBufferAhead(state)
+        canSplit = !state.eco && PhonePolicy.analysisAllowed(state)
+    }
+}
+
 enum WorkBudget {
     /// Whether a lane may start work now. `started`: a file already being fetched may be finished in the background.
     static func allowed(_ lane: Lane, _ state: WorkState, started: Bool = false) -> Bool {

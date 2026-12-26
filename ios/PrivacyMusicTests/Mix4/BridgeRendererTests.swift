@@ -3,6 +3,21 @@ import XCTest
 
 /// PLAN-ios-mix4 step 10: the rendered bridge, on made-up stems (no models).
 final class BridgeRendererTests: XCTestCase {
+    func testPreparationBudgetCanChangeWhileTheClockStaysLimited() {
+        let warm = WorkState(thermal: .fair)
+        let hot = WorkState(thermal: .serious)
+        XCTAssertTrue(PhonePolicy.energySaving(warm))
+        XCTAssertTrue(PhonePolicy.energySaving(hot))
+        XCTAssertNotEqual(MixPreparationBudget(warm), MixPreparationBudget(hot))
+        XCTAssertFalse(BridgeRenderer.mayRender(plan(.beatMix), warm))
+        for state in [hot, WorkState(thermal: .critical), WorkState(lowPower: true), WorkState(eco: true)] {
+            XCTAssertFalse(BridgeRenderer.mayRender(plan(.soft), state))
+            XCTAssertFalse(BridgeRenderer.mayRender(plan(.beatMix), state))
+        }
+        XCTAssertTrue(MixPreparationBudget(WorkState(lowPower: true)).canBufferAhead)
+        XCTAssertTrue(BridgeRenderer.mayRender(plan(.soft), WorkState()))
+    }
+
     private let rate = 44100.0
 
     private func tone(_ frequency: Double, _ amplitude: Float, seconds: Double = 48) -> [Float] {

@@ -26,13 +26,17 @@ enum VocalSplitter {
     static let chunk = 256, overlap = 32
     static let inputName = "mag", outputName = "vocals"
 
-    static func split(_ url: URL, from: Double, length: Double) async -> Stems? {
+    static func split(_ url: URL, from: Double, length: Double, forBridge: Bool = false) async -> Stems? {
+        func allowed() -> Bool {
+            let budget = MixPreparationBudget(.now)
+            return forBridge ? budget.canSplit : budget.canAnalyse
+        }
         let start = max(0, from)
-        guard let model = MixModels.vocals(),
+        guard !Task.isCancelled, allowed(), let model = MixModels.vocals(),
               let pcm = await MixSound.read(url, from: start, length: length, rate: rate, channels: 2),
               !Task.isCancelled else { return nil }
         let began = Date()
-        guard let parts = try? split(pcm, model: model) else { return nil }
+        guard let parts = try? split(pcm, model: model, allowed: allowed) else { return nil }
         Diag.model(since: began)
         Diag.log("mixSplit", ["ms": "\(Int(Date().timeIntervalSince(began) * 1000))",
                               "s": "\(Int(Double(pcm.count) / 2 / rate))",
@@ -41,7 +45,7 @@ enum VocalSplitter {
     }
 
     /// Interleaved stereo in, voice and music of the same length out. Only `chunk` frames of spectra are held.
-    static func split(_ pcm: [Float], model: MLModel) throws -> (voice: [Float], music: [Float]) {
+    static func split(_ pcm: [Float], model: MLModel, allowed: () -> Bool = { true }) throws -> (voice: [Float], music: [Float]) {
         let samples = pcm.count / 2
         guard samples > fft / 2 else { return ([Float](repeating: 0, count: pcm.count), pcm) }
         let transform = try Transform()
@@ -53,6 +57,7 @@ enum VocalSplitter {
         var start = 0
         while start < frames {
             try Task.checkCancellation()
+            guard allowed() else { throw CancellationError() }
             var spectra = transform.spectra(pcm, from: start, count: min(chunk, frames - start))
             var estimate = try self.estimate(spectra.magnitudes, model: model)
             if !carried.isEmpty {
