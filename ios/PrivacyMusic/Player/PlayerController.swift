@@ -2783,7 +2783,9 @@ final class PlayerController: ObservableObject {
     /// The preferred transition was changed: it is for transitions not begun yet. One being heard is left alone;
     /// the pair after it is planned afresh anyway.
     func mixPreferenceChanged() {
-        if !mixBusy { mixChanged() }
+        guard !mixBusy else { return }
+        // Only the plan is made again: the buffered next song stays, or a change near the end would lose it.
+        if isPlaying, started { prepareNext() } else { renameMix() }
     }
 
     func mixChanged() {

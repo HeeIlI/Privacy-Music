@@ -177,11 +177,12 @@ jobs:
           if [ -z "$UDID" ]; then echo "::error::No iPhone simulator available"; xcrun simctl list devices available; exit 1; fi
           xcrun simctl list devices available | grep "$UDID" | tee build/logs/simulator.txt
           # Its width in points, for the log.
-          xcrun simctl bootstatus "$UDID" -b > /dev/null
-          xcrun simctl io "$UDID" screenshot build/logs/size.png > /dev/null
-          PIXELS=$(sips -g pixelWidth build/logs/size.png | awk '/pixelWidth/ {print $2}')
-          echo "Simulator width: $((PIXELS / 3)) pt ($PIXELS px at 3x)" | tee -a build/logs/simulator.txt
-          rm build/logs/size.png
+          xcrun simctl bootstatus "$UDID" -b > /dev/null || true
+          # Only a line for the log: it must never fail the job.
+          xcrun simctl io "$UDID" screenshot build/logs/size.png > /dev/null || true
+          PIXELS=$(sips -g pixelWidth build/logs/size.png 2>/dev/null | awk '/pixelWidth/ {print $2}' || true)
+          echo "Simulator width: $(( ${PIXELS:-0} / 3 )) pt (${PIXELS:-unknown} px at 3x)" | tee -a build/logs/simulator.txt
+          rm -f build/logs/size.png
           if [ "${{ matrix.part }}" != unit ]; then exit 0; fi
           xcodebuild test \
             -project PrivacyMusic.xcodeproj -scheme PrivacyMusic \
