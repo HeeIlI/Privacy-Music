@@ -70,6 +70,8 @@ struct SettingsView: View {
             PhoneDivider(icon: true)
             link(.playback)
             PhoneDivider(icon: true)
+            link(.mix)
+            PhoneDivider(icon: true)
             link(.lyrics)
         }
         PhoneCard(title: T("Вигляд")) {
@@ -125,6 +127,7 @@ struct SettingsView: View {
         switch page {
         case .sound: SoundOptions()
         case .playback: PlaybackOptions()
+        case .mix: MixSheet(page: true)
         case .lyrics: LyricsOptions()
         case .appearance: CustomizeView()
         case .home: HomeOptions()
@@ -200,12 +203,13 @@ struct SettingsView: View {
 
 /// The screens of Settings, in the order and groups of the main list.
 enum SettingsPage: CaseIterable {
-    case sound, playback, lyrics, appearance, home, language, offline, recommendations, computer, privacy, about
+    case sound, playback, mix, lyrics, appearance, home, language, offline, recommendations, computer, privacy, about
 
     var title: String {
         switch self {
         case .sound: return T("Звук і якість")
         case .playback: return T("Відтворення")
+        case .mix: return T("Мікс переходів")
         case .lyrics: return T("Тексти пісень")
         case .appearance: return T("Оформлення")
         case .home: return T("Головна")
@@ -223,6 +227,7 @@ enum SettingsPage: CaseIterable {
         switch self {
         case .sound: return T("Якість і еквалайзер")
         case .playback: return T("Переходи, черга, таймер сну")
+        case .mix: return T("Переходи, стиль, мобільний інтернет")
         case .lyrics: return T("Джерела й підсвічування")
         case .appearance: return T("Теми, плеєр, іконка")
         case .home: return T("Розділи й стартова вкладка")
@@ -238,6 +243,7 @@ enum SettingsPage: CaseIterable {
         switch self {
         case .sound: return .sound
         case .playback: return .play
+        case .mix: return .mix
         case .lyrics: return .lyrics
         case .appearance: return .palette
         case .home: return .home
@@ -254,10 +260,11 @@ enum SettingsPage: CaseIterable {
     var items: [String] {
         switch self {
         case .sound: return [T("Якість у Wi‑Fi"), T("Якість у мобільній мережі"), T("Якість завантажень"), T("Еквалайзер")]
-        case .playback: return [T("Плавний перехід"), T("Мікс переходів"), T("Стиль переходів"), T("Без пауз в альбомах"), T("Скорочувати тишу в кінці файлів"), T("Коли черга закінчилась"),
+        case .playback: return [T("Плавний перехід"), T("Без пауз в альбомах"), T("Скорочувати тишу в кінці файлів"), T("Коли черга закінчилась"),
                                 T("Сердечко зберігає в"), T("Таймер сну"), T("Енергозбереження"),
                                 T("Менше повторів у перемішуванні"), T("Продовжувати з того місця"), T("Плавно стишувати в кінці"),
                                 T("Плеєр YouTube для онлайн-пісень")]
+        case .mix: return [T("Мікс переходів"), T("Стиль переходів"), T("Онлайн-пісні на мобільному"), T("Без пауз в альбомах")]
         case .lyrics: return [T("Синхронізовані тексти (LRCLIB)"), T("Відкривати текст автоматично"), T("Поступове підсвічування"), T("Оцінювати час без міток"),
                               T("Переклад тексту")]
         case .appearance: return [T("Теми й кольори"), T("Фон плеєра"), T("Форма обкладинки"), T("Розмір тексту пісні"),
@@ -336,8 +343,6 @@ struct PlaybackOptions: View {
     @AppStorage("phone.trimTail") private var trimTail = true
     @AppStorage("phone.gapless") private var gapless = true
     @AppStorage("phone.transition") private var duration = 0.0
-    @AppStorage(MixSettings.onKey) private var mix = false
-    @State private var mixSheet = false
     @AppStorage("phone.eco") private var eco = false
     @AppStorage("phone.official") private var official = false
     @AppStorage(ShuffleSpread.key) private var spread = true
@@ -361,12 +366,6 @@ struct PlaybackOptions: View {
                     .tint(palette.tint)
                     .padding(.horizontal, 16).padding(.bottom, PD.gap)
                     .accessibilityLabel(T("Плавний перехід"))
-                PhoneDivider()
-                // The same sheet as in the player's «•••»: one place for everything about the mix.
-                Button { mixSheet = true } label: {
-                    PhoneRow(T("Мікс переходів"), value: mix ? nil : T("Вимкнено"), chevron: true)
-                }
-                .buttonStyle(PhoneRowStyle())
                 PhoneDivider()
                 PhoneToggleRow(title: T("Без пауз в альбомах"), isOn: $gapless,
                                tip: InfoTip(title: T("Без пауз в альбомах"),
@@ -423,7 +422,6 @@ struct PlaybackOptions: View {
             }
         }
         .onChange(of: official) { _, _ in player.clearPreloading() }
-        .sheet(isPresented: $mixSheet) { MixSheet().phoneSheet() }
         .onChange(of: resume) { _, enabled in if enabled { player.saveState() } else { player.forgetSavedState() } }
         .onChange(of: instant) { _, enabled in if !enabled { Task { await HeadCache.shared.clear() } } }
         .onChange(of: queueEnd) { _, value in
