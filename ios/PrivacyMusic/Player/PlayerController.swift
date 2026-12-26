@@ -276,6 +276,8 @@ final class PlayerController: ObservableObject {
         let duration: Double?
         let player: AVPlayer
     }
+    /// The standby player whose preroll succeeded: only that one is started on the host clock by a plain stitch.
+    private weak var primedStandby: AVPlayer?
     private var standby: Standby? {
         willSet {
             standbyItemObservation = nil
@@ -297,7 +299,8 @@ final class PlayerController: ObservableObject {
     /// The phone stopped allowing read-ahead while a file's end was being read: no quiet tail for this read.
     private var tailDropped = false
     /// The next song is scheduled on the host clock to start where this one ends.
-    private var stitching = false
+    var stitching = false // set by tests only from outside
+    private var ignoredEnd: Task<Void, Never>?
     /// A transition is being made or heard: no background work then.
     var mixBusy: Bool { stitching || bridgeSounding || mixing }
     private var stitchTask: Task<Void, Never>?
@@ -1054,6 +1057,8 @@ final class PlayerController: ObservableObject {
     private func loadCurrent(autoplay: Bool, startAt: Double = 0, retry: Bool = false, fresh: Bool = true,
                              avoiding: String? = nil, by: String = "tap") {
         if !retry { endTrace(.skipped); unheard = false }
+        ignoredEnd?.cancel()
+        ignoredEnd = nil
         step("load", by)
         // A song picked by hand ends the mix that was being heard; a mix moving the queue on does not.
         if by != "mix" && by != "mix4" { endMixing() }
@@ -1253,9 +1258,12 @@ final class PlayerController: ObservableObject {
                                                  "hs": String(format: "%.0f", InstantPolicy.headSeconds(rate: NetPace.shared.rate, audio: head.audio)),
                                                  "net": PhoneResources.shared.unmetered ? "wifi" : "cell"])
                             // On a slow link the first part comes before the first sound, or the song would stop at once.
-                            let rate = NetPace.shared.rate ?? Double(head.data.count) / max(0.05, Double(head.ms) / 1000)
-                            if !head.cached, !InstantPolicy.mayStart(rate: rate, headLeft: head.seconds, rtt: NetPace.shared.rtt) {
+                            let measured = NetPace.shared.rate
+                            let rate = measured ?? Double(head.data.count) / max(0.05, Double(head.ms) / 1000)
+                            let enough = InstantPolicy.mayStart(rate: rate, headLeft: head.seconds, rtt: NetPace.shared.rtt)
+                            if Self.instantNeedsGate(cached: head.cached, measured: measured, mayStart: enough) {
                                 Diag.log("instant", ["tag": Diag.tag(videoId), "step": "gate", "rate": "\(Int(rate / 1024))",
+                                                     "cached": "\(head.cached)",
                                                      "head": String(format: "%.1f", head.seconds)])
                                 head = try await InstantFetch.extended(head, url: source.url, rate: rate)
                                 guard self.loadToken == token else { self.staleResultsIgnored += 1; return }
@@ -1447,8 +1455,13 @@ final class PlayerController: ObservableObject {
         itemObservers.append(center.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 self?.step("item.end")
+                guard let self else { return }
+                // A stitch may still be cancelled after this end was ignored: the end is then delivered once.
+                if self.stitching, self.player.currentItem === item, self.isPlaying {
+                    self.deliverIgnoredEnd(item, generation: generation)
+                }
                 // A scheduled stitch moves the queue on itself: the old song's end must not move it a second time.
-                guard let self, self.player.currentItem === item, self.isPlaying, !self.stitching else { return }
+                guard self.player.currentItem === item, self.isPlaying, !self.stitching else { return }
                 // At a join the old item ends where the new one takes over: that is not the song's end.
                 if self.seaming { return }
                 if self.onPrefix { self.prefixRanOut(); return }
@@ -2070,11 +2083,29 @@ final class PlayerController: ObservableObject {
             standbyItemObservation = nil
             standbyPlayerObservation = nil
             step("standby.ready")
-            candidate.preroll(atRate: 1) { [weak self] _ in
-                Task { @MainActor in self?.planStitch() }
+            candidate.preroll(atRate: 1) { [weak self, weak candidate] ready in
+                Task { @MainActor in
+                    // A refused or cancelled preroll (the standby was replaced) plans nothing: the ordinary end goes on.
+                    guard let self else { return }
+                    let same = candidate != nil && candidate === self.standby?.player
+                    guard Self.stitchAfterPreroll(ready: ready, same: same), let candidate else {
+                        self.step("stitch.skip", "preroll")
+                        return
+                    }
+                    self.primedStandby = candidate
+                    self.planStitch()
+                }
             }
         }
     }
+
+    /// A head from the cache says nothing about the link, so it is checked only against a speed that was measured
+    /// (none right after a network change: it starts as before). A fetched head is always checked.
+    nonisolated static func instantNeedsGate(cached: Bool, measured: Double?, mayStart: Bool) -> Bool {
+        (!cached || measured != nil) && !mayStart
+    }
+
+    nonisolated static func stitchAfterPreroll(ready: Bool, same: Bool) -> Bool { ready && same }
 
     /// Albums (and songs the fade does not fit) join with no gap: the buffered next song is started on the host
     /// clock exactly where this one ends.
@@ -2136,6 +2167,11 @@ final class PlayerController: ObservableObject {
                                   length: length, nextReady: true, externalRoute: externalRoute,
                                   repeatOne: repeatMode == .one, gapless: TransitionPlan.gapless) == .stitch else {
             step("stitch.skip", String(format: "kind,len=%.2f,pos=%.2f", length, position))
+            return
+        }
+        // prepareNext() plans too, before the preroll answers: the plain stitch waits for its success.
+        guard primedStandby === standby.player else {
+            step("stitch.skip", "preroll")
             return
         }
         step("stitch.planned", String(format: "len=%.2f,pos=%.2f", length, position))
@@ -3399,6 +3435,28 @@ final class PlayerController: ObservableObject {
     }
     #endif
 
+    /// Waits until the stitch is over. If it moved the queue, or anything the person did came first, this does
+    /// nothing: `finishedCurrent(_:generation:)` checks generation, item, playing and seek, and handles the sleep
+    /// timer and repeat.
+    private func deliverIgnoredEnd(_ item: AVPlayerItem, generation: UUID) {
+        ignoredEnd?.cancel()
+        ignoredEnd = Task { [weak self] in
+            for _ in 0..<20 { // up to 5 s, every 0.25 s
+                do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
+                guard let self, self.loadGeneration == generation, self.player.currentItem === item,
+                      self.isPlaying else { return }
+                if self.stitching { continue }
+                // Moved back by a seek in the meantime: the item is not at its end any more.
+                let forced = item.forwardPlaybackEndTime.seconds
+                let end = forced.isFinite ? forced : item.duration.seconds
+                guard end.isFinite, item.currentTime().seconds >= end - 0.5 else { return }
+                Diag.log("transition", ["tag": Diag.tag(self.current?.videoId), "kind": "endAfterCancel"])
+                self.finishedCurrent(ObjectIdentifier(item), generation: generation)
+                return
+            }
+        }
+    }
+
     private func finishedCurrent() {
         guard let id = loadedItemID else { return }
         finishedCurrent(id, generation: loadGeneration)
@@ -3636,6 +3694,8 @@ final class PlayerController: ObservableObject {
 
     /// The reason goes into the diagnostics report, so that an unexpected pause can be explained.
     func pause(reason: String) {
+        ignoredEnd?.cancel()
+        ignoredEnd = nil
         endMixing()
         if isPlaying {
             Diag.log("pause", ["reason": reason, "started": "\(started)", "resolving": "\(resolving)"])
