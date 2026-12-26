@@ -171,6 +171,49 @@ enum TrackAnalyzer {
         return [(map.firstSound, headSeconds), (map.lastSound - tailSeconds, tailSeconds + 0.5)]
     }
 
+    /// The splitter takes a window in pieces no longer than this: the whole of it at once was close to 190 MB.
+    static let pieceSeconds = 30.0
+    /// Sound read on both sides of a piece and cut off again, so that the splitter hears across the cut.
+    static let pieceMargin = 3.0
+
+    /// A window cut into pieces, each cut on a bar line where there is one.
+    static func voicePieces(_ map: TrackMap, _ window: (from: Double, length: Double)) -> [(from: Double, to: Double)] {
+        let end = window.from + window.length
+        var cut = window.from
+        var pieces: [(from: Double, to: Double)] = []
+        while end - cut > pieceSeconds {
+            let next = map.barTimes.last { $0 > cut + 1 && $0 <= cut + pieceSeconds } ?? cut + pieceSeconds
+            pieces.append((cut, next))
+            cut = next
+        }
+        pieces.append((cut, end))
+        return pieces
+    }
+
+    /// The parts of one window's pieces as one. A bar is taken from the piece that holds it: every other piece
+    /// marks it -99. `bleed` is left to the caller, which has the levels of the whole window.
+    static func merge(_ parts: [VoicePart]) -> VoicePart {
+        var result = VoicePart(start: parts.first?.start ?? 0, samples: parts.reduce(0) { $0 + $1.samples },
+                               energy: parts.reduce(0) { $0 + $1.energy })
+        func holder(_ i: Int, _ levels: KeyPath<VoicePart, [Float]>) -> VoicePart? {
+            parts.first { i < $0[keyPath: levels].count && $0[keyPath: levels][i] != -99 }
+        }
+        for i in 0..<(parts.map(\.head.count).max() ?? 0) {
+            let part = holder(i, \.head)
+            result.head.append(part?.head[i] ?? -99)
+            let chroma = part ?? parts.first { i < $0.chromaHead.count }
+            result.chromaHead.append(chroma.flatMap { i < $0.chromaHead.count ? $0.chromaHead[i] : nil } ?? [])
+        }
+        for i in 0..<(parts.map(\.tail.count).max() ?? 0) {
+            let part = holder(i, \.tail)
+            result.tail.append(part?.tail[i] ?? -99)
+            let other = part ?? parts.first { i < $0.chromaTail.count }
+            result.chromaTail.append(other.flatMap { i < $0.chromaTail.count ? $0.chromaTail[i] : nil } ?? [])
+            result.musicLowTail.append(other.flatMap { i < $0.musicLowTail.count ? $0.musicLowTail[i] : nil } ?? -99)
+        }
+        return result
+    }
+
     /// What one split window says of its bars. The window's sound is let go as soon as this is taken: two windows
     /// of stems together were hundreds of megabytes.
     struct VoicePart {

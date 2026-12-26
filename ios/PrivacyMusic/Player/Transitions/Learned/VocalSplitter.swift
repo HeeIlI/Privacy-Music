@@ -7,6 +7,15 @@ struct Stems: Sendable {
     var voice: [Float]
     var music: [Float]
     var start: Double
+
+    /// Only the sound between two times of the file.
+    func trimmed(from: Double, to: Double) -> Stems {
+        let frames = min(voice.count, music.count) / 2
+        let first = max(0, min(frames, Int(((from - start) * VocalSplitter.rate).rounded())))
+        let last = max(first, min(frames, Int(((to - start) * VocalSplitter.rate).rounded())))
+        return Stems(voice: Array(voice[first * 2..<last * 2]), music: Array(music[first * 2..<last * 2]),
+                     start: start + Double(first) / VocalSplitter.rate)
+    }
 }
 
 /// PLAN-ios-mix4: Open-Unmix UMX-HQ vocals. STFT 4096/1024, the model's estimate over the mixture as a mask, and

@@ -96,13 +96,36 @@ actor MixAnalysisQueue {
         let windows = TrackAnalyzer.voiceWindows(map)
         var parts: [TrackAnalyzer.VoicePart] = []
         for (i, window) in windows.enumerated() {
-            guard let stems = await VocalSplitter.split(file, from: window.from, length: window.length) else { break }
-            parts.append(TrackAnalyzer.part(map, stems, head: i == 0, tail: i == windows.count - 1))
+            guard let part = await voice(file, map, window, head: i == 0, tail: i == windows.count - 1) else { break }
+            parts.append(part)
         }
         // A cancelled analysis is not saved half done.
         guard !Task.isCancelled else { return nil }
         guard let head = parts.first, parts.count == windows.count else { return map }
         return TrackAnalyzer.voiced(map, head: head, tail: parts[parts.count - 1])
+    }
+
+    /// One window, split piece by piece; each piece's sound is let go before the next is read.
+    private static func voice(_ file: URL, _ map: TrackMap, _ window: (from: Double, length: Double),
+                              head: Bool, tail: Bool) async -> TrackAnalyzer.VoicePart? {
+        var parts: [TrackAnalyzer.VoicePart] = []
+        var voiceLevels: [Float] = [], musicLevels: [Float] = []
+        for piece in TrackAnalyzer.voicePieces(map, window) {
+            let from = max(0, piece.from - TrackAnalyzer.pieceMargin)
+            let length = piece.to + TrackAnalyzer.pieceMargin - from
+            guard !Task.isCancelled,
+                  let stems = await VocalSplitter.split(file, from: from, length: length)?
+                    .trimmed(from: piece.from, to: piece.to) else { return nil }
+            parts.append(TrackAnalyzer.part(map, stems, head: head, tail: tail))
+            if head {
+                let levels = StemMeasures.halfLevels(stems)
+                voiceLevels += levels.voice
+                musicLevels += levels.music
+            }
+        }
+        var result = TrackAnalyzer.merge(parts)
+        if head { result.bleed = StemMeasures.bleed(voice: voiceLevels, music: musicLevels) }
+        return result
     }
 
     /// Waits for the analysis; when the last one who wanted it has given up (the song was skipped), it stops. So

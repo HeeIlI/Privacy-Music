@@ -81,11 +81,23 @@ enum StemMeasures {
 
     /// The voice heard where nobody sings but the music is loud, against the voice where someone sings.
     static func bleed(_ stems: Stems) -> Float {
+        let levels = halfLevels(stems)
+        return bleed(voice: levels.voice, music: levels.music)
+    }
+
+    /// The level of each whole half second of the voice and of the music.
+    static func halfLevels(_ stems: Stems) -> (voice: [Float], music: [Float]) {
         let half = Int(VocalSplitter.rate / 2) * 2
-        let count = min(stems.voice.count, stems.music.count, Int(TrackAnalyzer.headSeconds * VocalSplitter.rate) * 2) / half
+        let count = min(stems.voice.count, stems.music.count) / half
+        return ((0..<count).map { VocalSplitter.level(stems.voice[$0 * half..<($0 + 1) * half]) },
+                (0..<count).map { VocalSplitter.level(stems.music[$0 * half..<($0 + 1) * half]) })
+    }
+
+    /// The same figure from half-second levels, those of the first `headSeconds`.
+    static func bleed(voice allVoice: [Float], music allMusic: [Float]) -> Float {
+        let count = min(allVoice.count, allMusic.count, Int(TrackAnalyzer.headSeconds * 2))
         guard count > 0 else { return -60 }
-        let voice = (0..<count).map { VocalSplitter.level(stems.voice[$0 * half..<($0 + 1) * half]) }
-        let music = (0..<count).map { VocalSplitter.level(stems.music[$0 * half..<($0 + 1) * half]) }
+        let voice = Array(allVoice.prefix(count)), music = Array(allMusic.prefix(count))
         let sorted = voice.sorted()
         let gate = sorted[min(count - 1, count * 4 / 5)] - 12
         let middle = music.sorted()[count / 2]
