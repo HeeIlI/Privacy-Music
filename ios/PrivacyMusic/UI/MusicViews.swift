@@ -513,7 +513,7 @@ struct HomeView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Text(greeting).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.8)
+                Text(greeting).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.8) // fonts-ok: the greeting keeps her placement (IMG_0981)
                     .accessibilityAddTraits(.isHeader)
             }
         }
