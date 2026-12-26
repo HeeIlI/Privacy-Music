@@ -27,6 +27,8 @@ struct MixPlan4: Equatable, Sendable {
     var bDrop: Double
     var keyA = ""
     var keyB = ""
+    /// Semitones B's words (mashupWords) or A's (mashupMusic) are moved, −2…2.
+    var shift = 0
 }
 
 /// PLAN-ios-mix4: where, how long and how, from the learned maps (a port of `after` in plans/mix4-sim/mix.py).
@@ -147,7 +149,7 @@ enum MixPlanner4 {
         }
         guard tail.count >= 10 else { return nil }
 
-        var best: (score: Float, words: Bool, i: Int, j: Int, keyA: String, keyB: String)?
+        var best: (score: Float, words: Bool, i: Int, j: Int, keyA: String, keyB: String, shift: Int)?
         for drop in drops {
             let j = drop.j
             let coming = Harmony.sum(b.chromaHead[(j - 8)..<j])
@@ -170,16 +172,22 @@ enum MixPlanner4 {
                 guard abs(beatsA - beatsB) <= 1, bTo > bFrom,
                       abs(log((aTo - aFrom) / (bTo - bFrom))) <= log(1.16) else { continue }
                 let leaving = Harmony.sum(ArraySlice(window.map { a.chromaTail[tail[$0].k] }))
-                let fit = Harmony.fit(leaving, coming)
-                guard fit.ok else { continue }
+                // B's words moved to A's music, or A's to B's.
+                let fitB = Harmony.fit(leaving, coming, shifts: [0, 1, -1, 2, -2])
+                let fitA = Harmony.fit(coming, leaving, shifts: [0, 1, -1, 2, -2])
                 let late = 0.3 * Float(i - 8) / Float(tail.count)
-                if wordsB {
-                    let score = 2 + 0.3 * drop.jump + fit.cosine + 0.5 * Float(8 - sung) / 8 + late
-                    if best == nil || score > best!.score { best = (score, true, i, j, fit.keyA, fit.keyB) }
+                if wordsB && fitB.ok {
+                    let score = 2 + 0.3 * drop.jump + fitB.cosine + 0.5 * Float(8 - sung) / 8 + late
+                        - 0.3 * Float(abs(fitB.shift))
+                    if best == nil || score > best!.score {
+                        best = (score, true, i, j, fitB.keyA, fitB.keyB, fitB.shift)
+                    }
                 }
-                if wordsA {
-                    let score = 1.8 + 0.3 * drop.jump + fit.cosine + late
-                    if best == nil || score > best!.score { best = (score, false, i, j, fit.keyA, fit.keyB) }
+                if wordsA && fitA.ok {
+                    let score = 1.8 + 0.3 * drop.jump + fitA.cosine + late - 0.3 * Float(abs(fitA.shift))
+                    if best == nil || score > best!.score {
+                        best = (score, false, i, j, fitA.keyB, fitA.keyA, fitA.shift)
+                    }
                 }
             }
         }
@@ -196,7 +204,7 @@ enum MixPlanner4 {
                         gainDb: p.gain, bar: p.bar, barB: p.barB, mapOut: found.words ? one : two,
                         mapIn: found.words ? two : one, voiceA: found.words ? 0 : 1, voiceB: found.words ? 1 : 0,
                         score: found.score, diff: p.diff, reason: chorus ? "chorus" : "drop", bFrom: bFrom, bDrop: bDrop,
-                        keyA: found.keyA, keyB: found.keyB)
+                        keyA: found.keyA, keyB: found.keyB, shift: found.shift)
     }
 
     /// 8 bars of A over B's beat, B's beats pulled onto A's.
@@ -333,6 +341,18 @@ enum Harmony {
     }
 
     private static func name(_ key: Int) -> String { "\(Camelot.number(key))\(key < 12 ? "B" : "A")" }
+
+    /// `fit`, and if not, with `coming` moved up by each of `shifts` semitones in turn (the voice will be moved
+    /// by as much).
+    static func fit(_ a: [Float], _ b: [Float], shifts: [Int])
+        -> (ok: Bool, cosine: Float, keyA: String, keyB: String, shift: Int) {
+        for s in shifts {
+            let moved = (0..<12).map { b[(($0 - s) % 12 + 12) % 12] }
+            let found = fit(a, moved)
+            if found.ok { return (true, found.cosine, found.keyA, found.keyB, s) }
+        }
+        return (false, 0, "", "", 0)
+    }
 
     /// Same, relative or neighbouring key on the wheel, and similar pitch content.
     static func fit(_ a: [Float], _ b: [Float]) -> (ok: Bool, cosine: Float, keyA: String, keyB: String) {

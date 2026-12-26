@@ -46,7 +46,9 @@ enum BridgeRenderer {
     static func memoryEstimate(_ plan: MixPlan4) -> Double {
         let span = spans(plan)
         let a = span.a.upperBound - span.a.lowerBound, b = span.b.upperBound - span.b.lowerBound
-        return plan.style == .soft ? 0.353 * (a + b) + 10 : 0.706 * a + 1.235 * b + 30
+        // Moved words take one more copy of the voice, about 0.5 MB a second of the window.
+        let moved = plan.shift == 0 ? 0 : 0.5 * max(0, plan.aEnd - plan.aStart)
+        return plan.style == .soft ? 0.353 * (a + b) + 10 : 0.706 * a + 1.235 * b + 30 + moved
     }
 
     static func render(plan: MixPlan4, a: TrackMap, b: TrackMap, aFile: URL, bFile: URL) async -> Bridge? {
@@ -434,7 +436,7 @@ enum BridgeRenderer {
         let k0 = clock.index(s), m = ke - k0
         let gain = decibels(plan.gainDb)
         let high = bands(b.voice).high
-        var words = Wsola.stretch(high, channels: 2, outputFrames: m) { u in mapped(s + u, plan.mapOut, plan.mapIn) - b.start }
+        var words = Wsola.pitched(high, channels: 2, outputFrames: m, semitones: plan.shift) { u in mapped(s + u, plan.mapOut, plan.mapIn) - b.start }
         let fade = Int(0.02 * rate)
         for i in 0..<min(fade, words.count / 2) {
             let f = Float(i) / Float(fade)
@@ -482,7 +484,7 @@ enum BridgeRenderer {
         // A's words, pulled onto B's beats.
         let m = ke - k0
         let high = bands(a.voice).high
-        var words = Wsola.stretch(high, channels: 2, outputFrames: m) { u in
+        var words = Wsola.pitched(high, channels: 2, outputFrames: m, semitones: plan.shift) { u in
             mapped(plan.bFrom + u, plan.mapOut, plan.mapIn) - a.start
         }
         let fade = Int(0.03 * rate)

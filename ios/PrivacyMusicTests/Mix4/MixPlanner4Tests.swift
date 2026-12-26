@@ -134,6 +134,15 @@ final class MixPlanner4Tests: XCTestCase {
         XCTAssertEqual(plan.bDrop, b.bars[16].start, accuracy: 0.001)
     }
 
+    func testWordsOneSemitoneAwayAreMoved() throws {
+        let a = Mix4Maps.make(bpm: 120)
+        var b = dropping()
+        b.chromaHead = b.chromaHead.map { c in (0..<12).map { c[($0 + 11) % 12] } }   // B a semitone up
+        let plan = try XCTUnwrap(MixPlanner4.plan(a: a, b: b))
+        XCTAssertEqual(plan.style, .mashupWords)
+        XCTAssertEqual(abs(plan.shift), 1)
+    }
+
     func testNoWordsOverAStop() throws {
         var a = Mix4Maps.make(bpm: 120)
         a.musicLowTail = a.musicLowTail.map { _ in -40 }

@@ -2,6 +2,20 @@ import XCTest
 @testable import PrivacyMusic
 
 final class WsolaTests: XCTestCase {
+    func testPitchedMovesASineUpASemitone() {
+        let rate = 44100.0, n = 44100
+        let sine = (0..<n).flatMap { i -> [Float] in
+            let v = Float(sin(2 * .pi * 440 * Double(i) / rate))
+            return [v, v]
+        }
+        let out = Wsola.pitched(sine, channels: 2, outputFrames: n / 2, semitones: 1) { $0 }
+        XCTAssertEqual(out.count, n)   // n/2 frames × 2 channels
+        let left = stride(from: 0, to: out.count, by: 2).map { out[$0] }
+        let mid = left[4410..<(left.count - 4410)]
+        let ups = zip(mid, mid.dropFirst()).filter { $0 < 0 && $1 >= 0 }.count
+        XCTAssertEqual(Double(ups) / (Double(mid.count) / rate), 466.2, accuracy: 4)
+    }
+
     func testTheSameClockGivesTheSameSound() {
         let (samples, _) = SynthSong(bpm: 120, parts: [(.verse, 8)]).make()
         // Ten seconds of synthetic music, both channels alike, read as 44 100 Hz.

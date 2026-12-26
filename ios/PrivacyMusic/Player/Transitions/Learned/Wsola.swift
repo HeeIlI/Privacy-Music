@@ -11,6 +11,25 @@ enum Wsola {
         stretch([input], channels: channels, outputFrames: outputFrames, map: map)[0]
     }
 
+    /// `stretch` onto `map`, then the pitch moved by `semitones`: stretched r times longer, read back r times
+    /// faster.
+    static func pitched(_ input: [Float], channels: Int, outputFrames: Int, semitones: Int,
+                        map: (Double) -> Double) -> [Float] {
+        guard semitones != 0 else { return stretch(input, channels: channels, outputFrames: outputFrames, map: map) }
+        let r = pow(2, Double(semitones) / 12)
+        let long = stretch(input, channels: channels, outputFrames: Int(Double(outputFrames) * r) + 2) { u in map(u / r) }
+        let frames = long.count / channels
+        var out = [Float](repeating: 0, count: outputFrames * channels)
+        for n in 0..<outputFrames {
+            let pos = Double(n) * r, i = Int(pos), f = Float(pos - Double(i))
+            guard i + 1 < frames else { break }
+            for c in 0..<channels {
+                out[n * channels + c] = long[i * channels + c] * (1 - f) + long[(i + 1) * channels + c] * f
+            }
+        }
+        return out
+    }
+
     /// Several tracks of one sound (the mix, its voice, its music) cut at the same places, which are chosen on the
     /// first one, so that voice and music still add up to the mix.
     static func stretch(_ inputs: [[Float]], channels: Int, outputFrames: Int, map: (Double) -> Double) -> [[Float]] {
