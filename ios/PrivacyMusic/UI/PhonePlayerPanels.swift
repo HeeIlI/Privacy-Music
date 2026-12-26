@@ -21,6 +21,9 @@ struct PhonePlayerQueue: View {
     /// The song just swiped away, so it can be put back.
     @State private var removed: Removed?
     var palette = PhonePalette()
+    /// The playing song as the list shows it. It follows the player a frame later and with an animation: changed
+    /// with the song itself, the plate and the "Up next" line jumped in the frame that was busy starting it.
+    @State private var shownID: String?
 
     private struct Row: Identifiable {
         let id: String
@@ -33,6 +36,18 @@ struct PhonePlayerQueue: View {
         return player.queue.indices.map { Row(id: ids[$0], index: $0, track: player.queue[$0]) }
     }
 
+    /// A row of the list: a song, or the "Up next" line that stands on its own, so that it travels to its new
+    /// place instead of making one row taller and another shorter.
+    private enum Item: Identifiable {
+        case song(Row), nextHeader
+        var id: String {
+            switch self {
+            case .song(let row): return row.id
+            case .nextHeader: return "queue.next.header"
+            }
+        }
+    }
+
     private var autoplayTitle: String {
         if let seed = player.seedID, let track = player.queue.first(where: { $0.videoId == seed }) {
             return T("Автоплей · схоже на {0}", track.displayTitle)
@@ -40,24 +55,20 @@ struct PhonePlayerQueue: View {
         return T("Автоплей")
     }
 
-    /// The row, above it the "Up next" line, and above the first song the app added by itself the "Autoplay" line.
-    private func queueRow(index: Int, track: Track) -> some View {
+    /// The row, and above the first song the app added by itself the "Autoplay" line.
+    private func queueRow(index: Int, track: Track, shown: Int) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if index == player.index + 1 {
-                Text(T("Далі · {0}", player.queue.count - index)).font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
-            }
             if index == player.autoplayFrom {
                 Text(autoplayTitle).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                     .accessibilityAddTraits(.isHeader)
                     .transition(.phoneFade)
             }
             Button { player.jump(to: index) } label: {
-                TrackRow(track: track, isCurrent: index == player.index, playingMark: true)
-                    .queuePlayingPlate(index == player.index)
+                TrackRow(track: track, isCurrent: index == shown, playingMark: true)
+                    .queuePlayingPlate(index == shown)
                     .contentShape(Rectangle())
             }
-            .opacity(index < player.index ? 0.5 : 1)
+            .opacity(index < shown ? 0.5 : 1)
             .contextMenu {
                 // Liking and saving need no playing first, and work on the playing song too.
                 if let song = MusicLibrary.song(from: track) {
@@ -114,39 +125,58 @@ struct PhonePlayerQueue: View {
         .animation(PM.standard, value: editing)
     }
 
+    private func songRow(_ row: Row, shown: Int) -> some View {
+        queueRow(index: row.index, track: row.track, shown: shown)
+            .onAppear {
+                listRows.rows.insert(row.index)
+                if row.index == player.index { currentVisible = true }
+            }
+            .onDisappear {
+                listRows.rows.remove(row.index)
+                if row.index == player.index { currentVisible = false }
+            }
+            // As in Telegram: swipe the row away. The playing song stays.
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                if row.index != player.index {
+                    Button(role: .destructive) { remove(row.index) } label: {
+                        Label(T("Прибрати"), systemImage: "minus.circle.fill")
+                    }
+                }
+            }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 6, leading: PD.playerMargin, bottom: 6, trailing: PD.playerMargin)) // optical: row rhythm
+    }
+
     private func queueList(rows: [Row], current: String, proxy: ScrollViewProxy) -> some View {
-        List {
-            ForEach(rows) { row in
-                queueRow(index: row.index, track: row.track)
-                    .onAppear {
-                        listRows.rows.insert(row.index)
-                        if row.index == player.index { currentVisible = true }
-                    }
-                    .onDisappear {
-                        listRows.rows.remove(row.index)
-                        if row.index == player.index { currentVisible = false }
-                    }
-                    // As in Telegram: swipe the row away. The playing song stays.
-                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                        if row.index != player.index {
-                            Button(role: .destructive) { remove(row.index) } label: {
-                                Label(T("Прибрати"), systemImage: "minus.circle.fill")
-                            }
-                        }
-                    }
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                    .listRowInsets(EdgeInsets(top: 6, leading: PD.playerMargin, bottom: 6, trailing: PD.playerMargin)) // optical: row rhythm
+        let shown = shownID.flatMap { id in rows.firstIndex { $0.id == id } } ?? player.index
+        let items: [Item] = PhoneQueueLayout.order(count: rows.count, shown: shown)
+            .map { index in index.map { Item.song(rows[$0]) } ?? Item.nextHeader }
+        return List {
+            ForEach(items) { item in
+                switch item {
+                case .nextHeader:
+                    Text(T("Далі · {0}", rows.count - shown - 1)).font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 6, leading: PD.playerMargin, bottom: 2, trailing: PD.playerMargin)) // optical: row rhythm
+                case .song(let row):
+                    songRow(row, shown: shown)
+                }
             }
         }
         .diagScroll()
         .listStyle(.plain).scrollContentBackground(.hidden)
+        // The "Up next" line is a row of its own, lower than a row may be by default.
+        .environment(\.defaultMinListRowHeight, 1)
         .animation(PM.standard, value: player.queue.count)
         .animation(PM.standard, value: player.autoplayFrom)
         .contentMargins(.vertical, PD.gap, for: .scrollContent)
         // Rows dissolve under the switch above and before the timeline below instead of being cut.
         .mask { PhoneFadedEdges() }
         .onAppear {
+            shownID = current.isEmpty ? nil : current
             // Back from changing the order: stay where the finger left the list.
             if let top = editRows.rows.min(), rows.indices.contains(top) {
                 editRows.rows.removeAll()
@@ -159,10 +189,18 @@ struct PhonePlayerQueue: View {
             proxy.scrollTo(current, anchor: .center)
             currentVisible = true
         }
-        .onChange(of: player.index) { _, index in
+        .onChange(of: current) { _, _ in
             currentVisible = true
-            let ids = PhoneQueueIDs.stable(player.queue.map(\.id))
-            if ids.indices.contains(index) { proxy.scrollTo(ids[index], anchor: .center) }
+            Task { @MainActor in
+                // After the frame the song starts in.
+                await Task.yield()
+                let ids = PhoneQueueIDs.stable(player.queue.map(\.id))
+                guard ids.indices.contains(player.index) else { return }
+                withAnimation(PM.standard) {
+                    shownID = ids[player.index]
+                    proxy.scrollTo(ids[player.index], anchor: .center)
+                }
+            }
         }
     }
 
@@ -300,6 +338,15 @@ private struct PhoneQueueEndRow: View {
 }
 
 /// Row ids that survive removing or moving other rows: the n-th occurrence of a track keeps its id.
+enum PhoneQueueLayout {
+    /// The queue's list: indices of songs, with nil where the "Up next" line stands, after the shown song.
+    static func order(count: Int, shown: Int) -> [Int?] {
+        var order: [Int?] = (0..<count).map { $0 }
+        if shown >= 0, shown + 1 < count { order.insert(nil, at: shown + 1) }
+        return order
+    }
+}
+
 enum PhoneQueueIDs {
     /// The queue and the cover carousel ask several times per redraw with the same list (P7).
     private static let lock = NSLock()
