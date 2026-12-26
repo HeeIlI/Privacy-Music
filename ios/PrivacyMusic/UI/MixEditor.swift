@@ -60,6 +60,8 @@ struct MixEditor: View {
     /// Why the voice cannot be had, or that it is being made ready.
     @State private var note: String?
     @State private var expanded = false
+    /// The presets this pair cannot carry, and why.
+    @State private var refused: [String: MixEdit.Refusal] = [:]
     @State private var hot = PhonePolicy.hot
     @State private var bandsA: MixBands?
     @State private var bandsB: MixBands?
@@ -109,7 +111,8 @@ struct MixEditor: View {
         self.summary = summary
         self.leaving = leaving
         self.autoplay = autoplay
-        let saved = MixOverrides.shared[summary.pair, in: summary.playlist]
+        let saved = MixEdit.usable(MixOverrides.shared[summary.pair, in: summary.playlist],
+                                   a: summary.a, b: summary.b)
         initial = saved
         _change = State(initialValue: saved)
         _expanded = State(initialValue: Self.asked("-uiTestMixRows"))
@@ -196,6 +199,7 @@ struct MixEditor: View {
         .background(Look.back.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .onAppear { refused = refusals() }
         .task {
             // The plan is read afresh: a saved voice has been planned by now.
             if autoplay && !played {
@@ -687,8 +691,10 @@ struct MixEditor: View {
                     change = MixOverride()
                 }
                 ForEach([MixStyle.soft, .rise], id: \.self) { style in stylePreset(style) }
-                preset(T("Мешап"), selected: change.voice == .bOnA) { setVoice(.bOnA) }
-                preset(T("Голос на біті"), selected: change.voice == .aOnB) { setVoice(.aOnB) }
+                preset(T("Мешап"), selected: change.voice == .bOnA, dimmed: refused["bOnA"] != nil) { setVoice(.bOnA) }
+                preset(T("Голос на біті"), selected: change.voice == .aOnB, dimmed: refused["aOnB"] != nil) {
+                    setVoice(.aOnB)
+                }
                 ForEach([MixStyle.beatMix, .echo, .filterDown, .cut], id: \.self) { style in stylePreset(style) }
             }
         }
@@ -698,12 +704,34 @@ struct MixEditor: View {
     }
 
     private func stylePreset(_ style: MixStyle) -> some View {
-        preset(style.title, selected: !edited && change.voice == nil && change.style == style.rawValue) {
-            change = MixOverride(style: style.rawValue)
+        let why = refused[style.rawValue]
+        return preset(style.title, selected: !edited && change.voice == nil && change.style == style.rawValue,
+                      dimmed: why != nil) {
+            if let why {
+                note = words(why)
+            } else {
+                note = nil
+                change = MixOverride(style: style.rawValue)
+            }
         }
     }
 
-    private func preset(_ label: String, icon: String? = nil, selected: Bool,
+    private func refusals() -> [String: MixEdit.Refusal] {
+        var result: [String: MixEdit.Refusal] = [:]
+        for style in [MixStyle.rise, .beatMix, .echo, .filterDown, .cut] {
+            result[style.rawValue] = MixEdit.refusal(style, a: summary.a, b: summary.b)
+        }
+        for voice in MixOverride.Voice.allCases {
+            result[voice.rawValue] = MixEdit.refusal(voice, a: summary.a, b: summary.b)
+        }
+        return result
+    }
+
+    private func words(_ refusal: MixEdit.Refusal) -> String {
+        refusal == .tempo ? T("Надто різний темп") : T("Ці пісні не підходять для цього")
+    }
+
+    private func preset(_ label: String, icon: String? = nil, selected: Bool, dimmed: Bool = false,
                         action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 5) {
@@ -717,6 +745,8 @@ struct MixEditor: View {
                         in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
+        // Still a button: a touch says why it cannot be had.
+        .opacity(dimmed ? 0.4 : 1)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -871,7 +901,12 @@ struct MixEditor: View {
     private func value(_ row: Row, _ plan: MixPlan2) -> String {
         switch row {
         case .volume: return plan.style == .cut ? T("Різко") : T("Накладання")
-        case .bass: return plan.bassSwapAt == nil ? T("Без обміну") : T("Обмін басів")
+        case .bass:
+            // From the curves that are drawn: the plain overlap has no swap point and still holds B's bass back.
+            let moves = plan.bassSwapAt != nil || [MixOverride.Lane.a, .b].contains { lane in
+                MixEdit.points(plan, lane, .bass).contains { $0.y < 0.99 }
+            }
+            return moves ? T("Обмін басів") : T("Без обміну")
         case .mid: return words(.mid, plan)
         case .high: return words(.high, plan)
         case .effect: return name(change.effect)
@@ -897,6 +932,10 @@ struct MixEditor: View {
     /// A voice is a transition of its own: it takes the place of everything changed by hand.
     private func setVoice(_ voice: MixOverride.Voice?) {
         guard change.voice != voice else { return }
+        if let voice, let why = refused[voice.rawValue] {
+            note = words(why)
+            return
+        }
         note = nil
         change = MixOverride(voice: voice)
     }

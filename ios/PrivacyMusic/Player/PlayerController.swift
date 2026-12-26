@@ -2302,7 +2302,9 @@ final class PlayerController: ObservableObject {
             }
             // What the person changed about this pair in the editor.
             let pair = MixOverrides.pair(key, nextID)
-            let plan = MixEdit.apply(MixOverrides.shared[pair, in: playlist], to: automatic, a: a, b: b)
+            // A choice this pair cannot carry counts as none: it must not stand in the automatic mix's way.
+            let change = MixEdit.usable(MixOverrides.shared[pair, in: playlist], a: a, b: b)
+            let plan = MixEdit.apply(change, to: automatic, a: a, b: b)
             guard let self, !Task.isCancelled, !self.stitching, self.transitionPoint != nil,
                   self.player.currentItem === item, self.index + 1 < self.queue.count,
                   self.queue[self.index + 1] == next else { return }
@@ -2318,7 +2320,7 @@ final class PlayerController: ObservableObject {
             // made, the old one stays planned. A pair changed in the editor is left as the person set it.
             // Models that answer wrongly on this phone leave the plain overlap too.
             // A voice chosen by hand in the editor is rendered the same way; if it cannot be, the old plan stays.
-            if let voice = MixOverrides.shared[pair, in: playlist].voice, MixSettings.engine4, MixSettings.styles,
+            if let voice = change.voice, MixSettings.engine4, MixSettings.styles,
                a.source == "model", b.source == "model",
                let learned = MixPlanner4.plan(a: a, b: b, voice: voice),
                self.position < learned.aStart - 1 - MixSettings.lead - 8,
@@ -2335,7 +2337,7 @@ final class PlayerController: ObservableObject {
             }
             guard !Task.isCancelled else { return }
             let choice = await PlayerController.learnedChoice(
-                a: a, b: b, change: MixOverrides.shared[pair, in: playlist], engine4: MixSettings.engine4,
+                a: a, b: b, change: change, engine4: MixSettings.engine4,
                 styles: MixSettings.styles, position: self.position,
                 healthy: { await PlayerController.modelsHealthy() })
             let learned: MixPlan4

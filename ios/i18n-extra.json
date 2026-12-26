@@ -9086,5 +9086,17 @@
     "pt": "A forma de onda aparecerá quando o telefone esfriar",
     "tr": "Telefon soğuduğunda dalga biçimi görünecek",
     "zh": "手机降温后将显示波形"
+  },
+  "Надто різний темп": {
+    "de": "Zu unterschiedliches Tempo",
+    "en": "Tempos are too different",
+    "es": "Tempos demasiado distintos",
+    "fr": "Tempos trop différents",
+    "it": "Tempi troppo diversi",
+    "ja": "テンポが違いすぎます",
+    "pl": "Zbyt różne tempo",
+    "pt": "Andamentos muito diferentes",
+    "tr": "Tempolar çok farklı",
+    "zh": "节奏差异过大"
   }
 }

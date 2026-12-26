@@ -138,10 +138,34 @@ enum MixEdit {
         }
     }
 
+    /// Why a choice cannot be had for a pair.
+    enum Refusal: Equatable { case tempo, unfit }
+
+    /// The planner swaps a style it cannot lay over the pair for another; a choice must not be swapped unsaid.
+    static func refusal(_ style: MixStyle, a: TrackMap, b: TrackMap) -> Refusal? {
+        guard style != .soft, MixPlanner.plan(a: a, b: b, style: style)?.style != style else { return nil }
+        let beats = style == .beatMix || style == .rise
+        return beats && MixPlanner.tempoDifference(a, b) > 0.10 ? .tempo : .unfit
+    }
+
+    static func refusal(_ voice: MixOverride.Voice, a: TrackMap, b: TrackMap) -> Refusal? {
+        MixPlanner4.plan(a: a, b: b, voice: voice) == nil ? .unfit : nil
+    }
+
+    /// The change without what this pair cannot carry.
+    static func usable(_ change: MixOverride, a: TrackMap, b: TrackMap) -> MixOverride {
+        var result = change
+        if let style = change.style.flatMap(MixStyle.init(rawValue:)), refusal(style, a: a, b: b) != nil {
+            result.style = nil
+        }
+        if let voice = change.voice, refusal(voice, a: a, b: b) != nil { result.voice = nil }
+        return result
+    }
+
     static func apply(_ change: MixOverride, to base: MixPlan2, a: TrackMap, b: TrackMap) -> MixPlan2 {
         var plan = base
         if let name = change.style, let style = MixStyle(rawValue: name), style != base.style,
-           let other = MixPlanner.plan(a: a, b: b, style: style) {
+           let other = MixPlanner.plan(a: a, b: b, style: style), other.style == style {
             plan = other
         }
         let overlapping = plan.style != .echo && plan.style != .cut

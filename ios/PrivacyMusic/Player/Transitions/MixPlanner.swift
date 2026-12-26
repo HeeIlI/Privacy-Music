@@ -143,9 +143,8 @@ enum MixPlanner {
         let introBars = (body ?? entryBar) - entryBar
 
         // P6: the tempos, also against half and double.
-        let plain = a.exitTempo / b.entryTempo
-        let ratio = [plain, plain * 2, plain / 2].min { abs(log($0)) < abs(log($1)) } ?? plain
-        let difference = exp(abs(log(ratio))) - 1
+        let ratio = tempoRatio(a, b)
+        let difference = tempoDifference(a, b)
         let rhythmic = beats >= 0.7 && difference <= 0.10 && !drifting
         var candidates: [MixStyle]
         if rhythmic && difference <= 0.06 { candidates = [.beatMix, .rise, .echo] }
@@ -290,6 +289,14 @@ enum MixPlanner {
     }
 
     /// B5: eight seconds from where A really sounds, the coming song audible from the start.
+    /// The leaving song's closing tempo over the coming one's opening tempo, also read at half and double.
+    static func tempoRatio(_ a: TrackMap, _ b: TrackMap) -> Double {
+        let plain = a.exitTempo / b.entryTempo
+        return [plain, plain * 2, plain / 2].min { abs(log($0)) < abs(log($1)) } ?? plain
+    }
+
+    static func tempoDifference(_ a: TrackMap, _ b: TrackMap) -> Double { exp(abs(log(tempoRatio(a, b)))) - 1 }
+
     static func safeSoft(a: TrackMap, b: TrackMap, confidence: Float) -> MixPlan2 {
         var aEnd = a.lastSound
         // A song that fades by itself is left where it is 20 dB down, so that B does not come into silence.
