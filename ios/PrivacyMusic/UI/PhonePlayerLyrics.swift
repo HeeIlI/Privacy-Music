@@ -506,24 +506,30 @@ struct PhonePlayerLyrics: View {
               !ProcessInfo.processInfo.isLowPowerModeEnabled, let listed = track.videoId else { return }
         // The recording that plays (an album clip is played as its audio): the same one the text is for.
         let id = AudioVersions.shared.known(listed) ?? listed
-        guard let file = OfflineAudio.file(id) else { return }
+        // A streamed song may be saved a little later: looked for while its words are on the screen.
+        var saved = OfflineAudio.file(id)
+        while saved == nil {
+            do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { return }
+            guard player.current?.id == track.id else { return }
+            saved = OfflineAudio.file(id)
+        }
+        guard let file = saved else { return }
         let key = WordTimeStore.key(videoId: id, lines: text.lines)
         var times = WordTimeStore().times(for: key)
         if times == nil {
             let length = LengthBook.shared.seconds(for: track) ?? (player.duration > 0 ? player.duration : nil)
             times = await WordAlignQueue.shared.times(for: key, lines: text.lines, file: file, expectedLength: length)
         }
-        guard let times, times.lines.count == text.lines.count, !Task.isCancelled,
-              player.current?.id == track.id else { return }
-        let lines = text.lines.enumerated().map { index, line -> PhoneLyrics.Line in
-            var filled = line
-            let words = WordAlignMath.split(line.text)
-            if let starts = times.lines[index], starts.count == words.count {
-                filled.words = zip(words, starts).map { PhoneLyrics.Word(text: $0.0, start: $0.1) }
-            }
-            return filled
+        guard let times, !Task.isCancelled, player.current?.id == track.id,
+              let lines = WordAlignMath.lines(text.lines, with: times.lines) else { return }
+        let filled = PhoneLyrics(lines: lines, source: text.source)
+        // Not under a line that is being sung: its fill would jump.
+        while player.isPlaying, let now = filled.active(at: player.lyricPosition() - offset,
+                                                  duration: player.duration), lines[now].words != nil {
+            do { try await Task.sleep(nanoseconds: 300_000_000) } catch { return }
+            guard player.current?.id == track.id else { return }
         }
-        lyrics = PhoneLyrics(lines: lines, source: text.source)
+        lyrics = filled
     }
 
     private var timed: Bool {

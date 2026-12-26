@@ -127,6 +127,32 @@ enum WordAlignMath {
         return from...to
     }
 
+    /// The text with the saved word times on its lines. nil: fewer than half of the sung lines were found surely,
+    /// and a song that changes its way of filling from line to line reads worse than one left as it was.
+    static func lines(_ lines: [PhoneLyrics.Line], with times: [[Double]?]) -> [PhoneLyrics.Line]? {
+        guard times.count == lines.count else { return nil }
+        var sung = 0, found = 0
+        let result = lines.enumerated().map { index, line -> PhoneLyrics.Line in
+            guard let start = line.start, !line.text.trimmingCharacters(in: .whitespaces).isEmpty else { return line }
+            sung += 1
+            let words = split(line.text)
+            guard let starts = times[index], !words.isEmpty, starts.count == words.count else { return line }
+            found += 1
+            var filled = line
+            var timed = zip(words, starts).map { PhoneLyrics.Word(text: $0.0, start: $0.1) }
+            // The fill runs each word up to the next one, the last up to the next line: across a pause it would
+            // crawl. An empty word ends the last one where it can have been sung.
+            let next = (index + 1 < lines.count ? lines[index + 1].start : nil) ?? start + 10
+            if let last = timed.last {
+                let end = last.start + Double(SungText.syllables(last.text)) * 0.30 + 0.6
+                if end < next - 0.3 { timed.append(PhoneLyrics.Word(text: "", start: end)) }
+            }
+            filled.words = timed
+            return filled
+        }
+        return found > 0 && found * 2 >= sung ? result : nil
+    }
+
     private static let spoken: Set<String> = [
         "uk", "en", "de", "fr", "es", "pl", "it", "pt", "tr", "ja", "zh", "ko", "ru", "nl", "sv", "cs", "ro", "hu",
         "fi", "da", "no", "el", "he", "ar", "hi", "id", "vi", "th", "bg", "hr", "sk", "ca",
