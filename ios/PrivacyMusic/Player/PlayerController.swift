@@ -3265,6 +3265,7 @@ final class PlayerController: ObservableObject {
         }
         Diag.log("skip", ["by": "user", "tag": Diag.tag(current?.videoId)])
         let wasPlaying = isPlaying
+        if wasPlaying { quietNow() }
         index = index + 1 < queue.count ? index + 1 : 0
         loadCurrent(autoplay: wasPlaying, by: "next")
     }
@@ -3303,8 +3304,19 @@ final class PlayerController: ObservableObject {
     func select(_ i: Int) -> Bool? {
         guard queue.indices.contains(i), i != index else { return nil }
         let wasPlaying = isPlaying
+        if wasPlaying { quietNow() }
         index = i
         return wasPlaying
+    }
+
+    /// The song being left goes silent at the gesture, before any animation frame: what is heard next is the new
+    /// song or nothing, never more of the old one.
+    private func quietNow() {
+        let old = player
+        cancelTransition()
+        stopFade()
+        old.volume = 0
+        old.pause()
     }
 
     /// The second half: loads the selected song, unless another one was picked meanwhile.
@@ -3327,6 +3339,7 @@ final class PlayerController: ObservableObject {
             return
         }
         let wasPlaying = isPlaying
+        if wasPlaying { quietNow() }
         index = index == 0 ? queue.count - 1 : index - 1
         loadCurrent(autoplay: wasPlaying)
     }
