@@ -67,6 +67,8 @@ enum MixHealth {
             Diag.log("mixCheck", ["result": "missing"])
             return false
         }
+        let began = Date()
+        defer { Diag.model(since: began) }
         let spect = data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
         var fields: [String: String] = [:]
         var beatsGood = false, vocalsGood = false

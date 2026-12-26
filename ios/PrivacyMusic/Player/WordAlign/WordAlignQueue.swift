@@ -62,6 +62,7 @@ actor WordAlignQueue {
             report["lang"] = WordAlignMath.whisperLanguage(lines.map(\.text)) ?? "?"
             report["load"] = "\(load)"
             report["mem"] = "\(Self.footprintMB())"
+            Diag.model(since: began)
             Diag.log("wordAlign", report)
             guard let words else { return nil }
             let times = WordTimes(lines: words.map { $0?.map(\.start) })

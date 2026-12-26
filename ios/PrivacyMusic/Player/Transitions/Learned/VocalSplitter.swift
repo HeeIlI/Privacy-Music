@@ -24,6 +24,7 @@ enum VocalSplitter {
               !Task.isCancelled else { return nil }
         let began = Date()
         guard let parts = try? split(pcm, model: model) else { return nil }
+        Diag.model(since: began)
         Diag.log("mixSplit", ["ms": "\(Int(Date().timeIntervalSince(began) * 1000))",
                               "s": "\(Int(Double(pcm.count) / 2 / rate))",
                               "thermal": "\(ProcessInfo.processInfo.thermalState.rawValue)"])

@@ -47,6 +47,7 @@ enum LearnedBeats {
         let spect = MelSpectrogram.compute(samples)
         guard spect.frames > 0 else { return nil }
         let result = try? analyse(spect: spect.values, frames: spect.frames, model: model)
+        Diag.model(since: began)
         Diag.log("mixBeats", ["ms": "\(Int(Date().timeIntervalSince(began) * 1000))", "frames": "\(spect.frames)",
                               "thermal": "\(ProcessInfo.processInfo.thermalState.rawValue)"])
         return result

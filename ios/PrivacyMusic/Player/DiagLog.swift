@@ -9,6 +9,12 @@ enum Diag {
         #endif
     }
 
+    /// One run of an on-device model: the report's counters then tell whether the models could have warmed the phone.
+    static func model(since began: Date) {
+        count("mlRuns")
+        count("mlMs", Int(Date().timeIntervalSince(began) * 1000))
+    }
+
     /// Between a tap and its sound the journal waits with its writing.
     static func startBegan() {
         #if PM_DIAGNOSTICS
