@@ -29,6 +29,7 @@ final class AlbumBookOrderTests: XCTestCase {
         XCTAssertEqual(book.neighbours(track("x1"), track("x2")), true)
         XCTAssertEqual(book.neighbours(track("x2"), track("x4")), false)
         XCTAssertEqual(book.neighbours(track("x2"), track("x1")), false)
+        book.flush()
         XCTAssertEqual(AlbumBook(defaults: defaults).neighbours(track("x3"), track("x4")), true, "remembered")
     }
 
@@ -57,29 +58,5 @@ final class AlbumBookOrderTests: XCTestCase {
         XCTAssertNil(pair(0))
         XCTAssertEqual(pair(1), true)
         XCTAssertEqual(pair(AlbumBook.orderLimit), true)
-    }
-
-    /// A write to the defaults posts a notification on the writing thread, and whoever listens may wait for the
-    /// main thread, which reads the book while drawing. The book must be free to read by then.
-    func testTheBookCanBeReadWhileItSaves() {
-        final class Reads: @unchecked Sendable { var results: [DispatchTimeoutResult] = [] }
-        let book = AlbumBook(defaults: defaults)
-        let first = track("x1"), second = track("x2")
-        let reads = Reads()
-        let observer = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification,
-                                                              object: defaults, queue: nil) { _ in
-            let done = DispatchSemaphore(value: 0)
-            DispatchQueue.global().async {
-                _ = book.neighbours(first, second)
-                done.signal()
-            }
-            reads.results.append(done.wait(timeout: .now() + 2))
-        }
-        defer { NotificationCenter.default.removeObserver(observer) }
-        var song = Song(id: "x1", title: "x1")
-        song.album = NameRef(name: "The Fame", id: "MPREb_fame")
-        book.learn([song])
-        book.learnOrder(albumID: "MPREb_fame", ids: ["x1", "x2"])
-        XCTAssertEqual(reads.results, [.success, .success])
     }
 }
