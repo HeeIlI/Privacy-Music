@@ -252,8 +252,8 @@ struct ItemCard: View {
         VStack(alignment: .leading, spacing: 6) {
             RemoteImage(url: YTParser.resize(item.thumbnail, 400), round: item.isArtist)
                 .frame(width: width, height: wide ? width * 9 / 16 : width)
-            Text(item.title).font(.subheadline.weight(.medium)).lineLimit(2)
-            if !item.subtitle.isEmpty { Text(item.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+            Text(item.title).font(PT.card).lineLimit(2)
+            if !item.subtitle.isEmpty { Text(item.subtitle).font(PT.cardSub).foregroundStyle(.secondary).lineLimit(2) }
         }
         .frame(width: width, alignment: .leading).contentShape(Rectangle())
     }
