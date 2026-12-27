@@ -174,6 +174,7 @@ final class PlayerController: ObservableObject {
     private var resolving = false
     private var loadToken: UUID?
     private var loadTask: Task<Void, Never>?
+    private var alternativeTask: Task<Void, Never>?
     private var startup: PlaybackDiagnostics?
     /// The song plays from a short prefix of its file while the rest arrives (InstantFetch).
     private struct InstantPending { let file: URL; let seconds: Double?; let whole: Bool }
@@ -1059,6 +1060,8 @@ final class PlayerController: ObservableObject {
 
     private func loadCurrent(autoplay: Bool, startAt: Double = 0, retry: Bool = false, fresh: Bool = true,
                              avoiding: String? = nil, by: String = "tap") {
+        alternativeTask?.cancel()
+        alternativeTask = nil
         if !retry { endTrace(.skipped); unheard = false }
         ignoredEnd?.cancel()
         ignoredEnd = nil
@@ -3749,6 +3752,8 @@ final class PlayerController: ObservableObject {
 
     /// The reason goes into the diagnostics report, so that an unexpected pause can be explained.
     func pause(reason: String) {
+        alternativeTask?.cancel()
+        alternativeTask = nil
         ignoredEnd?.cancel()
         ignoredEnd = nil
         endMixing()
@@ -4121,14 +4126,16 @@ final class PlayerController: ObservableObject {
         let alternative = dependencies?.alternative
         let isTest = dependencies != nil
         let tried = triedVersions
-        Task { [weak self] in
+        alternativeTask?.cancel()
+        alternativeTask = Task { [weak self] in
             if !isTest, let id = track.videoId { await AlternativeFinder.shared.noteRestricted(id) }
             var found: Song?
             if let alternative { found = await alternative(track) }
             else { found = isTest ? nil : await AlternativeFinder.shared.find(track, excluding: tried) }
             // Never a version already tried here, whoever offered it.
             if let candidate = found, tried.contains(candidate.id) { found = nil }
-            guard let self, self.loadGeneration == generation, self.current?.id == track.id else { return }
+            guard !Task.isCancelled, let self, self.isPlaying, self.loadGeneration == generation,
+                  self.current?.id == track.id else { return }
             Diag.log("substitute", ["tag": Diag.tag(track.videoId), "found": "\(found != nil)", "tried": "\(tried.count)"])
             if let found {
                 self.playAlternative(found, for: track)

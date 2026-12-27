@@ -240,6 +240,29 @@ final class PlayerControllerTests: XCTestCase {
 
     /// IMG diag 24.12: two versions behind the age check offered each other, and the player went A → B → A
     /// until iOS closed it. The version already tried is never played again; the queue moves on.
+    func testPausedAlternativeCannotReplaceTheTrack() async throws {
+        let gate = SingleFlightTests.Gate()
+        addTeardownBlock { await gate.open(0) }
+        let started = PrefetchLog()
+        let player = makePlayer(alternative: { _ in
+            started.add("waiting")
+            _ = await gate.wait()
+            started.add("returned")
+            return Song(id: "B", title: "B")
+        })
+        player.play([song("A")], startAt: 0)
+        try await resolver.waitForRequests("A")
+        await resolver.complete("A", with: .failure(restricted()))
+        try await eventually("waiting for alternative") { started.all.count == 1 }
+        player.pause(reason: "route")
+        await gate.open(1)
+        try await eventually("lookup returned") { started.all.count == 2 }
+        await Task.yield()
+        XCTAssertFalse(player.isPlaying)
+        XCTAssertEqual(player.current?.videoId, "A")
+        XCTAssertEqual(player.queue.count, 1)
+    }
+
     func testTwoRestrictedVersionsDoNotReplaceEachOther() async throws {
         let player = makePlayer(alternative: { track in
             track.videoId == "A" ? Song(id: "B", title: "Song") : Song(id: "A", title: "Song")
