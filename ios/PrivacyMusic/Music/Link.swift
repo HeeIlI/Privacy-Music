@@ -172,9 +172,14 @@ final class Link: ObservableObject {
         attempt = Task { await run(host: host, expect: peer) }
     }
 
-    func confirmPairing(_ ok: Bool) { pairDecision?.resume(returning: ok); pairDecision = nil }
+    func confirmPairing(_ ok: Bool) {
+        let waiting = pairDecision
+        pairDecision = nil
+        waiting?.resume(returning: ok)
+    }
 
     func connect() {
+        guard pendingSession == nil, pairDecision == nil else { return }
         guard identityReadable else { status = .failed(T("Не з'єднано")); return }
         guard !PhonePolicy.offline, enabled, let peer = peers.first, session == nil, status != .connecting else { return }
         status = .connecting
@@ -204,7 +209,7 @@ final class Link: ObservableObject {
         endBackupRequest()
         for t in timers { t.cancel() }
         timers = []
-        if case .pairing = status { confirmPairing(false) }
+        confirmPairing(false)
         status = enabled ? .failed(T("Не з'єднано")) : .off
     }
 
