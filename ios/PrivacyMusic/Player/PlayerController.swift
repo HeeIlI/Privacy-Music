@@ -872,7 +872,9 @@ final class PlayerController: ObservableObject {
     private func streamFailure(_ track: Track, allowRetry: Bool = false) {
         guard isPlaying, failure == nil, recoveryTask == nil else { return }
         if onPrefix { abandonInstant("item"); return }
-        let status = player.currentItem?.errorLog()?.events.last?.errorStatusCode
+        // AVPlayer's error log is filled for HLS only: for a plain file the status sits inside the item's error.
+        let error = player.currentItem?.error as NSError?
+        let status = player.currentItem?.errorLog()?.events.last?.errorStatusCode ?? Self.httpStatus(of: error)
         if let url = (player.currentItem?.asset as? AVURLAsset)?.url, !url.isFileURL {
             failedClient = StreamResolver.issuer(of: url)
             if status == 403 {
@@ -881,7 +883,7 @@ final class PlayerController: ObservableObject {
         }
         if streaming && allowRetry && !PhonePolicy.offline,
            let attempt = recovery.next(now: ProcessInfo.processInfo.systemUptime, position: position) {
-            recover(attempt, status: status)
+            recover(attempt, status: status, error: error)
             return
         }
         guard streaming else {
@@ -903,10 +905,25 @@ final class PlayerController: ObservableObject {
         }
     }
 
-    private func recover(_ attempt: Int, status: Int?) {
+    /// The HTTP status behind a player item's error: CoreMedia's own code, somewhere down the chain of causes.
+    nonisolated static func httpStatus(of error: Error?) -> Int? {
+        var next = error as NSError?
+        for _ in 0..<4 {
+            guard let current = next else { return nil }
+            if current.domain == "CoreMediaErrorDomain" {
+                if current.code == -12660 { return 403 }
+                if current.code == -12938 { return 404 }
+            }
+            next = current.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return nil
+    }
+
+    private func recover(_ attempt: Int, status: Int?, error: NSError?) {
         if integrated { PlaybackDiagnostics.shared.stallRetry() }
         Diag.log("recover", ["attempt": "\(attempt)", "status": "\(status ?? 0)",
-                             "online": "\(PhoneResources.shared.online)"])
+                             "online": "\(PhoneResources.shared.online)",
+                             "domain": error?.domain ?? "-", "code": "\(error?.code ?? 0)"])
         isBuffering = true
         publishState()
         let generation = loadGeneration

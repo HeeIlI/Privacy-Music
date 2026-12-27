@@ -36,4 +36,15 @@ final class StreamRecoveryTests: XCTestCase {
         XCTAssertEqual(StreamRecovery.cause(online: true, status: 403), .refused)
         XCTAssertEqual(StreamRecovery.cause(online: true, status: nil), .other)
     }
+
+    func testStatusIsReadFromTheItemsError() {
+        func wrapped(_ code: Int) -> NSError {
+            let inner = NSError(domain: "CoreMediaErrorDomain", code: code)
+            return NSError(domain: "AVFoundationErrorDomain", code: -11800, userInfo: [NSUnderlyingErrorKey: inner])
+        }
+        XCTAssertEqual(PlayerController.httpStatus(of: wrapped(-12660)), 403)
+        XCTAssertEqual(PlayerController.httpStatus(of: wrapped(-12938)), 404)
+        XCTAssertNil(PlayerController.httpStatus(of: NSError(domain: "AVFoundationErrorDomain", code: -11800)))
+        XCTAssertNil(PlayerController.httpStatus(of: nil))
+    }
 }

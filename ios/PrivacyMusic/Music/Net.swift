@@ -9,8 +9,38 @@ enum Net {
     }
     struct HTTPError: LocalizedError {
         let code: Int
+        /// The connection a media request was refused on (for the report).
+        var family: String? = nil
+        var proto: String? = nil
         var errorDescription: String? { T("Помилка сервера: {0}", code) }
     }
+
+    /// What a media request's connection was: the address family ("4" or "6") and the protocol. No address.
+    struct MediaLink: Sendable { let family: String?; let proto: String?; let reused: Bool }
+
+    private final class LinkProbe: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+        private let lock = NSLock()
+        private var seen: MediaLink?
+        var link: MediaLink? { lock.lock(); defer { lock.unlock() }; return seen }
+        func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+            guard let last = metrics.transactionMetrics.last else { return }
+            let made = MediaLink(family: last.remoteAddress.map { $0.contains(":") ? "6" : "4" },
+                                 proto: last.networkProtocolName, reused: last.isReusedConnection)
+            lock.lock(); seen = made; lock.unlock()
+        }
+    }
+
+    private final class LinkBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: MediaLink?
+        var link: MediaLink? {
+            get { lock.lock(); defer { lock.unlock() }; return value }
+            set { lock.lock(); value = newValue; lock.unlock() }
+        }
+    }
+    private static let lastGood = LinkBox()
+    /// The connection of the last media request that was served.
+    static var lastMedia: MediaLink? { lastGood.link }
 
     enum Purpose { case catalogue, player, artwork, media, lyrics, wordLyrics }
 
@@ -140,8 +170,8 @@ enum Net {
         }
         try await cooldowns.check(url.host?.lowercased() ?? "")
         try Task.checkCancellation()
-        let data: Data, response: URLResponse
-        do { (data, response) = try await answer(request, for: purpose) }
+        let data: Data, response: URLResponse, link: MediaLink?
+        do { (data, response, link) = try await answer(request, for: purpose) }
         catch {
             note(purpose, bytes: 0)
             throw error
@@ -154,7 +184,10 @@ enum Net {
         if http.statusCode == 429 {
             await cooldowns.record(final.host?.lowercased() ?? "", header: http.value(forHTTPHeaderField: "Retry-After"))
         }
-        guard http.statusCode == 200 || (purpose == .media && http.statusCode == 206) else { throw HTTPError(code: http.statusCode) }
+        guard http.statusCode == 200 || (purpose == .media && http.statusCode == 206) else {
+            throw HTTPError(code: http.statusCode, family: link?.family, proto: link?.proto)
+        }
+        if let link { lastGood.link = link }
         guard data.count <= (purpose == .media ? 2_000_000 : 16_777_216) else { throw URLError(.dataLengthExceedsMaximum) }
         return (data, http)
     }
@@ -166,13 +199,21 @@ enum Net {
                 .dnsLookupFailed, .secureConnectionFailed].contains(code)
     }
 
-    private static func answer(_ request: URLRequest, for purpose: Purpose) async throws -> (Data, URLResponse) {
-        do { return try await session.data(for: request) }
-        catch {
+    private static func answer(_ request: URLRequest, for purpose: Purpose) async throws -> (Data, URLResponse, MediaLink?) {
+        if purpose == .media {
+            let probe = LinkProbe()
+            let (data, response) = try await session.data(for: request, delegate: probe)
+            return (data, response, probe.link)
+        }
+        do {
+            let (data, response) = try await session.data(for: request)
+            return (data, response, nil)
+        } catch {
             guard purpose == .catalogue, worthRepeating(error) else { throw error }
             try await Task.sleep(nanoseconds: 800_000_000)
             guard !PhonePolicy.offline else { throw error }
-            return try await session.data(for: request)
+            let (data, response) = try await session.data(for: request)
+            return (data, response, nil)
         }
     }
 

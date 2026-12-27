@@ -47,7 +47,7 @@ enum InstantFetch {
                                seconds: InstantPolicy.headSeconds(rate: NetPace.shared.rate, audio: audio))
         var data: Data, total: Int, cached = false
         if let hit = await HeadCache.shared.take(id, url: source.url) { data = hit.data; total = hit.total; cached = true }
-        else { (data, total) = try await ColdFetch.part(source.url, 0...(wanted - 1), previous: nil) }
+        else { (data, total) = try await ColdFetch.part(source.url, 0...(wanted - 1), previous: nil, lane: "instant") }
         guard total <= maxBytes else { throw ColdFetch.TooLarge() }
         guard let made = Mp4Prefix.make([UInt8](data)) else { throw Unusable() }
         let dir = folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -64,7 +64,7 @@ enum InstantFetch {
         let size = InstantPolicy.step(rate: rate, left: head.seconds, rtt: NetPace.shared.rtt)
         let end = min(head.total, head.data.count + size)
         guard end > head.data.count else { return head }
-        let part = try await ColdFetch.part(url, head.data.count...(end - 1), previous: head.total).0
+        let part = try await ColdFetch.part(url, head.data.count...(end - 1), previous: head.total, lane: "instant").0
         guard part.count == end - head.data.count else { throw URLError(.badServerResponse) }
         let data = head.data + part
         guard let made = Mp4Prefix.make([UInt8](data)) else { throw Unusable() }
@@ -147,7 +147,7 @@ enum InstantFetch {
         var attempt = 0
         while true {
             do {
-                let (data, _) = try await ColdFetch.part(url, range, previous: total, sharing: sharing)
+                let (data, _) = try await ColdFetch.part(url, range, previous: total, sharing: sharing, lane: "instant")
                 guard data.count == range.count else { throw URLError(.badServerResponse) }
                 return data
             } catch {

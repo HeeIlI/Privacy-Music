@@ -10,6 +10,8 @@ struct ResolverStages: Sendable {
     /// The player client whose answer was used (tv or visionos) and the window it asked for, in seconds.
     let client: String
     let window: Double
+    /// The player clients that were asked and how each answered, e.g. "tv:unavailable,visionos:ok".
+    var tried = ""
 }
 
 struct StartupSample {

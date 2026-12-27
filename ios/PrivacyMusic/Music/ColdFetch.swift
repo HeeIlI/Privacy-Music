@@ -119,12 +119,23 @@ enum ColdFetch {
         return (range.lowerBound, data)
     }
 
-    static func part(_ url: URL, _ range: ClosedRange<Int>, previous: Int?, sharing: Int = 1) async throws -> (Data, Int) {
+    static func part(_ url: URL, _ range: ClosedRange<Int>, previous: Int?, sharing: Int = 1,
+                     lane: String = "cold") async throws -> (Data, Int) {
         var request = URLRequest(url: url, timeoutInterval: 8)
         for (k, v) in StreamResolver.mediaHeaders(for: url) { request.setValue(v, forHTTPHeaderField: k) }
         request.setValue("bytes=\(range.lowerBound)-\(range.upperBound)", forHTTPHeaderField: "Range")
         let asked = ProcessInfo.processInfo.systemUptime
-        let (data, http) = try await Net.response(request, for: .media)
+        let data: Data, http: HTTPURLResponse
+        do { (data, http) = try await Net.response(request, for: .media) }
+        catch let error as Net.HTTPError where error.code == 403 {
+            var fields = StreamResolver.mediaReport(url, lane: lane, refreshed: false)
+            fields["at"] = "\(range.lowerBound)"
+            fields["family"] = error.family ?? "?"
+            fields["okFamily"] = Net.lastMedia?.family ?? "?"
+            fields["proto"] = error.proto ?? "?"
+            Diag.log("media403", fields)
+            throw error
+        }
         let took = ProcessInfo.processInfo.systemUptime - asked
         NetPace.shared.note(bytes: data.count, seconds: took, sharing: sharing)
         if data.count < 8_192 { NetPace.shared.noteRTT(took) }

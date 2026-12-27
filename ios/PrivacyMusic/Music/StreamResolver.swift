@@ -1,6 +1,14 @@
 import Foundation
 import JavaScriptCore
 
+/// Who was asked for one address and how it went (for the report).
+private final class Tried: @unchecked Sendable {
+    private let lock = NSLock()
+    private var notes: [String] = []
+    var text: String { lock.lock(); defer { lock.unlock() }; return notes.joined(separator: ",") }
+    func add(_ note: String) { lock.lock(); notes.append(note); lock.unlock() }
+}
+
 private final class Flag: @unchecked Sendable {
     private let lock = NSLock()
     private var value = false
@@ -221,7 +229,7 @@ actor StreamResolver {
             Diag.log("resolve", ["tag": Diag.tag(videoId), "client": s.client, "urgent": "\(running[lookup]?.urgent ?? urgent)",
                                  "setup": "\(Int(s.setup * 1000))", "catalog": "\(Int(s.catalog * 1000))",
                                  "wait": "\(Int(s.wait * 1000))", "window": "\(s.window)",
-                                 "processing": "\(Int(s.processing * 1000))"])
+                                 "processing": "\(Int(s.processing * 1000))", "tried": s.tried])
         }
         try Task.checkCancellation()
         guard running[lookup]?.id == generation, !PhonePolicy.offline else { throw CancellationError() }
@@ -477,6 +485,7 @@ actor StreamResolver {
         let catalog: Double    // seconds the catalog took to answer
         let received: Double   // systemUptime when the answer arrived
         let wait: Double       // seconds the address stays closed (the "ad" window); 0 = playable now
+        var tried = ""
     }
 
     private func ask(_ client: Client, _ videoId: String, quality: String) async throws -> Answer {
@@ -564,12 +573,31 @@ actor StreamResolver {
 
     /// Background preparation asks one client after another (waiting costs nothing there). A tap asks the first client
     /// and, after `hedge` seconds or at once if it fails, the second one too, and keeps the answer that plays soonest.
+    private func attempt(_ client: Client, _ videoId: String, quality: String, _ tried: Tried) async throws -> Answer {
+        do {
+            let answer = try await ask(client, videoId, quality: quality)
+            tried.add(client.key + ":ok")
+            return answer
+        } catch {
+            tried.add(client.key + ":\(Self.kind(of: error))")
+            throw error
+        }
+    }
+
     private func best(_ videoId: String, quality: String, urgent: Bool, avoiding: String?, clients: [Client]) async throws -> Answer {
+        let tried = Tried()
+        var answer = try await race(videoId, quality: quality, urgent: urgent, avoiding: avoiding, clients: clients, tried: tried)
+        answer.tried = tried.text
+        return answer
+    }
+
+    private func race(_ videoId: String, quality: String, urgent: Bool, avoiding: String?, clients: [Client],
+                      tried: Tried) async throws -> Answer {
         // After a refused address the other client is asked first and alone: no race with the refused one.
         if !urgent || avoiding != nil {
             var last: Error = Failure(message: T("YouTube не віддав цю пісню."))
             for client in clients {
-                do { return try await ask(client, videoId, quality: quality) }
+                do { return try await attempt(client, videoId, quality: quality, tried) }
                 catch { if Self.kind(of: error) == .cancelled { throw error }; last = error }
             }
             throw last
@@ -580,7 +608,7 @@ actor StreamResolver {
             // The second client starts after the hedge, or at once when the first one has already failed.
             let firstFailed = Flag()
             group.addTask {
-                do { return try await self.ask(clients[0], videoId, quality: quality) }
+                do { return try await self.attempt(clients[0], videoId, quality: quality, tried) }
                 catch { firstFailed.set(); throw error }
             }
             group.addTask {
@@ -589,7 +617,7 @@ actor StreamResolver {
                     try await Task.sleep(nanoseconds: 50_000_000)
                     waited += 50_000_000
                 }
-                return try await self.ask(clients[1], videoId, quality: quality)
+                return try await self.attempt(clients[1], videoId, quality: quality, tried)
             }
             var held: Answer?
             while true {
@@ -687,7 +715,7 @@ actor StreamResolver {
         let artist = answer.json.o("videoDetails")?.s("author")?.replacingOccurrences(of: " - Topic", with: "")
         let stages = ResolverStages(setup: answer.setup, catalog: answer.catalog, processing: solvedAt - received,
                                     wait: ProcessInfo.processInfo.systemUptime - solvedAt,
-                                    client: answer.client.key, window: answer.wait)
+                                    client: answer.client.key, window: answer.wait, tried: answer.tried)
         return Resolved(url: url, expires: expire, duration: duration, artist: artist, stages: stages,
                         indexEnd: format.o("indexRange")?.s("end").flatMap(Int.init), bitrate: format["bitrate"] as? Int,
                         contentLength: format.s("contentLength").flatMap(Int.init))
