@@ -115,6 +115,7 @@ struct MiniPlayer: View {
                 HStack(spacing: inline ? 6 : 10) {
                     CoverView(track: player.current, size: accessory || compact ? 32 : 40)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { transition?.miniCover = $0 }
+                        .modifier(MiniCoverHandoff())
                     // By the height there really is: the accessory placement can lag behind the tab bar.
                     ViewThatFits(in: .vertical) {
                         VStack(alignment: .leading, spacing: 2) { titleText; artistText } // optical: two-line label
@@ -145,6 +146,15 @@ struct MiniPlayer: View {
                 .disabled(!player.canAdvance)
                 .accessibilityLabel(T("Наступна"))
         }
+    }
+}
+
+private struct MiniCoverHandoff: ViewModifier {
+    @Environment(PlayerTransition.self) private var model: PlayerTransition?
+
+    func body(content: Content) -> some View {
+        let carried = model?.moving == true && model?.still == false && model?.coverReady == true
+        content.opacity(carried ? 0 : 1).animation(nil, value: carried)
     }
 }
 

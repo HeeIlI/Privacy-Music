@@ -12,6 +12,7 @@ import SwiftUI
     private(set) var moving = false
     var miniFrame = CGRect.zero
     var miniCover = CGRect.zero
+    var coverReady = false
     var miniTitle = CGRect.zero
     var miniPlay = CGRect.zero
     var miniNext = CGRect.zero
@@ -63,6 +64,7 @@ import SwiftUI
         let delta = (open ? CGFloat(1) : 0) - from
         moving = delta != 0
         shown = open
+        if !mounted { coverReady = false }
         Diag.count(open ? "player.open" : "player.close")
         guard moving else { return }
         seconds = still ? 0.2 : PM.playerTime * sqrt(Double(abs(delta))) / PM.rate
@@ -81,6 +83,7 @@ import SwiftUI
             stop()
             progress = target
             moving = false
+            if !shown { coverReady = false }
         } else {
             progress = from + (target - from) * PM.flight(t, tangent: tangent)
         }

@@ -14,7 +14,10 @@ struct CoverView: View {
     private var side: Int { CoverMemory.pixels(size, scale: scale) }
     /// A clip's release cover once it is known (ClipCovers), else the song's own picture.
     private var address: String? { ClipCovers.shared.known(track) ?? track?.thumbnail }
-    private var imageID: String { (address ?? track?.id ?? "") + "#square" + String(side) }
+    static func key(address: String?, id: String?, side: Int) -> String {
+        (address ?? id ?? "") + "#square" + String(side)
+    }
+    private var imageID: String { Self.key(address: address, id: track?.id, side: side) }
 
     var body: some View {
         Group {

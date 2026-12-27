@@ -16,6 +16,27 @@ enum CoverWindow {
     }
 }
 
+/// One fixed-size image surface. A sharper version fades in without changing its bounds.
+struct PlayerPicture: View {
+    let track: Track
+    let image: UIImage?
+    let side: CGFloat
+
+    var body: some View {
+        ZStack {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+                    .frame(width: side, height: side)
+                    .id(ObjectIdentifier(image)).transition(.opacity)
+            } else {
+                CoverView(track: track, size: side, corner: 0)
+            }
+        }
+        .frame(width: side, height: side)
+        .animation(PM.quick, value: image.map { ObjectIdentifier($0) })
+    }
+}
+
 /// The large cover of one song. The small picture already in memory stands in until the large one is read.
 struct PlayerCoverPage: View {
     let track: Track
@@ -23,12 +44,17 @@ struct PlayerCoverPage: View {
     let closed: Bool
     /// Whether a clip's release cover may be asked for now; the page only decoded ahead does not ask.
     var asks = true
+    var managed = false
+    var supplied: UIImage?
     @State private var picture: (String, UIImage)?
     @AppStorage(Customize.coverShapeKey) private var shape = "rounded"
 
     var body: some View {
         Group {
-            if let image = picture?.0 == track.id ? picture?.1 : CoverMemory.hit(track.thumbnail) {
+            if managed {
+                PlayerPicture(track: track, image: supplied, side: side)
+                    .clipShape(RoundedRectangle(cornerRadius: shape == "square" ? 0 : PD.heroRadius, style: .continuous))
+            } else if let image = picture?.0 == track.id ? picture?.1 : CoverMemory.hit(track.thumbnail) {
                 Image(uiImage: image).resizable().scaledToFill()
                     .frame(width: side, height: side)
                     .clipShape(RoundedRectangle(cornerRadius: shape == "square" ? 0 : PD.heroRadius, style: .continuous))
@@ -39,8 +65,8 @@ struct PlayerCoverPage: View {
             }
         }
         .accessibilityHidden(true)
-        .task(id: closed ? nil : track.id) {
-            guard !closed, !Task.isCancelled else { return }
+        .task(id: closed || managed ? nil : track.id) {
+            guard !closed, !managed, !Task.isCancelled else { return }
             let id = track.id
             if let image = await Self.load(track, asks: asks), !Task.isCancelled {
                 withAnimation(PM.quick) { picture = (id, image) }
@@ -78,6 +104,7 @@ struct PlayerCoverCarousel: View {
     @EnvironmentObject private var player: PlayerController
     let side: CGFloat
     let closed: Bool
+    let supplied: UIImage?
     let tap: () -> Void
     @GestureState(resetTransaction: Transaction(animation: PM.standard)) private var drag = Drag()
     @State private var width: CGFloat = 0
@@ -98,6 +125,9 @@ struct PlayerCoverCarousel: View {
     }
 
     private var pages: [Page] {
+        if closed, let track = player.current {
+            return [Page(id: track.id, index: player.index, step: 0, track: track)]
+        }
         let ids = PhoneQueueIDs.stable(player.queue.map(\.id))
         let window = CoverWindow.indices(current: player.index, count: player.queue.count, wraps: player.wraps, closed: closed)
         guard let current = window.firstIndex(of: player.index) else { return [] }
@@ -165,7 +195,8 @@ struct PlayerCoverCarousel: View {
         let current = page.step == 0
         // The shadow is cast by a plain shape behind: from the picture itself it is worked out again, from the
         // picture's alpha, on every frame the cover moves (P6).
-        let picture = PlayerCoverPage(track: page.track, side: side, closed: closed, asks: page.step == 0 || page.step == 1)
+        let picture = PlayerCoverPage(track: page.track, side: side, closed: closed, asks: page.step == 1,
+                                      managed: current, supplied: current ? supplied : nil)
             .background {
                 RoundedRectangle(cornerRadius: shape == "square" ? 0 : PD.heroRadius, style: .continuous)
                     .fill(.black)
