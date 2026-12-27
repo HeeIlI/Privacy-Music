@@ -68,13 +68,12 @@ struct PhonePlayer: View {
         _panel = State(initialValue: startsWithQueue ? .queue : nil)
     }
 
-    /// Closed and still built (`PlayerHost`): nothing is loaded and no panel stays up.
-    private var closed: Bool { transition?.closed == true }
+    /// The host removes the entire subtree at rest. Defer optional work during either flight.
+    private var moving: Bool { transition?.moving == true }
+    @State private var checkedAutoLyrics = false
 
     var body: some View {
         let _ = Diag.mark("player")
-        // The planner's measure of what a hidden player costs.
-        let _ = closed ? Diag.count("player.hiddenBody") : ()
         return PlayerColumnLayout(panel: panel != nil) {
             header.contentShape(Rectangle()).simultaneousGesture(closeSwipe).modifier(PlayerChrome(shown: panel == nil))
                 .modifier(PlayerReveal(start: 0.45))
@@ -87,14 +86,7 @@ struct PhonePlayer: View {
             .animation(PM.quick, value: player.current?.id)
             .modifier(PlayerChrome(shown: panel == nil))
             .modifier(PlayerReveal(start: 0.48))
-            // A closed player is out of sight: its timeline must not follow the clock four times a second.
-            Group {
-                if closed {
-                    PhonePlayerStillTimeline(position: player.position, duration: player.duration)
-                } else {
-                    PhonePlayerTimeline(clock: player.clock)
-                }
-            }
+            PhonePlayerTimeline(clock: player.clock)
                 .fixedSize(horizontal: false, vertical: true)
                 .id(player.current?.id)
                 .modifier(PlayerReveal(start: 0.51))
@@ -112,13 +104,8 @@ struct PhonePlayer: View {
         }
         .background { backdrop }
         .preferredColorScheme(palette.mode)
-        .onChange(of: closed) { _, now in
-            // As the old cover did: the next opening starts on the artwork, and the panels' loads stop.
-            // The lists go too: a hidden queue was counted again at every song and every change of the queue.
-            if now { panel = nil; queueEditing = false; sheet = nil; mixPanel = false; listsReady = false }
-        }
-        .task(id: closed ? nil : player.current?.id) {
-            guard !closed, let track = player.current else { return }
+        .task(id: player.current?.id) {
+            guard let track = player.current else { return }
             // No empty frame between songs: the old picture stays until the next one is read.
             if let small = CoverMemory.hit(track.thumbnail) { artworkImage = small; artworkID = track.id }
             let image = await PlayerCoverPage.load(track)
@@ -126,9 +113,11 @@ struct PhonePlayer: View {
             if image != nil || artworkID != track.id { artworkImage = image }
             artworkID = track.id
         }
-        .task(id: closed) {
+        .task(id: moving) {
             // Once, as the player opens.
-            guard !closed, UserDefaults.standard.bool(forKey: "phone.lyrics.auto"), panel == nil, let track = player.current,
+            guard !moving, !checkedAutoLyrics else { return }
+            checkedAutoLyrics = true
+            guard UserDefaults.standard.bool(forKey: "phone.lyrics.auto"), panel == nil, let track = player.current,
                   await PhonePlayerLyrics.exists(track, player: player),
                   !Task.isCancelled, panel == nil, player.current?.id == track.id else { return }
             show(.lyrics)
@@ -160,7 +149,6 @@ struct PhonePlayer: View {
             case .credit(let target): PlayerCreditPage(credit: target).phoneSheet()
             }
         }
-        // Not from a closed player that is still built: the root presents it then.
         .sheet(item: Binding(get: { sheet == nil && transition?.shown != false ? music.addToPlaylist : nil },
                              set: { music.addToPlaylist = $0 })) { pick in
             AddToPlaylistSheet(songs: pick.songs)
@@ -177,9 +165,7 @@ struct PhonePlayer: View {
                                    startPoint: .top, endPoint: .bottom)
                 }
                 if playerBackground == "cover" && palette.ambient && !solid && !limited,
-                   // Never the last song's picture behind the next one. A closed player keeps what it has: it is
-                   // out of sight, and drawing the blur anew cost a frame at every song start.
-                   let image = closed ? artworkImage : (artworkID == player.current?.id ? artworkImage : nil)
+                   let image = (artworkID == player.current?.id ? artworkImage : nil)
                        ?? CoverMemory.hit(player.current?.thumbnail) {
                     ZStack {
                     let side = max(proxy.size.width, proxy.size.height)
@@ -197,8 +183,7 @@ struct PhonePlayer: View {
                                    startPoint: .top, endPoint: .bottom)
                 }
                 // Over the blurred cover, under the artwork and the controls (S1).
-                // The player's overlay does not know it is hidden (`snowSeen` stays true): no snow while closed.
-                if !closed { SnowLayer(inPlayer: true) }
+                SnowLayer(inPlayer: true)
             }
         }
         .animation(PM.standard, value: artworkImage.map { ObjectIdentifier($0) })
@@ -212,7 +197,7 @@ struct PhonePlayer: View {
     /// The cover is on its way from or to the mini player: the large place stays empty meanwhile.
     private var arriving: Bool {
         guard let transition else { return false }
-        return transition.moving && transition.miniCover.width > 0 && panel == nil
+        return transition.moving && !transition.still && transition.miniCover.width > 0 && panel == nil
     }
 
     @ViewBuilder private var openingCover: some View {
@@ -384,8 +369,8 @@ struct PhonePlayer: View {
                     removal: .opacity.animation(PM.headingOut)))
             }
         }
-        .task(id: [panel == nil, closed]) {
-            guard panel == nil, !closed else { return }
+        .task(id: [panel == nil, moving]) {
+            guard panel == nil, !moving, !listsReady else { return }
             try? await Task.sleep(for: .milliseconds(700))
             guard !Task.isCancelled else { return }
             // A fresh list each time, standing at the song that plays.
@@ -441,7 +426,7 @@ struct PhonePlayer: View {
             Button { zoom() } label: {
                 ZStack {
                     if let track = player.current {
-                        PlayerCoverPage(track: track, side: side, closed: closed).id(track.id).transition(.phoneFade)
+                        PlayerCoverPage(track: track, side: side, closed: false).id(track.id).transition(.phoneFade)
                     }
                 }
                 .animation(PM.quick, value: player.current?.id)
@@ -457,7 +442,7 @@ struct PhonePlayer: View {
                 }
             })
         } else {
-            PlayerCoverCarousel(side: side, closed: closed, tap: { zoom() })
+            PlayerCoverCarousel(side: side, closed: moving, tap: { zoom() })
                 .simultaneousGesture(closeSwipe)
         }
     }

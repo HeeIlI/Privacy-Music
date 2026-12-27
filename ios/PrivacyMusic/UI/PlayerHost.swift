@@ -8,7 +8,7 @@ import SwiftUI
 @MainActor @Observable final class PlayerTransition {
     var progress: CGFloat = 0
     /// The player is in the tree.
-    private(set) var mounted = false
+    var mounted: Bool { shown || moving }
     /// The player is open or on its way there.
     private(set) var shown = false
     /// Between the two ends: the flying cover stands in for the large one.
@@ -31,10 +31,9 @@ import SwiftUI
         token += 1
         let current = token
         let fresh = !mounted
-        mounted = true
         shown = true
         closingFromTop = false
-        moving = !still
+        moving = true
         // One frame later: the player is built and measured before it starts to move. Built anew (first opening,
         // or back from the background) it takes several frames: the motion waits until it is on screen, or it
         // would jump into its middle.
@@ -56,7 +55,7 @@ import SwiftUI
         closingFromTop = progress > 0.95
         // Only from the still, open player: under a finger the tabs are drawn already, and waiting froze it.
         let hidden = !moving && progress >= 1
-        moving = !still
+        moving = true
         // Two frames first: the tabs under the open player are not drawn (RootView), and moving at once showed a
         // half-empty page without the mini player and the bar.
         Task { @MainActor in
@@ -68,10 +67,9 @@ import SwiftUI
     /// A finger holds the player at `value`.
     func drag(to value: CGFloat) {
         token += 1
-        mounted = true
         shown = true
         closingFromTop = false
-        if !moving { moving = !still }
+        if !moving { moving = true }
         withAnimation(.interactiveSpring(response: 0.15, dampingFraction: 0.86)) {
             progress = min(1, max(0, value))
         }
@@ -87,13 +85,6 @@ import SwiftUI
         }
     }
 
-    /// Closed, but still built: opening it again does not build it under the finger. It loads nothing then.
-    var closed: Bool { !shown && !moving }
-
-    /// Only for the background and a memory warning.
-    func release() {
-        if !shown && !moving { mounted = false }
-    }
 }
 
 /// Resumes after two screen refreshes: a sleep by the clock did not say that a frame had been drawn.
@@ -136,25 +127,17 @@ struct PlayerHost<Content: View>: View {
     @ViewBuilder let content: () -> Content
     var body: some View {
         if model.mounted {
-            // A closed player is out of sight: nothing in it animates, a new song included.
-            let still = model.closed
             ZStack {
                 Color.black.opacity(0.35 * model.progress)
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
                 content()
-                    .transaction { if still { $0.animation = nil; $0.disablesAnimations = true } }
                     .modifier(PlayerGrowth(progress: model.progress, from: model.miniFrame, still: model.still))
                     .accessibilityAddTraits(.isModal)
             }
+            .transition(.identity)
             .allowsHitTesting(model.shown)
             .accessibilityHidden(!model.shown)
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
-                model.release()
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
-                model.release()
-            }
         }
     }
 }
