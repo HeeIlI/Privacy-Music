@@ -780,6 +780,11 @@ final class PlayerController: ObservableObject {
                 do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
                 guard !Task.isCancelled, let self, self.isPlaying, let track = self.current else { return }
                 let seconds = self.player.currentItem?.currentTime().seconds ?? self.position
+                if self.waitingForSession || self.session.activating {
+                    self.timing.reset(now: ProcessInfo.processInfo.systemUptime,
+                                      position: seconds.isFinite ? seconds : self.position)
+                    continue
+                }
                 let action = self.timing.check(now: ProcessInfo.processInfo.systemUptime, position: seconds,
                                                resolving: self.resolving, retried: self.recovery.exhausted)
                 switch action {
