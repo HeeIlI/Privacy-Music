@@ -16,5 +16,9 @@ final class PagerScrollerTests: XCTestCase {
         scroller.probe = probe
         XCTAssertTrue(scroller.turn(to: 1, animated: false))
         XCTAssertEqual(scroll.contentOffset.x, 393)
+        XCTAssertTrue(scroller.at(1))
+        scroll.contentOffset.x = 221
+        XCTAssertFalse(scroller.at(1))
+        XCTAssertFalse(scroller.at(0))
     }
 }

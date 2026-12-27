@@ -15,12 +15,16 @@ import UIKit
 
     static func offset(index: Int, width: CGFloat) -> CGPoint { CGPoint(x: CGFloat(index) * width, y: 0) }
 
+    func at(_ index: Int) -> Bool {
+        guard let view, view.bounds.width > 0 else { return false }
+        return abs(view.contentOffset.x - CGFloat(index) * view.bounds.width) <= 0.5
+    }
+
     /// False: there is no scroll view yet, and the caller turns the page its own way.
     @discardableResult func turn(to index: Int, animated: Bool) -> Bool {
         guard let view, view.bounds.width > 0 else { return false }
         let target = CGPoint(x: Self.offset(index: index, width: view.bounds.width).x, y: view.contentOffset.y)
-        guard abs(view.contentOffset.x - target.x) > 0.5 else { return true }
-        view.setContentOffset(target, animated: animated)
+        view.setContentOffset(target, animated: animated && !at(index))
         return true
     }
 }
