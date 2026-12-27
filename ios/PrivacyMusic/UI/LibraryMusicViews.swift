@@ -225,7 +225,7 @@ struct UserPlaylistView: View {
         .undoBar(count: removed.count, undo: restore, expired: { removed.clear() })
         .environment(\.editMode, $editMode)
         .onAppear { if UIDevice.current.userInterfaceIdiom == .phone { player.preheat(songs) } }
-        .task(id: coverKeys) { await CoverWarmup.ahead(songs.prefix(200).map { YTParser.resize($0.thumbnail, 120) }) }
+        .modifier(VisibleCovers(songs: songs, keys: coverKeys, pixels: 120))
         // Looking for the files touches the disk: once per change, never in body.
         .task(id: "\(offline) \(downloads.songs.count) \(list.songs.count)") {
             guard offline else { playable = nil; return }

@@ -120,7 +120,22 @@ extension CoverWarmup {
 extension View {
     /// The rows of this list get their covers before they are scrolled into view.
     func coversAhead(_ songs: [Song], pixels: Int = 120) -> some View {
-        task(id: songs.map(\.id)) { await CoverWarmup.ahead(songs.map { YTParser.resize($0.thumbnail, pixels) }) }
+        modifier(VisibleCovers(songs: songs, keys: songs.prefix(200).map(\.id), pixels: pixels))
+    }
+}
+
+struct VisibleCovers: ViewModifier {
+    let songs: [Song]
+    let keys: [String]
+    let pixels: Int
+    @Environment(\.snowSeen) private var seen
+    @Environment(\.scenePhase) private var phase
+    func body(content: Content) -> some View {
+        let ready = seen && phase == .active
+        return content.task(id: ready ? keys : nil) {
+            guard ready else { return }
+            await CoverWarmup.ahead(songs.prefix(200).map { YTParser.resize($0.thumbnail, pixels) })
+        }
     }
 }
 
