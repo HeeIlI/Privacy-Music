@@ -70,11 +70,14 @@ final class MusicLibrary: ObservableObject {
         var statsOn = true
     }
 
+    private(set) var playlistGeneration: UInt64 = 0
     @Published private(set) var liked: [Song] = [] {
-        didSet { likedIDs = Set(liked.map(\.id)) }
+        didSet { playlistGeneration &+= 1; likedIDs = Set(liked.map(\.id)) }
     }
     private var likedIDs = Set<String>()
-    @Published private(set) var playlists: [UserPlaylist] = []
+    @Published private(set) var playlists: [UserPlaylist] = [] {
+        didSet { playlistGeneration &+= 1 }
+    }
     /// Not published: every song start appends here, and all three tabs were evaluated again for it. The screens
     /// that show the log watch `PlayLog`.
     private(set) var plays: [PlayRecord] = [] {
