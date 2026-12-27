@@ -36,6 +36,7 @@ struct PhonePlayerQueue: View {
         var generation: UInt64?
         var rows: [Row] = []
         var ids: [String] = []
+        var ordered: [(String, Int)] = []
         var items: [Item] = []
         var shown: Int?
         var mix = false
@@ -47,6 +48,7 @@ struct PhonePlayerQueue: View {
             let tracks = player.queue
             let ids = PhoneQueueIDs.stable(tracks.map(\.id))
             snapshot.ids = ids
+            snapshot.ordered = Array(zip(ids, tracks.indices))
             snapshot.rows = tracks.indices.map { Row(id: ids[$0], index: $0, track: tracks[$0]) }
             snapshot.generation = player.queueGeneration
             snapshot.shown = nil
@@ -132,7 +134,7 @@ struct PhonePlayerQueue: View {
         let current = rows.indices.contains(player.index) ? rows[player.index].id : ""
         return ZStack {
             if editing {
-                PhoneQueueReorderList(ids: snapshot.ids, autoplayTitle: autoplayTitle,
+                PhoneQueueReorderList(ids: snapshot.ids, ordered: snapshot.ordered, autoplayTitle: autoplayTitle,
                                       top: listRows.rows.min(), seen: editRows)
                     .transition(.phoneFade)
             } else {
