@@ -396,6 +396,9 @@ actor StreamResolver {
         URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == name }?.value
     }
 
+    /// The format an address is for.
+    nonisolated static func itag(of url: URL) -> String? { queryValue(url, "itag") }
+
     /// The client (`c=` in the address) that issued it, e.g. "TVHTML5".
     nonisolated static func issuer(of url: URL) -> String? { queryValue(url, "c") }
 

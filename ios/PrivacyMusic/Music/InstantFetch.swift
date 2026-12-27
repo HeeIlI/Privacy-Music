@@ -32,6 +32,12 @@ enum InstantFetch {
         func setPosition(_ seconds: Double) { lock.lock(); at = seconds; lock.unlock() }
     }
 
+    /// Another client's address serves the very file the head came from, so its bytes can go on from where ours end.
+    nonisolated static func sameFile(head total: Int, headURL: URL, other: StreamResolver.Resolved) -> Bool {
+        guard let itag = StreamResolver.itag(of: headURL) else { return false }
+        return other.contentLength == total && StreamResolver.itag(of: other.url) == itag
+    }
+
     /// The end of the bytes present without a gap from the start.
     nonisolated static func contiguous(_ done: [ClosedRange<Int>]) -> Int {
         var end = 0
@@ -87,7 +93,8 @@ enum InstantFetch {
         let headRate = Double(head.data.count) / max(0.05, Double(head.ms) / 1000)
         try await withThrowingTaskGroup(of: (Int, Data, Int).self, returning: Void.self) { group in
             var parts = 0
-            var offset = head.data.count // the first byte not asked for yet
+            let here = await store.contiguous // more than the head when an earlier address was refused part way
+            var offset = max(head.data.count, here) // the first byte not asked for yet
             var whole: [ClosedRange<Int>] = [] // the parts of "the rest in one go", once that is decided
             var running = 0
             while true {

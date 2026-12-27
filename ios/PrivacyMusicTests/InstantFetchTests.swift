@@ -24,4 +24,30 @@ final class InstantFetchTests: XCTestCase {
         XCTAssertEqual(pace.position, 12.5)
         XCTAssertTrue(pace.hurried)
     }
+
+    func testAnotherClientsAddressMustBeTheSameFile() {
+        let head = URL(string: "https://rr1.googlevideo.com/videoplayback?c=VISIONOS&itag=140")!
+        func other(_ itag: String, _ length: Int?) -> StreamResolver.Resolved {
+            StreamResolver.Resolved(url: URL(string: "https://rr1.googlevideo.com/videoplayback?c=TVHTML5&itag=\(itag)")!,
+                                    expires: .distantFuture, duration: nil, contentLength: length)
+        }
+        XCTAssertTrue(InstantFetch.sameFile(head: 1000, headURL: head, other: other("140", 1000)))
+        XCTAssertFalse(InstantFetch.sameFile(head: 1000, headURL: head, other: other("141", 1000)))
+        XCTAssertFalse(InstantFetch.sameFile(head: 1000, headURL: head, other: other("140", 999)))
+        XCTAssertFalse(InstantFetch.sameFile(head: 1000, headURL: head, other: other("140", nil)))
+    }
+
+    func testBytesWrittenTwiceDoNotCountTwice() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let head = InstantFetch.Head(file: dir.appendingPathComponent("head.m4a"), dir: dir, seconds: 2,
+                                     data: Data(count: 100), total: 1000, ms: 1, cached: false, audio: 16_250)
+        let store = try InstantStore(head: head)
+        try await store.write(Data(count: 50), at: 100)
+        try await store.write(Data(count: 50), at: 100)
+        let contiguous = await store.contiguous
+        XCTAssertEqual(contiguous, 150)
+        await store.close()
+    }
 }

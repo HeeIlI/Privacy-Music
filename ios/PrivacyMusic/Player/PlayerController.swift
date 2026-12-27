@@ -199,6 +199,11 @@ final class PlayerController: ObservableObject {
         var stalls = 0
         var waited = 0.0
         var ranOutAt: Double? = nil
+        /// The player client of the address the load uses, the one the media server refused (if it did), and the
+        /// one search for another address after that.
+        var client: String? = nil
+        var refused: String? = nil
+        var rescue: Task<Void, Never>? = nil
     }
     private var instant: InstantState?
     private var instantTask: Task<Void, Never>?
@@ -1327,6 +1332,7 @@ final class PlayerController: ObservableObject {
                             self.streaming = false
                             self.instant = InstantState(id: track.id, dir: head.dir, playable: head.seconds, tappedAt: tappedAt,
                                                         audio: head.audio)
+                            self.instant?.client = StreamResolver.issuer(of: source.url)
                             MediaFirst.playing(prefixWithAhead: head.seconds)
                             self.trace?.source = "instant"
                             self.attach(head.file, track: track, autoplay: self.isPlaying, startAt: self.position)
@@ -1544,12 +1550,17 @@ final class PlayerController: ObservableObject {
     private func followInstant(_ url: URL, id: String, head: InstantFetch.Head) {
         short.hold(id)
         let generation = loadGeneration
-        let saving = PhonePolicy.energySaving
         let pace = InstantFetch.Pace()
         instantPace = pace
         let store: InstantStore
         do { store = try InstantStore(head: head) } catch { instantFailed(error, generation: generation); return }
         instant?.store = store
+        runInstant(url, id: id, head: head, store: store, pace: pace, generation: generation)
+    }
+
+    private func runInstant(_ url: URL, id: String, head: InstantFetch.Head, store: InstantStore,
+                            pace: InstantFetch.Pace, generation: UUID) {
+        let saving = PhonePolicy.energySaving
         instantTask = Task(priority: .userInitiated) { [weak self] in
             do {
                 try await InstantFetch.rest(url, id: id, head: head, store: store, energySaving: saving, pace: pace) { [weak self] event in
@@ -1557,8 +1568,44 @@ final class PlayerController: ObservableObject {
                 }
             } catch {
                 guard !(error is CancellationError), !Task.isCancelled else { return }
-                self?.instantFailed(error, generation: generation)
+                if StreamResolver.isForbidden(error) {
+                    self?.rescueInstant(url, id: id, head: head, store: store, pace: pace, generation: generation, error: error)
+                } else {
+                    self?.instantFailed(error, generation: generation)
+                }
             }
+        }
+    }
+
+    /// The server refused the address while the song plays from its first part: another client's address for the same
+    /// file goes on where the bytes stopped, and that client's ad window passes behind what is already here.
+    private func rescueInstant(_ url: URL, id: String, head: InstantFetch.Head, store: InstantStore,
+                               pace: InstantFetch.Pace, generation: UUID, error: Error) {
+        guard loadGeneration == generation, onPrefix, let client = instant?.client else {
+            instantFailed(error, generation: generation)
+            return
+        }
+        instant?.refused = client
+        // Once: a second refusal ends the load the ordinary way.
+        guard instant?.rescue == nil else {
+            Task { [weak self] in await self?.noteRefused(id, client: client) }
+            instantFailed(error, generation: generation)
+            return
+        }
+        let began = ProcessInfo.processInfo.systemUptime
+        instant?.rescue = Task(priority: .userInitiated) { [weak self] in
+            await self?.noteRefused(id, client: client)
+            let other = try? await StreamResolver.shared.stream(for: id, urgent: true, avoiding: client)
+            guard let self, !Task.isCancelled, self.loadGeneration == generation, self.onPrefix else { return }
+            let issuer = other.flatMap { StreamResolver.issuer(of: $0.url) }
+            let same = issuer != client
+                && (other.map { InstantFetch.sameFile(head: head.total, headURL: url, other: $0) } ?? false)
+            Diag.log("instant", ["tag": Diag.tag(self.current?.videoId), "step": "rescue", "client": issuer ?? "-",
+                                 "same": "\(same)", "ms": "\(Int((ProcessInfo.processInfo.systemUptime - began) * 1000))"])
+            guard let other, same else { self.instantFailed(error, generation: generation); return }
+            self.instant?.client = issuer
+            self.instant?.refused = nil
+            self.runInstant(other.url, id: id, head: head, store: store, pace: pace, generation: generation)
         }
     }
 
@@ -1881,6 +1928,7 @@ final class PlayerController: ObservableObject {
     private func finishInstant() {
         guard let state = instant else { return }
         instant = nil
+        state.rescue?.cancel()
         let waited = state.waited + (state.ranOutAt.map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0)
         Diag.log("instant", ["step": "done", "stalls": "\(state.stalls)", "waited": "\(Int(waited * 1000))",
                              "seams": "\(state.swaps)", "rate": "\(Int((NetPace.shared.rate ?? 0) / 1024))"])
