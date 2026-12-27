@@ -121,7 +121,9 @@ private struct RootContent: View {
 
     /// The mini player tells the large one where to grow from.
     private func anchored<Content: View>(_ content: Content) -> some View {
-        content.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { transition.miniFrame = $0 }
+        content.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            if !frame.isEmpty { transition.miniFrame = frame }
+        }
     }
 
     /// How far notices rise so that they stand above the mini player, not on it.
@@ -164,7 +166,7 @@ private struct RootContent: View {
         } else {
             VStack(spacing: 0) {
                 tabs.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
-                if hasSong { anchored(MiniPlayer { showNowPlaying = true }) }
+                if hasSong { MiniPlayer { showNowPlaying = true } }
             }
             .background { if phone { PhoneBackdrop() } }
         }

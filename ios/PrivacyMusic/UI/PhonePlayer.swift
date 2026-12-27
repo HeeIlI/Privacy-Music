@@ -110,7 +110,7 @@ struct PhonePlayer: View {
             // The system cancelled the drag, which never calls `onEnded`.
             if !now { DispatchQueue.main.async { if pulling == true { pulling = nil; transition?.cancelDrag() } } }
         }
-        .background { backdrop }
+        .background { backdrop.modifier(PlayerBacking()) }
         .onChange(of: largeSlot.width > 0 && panel == nil && !flying, initial: true) { _, ready in
             transition?.coverReady = ready
         }

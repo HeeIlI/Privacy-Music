@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import PrivacyMusic
 
@@ -40,5 +41,21 @@ final class PlayerTransitionTests: XCTestCase {
         model.open()
         model.close()
         XCTAssertFalse(model.mounted)
+    }
+
+    func testCapsuleTracksBothAnchorsAndNeverExtendsPastTheInterpolatedBottom() {
+        let screen = CGRect(x: 0, y: 0, width: 393, height: 852)
+        for mini in [CGRect(x: 16, y: 694, width: 361, height: 56),
+                     CGRect(x: 10, y: 680, width: 373, height: 64)] {
+            XCTAssertEqual(PlayerShape(progress: 0, from: mini).frame(in: screen), mini)
+            XCTAssertEqual(PlayerShape(progress: 1, from: mini).frame(in: screen), screen)
+            for step in 0...100 {
+                let t = CGFloat(step) / 100
+                let frame = PlayerShape(progress: t, from: mini).frame(in: screen)
+                XCTAssertEqual(frame.maxY, mini.maxY + (screen.maxY - mini.maxY) * t, accuracy: 0.001)
+                XCTAssertTrue(frame.contains(mini))
+            }
+        }
+        XCTAssertEqual(PlayerShape(progress: 0, from: .zero).frame(in: screen), screen)
     }
 }

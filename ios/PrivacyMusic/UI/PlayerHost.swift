@@ -146,32 +146,51 @@ private struct PlayerGrowth: ViewModifier {
     let model: PlayerTransition
 
     func body(content: Content) -> some View {
-        let progress = model.progress
-        let still = model.still
-        let from = model.miniFrame
-        return content
-            // A mask, not `clipShape`: a clip stops at the safe areas and left black bands above and below.
-            .mask { PlayerShape(progress: still ? 1 : progress, from: from).ignoresSafeArea() }
-            .opacity(still ? progress : min(1, max(0, progress / 0.12)))
+        // Only Reduce Motion fades the entire screen. Keep the real safe-area mask:
+        // a clip on the column cuts off its backdrop at the status and home bars.
+        content.mask { PlayerWindow(model: model).ignoresSafeArea() }
+            .opacity(model.still || model.miniFrame.isEmpty ? model.progress : 1)
     }
 }
 
-/// From the mini player's capsule to the whole screen. The shape is laid out over the whole screen, so the
-/// mini player's place on screen is its place in the shape.
-private struct PlayerShape: Shape {
-    var progress: CGFloat
+/// The mask alone observes the moving edge. Keep global and mask coordinates distinct.
+private struct PlayerWindow: View {
+    let model: PlayerTransition
+    var body: some View {
+        GeometryReader { proxy in
+            let origin = proxy.frame(in: .global).origin
+            let mini = model.miniFrame.offsetBy(dx: -origin.x, dy: -origin.y)
+            PlayerShape(progress: model.still ? 1 : model.progress, from: mini)
+        }
+    }
+}
+
+struct PlayerShape: Shape {
+    let progress: CGFloat
     let from: CGRect
 
-    func path(in rect: CGRect) -> Path {
+    func frame(in rect: CGRect) -> CGRect {
         let t = min(1, max(0, progress))
-        guard t < 1, from.width > 0 else { return Path(rect) }
-        let frame = CGRect(x: from.minX + (rect.minX - from.minX) * t,
-                           y: from.minY + (rect.minY - from.minY) * t,
-                           width: from.width + (rect.width - from.width) * t,
-                           height: from.height + (rect.height - from.height) * t)
-        let start = from.height / 2
-        let radius = start + (44 - start) * t // the capsule's corner to the screen's
-        return Path(roundedRect: frame, cornerRadius: radius, style: .continuous)
+        guard t < 1, !from.isEmpty else { return rect }
+        return CGRect(x: from.minX + (rect.minX - from.minX) * t,
+                      y: from.minY + (rect.minY - from.minY) * t,
+                      width: from.width + (rect.width - from.width) * t,
+                      height: from.height + (rect.height - from.height) * t)
+    }
+
+    func path(in rect: CGRect) -> Path {
+        guard progress < 1, !from.isEmpty else { return Path(rect) }
+        let radius = from.height / 2 + (44 - from.height / 2) * max(0, progress)
+        return Path(roundedRect: frame(in: rect), cornerRadius: radius, style: .continuous)
+    }
+}
+
+/// Crossfade only the backing with the real accessory. The carried artwork stays opaque.
+struct PlayerBacking: ViewModifier {
+    @Environment(PlayerTransition.self) private var model: PlayerTransition?
+    func body(content: Content) -> some View {
+        let t = model?.still == true ? 1 : model?.progress ?? 1
+        content.opacity(min(1, t / 0.16))
     }
 }
 

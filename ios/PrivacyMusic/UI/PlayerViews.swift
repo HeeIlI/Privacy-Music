@@ -49,17 +49,23 @@ struct MiniPlayer: View {
                     .background(.regularMaterial)
                     .background(palette.base)
                     .overlay(alignment: .top) { progress }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { measure($0) }
             } else {
                 phoneContent
                     .overlay(alignment: .bottom) { progress.padding(.horizontal, 18).padding(.bottom, 1).opacity(0.7) }
                     .phoneGlass(radius: PD.cardRadius)
                     .shadow(color: .black.opacity(0.14), radius: 10, y: 3)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { measure($0) }
                     .padding(.horizontal, 10).padding(.vertical, 5)
             }
         } else {
             content.padding(.horizontal, 16).padding(.vertical, 8)
                 .background(.bar).overlay(alignment: .top) { Divider() }
         }
+    }
+
+    private func measure(_ frame: CGRect) {
+        if !frame.isEmpty { transition?.miniFrame = frame }
     }
 
     private var phoneContent: some View {
