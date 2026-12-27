@@ -24,9 +24,27 @@ final class ProfileStore: ObservableObject {
     var currentName: String { profiles.first { $0.id == active }?.name ?? "Privacy Music" }
     private let registry = Storage.root.appendingPathComponent("profiles.json")
 
+    nonisolated static func readProfiles(_ url: URL) throws -> [PhoneProfile] {
+        if let profiles = try Storage.read([PhoneProfile].self, from: url) {
+            let ids = profiles.map(\.id)
+            guard ids.contains("main"), Set(ids.map { $0.lowercased() }).count == ids.count,
+                  ids.allSatisfy({ $0 == "main" || UUID(uuidString: $0) != nil }) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            return profiles
+        }
+        let folder = url.deletingLastPathComponent().appendingPathComponent("Profiles")
+        do {
+            let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            guard !names.contains(where: { UUID(uuidString: $0) != nil }) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+        } catch CocoaError.fileReadNoSuchFile { }
+        return [PhoneProfile(id: "main", name: "Privacy Music")]
+    }
+
     private init() {
-        profiles = (try? JSONDecoder().decode([PhoneProfile].self, from: Data(contentsOf: registry)))
-            ?? [PhoneProfile(id: "main", name: "Privacy Music")]
+        profiles = (try? Self.readProfiles(registry)) ?? []
         active = PhoneProfile.currentID
         library = MusicLibrary.shared
     }
@@ -34,9 +52,11 @@ final class ProfileStore: ObservableObject {
     func saveName(_ input: String, id: String?) {
         let name = String(input.trimmingCharacters(in: .whitespacesAndNewlines).prefix(48))
         guard !name.isEmpty else { return }
-        var updated = profiles
         do {
-            if let id, let i = updated.firstIndex(where: { $0.id == id }) {
+            var updated = try Self.readProfiles(registry)
+            guard updated.contains(where: { $0.id == active }) else { throw CocoaError(.fileReadCorruptFile) }
+            if let id {
+                guard let i = updated.firstIndex(where: { $0.id == id }) else { throw CocoaError(.fileReadCorruptFile) }
                 updated[i].name = name
             } else {
                 let profile = PhoneProfile(id: UUID().uuidString, name: name)
