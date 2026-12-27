@@ -24,6 +24,7 @@ final class ArtistNameStore: @unchecked Sendable {
     private let file: URL
     private let limit: Int
     private let lock = NSLock()
+    private let writer = DispatchQueue(label: "artist.names", qos: .utility)
     private var entries: [Entry]
     private var index: [String: String]
 
@@ -60,9 +61,13 @@ final class ArtistNameStore: @unchecked Sendable {
             changed = true
         }
         while entries.count > limit { index[entries.removeFirst().channel] = nil }
-        guard changed, let data = try? JSONEncoder().encode(entries) else { return }
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? Storage.write(data, to: file)
+        guard changed else { return }
+        let snapshot = entries, destination = file
+        writer.async {
+            guard let data = try? JSONEncoder().encode(snapshot) else { return }
+            try? FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? Storage.write(data, to: destination)
+        }
     }
 
     func display(channel: String?, fallback: String) -> String {
