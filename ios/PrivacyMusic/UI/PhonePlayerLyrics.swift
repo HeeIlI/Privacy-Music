@@ -130,7 +130,8 @@ struct PhoneLyrics {
         var found = false
         while let open = rest.firstIndex(of: "<"), let close = rest[open...].firstIndex(of: ">") {
             let parts = rest[rest.index(after: open)..<close].split(separator: ":")
-            guard parts.count == 2, let minutes = Int(parts[0]), let seconds = Double(parts[1]) else { break }
+            guard parts.count == 2, let minutes = Int(parts[0]), (0...1440).contains(minutes),
+                  let seconds = Double(parts[1]), (0..<60).contains(seconds) else { break }
             take(rest[..<open])
             found = true
             time = Double(minutes) * 60 + seconds

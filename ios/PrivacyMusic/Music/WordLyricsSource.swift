@@ -43,7 +43,7 @@ actor WordLyricsSource {
         for (artist, name) in asks {
             var items = [URLQueryItem(name: "s", value: title.trimmingCharacters(in: .whitespaces)),
                          URLQueryItem(name: "a", value: artist), URLQueryItem(name: "al", value: name)]
-            if let duration, duration > 0 { items.append(URLQueryItem(name: "d", value: String(Int(duration.rounded())))) }
+            if let duration, duration > 0, let whole = Int(exactly: duration.rounded()) { items.append(URLQueryItem(name: "d", value: String(whole))) }
             let answer: [String: Any]
             do { answer = try await ask("https://api.betterlyrics.org/getLyrics", items) }
             catch let error as Net.HTTPError where error.code == 401 || error.code == 404 { continue } // not under this name

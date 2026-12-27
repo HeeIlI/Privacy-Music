@@ -56,7 +56,9 @@ enum WordLyricsFormat {
                       let length = group(tag, 2, body).flatMap(Int.init) else { return nil }
                 let from = tag.range.location + tag.range.length
                 let to = index + 1 < tags.count ? tags[index + 1].range.location : ns.length
-                return Piece(start: start, end: start + length,
+                let (end, overflow) = start.addingReportingOverflow(length)
+                guard !overflow, end <= 86_400_000 else { return nil }
+                return Piece(start: start, end: end,
                              text: ns.substring(with: NSRange(location: from, length: to - from)))
             }
             return wordRow(pieces)
