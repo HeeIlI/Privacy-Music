@@ -266,8 +266,6 @@ final class PlayerController: ObservableObject {
     private var startExtensions = 0
     /// A call holds the audio session: the tapped song waits for it instead of showing an error.
     private var waitingForSession = false
-    /// A call stopped a song that was playing. Any other pause takes this back.
-    private var resumeAfterCall = false
     /// Since when, for which load: asking again stops after ten minutes, the end of the call still starts it.
     private var heldSince: (load: UUID, date: Date)?
     private var seekToken = UUID()
@@ -546,9 +544,8 @@ final class PlayerController: ObservableObject {
         sessionObservers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
             guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
             if AVAudioSession.InterruptionType(rawValue: raw) == .ended {
-                let may = PlayerController.mayResume(note.userInfo)
-                // A song tapped during the call starts; one the call stopped goes on if iOS says it may.
-                Task { @MainActor in self?.interruptionEnded(mayResume: may) }
+                // Only an explicit request made while the session was unavailable can still be waiting.
+                Task { @MainActor in self?.sessionFreed() }
                 return
             }
             guard AVAudioSession.InterruptionType(rawValue: raw) == .began else { return }
@@ -557,7 +554,6 @@ final class PlayerController: ObservableObject {
             guard PlayerController.shouldPause(forInterruption: note.userInfo) else { return }
             Task { @MainActor in
                 guard let self else { return }
-                if self.isPlaying { self.resumeAfterCall = true }
                 self.pause(reason: "interruption")
             }
         })
@@ -579,13 +575,6 @@ final class PlayerController: ObservableObject {
     nonisolated static func mayResume(_ info: [AnyHashable: Any]?) -> Bool {
         guard let raw = info?[AVAudioSessionInterruptionOptionKey] as? UInt else { return false }
         return AVAudioSession.InterruptionOptions(rawValue: raw).contains(.shouldResume)
-    }
-
-    private func interruptionEnded(mayResume: Bool) {
-        sessionFreed()
-        let was = resumeAfterCall
-        resumeAfterCall = false
-        if was, mayResume { resume() }
     }
 
     /// F30: "the app was suspended" arrives late and says nothing about the song now starting.
@@ -861,7 +850,7 @@ final class PlayerController: ObservableObject {
 
     /// The call is over (the interruption ended): a song the person tapped during it starts now.
     private func sessionFreed() {
-        guard waitingForSession else { return }
+        guard waitingForSession, isPlaying else { return }
         waitingForSession = false
         startIfReady()
     }
@@ -3583,8 +3572,6 @@ final class PlayerController: ObservableObject {
     }
 
     func play(_ tracks: [Track], startAt start: Int, from playlist: String? = nil) {
-        // A song chosen during a call is its own order to play: nothing is left to go on with afterwards.
-        resumeAfterCall = false
         guard tracks.indices.contains(start) else { return }
         radioRequest = UUID()
         restrictedSkips = 0
@@ -3798,7 +3785,6 @@ final class PlayerController: ObservableObject {
         cancelSeam(resume: false)
         started = false
         waitingForSession = false
-        if reason != "interruption" { resumeAfterCall = false }
         cancelRadio()
         stopFade(keepCurve: true)
         cancelTransition()
