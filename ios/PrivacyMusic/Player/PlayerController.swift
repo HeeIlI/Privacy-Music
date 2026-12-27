@@ -403,6 +403,11 @@ final class PlayerController: ObservableObject {
     private var session = SessionGate()
     private var stateFile: URL? { if let dependencies { return dependencies.stateFile }; return Storage.playerStateFile }
     private var stateWritable = true
+    private var recoveringFrom: URL?
+    private var writeDestination: URL? {
+        guard let file = stateFile else { return nil }
+        return recoveringFrom == file ? file.appendingPathExtension("recovered") : file
+    }
     private var waitingForEQ = false
     private var started = false
     private var radioTask: Task<Void, Never>?
@@ -4391,7 +4396,7 @@ final class PlayerController: ObservableObject {
 
     func saveState() {
         lastSaved = Date()
-        guard Resume.enabled, stateWritable, !privateQueue, !PhonePolicy.offline, let file = stateFile else { return }
+        guard Resume.enabled, stateWritable, !privateQueue, !PhonePolicy.offline, let file = writeDestination else { return }
         let changed = queueDirty
         queueDirty = false
         if changed { revision = UUID() }
@@ -4427,14 +4432,30 @@ final class PlayerController: ObservableObject {
     /// Brings back the last queue and position, paused. Playback starts only when the user presses Play.
     private func restoreState() {
         stateWritable = true
-        guard !PhonePolicy.offline, let file = stateFile else { return }
+        recoveringFrom = nil
+        guard !PhonePolicy.offline, let original = stateFile else { return }
         writer.sync {}
         // Switched off: nothing comes back, and nothing is left on disk.
         guard Resume.enabled else { return forgetSavedState() }
         var state: SavedState
+        let recovered = original.appendingPathExtension("recovered")
+        let file: URL
         do {
-            guard let saved = try Storage.read(SavedState.self, from: file) else { return }
-            state = saved
+            if let saved = try Storage.read(SavedState.self, from: recovered) {
+                recoveringFrom = original
+                file = recovered
+                state = saved
+            } else {
+                file = original
+                do {
+                    guard let saved = try Storage.read(SavedState.self, from: original) else { return }
+                    state = saved
+                } catch is DecodingError {
+                    recoveringFrom = original
+                    queueDirty = true
+                    return
+                }
+            }
         } catch {
             stateWritable = false
             return
@@ -4473,7 +4494,12 @@ final class PlayerController: ObservableObject {
     /// Removes the remembered queue and position from disk.
     func forgetSavedState() {
         guard let file = stateFile else { return }
+        stateWritable = true
+        recoveringFrom = nil
         writer.async {
+            let recovered = file.appendingPathExtension("recovered")
+            try? FileManager.default.removeItem(at: recovered)
+            try? FileManager.default.removeItem(at: recovered.appendingPathExtension("position"))
             try? FileManager.default.removeItem(at: file)
             try? FileManager.default.removeItem(at: file.appendingPathExtension("position"))
         }

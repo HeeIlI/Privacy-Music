@@ -415,6 +415,24 @@ final class PlayerControllerTests: XCTestCase {
 
     // MARK: 5–6: restore and seeks
 
+    func testNewQueueRelaunchesBesideDamagedFile() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("player.json")
+        let original = Data("{bad".utf8)
+        try original.write(to: file)
+        let player = makePlayer(stateFile: file)
+        player.enqueue(song("A"))
+        player.saveState()
+        try await eventually("new queue persisted") {
+            FileManager.default.fileExists(atPath: file.appendingPathExtension("recovered").path)
+        }
+        let next = makePlayer(stateFile: file)
+        XCTAssertEqual(next.current?.videoId, "A")
+        XCTAssertEqual(try Data(contentsOf: file), original)
+    }
+
     func testUnreadableQueueSurvivesSave() async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let original = Data("{incomplete".utf8)
