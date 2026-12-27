@@ -127,8 +127,8 @@ struct MiniPlayer: View {
                         VStack(alignment: .leading, spacing: 2) { titleText; artistText } // optical: two-line label
                         titleText
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { transition?.miniTitle = $0 }
-                    Spacer(minLength: 0)
                     if PrivateSession.active(privateUntil) {
                         Image(systemName: "eye.slash.fill").font(.caption).foregroundStyle(.secondary)
                             .accessibilityLabel(T("Приватний сеанс"))

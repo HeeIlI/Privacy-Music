@@ -86,6 +86,19 @@ enum PM {
         return t * t * (3 - 2 * t) + min(3, max(0, tangent)) * t * (1 - t) * (1 - t)
     }
 
+    // The cover clears the title before the title moves left. The buttons then
+    // fan out underneath it. These are functions of position, also on reversal.
+    static func titleTravel(_ t: CGFloat) -> CGFloat {
+        flight((t - 0.14) / 0.36, tangent: 0)
+    }
+
+    static func controlTravel(_ t: CGFloat) -> CGFloat {
+        let eased = flight(t, tangent: 0)
+        return eased * eased
+    }
+
+    static func artTravel(_ t: CGFloat) -> CGFloat { t * t }
+
     /// The player's two headings are never on screen together: one leaves before the other arrives (F5+).
     static let headingOut = Animation.easeOut(duration: 0.15).speed(rate)
     static let headingIn = Animation.easeOut(duration: 0.18).delay(0.15).speed(rate)

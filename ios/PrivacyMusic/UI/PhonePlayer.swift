@@ -723,7 +723,7 @@ private struct PlayerFlyingCover: View, Animatable {
     var body: some View {
         let t = min(1, max(0, progress))
         // Leave space below the artwork for the moving title, even on the return path.
-        let sizeProgress = opening ? t + 0.60 * t * (1 - t) : t
+        let sizeProgress = opening ? 1 - PM.artTravel(1 - t) : t
         let side = large.width + (small.width - large.width) * sizeProgress
         let scale = side / max(1, large.width)
         let x = large.minX + (small.minX - large.minX) * t

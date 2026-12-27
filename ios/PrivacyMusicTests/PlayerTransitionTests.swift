@@ -58,4 +58,24 @@ final class PlayerTransitionTests: XCTestCase {
         }
         XCTAssertEqual(PlayerShape(progress: 0, from: .zero).frame(in: screen), screen)
     }
+
+    // Two illustrative docks. The simulator is still needed for real font and accessory bounds.
+    func testTitleClearsArtAndTransportOnTheWayInAndOut() {
+        for side: CGFloat in [32, 40] {
+            let start: CGFloat = side == 32 ? 28 : 22
+            let left = start + side + 10
+            let play: CGFloat = side == 32 ? 305 : 309
+            let width = play - 23 - left
+            for step in 0...100 {
+                let t = CGFloat(step) / 100
+                let control = PM.controlTravel(t)
+                let size = side + (345 - side) * PM.artTravel(t)
+                let x = left + (24 - left) * PM.titleTravel(t)
+                let right = x + width + (293 - width) * control
+                let button = play + (196.5 - play) * control
+                if t < 0.13 { XCTAssertLessThanOrEqual(start + (24 - start) * t + size, x) }
+                if t < 0.42 { XCTAssertLessThanOrEqual(right, button - 22 - 16 * control) }
+            }
+        }
+    }
 }

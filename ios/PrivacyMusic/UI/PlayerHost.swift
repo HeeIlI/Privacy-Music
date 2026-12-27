@@ -201,7 +201,12 @@ struct PlayerReveal: ViewModifier {
 
     func body(content: Content) -> some View {
         let t = model?.still == true ? 1 : model?.progress ?? 1
-        content.opacity(min(1, max(0, (t - 0.42) / 0.58)))
+        let y = model?.miniFrame.midY ?? 0
+        content.visualEffect { view, proxy in
+            let dy = y - proxy.frame(in: .global).midY
+            return view.scaleEffect(t).offset(y: dy * (1 - t))
+                .opacity(Double(min(1, max(0, (t - 0.72) / 0.28))))
+        }
     }
 }
 
@@ -224,15 +229,17 @@ struct PlayerMatch: ViewModifier {
         let mini = source
         let t = model?.still == true ? 1 : model?.progress ?? 1
         let title = part == .title
-        let fraction = mini.isEmpty ? CGFloat(0) : 1 - t
-        let alpha = mini.isEmpty ? (t - 0.42) / 0.58 : t / 0.16
+        let fraction = 1 - PM.controlTravel(t)
+        let horizontal = title ? 1 - PM.titleTravel(t) : fraction
+        let midY = mini.isEmpty ? model?.miniFrame.midY ?? 0 : mini.midY
+        let alpha = mini.isEmpty ? (t - 0.72) / 0.28 : t / 0.16
         content.visualEffect { view, proxy in
             let full = proxy.frame(in: .global)
             let fit = min(1, mini.width / max(1, full.width), mini.height / max(1, full.height))
             let scale = 1 - (1 - fit) * fraction
-            let dx = title ? mini.minX - full.minX : mini.midX - full.midX
+            let dx = mini.isEmpty ? 0 : (title ? mini.minX - full.minX : mini.midX - full.midX)
             return view.scaleEffect(scale, anchor: title ? .leading : .center)
-                .offset(x: dx * fraction, y: (mini.midY - full.midY) * fraction)
+                .offset(x: dx * horizontal, y: (midY - full.midY) * (1 - t))
                 .opacity(Double(min(1, max(0, alpha))))
         }
     }
