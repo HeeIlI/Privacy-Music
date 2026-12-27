@@ -989,7 +989,7 @@ final class PlayerController: ObservableObject {
         let music = MusicLibrary.shared
         // Cleared, taken out of the history or statistics switched off meanwhile: this listen is not written.
         guard entry.mark == music.historyMark(entry.videoId), music.statsOn else { listen = nil; return }
-        TasteLog.shared.record(song, at: entry.at, ms: entry.heard)
+        music.tasteLog.record(song, at: entry.at, ms: entry.heard)
         if entry.record == nil { listen?.record = music.startPlay(song, at: entry.at) }
         if let record = listen?.record { music.updatePlay(record, ms: entry.heard, final: true) }
     }
@@ -4115,6 +4115,7 @@ final class PlayerController: ObservableObject {
         pause()
         endInstant()
         finishListening()
+        MusicLibrary.shared.tasteLog.flush()
         MusicLibrary.shared.flushStats()
         radioTask?.cancel()
         radioRequest = UUID()

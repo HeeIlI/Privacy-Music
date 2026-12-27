@@ -64,6 +64,7 @@ final class ProfileStore: ObservableObject {
         library = MusicLibrary.shared
         PlayLog.shared.version &+= 1 // another profile's log
         PhoneTaste.shared.reload()
+        HomeFeed.shared.load(profile: id)
         active = id
         Link.shared.syncOn = defaults.object(forKey: "link_sync." + id) as? Bool ?? false
         Link.shared.enabled = defaults.bool(forKey: "link_on." + id)

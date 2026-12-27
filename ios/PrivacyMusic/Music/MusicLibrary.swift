@@ -126,7 +126,10 @@ final class MusicLibrary: ObservableObject {
 
     nonisolated static func now() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 
+    let tasteLog: TasteLog
+
     init(directory: URL = Storage.root, vault: StatsVault? = nil) {
+        tasteLog = TasteLog.local(to: directory)
         musicFile = directory.appendingPathComponent(Storage.musicFile.lastPathComponent)
         self.vault = vault ?? StatsVault(directory: directory)
         let legacyLikesFile = directory.appendingPathComponent(Storage.likesFile.lastPathComponent)
@@ -147,7 +150,7 @@ final class MusicLibrary: ObservableObject {
             statsFailure = "\(privateStep) · Keychain \(StatsVault.lastKeyStatus)"
         }
         likedIDs = Set(liked.map(\.id))
-        if LengthMigration.runOnce(downloads: Downloads.shared.songs) { TasteLog.shared.cleanLengths() }
+        if LengthMigration.runOnce(downloads: Downloads.shared.songs) { tasteLog.cleanLengths() }
         initialized = true
         cleanStatsLengths()
         applyLengths()
@@ -526,7 +529,7 @@ final class MusicLibrary: ObservableObject {
         activePlay = nil
         plays = []
         songs = [:]
-        TasteLog.shared.clear()
+        tasteLog.clear()
         return true
     }
 
@@ -585,7 +588,7 @@ final class MusicLibrary: ObservableObject {
     @discardableResult
     func removeFromHistory(_ songID: String) -> Bool {
         if PlayLog.shared.current?.id == songID { PlayLog.shared.current = nil }
-        TasteLog.shared.remove(songID)
+        tasteLog.remove(songID)
         removals[songID, default: 0] += 1
         guard plays.contains(where: { $0.song == songID }) else { return true }
         let previous = (plays, songs, activePlay)

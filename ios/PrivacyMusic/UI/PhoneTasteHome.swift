@@ -171,20 +171,21 @@ struct PhoneTasteHome: View {
     private func rankPlays() {
         guard !scrolling && !editing.active else { stale = true; return }
         stale = false
+        let owner = taste.profileID
         let plays = music.plays, songs = music.songs
         ranking?.cancel()
         ranking = Task { @MainActor in
             let ranked = await Task.detached(priority: .utility) {
                 (MusicLibrary.recent(plays, songs), HomeRecommendations.frequentSongs(plays: plays, songs: songs, limit: 24))
             }.value
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, owner == taste.profileID else { return }
             guard !scrolling && !editing.active else { stale = true; return }
             // The same songs in the same order are not put in again: all of Home was laid out for it, at every song.
             withTransaction(Transaction(animation: nil)) {
                 if ranked.0.map(\.id) != history.map(\.id) { history = ranked.0 }
                 if ranked.1.map(\.id) != frequent.map(\.id) { frequent = ranked.1 }
             }
-            feed.remember(inputs)
+            feed.remember(inputs, owner: owner)
         }
     }
 
@@ -196,7 +197,7 @@ struct PhoneTasteHome: View {
 
     /// The statistics when they can be read, otherwise the local taste log (never both: plays would count twice).
     private var heardPlays: (plays: [PlayRecord], songs: [String: Song]) {
-        music.statsUnavailable ? TasteLog.shared.history : (music.plays, music.songs)
+        music.statsUnavailable ? music.tasteLog.history : (music.plays, music.songs)
     }
 
     /// The artists the mixes are made from: the most listened to, with the chosen ones as the base, and one new one.
@@ -598,7 +599,7 @@ struct PhoneTasteHome: View {
                 if let artist = pending.next() { tasks.addTask { await TasteMix.fetch(artist) } }
             }
         }
-        guard !Task.isCancelled, artists == taste.artists else { return }
+        guard !Task.isCancelled, request.profile == taste.profileID, artists == taste.artists else { return }
         guard !PhonePolicy.deferExtras else { loading = false; return }
         feed.recompute(inputs)
         await feed.offer(TasteMix.ordered(fetched, for: selection), visible: phase == .active)
