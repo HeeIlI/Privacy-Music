@@ -1089,6 +1089,7 @@ final class PlayerController: ObservableObject {
         let marked = Diag.now()
         defer { Diag.mark("load", since: marked) }
         cancelCollection()
+        selectionID = nil
         loadGeneration = UUID()
         noteFetchedNext()
         askedWhole = false
@@ -3747,6 +3748,10 @@ final class PlayerController: ObservableObject {
     func resume() {
         cancelCollection()
         guard current != nil, !isPlaying else { return }
+        if selectionID != nil {
+            loadCurrent(autoplay: true, by: "resume")
+            return
+        }
         if player.currentItem == nil || player.currentItem?.status == .failed || failure != nil {
             loadCurrent(autoplay: true, startAt: position, by: "resume")
             return
@@ -3826,7 +3831,6 @@ final class PlayerController: ObservableObject {
         #endif
         let wasPlaying = isPlaying
         if wasPlaying { quietNow() }
-        selectionID = UUID()
         index = index + 1 < queue.count ? index + 1 : 0
         loadCurrent(autoplay: wasPlaying, by: "next")
     }
@@ -3861,7 +3865,7 @@ final class PlayerController: ObservableObject {
         load(selected: i, wasPlaying: wasPlaying)
     }
 
-    private(set) var selectionID = UUID()
+    private(set) var selectionID: UUID?
 
     /// The first half of `show`: the song changes on screen, nothing is loaded yet. Says whether music was playing.
     func select(_ i: Int) -> Bool? {
@@ -3872,6 +3876,8 @@ final class PlayerController: ObservableObject {
         #endif
         let wasPlaying = isPlaying
         if wasPlaying { quietNow() }
+        loadGeneration = UUID()
+        selectionID = loadGeneration
         index = i
         return wasPlaying
     }
@@ -4118,6 +4124,7 @@ final class PlayerController: ObservableObject {
         setSleepTimer(0)
         loadToken = nil
         cancelCollection()
+        selectionID = nil
         loadGeneration = UUID()
         pendingSeek = nil
         waitingForEQ = false

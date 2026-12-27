@@ -365,6 +365,21 @@ final class PlayerControllerTests: XCTestCase {
     }
 
     /// Pause before the address arrives: the old result cannot attach or start an item.
+    func testReselectingSameSongRejectsTheFirstSwipe() throws {
+        let player = makePlayer()
+        player.play([song("A"), song("B")], startAt: 0)
+        _ = try XCTUnwrap(player.select(1))
+        let first = try XCTUnwrap(player.selectionID)
+        _ = try XCTUnwrap(player.select(0))
+        _ = try XCTUnwrap(player.select(1))
+        XCTAssertNotEqual(first, try XCTUnwrap(player.selectionID))
+        player.pause()
+        player.resume()
+        XCTAssertNil(player.selectionID)
+        XCTAssertTrue(player.isPlaying)
+        XCTAssertEqual(player.current?.videoId, "B")
+    }
+
     func testPauseBetweenCoverSelectionAndLoadingWins() throws {
         let player = makePlayer()
         player.play([song("A"), song("B")], startAt: 0)
