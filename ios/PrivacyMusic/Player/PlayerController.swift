@@ -2308,8 +2308,8 @@ final class PlayerController: ObservableObject {
             // What the person changed about this pair in the editor.
             let pair = MixOverrides.pair(key, nextID)
             // A choice this pair cannot carry counts as none: it must not stand in the automatic mix's way.
-            let saved = MixOverrides.shared[pair, in: playlist]
-            var change = MixEdit.effective(saved: saved, preferred: MixSettings.preferred, a: a, b: b)
+            let own = MixOverrides.shared[pair, in: playlist]
+            var change = MixEdit.effective(saved: own, preferred: MixSettings.preferred, a: a, b: b)
             let plan = MixEdit.apply(change, to: automatic, a: a, b: b)
             guard let self, !Task.isCancelled, !self.stitching, self.transitionPoint != nil,
                   self.player.currentItem === item, self.index + 1 < self.queue.count,
@@ -2343,7 +2343,7 @@ final class PlayerController: ObservableObject {
             }
             guard !Task.isCancelled else { return }
             // A preferred voice that could not be made leaves the automatic mix, not the plain overlap.
-            if saved.isEmpty, change.voice != nil { change = MixOverride() }
+            if own.isEmpty, change.voice != nil { change = MixOverride() }
             let choice = await PlayerController.learnedChoice(
                 a: a, b: b, change: change, engine4: MixSettings.engine4,
                 styles: MixSettings.styles, position: self.position,
