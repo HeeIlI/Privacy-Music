@@ -76,7 +76,7 @@ struct PhonePlayer: View {
         let _ = Diag.mark("player")
         return PlayerColumnLayout(panel: panel != nil) {
             header.contentShape(Rectangle()).simultaneousGesture(closeSwipe).modifier(PlayerChrome(shown: panel == nil))
-                .modifier(PlayerReveal(start: 0.45))
+                .modifier(PlayerReveal())
             media
             ZStack {
                 if let track = player.current {
@@ -85,13 +85,12 @@ struct PhonePlayer: View {
             }
             .animation(PM.quick, value: player.current?.id)
             .modifier(PlayerChrome(shown: panel == nil))
-            .modifier(PlayerReveal(start: 0.48))
             PhonePlayerTimeline(clock: player.clock)
                 .fixedSize(horizontal: false, vertical: true)
                 .id(player.current?.id)
-                .modifier(PlayerReveal(start: 0.51))
-            transport.modifier(PlayerReveal(start: 0.54))
-            tabs.modifier(PlayerReveal(start: 0.57))
+                .modifier(PlayerReveal())
+            transport
+            tabs.modifier(PlayerReveal())
         }
         .buttonStyle(.plain)
         .overlay(alignment: .topLeading) { flyingCover }
@@ -450,8 +449,9 @@ struct PhonePlayer: View {
                                   tight: true) { openCredit($0) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(PlayerMatch(part: .title))
             if let song = MusicLibrary.song(from: track) {
-                PhonePlayerRating(song: song, negative: false).opticalWidth(glyph("heart", 22))
+                PhonePlayerRating(song: song, negative: false).opticalWidth(glyph("heart", 22)).modifier(PlayerReveal())
             }
         }
     }
@@ -506,10 +506,10 @@ struct PhonePlayer: View {
 
     private var transport: some View {
         HStack(spacing: 0) {
-            column { shuffle }
+            column { shuffle.modifier(PlayerReveal()) }
             column {
                 Button { player.previous() } label: { skip("backward.fill") }
-                    .accessibilityLabel(T("Попередня"))
+                    .accessibilityLabel(T("Попередня")).modifier(PlayerMatch(part: .previous))
             }
             column {
                 PlayPauseButton(size: 34)
@@ -528,12 +528,13 @@ struct PhonePlayer: View {
                         .animation(PM.standard, value: player.mixing)
                         .allowsHitTesting(false)
                     }
+                    .modifier(PlayerMatch(part: .play))
             }
             column {
                 Button { player.next() } label: { skip("forward.fill") }
-                    .disabled(!player.canAdvance).accessibilityLabel(T("Наступна"))
+                    .disabled(!player.canAdvance).accessibilityLabel(T("Наступна")).modifier(PlayerMatch(part: .next))
             }
-            column { repeatButton }
+            column { repeatButton.modifier(PlayerReveal()) }
         }
     }
 

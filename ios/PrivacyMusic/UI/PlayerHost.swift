@@ -12,6 +12,10 @@ import SwiftUI
     private(set) var moving = false
     var miniFrame = CGRect.zero
     var miniCover = CGRect.zero
+    var miniTitle = CGRect.zero
+    var miniPlay = CGRect.zero
+    var miniNext = CGRect.zero
+    var miniPrevious = CGRect.zero
     var still = false
 
     @ObservationIgnored private var link: CADisplayLink?
@@ -168,27 +172,46 @@ private struct PlayerShape: Shape {
     }
 }
 
-/// A row of the large player comes in over the second half of the movement, rising a little.
+/// Secondary controls follow one reveal in either direction. The primary controls
+/// instead travel all the way to their measured mini-player positions.
 struct PlayerReveal: ViewModifier {
     @Environment(PlayerTransition.self) private var model: PlayerTransition?
-    let start: CGFloat
 
     func body(content: Content) -> some View {
-        content.modifier(RevealEffect(progress: model?.still == true ? 1 : model?.progress ?? 1, start: start))
+        let t = model?.still == true ? 1 : model?.progress ?? 1
+        content.opacity(min(1, max(0, (t - 0.42) / 0.58)))
     }
 }
 
-private struct RevealEffect: ViewModifier, Animatable {
-    var progress: CGFloat
-    let start: CGFloat
+enum PlayerPart: Sendable { case title, play, next, previous }
 
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
+struct PlayerMatch: ViewModifier {
+    @Environment(PlayerTransition.self) private var model: PlayerTransition?
+    let part: PlayerPart
+
+    private var source: CGRect {
+        switch part {
+        case .title: return model?.miniTitle ?? .zero
+        case .play: return model?.miniPlay ?? .zero
+        case .next: return model?.miniNext ?? .zero
+        case .previous: return model?.miniPrevious ?? .zero
+        }
     }
 
     func body(content: Content) -> some View {
-        let shown = min(1, max(0, (progress - start) / (1 - start)))
-        content.opacity(shown).offset(y: 12 * (1 - shown))
+        let mini = source
+        let t = model?.still == true ? 1 : model?.progress ?? 1
+        let title = part == .title
+        let fraction = mini.isEmpty ? CGFloat(0) : 1 - t
+        let alpha = mini.isEmpty ? (t - 0.42) / 0.58 : t / 0.16
+        content.visualEffect { view, proxy in
+            let full = proxy.frame(in: .global)
+            let fit = min(1, mini.width / max(1, full.width), mini.height / max(1, full.height))
+            let scale = 1 - (1 - fit) * fraction
+            let dx = title ? mini.minX - full.minX : mini.midX - full.midX
+            return view.scaleEffect(scale, anchor: title ? .leading : .center)
+                .offset(x: dx * fraction, y: (mini.midY - full.midY) * fraction)
+                .opacity(Double(min(1, max(0, alpha))))
+        }
     }
 }

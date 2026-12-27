@@ -152,6 +152,30 @@ final class BasicsUITests: XCTestCase {
         arrives(2, "свайп вліво")
     }
 
+    func testPlayerCancelledPullAndRapidReopen() {
+        for classic in [false, true] {
+            launch(classic: classic)
+            let mini = app.staticTexts["Test tone"].firstMatch
+            tap(mini)
+            let close = app.buttons["Закрити"].firstMatch
+            XCTAssertTrue(close.waitForExistence(timeout: 6))
+            let cover = app.buttons["Збільшити обкладинку"].firstMatch
+            let point = cover.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            point.press(forDuration: 0.05, thenDragTo: point.withOffset(CGVector(dx: 0, dy: 64)),
+                        withVelocity: .slow, thenHoldForDuration: 0.3)
+            XCTAssertTrue(close.isHittable)
+            close.tap()
+            XCTAssertTrue(mini.waitForExistence(timeout: 5))
+            mini.doubleTap()
+            XCTAssertTrue(close.waitForExistence(timeout: 5))
+            close.tap()
+            let available = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"),
+                                                     object: tabButton(0))
+            wait(for: [available], timeout: 6)
+            app.terminate()
+        }
+    }
+
     /// The player closed by a swipe down on its cover, in both navigations; its queue is there when it opens again.
     func testPlayerCloseBySwipeBothNavigations() {
         for classic in [false, true] {

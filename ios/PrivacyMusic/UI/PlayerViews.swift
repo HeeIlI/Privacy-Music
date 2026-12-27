@@ -120,6 +120,7 @@ struct MiniPlayer: View {
                         VStack(alignment: .leading, spacing: 2) { titleText; artistText } // optical: two-line label
                         titleText
                     }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { transition?.miniTitle = $0 }
                     Spacer(minLength: 0)
                     if PrivateSession.active(privateUntil) {
                         Image(systemName: "eye.slash.fill").font(.caption).foregroundStyle(.secondary)
@@ -134,9 +135,13 @@ struct MiniPlayer: View {
                 Button { player.previous() } label: {
                     Image(systemName: "backward.end.fill").font(.system(size: 19)).frame(width: 44, height: 44)
                 }.accessibilityLabel(T("Попередня"))
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { transition?.miniPrevious = $0 }
+                .onDisappear { transition?.miniPrevious = .zero }
             }
             PlayPauseButton(size: 20)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { transition?.miniPlay = $0 }
             Button { player.next() } label: { Image(systemName: phone && palette.dense ? "forward.end.fill" : "forward.fill").font(.system(size: 18)).frame(width: 40, height: 40) }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { transition?.miniNext = $0 }
                 .disabled(!player.canAdvance)
                 .accessibilityLabel(T("Наступна"))
         }
