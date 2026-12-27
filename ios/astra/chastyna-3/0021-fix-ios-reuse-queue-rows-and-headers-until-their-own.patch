@@ -1,0 +1,91 @@
+From d884f523b904819c28593e5f26ef34a8dcd2773b Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 20:48:26 +0200
+Subject: [PATCH 21/28] fix(ios): reuse queue rows and headers until their own
+ inputs change
+
+Every queue body rebuilt the whole list for unrelated player updates. Cache per view by queue revision, index and mix visibility.
+---
+ .../Player/PlayerController.swift             |  3 +-
+ ios/PrivacyMusic/UI/PhonePlayerPanels.swift   | 38 +++++++++++++++----
+ 2 files changed, 32 insertions(+), 9 deletions(-)
+
+diff --git a/ios/PrivacyMusic/Player/PlayerController.swift b/ios/PrivacyMusic/Player/PlayerController.swift
+index ebb3cc7..772c546 100644
+--- a/ios/PrivacyMusic/Player/PlayerController.swift
++++ b/ios/PrivacyMusic/Player/PlayerController.swift
+@@ -38,7 +38,8 @@ final class PlayerController: ObservableObject {
+         var needsLogin = false
+     }
+ 
+-    @Published private(set) var queue: [Track] = [] { didSet { queueDirty = true; syncMark() } }
++    private(set) var queueGeneration: UInt64 = 0
++    @Published private(set) var queue: [Track] = [] { didSet { queueGeneration &+= 1; queueDirty = true; syncMark() } }
+     @Published private(set) var index = 0 { didSet { syncMark() } }
+     /// True while the user wants playback (playing or waiting for data).
+     @Published private(set) var isPlaying = false { didSet { syncMark() } }
+diff --git a/ios/PrivacyMusic/UI/PhonePlayerPanels.swift b/ios/PrivacyMusic/UI/PhonePlayerPanels.swift
+index 8d8236b..a8fa212 100644
+--- a/ios/PrivacyMusic/UI/PhonePlayerPanels.swift
++++ b/ios/PrivacyMusic/UI/PhonePlayerPanels.swift
+@@ -32,9 +32,26 @@ struct PhonePlayerQueue: View {
+         let track: Track
+     }
+ 
++    private final class Snapshot {
++        var generation: UInt64?
++        var rows: [Row] = []
++        var ids: [String] = []
++        var items: [Item] = []
++        var shown: Int?
++        var mix = false
++    }
++    @State private var snapshot = Snapshot()
++
+     private var rows: [Row] {
+-        let ids = PhoneQueueIDs.stable(player.queue.map(\.id))
+-        return player.queue.indices.map { Row(id: ids[$0], index: $0, track: player.queue[$0]) }
++        if snapshot.generation != player.queueGeneration {
++            let tracks = player.queue
++            let ids = PhoneQueueIDs.stable(tracks.map(\.id))
++            snapshot.ids = ids
++            snapshot.rows = tracks.indices.map { Row(id: ids[$0], index: $0, track: tracks[$0]) }
++            snapshot.generation = player.queueGeneration
++            snapshot.shown = nil
++        }
++        return snapshot.rows
+     }
+ 
+     /// A row of the list: a song, or the "Up next" line that stands on its own instead of making one row taller
+@@ -115,7 +132,7 @@ struct PhonePlayerQueue: View {
+         let current = rows.indices.contains(player.index) ? rows[player.index].id : ""
+         return ZStack {
+             if editing {
+-                PhoneQueueReorderList(ids: rows.map(\.id), autoplayTitle: autoplayTitle,
++                PhoneQueueReorderList(ids: snapshot.ids, autoplayTitle: autoplayTitle,
+                                       top: listRows.rows.min(), seen: editRows)
+                     .transition(.phoneFade)
+             } else {
+@@ -167,12 +184,17 @@ struct PhonePlayerQueue: View {
+         let shown = player.index
+         let mix = MixSettings.active && !editing
+         // With the mixer on, a transition's chip stands under each song from the shown one on.
+-        let items: [Item] = PhoneQueueLayout.order(count: rows.count, shown: shown).flatMap { index -> [Item] in
+-            guard let index else { return [.nextHeader(after: rows[shown])] }
+-            let row = rows[index]
+-            guard mix, index >= shown, index + 1 < rows.count else { return [.song(row)] }
+-            return [.song(row), .transition(after: row)]
++        if snapshot.shown != shown || snapshot.mix != mix {
++            snapshot.shown = shown
++            snapshot.mix = mix
++            snapshot.items = PhoneQueueLayout.order(count: rows.count, shown: shown).flatMap { index -> [Item] in
++                guard let index else { return [.nextHeader(after: rows[shown])] }
++                let row = rows[index]
++                guard mix, index >= shown, index + 1 < rows.count else { return [.song(row)] }
++                return [.song(row), .transition(after: row)]
++            }
+         }
++        let items = snapshot.items
+         return List {
+             ForEach(items) { item in
+                 switch item {

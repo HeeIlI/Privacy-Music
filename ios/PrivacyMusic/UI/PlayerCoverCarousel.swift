@@ -124,11 +124,21 @@ struct PlayerCoverCarousel: View {
         let track: Track
     }
 
+    private final class IdCache {
+        var generation: UInt64?
+        var ids: [String] = []
+    }
+    @State private var cache = IdCache()
+
     private var pages: [Page] {
         if closed, let track = player.current {
             return [Page(id: track.id, index: player.index, step: 0, track: track)]
         }
-        let ids = PhoneQueueIDs.stable(player.queue.map(\.id))
+        if cache.generation != player.queueGeneration {
+            cache.ids = PhoneQueueIDs.stable(player.queue.map(\.id))
+            cache.generation = player.queueGeneration
+        }
+        let ids = cache.ids
         let window = CoverWindow.indices(current: player.index, count: player.queue.count, wraps: player.wraps, closed: closed)
         guard let current = window.firstIndex(of: player.index) else { return [] }
         return window.enumerated().map {
@@ -182,6 +192,9 @@ struct PlayerCoverCarousel: View {
                 let ahead = value.predictedEndTranslation.width
                 guard abs(ahead) > width / 2,
                       let next = pages.first(where: { $0.step == (ahead < 0 ? 1 : -1) }) else { return }
+                guard let origin = pages.first(where: { $0.step == 0 }),
+                      player.index == origin.index, player.current?.id == origin.track.id,
+                      player.queue.indices.contains(next.index), player.queue[next.index].id == next.track.id else { return }
                 // Loading waits one turn: in the animation's own frame it made the swipe stick.
                 var wasPlaying: Bool?
                 withAnimation(PM.standard) { wasPlaying = player.select(next.index) }

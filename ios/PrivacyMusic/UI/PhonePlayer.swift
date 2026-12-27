@@ -34,7 +34,7 @@ struct PhonePlayer: View {
     @State private var listsBuild = 0
     @State private var relatedRefresh = 0
     @State private var sheet: Sheet?
-    private enum AfterMenu { case credit(PlayerCredit), about, mix }
+    private enum AfterMenu { case credit(PlayerCredit), about, mix, command(() -> Void) }
     @State private var afterMenu: AfterMenu?
     @Environment(\.phoneLimited) private var limited
     @Environment(\.dynamicTypeSize) private var textSize
@@ -63,6 +63,8 @@ struct PhonePlayer: View {
     @State private var flying = false
     @State private var flightProgress: CGFloat = 0
     @State private var flight = 0
+    @State private var pendingPanel: Panel?
+    @State private var panelQueued = false
     @AppStorage(Customize.coverShapeKey) private var coverShape = "rounded"
     /// The song the large picture (backdrop, zoom) belongs to.
     @State private var artworkID: String?
@@ -144,7 +146,7 @@ struct PhonePlayer: View {
         }
         .onChange(of: player.current == nil) { _, empty in if empty { close() } }
         .onChange(of: canSuggest) { _, online in
-            if !online && panel == .related { panel = nil }
+            if !online && (panel == .related || pendingPanel == .related) { show(nil) }
         }
         .fullScreenCover(item: $preview) { art in
             PhonePlayerArt(title: art.title, image: art.image)
@@ -155,7 +157,7 @@ struct PhonePlayer: View {
                 // The player swaps the menu for the page: a page over the menu brought the menu back when closed.
                 PhonePlayerActions(track: track, route: { openCredit($0); return true }, showInfo: {
                     leaveMenu(.about)
-                }, openMix: { leaveMenu(.mix) })
+                }, openMix: { leaveMenu(.mix) }, afterDismiss: { leaveMenu(.command($0)) })
                 .phoneSheet()
             case .credit(let target): PlayerCreditPage(credit: target).phoneSheet()
             }
@@ -238,6 +240,7 @@ struct PhonePlayer: View {
         case .credit(let credit): openCredit(credit)
         case .about: show(.about)
         case .mix: mixPanel = true
+        case .command(let perform): perform()
         }
     }
 
@@ -387,7 +390,7 @@ struct PhonePlayer: View {
         }
         .task(id: [panel == nil, moving]) {
             guard panel == nil, !moving, !listsReady else { return }
-            try? await Task.sleep(for: .milliseconds(700))
+            await Task.yield()
             guard !Task.isCancelled else { return }
             // A fresh list each time, standing at the song that plays.
             listsBuild += 1
@@ -661,7 +664,16 @@ struct PhonePlayer: View {
 
     private func show(_ next: Panel?) {
         if next != .queue { queueEditing = false }
-        if reduceMotion { withAnimation(PM.reduced) { panel = next }; return }
+        if panelQueued {
+            flight += 1
+            panelQueued = false
+            pendingPanel = nil
+            if panel == next {
+                flying = false
+                return
+            }
+        }
+        if reduceMotion { flight += 1; flying = false; withAnimation(PM.reduced) { panel = next }; return }
         let toSmall = next != nil
         // Between two panels nothing flies.
         guard (panel == nil) == toSmall else { withAnimation(PM.sheet) { panel = next }; return }
@@ -669,8 +681,13 @@ struct PhonePlayer: View {
         if !flying { flightProgress = toSmall ? 0 : 1; flying = true }
         flight += 1
         let token = flight
+        panelQueued = true
+        pendingPanel = next
         // One frame later, so both places are already empty when the cover starts to move.
         DispatchQueue.main.async {
+            guard token == flight else { return }
+            panelQueued = false
+            pendingPanel = nil
             withAnimation(PM.sheet, completionCriteria: .logicallyComplete) {
                 panel = next
                 flightProgress = toSmall ? 1 : 0
@@ -689,6 +706,7 @@ private struct PanelSide: ViewModifier {
     func body(content: Content) -> some View {
         content.opacity(shown ? 1 : 0).offset(x: shown || still ? 0 : offset)
             .allowsHitTesting(shown).accessibilityHidden(!shown)
+            .animation(still ? PM.reduced : (shown ? PM.headingIn : PM.headingOut), value: shown)
     }
 }
 

@@ -42,13 +42,13 @@ struct PhonePlayerTimeline: View {
         VStack(spacing: 6) { // optical: the times belong to the bar
             GeometryReader { proxy in
                 let width = max(1, proxy.size.width)
-                let x = width * CGFloat(position / max(duration, 0.001))
+                let fraction = CGFloat(position / max(duration, 0.001))
                 let held = drag != nil
                 ZStack(alignment: .leading) {
                     track
                     Rectangle().fill(.primary.opacity(0.32))
-                        .frame(width: width * CGFloat(min(1, clock.buffered / max(duration, 0.001))))
-                    Rectangle().fill(.primary).frame(width: x)
+                        .scaleEffect(x: CGFloat(min(1, max(0, clock.buffered / max(duration, 0.001)))), y: 1, anchor: .leading)
+                    Rectangle().fill(.primary).scaleEffect(x: fraction, y: 1, anchor: .leading)
                 }
                 .frame(width: width, height: held && !reduceMotion ? 14 : 6)
                 .clipShape(Capsule())

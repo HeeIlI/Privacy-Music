@@ -1,0 +1,74 @@
+From 54270211da52d323056873f800e8e47b54c687ef Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 20:50:01 +0200
+Subject: [PATCH 24/28] fix(ios): defer track menu commands until the sheet has
+ left
+
+The next run loop still intersected dismissal. Capture the original command once and consume it in the owner onDismiss.
+---
+ ios/PrivacyMusic/UI/PhonePlayer.swift        | 5 +++--
+ ios/PrivacyMusic/UI/PhonePlayerActions.swift | 7 +++----
+ 2 files changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/ios/PrivacyMusic/UI/PhonePlayer.swift b/ios/PrivacyMusic/UI/PhonePlayer.swift
+index ea9ab76..2104251 100644
+--- a/ios/PrivacyMusic/UI/PhonePlayer.swift
++++ b/ios/PrivacyMusic/UI/PhonePlayer.swift
+@@ -34,7 +34,7 @@ struct PhonePlayer: View {
+     @State private var listsBuild = 0
+     @State private var relatedRefresh = 0
+     @State private var sheet: Sheet?
+-    private enum AfterMenu { case credit(PlayerCredit), about, mix }
++    private enum AfterMenu { case credit(PlayerCredit), about, mix, command(() -> Void) }
+     @State private var afterMenu: AfterMenu?
+     @Environment(\.phoneLimited) private var limited
+     @Environment(\.dynamicTypeSize) private var textSize
+@@ -157,7 +157,7 @@ struct PhonePlayer: View {
+                 // The player swaps the menu for the page: a page over the menu brought the menu back when closed.
+                 PhonePlayerActions(track: track, route: { openCredit($0); return true }, showInfo: {
+                     leaveMenu(.about)
+-                }, openMix: { leaveMenu(.mix) })
++                }, openMix: { leaveMenu(.mix) }, afterDismiss: { leaveMenu(.command($0)) })
+                 .phoneSheet()
+             case .credit(let target): PlayerCreditPage(credit: target).phoneSheet()
+             }
+@@ -240,6 +240,7 @@ struct PhonePlayer: View {
+         case .credit(let credit): openCredit(credit)
+         case .about: show(.about)
+         case .mix: mixPanel = true
++        case .command(let perform): perform()
+         }
+     }
+ 
+diff --git a/ios/PrivacyMusic/UI/PhonePlayerActions.swift b/ios/PrivacyMusic/UI/PhonePlayerActions.swift
+index b460564..1553604 100644
+--- a/ios/PrivacyMusic/UI/PhonePlayerActions.swift
++++ b/ios/PrivacyMusic/UI/PhonePlayerActions.swift
+@@ -174,6 +174,7 @@ struct PhonePlayerActions: View {
+     var showInfo: (() -> Void)? = nil
+     /// Shows the mix panel from the player, once this menu has closed.
+     var openMix: () -> Void = {}
++    var afterDismiss: (@escaping () -> Void) -> Void
+ 
+     private var song: Song? { MusicLibrary.song(from: track) }
+ 
+@@ -272,8 +273,7 @@ struct PhonePlayerActions: View {
+             Button {
+                 // Other names: a local cannot take its own property's name inside a closure.
+                 let controller = player, song = track
+-                dismiss()
+-                DispatchQueue.main.async { controller.playNext(song) }
++                afterDismiss { controller.playNext(song) }
+             } label: {
+                 tile(T("Наступною"), "text.insert")
+             }
+@@ -315,8 +315,7 @@ struct PhonePlayerActions: View {
+     private func action(_ title: String, _ symbol: String, perform: @escaping () -> Void) -> some View {
+         // The sheet starts leaving first: it stood still until the action was done (V11).
+         Button {
+-            dismiss()
+-            DispatchQueue.main.async { perform() }
++            afterDismiss(perform)
+         } label: { PhoneActionRow(title: title, symbol: symbol) }
+     }
+ }

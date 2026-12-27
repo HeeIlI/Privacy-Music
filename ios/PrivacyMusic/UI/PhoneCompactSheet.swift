@@ -9,7 +9,12 @@ struct PhoneCompactSheet<Content: View>: View {
     var leading: AnyView? = nil
     @ViewBuilder let content: () -> Content
     @Environment(\.dismiss) private var dismiss
-    @State private var height: CGFloat = 220
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private struct Fit: Equatable {
+        let size: CGSize
+        let type: DynamicTypeSize
+    }
+    @State private var measured: Fit?
 
     var body: some View {
         ScrollView {
@@ -34,11 +39,14 @@ struct PhoneCompactSheet<Content: View>: View {
                 content()
             }
             .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 16)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            .onGeometryChange(for: Fit.self) { Fit(size: $0.size, type: typeSize) } action: { fit in
+                guard fit.size.height > 0, fit.size.width > 0 else { return }
+                if measured?.type != fit.type || measured?.size.width != fit.size.width { measured = fit }
+            }
         }
         .scrollBounceBehavior(.basedOnSize)
         // Never more than most of the screen: past that the content scrolls.
-        .presentationDetents([.height(min(height, UIScreen.main.bounds.height * 0.6))])
+        .presentationDetents([.height(min(measured?.size.height ?? 220, UIScreen.main.bounds.height * 0.6))])
         .presentationDragIndicator(.visible)
         .modifier(CompactSheetBacking())
     }

@@ -17,11 +17,17 @@ struct PhoneLyrics {
     }
 
     let lines: [Line]
+    let textLines: [String]
+    let hasWords: Bool
+    let hasText: Bool
     let source: String
     private let fractions: [Double]
 
     init(lines: [Line], source: String) {
         self.lines = lines
+        textLines = lines.map(\.text)
+        hasWords = lines.contains { $0.words?.isEmpty == false }
+        hasText = lines.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         self.source = source
         // Untimed verses use a bounded length weight so short refrains take less time.
         var total = 0.0
@@ -158,7 +164,6 @@ struct PhoneLyrics {
         return low - 1
     }
 
-    var hasWords: Bool { lines.contains { $0.words != nil } }
 
     /// Text made for another recording: it runs past the end of this one, or starts absurdly late.
     func mismatch(duration: Double) -> Bool {
@@ -293,7 +298,7 @@ struct PhonePlayerLyrics: View {
             if askLRCLib { lrclibQuestion.transition(.phoneFade) }
             if let lyrics {
                 lines(lyrics).id(imported).transition(.phoneFade)
-                    .modifier(LyricsTranslating(trackID: track.id, lines: lyrics.lines.map(\.text), translated: $translated))
+                    .modifier(LyricsTranslating(trackID: track.id, lines: lyrics.textLines, translated: $translated))
             } else if loading {
                 PhoneLoading(rows: 5, delay: 0.3, ink: 0.12).frame(maxHeight: .infinity).transition(.phoneFade)
             } else if failed {
@@ -311,7 +316,7 @@ struct PhonePlayerLyrics: View {
         .animation(PM.standard, value: lyrics == nil)
         .animation(PM.standard, value: loading)
         .animation(PM.standard, value: askLRCLib)
-        .overlay(alignment: .topTrailing) { if lyrics != nil { controls.transition(.phoneFade) } }
+        .overlay(alignment: .topTrailing) { if lyrics?.hasText == true { controls.id(track.id).transition(.phoneFade) } }
         .overlay(alignment: .bottom) { if showOffset && timed { offsetStrip } }
         .fileImporter(isPresented: $importing, allowedContentTypes: [
             UTType(filenameExtension: "lrc") ?? .data, .plainText

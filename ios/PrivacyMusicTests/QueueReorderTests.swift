@@ -39,4 +39,9 @@ final class QueueReorderTests: XCTestCase {
         XCTAssertEqual(QueueReorder.boundary(5, source: 6, target: 5), 5)
         XCTAssertEqual(QueueReorder.boundary(5, source: 6, target: 4), 6)
     }
+
+    func testSparseWindowExcludesPastAndSource() {
+        XCTAssertEqual(QueueReorder.target(source: 700, centre: 150,
+            mids: [1: 10, 699: 70, 700: 140, 701: 180], movable: 699..<1100), 700)
+    }
 }
