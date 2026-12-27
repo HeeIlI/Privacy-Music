@@ -68,8 +68,8 @@ final class Downloads: ObservableObject {
     }
 
     /// Brings the catalogue and the Downloads folder back in step after a crash or a failed write.
-    /// Unfinished `.part` files are removed and catalogue entries without audio are dropped. Audio the catalogue
-    /// does not list is removed only when a catalogue file was actually read, so a lost catalogue never wipes audio.
+    /// A missing catalogue can later be replaced by one containing just the newest song.
+    /// Preserve completed audio even if that partial catalogue appears valid.
     nonisolated static func reconcile(_ list: [Song], in directory: URL, catalogueExists: Bool,
                                       fileManager: FileManager = .default) -> [Song] {
         var seen = Set<String>()
@@ -79,13 +79,23 @@ final class Downloads: ObservableObject {
         }
         let listed = Set(kept.map(\.id))
         let names = (try? fileManager.contentsOfDirectory(atPath: directory.path)) ?? []
+        let lost = directory.appendingPathComponent(".catalogue-lost")
+        if !catalogueExists, names.contains(where: { $0.hasSuffix(".m4a") }) {
+            try? Data().write(to: lost, options: .withoutOverwriting)
+        }
+        let protect = !catalogueExists || fileManager.fileExists(atPath: lost.path)
         for name in names {
             let url = directory.appendingPathComponent(name)
             if name.hasSuffix(".m4a.part") {
                 try? fileManager.removeItem(at: url)
-            } else if catalogueExists, name.hasSuffix(".m4a") {
+            } else if !protect, name.hasSuffix(".m4a") {
                 let id = String(name.dropLast(4))
-                if validID(id), !listed.contains(id) { try? fileManager.removeItem(at: url) }
+                guard validID(id), !listed.contains(id) else { continue }
+                let recovery = directory.appendingPathComponent("Recovered", isDirectory: true)
+                do {
+                    try fileManager.createDirectory(at: recovery, withIntermediateDirectories: true)
+                    try fileManager.moveItem(at: url, to: recovery.appendingPathComponent(name))
+                } catch { continue } // Leave the original in place on collision or I/O failure.
             }
         }
         return kept

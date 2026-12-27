@@ -33,15 +33,16 @@ enum I18n {
     }
 
     static func table(_ lang: String) -> [String: String] {
-        lock.lock()
-        defer { lock.unlock() }
-        if let cached = tables[lang] { return cached }
+        if let cached = lock.withLock({ tables[lang] }) { return cached }
         var table: [String: String] = [:]
         if let url = Bundle.main.url(forResource: lang, withExtension: "json", subdirectory: "i18n"),
            let data = try? Data(contentsOf: url),
            let object = try? JSONSerialization.jsonObject(with: data) as? [String: String] {
             table = object
         }
+        lock.lock()
+        defer { lock.unlock() }
+        if let cached = tables[lang] { return cached }
         tables[lang] = table
         return table
     }

@@ -11,7 +11,9 @@ final class TasteLog: @unchecked Sendable {
         var ms: Int64
     }
 
-    static let shared = TasteLog(file: Storage.root.appendingPathComponent("taste-log.json"))
+    static func local(to directory: URL) -> TasteLog {
+        TasteLog(file: directory.appendingPathComponent("taste-log-v2.json"))
+    }
 
     static let limit = 3000
     static let lifetime: Int64 = 90 * 86_400_000
@@ -76,11 +78,11 @@ final class TasteLog: @unchecked Sendable {
 
     func clear() {
         lock.lock()
-        defer { lock.unlock() }
         entries = []
-        let file = file
-        // After any write still waiting, so a cleared log does not come back.
-        disk.sync { try? FileManager.default.removeItem(at: file) }
+        let destination = file
+        disk.async { try? FileManager.default.removeItem(at: destination) }
+        lock.unlock()
+        flush()
     }
 
     /// Returns once everything recorded so far is on disk (tests).

@@ -1020,6 +1020,7 @@ struct BrowsePageView: View {
     @State private var collapse: CGFloat = 0
     @State private var pageWidth: CGFloat = 393
     @State private var starting = false
+    @State private var requestToken: UUID?
     @State private var collecting = false
     @State private var notice: String?
     @ObservedObject private var contentFilter = RussianFilter.shared
@@ -1095,6 +1096,11 @@ struct BrowsePageView: View {
         .navigationTitle(UIDevice.current.userInterfaceIdiom == .phone ? "" : (page?.header?.title ?? ""))
         .navigationBarTitleDisplayMode(.inline)
         .task { if page == nil { await load() } }
+        .onDisappear {
+            if let requestToken { player.cancelCollection(requestToken) }
+            requestToken = nil
+            starting = false
+        }
         .toolbar {
             if heroPage, let name = displayed?.header?.title {
                 ToolbarItem(placement: .principal) {
@@ -1400,16 +1406,24 @@ struct BrowsePageView: View {
         let pid = h.kind == .artist ? (h.playlistId ?? (songs.isEmpty ? h.radioPlaylistId : nil)) : h.playlistId
         guard let pid else { player.playAll(songs, shuffled: shuffled); return }
         starting = true
-        Task {
-            // BR1: the button never waits longer than 8 s; after that the songs already on the page play.
-            let fetch = Task { (try? await YTMusic.shared.playlistSongs(pid)) ?? [] }
+        let profile = taste.profileID
+        let generation = player.loadGeneration
+        let fetch = Task { (try? await YTMusic.shared.playlistSongs(pid)) ?? [] }
+        let token = player.beginCollection(fetch)
+        requestToken = token
+        Task { @MainActor in
             let timeout = Task {
                 try? await Task.sleep(nanoseconds: 8_000_000_000)
                 if !Task.isCancelled { fetch.cancel() }
             }
             let all = await fetch.value
             timeout.cancel()
+            guard requestToken == token else { return }
+            requestToken = nil
             starting = false
+            guard player.collectionRequest == token else { return }
+            player.cancelCollection(token)
+            guard !Task.isCancelled, taste.profileID == profile, player.loadGeneration == generation else { return }
             let playable = all.filter { !$0.isVideo || h.kind != .artist }
             let chosen = playable.isEmpty ? songs : playable
             if chosen.isEmpty { notice = T("Не вдалося завантажити"); return }

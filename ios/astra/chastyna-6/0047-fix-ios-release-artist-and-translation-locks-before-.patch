@@ -1,0 +1,65 @@
+From efafc0a730faf68fb41eb1c4e24857d8fb2aa6b1 Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 21:01:13 +0200
+Subject: [PATCH 47/53] fix(ios): release artist and translation locks before
+ file work
+
+Artist cache writes and translation resource reads held locks needed by UI lookups. Enqueue ordered snapshots and recheck translation cache after decoding.
+---
+ ios/PrivacyMusic/I18n/I18n.swift        |  7 ++++---
+ ios/PrivacyMusic/Music/ArtistName.swift | 11 ++++++++---
+ 2 files changed, 12 insertions(+), 6 deletions(-)
+
+diff --git a/ios/PrivacyMusic/I18n/I18n.swift b/ios/PrivacyMusic/I18n/I18n.swift
+index 456638d..c20b1b9 100644
+--- a/ios/PrivacyMusic/I18n/I18n.swift
++++ b/ios/PrivacyMusic/I18n/I18n.swift
+@@ -33,15 +33,16 @@ enum I18n {
+     }
+ 
+     static func table(_ lang: String) -> [String: String] {
+-        lock.lock()
+-        defer { lock.unlock() }
+-        if let cached = tables[lang] { return cached }
++        if let cached = lock.withLock({ tables[lang] }) { return cached }
+         var table: [String: String] = [:]
+         if let url = Bundle.main.url(forResource: lang, withExtension: "json", subdirectory: "i18n"),
+            let data = try? Data(contentsOf: url),
+            let object = try? JSONSerialization.jsonObject(with: data) as? [String: String] {
+             table = object
+         }
++        lock.lock()
++        defer { lock.unlock() }
++        if let cached = tables[lang] { return cached }
+         tables[lang] = table
+         return table
+     }
+diff --git a/ios/PrivacyMusic/Music/ArtistName.swift b/ios/PrivacyMusic/Music/ArtistName.swift
+index fdd68e5..3e79883 100644
+--- a/ios/PrivacyMusic/Music/ArtistName.swift
++++ b/ios/PrivacyMusic/Music/ArtistName.swift
+@@ -24,6 +24,7 @@ final class ArtistNameStore: @unchecked Sendable {
+     private let file: URL
+     private let limit: Int
+     private let lock = NSLock()
++    private let writer = DispatchQueue(label: "artist.names", qos: .utility)
+     private var entries: [Entry]
+     private var index: [String: String]
+ 
+@@ -60,9 +61,13 @@ final class ArtistNameStore: @unchecked Sendable {
+             changed = true
+         }
+         while entries.count > limit { index[entries.removeFirst().channel] = nil }
+-        guard changed, let data = try? JSONEncoder().encode(entries) else { return }
+-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+-        try? Storage.write(data, to: file)
++        guard changed else { return }
++        let snapshot = entries, destination = file
++        writer.async {
++            guard let data = try? JSONEncoder().encode(snapshot) else { return }
++            try? FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
++            try? Storage.write(data, to: destination)
++        }
+     }
+ 
+     func display(channel: String?, fallback: String) -> String {

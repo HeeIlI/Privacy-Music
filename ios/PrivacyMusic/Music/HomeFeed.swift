@@ -39,12 +39,14 @@ final class HomeFeed: ObservableObject {
 
     func load(profile: String) {
         guard profile != self.profile || mixes.isEmpty else { return }
+        let switched = profile != self.profile
         clear()
+        if switched { inputs = Inputs(); pickRound = 0; held = false }
         self.profile = profile
         let saved = HomeSnapshot.loadWithDate(profile: profile)
         mixes = saved?.mixes ?? []
         savedAt = saved?.date
-        rank()
+        if !switched { rank() }
     }
 
     /// The person chose other artists or went offline: the old set does not belong on screen any more.
@@ -84,7 +86,8 @@ final class HomeFeed: ObservableObject {
     }
 
     /// Keeps the latest listening data without moving anything on screen. Ranks only while there are no picks.
-    func remember(_ inputs: Inputs) {
+    func remember(_ inputs: Inputs, owner: String? = nil) {
+        guard owner == nil || owner == profile else { return }
         self.inputs = inputs
         if picks.isEmpty { rank() }
     }
@@ -98,7 +101,7 @@ final class HomeFeed: ObservableObject {
             [YTParser.resize(mix.artist.thumbnail, 280), YTParser.resize(mix.songs.first?.thumbnail, 420)]
                 + mix.songs.prefix(4).map { YTParser.resize($0.thumbnail, 240) }
         })
-        guard owner == profile else { return }
+        guard !Task.isCancelled, owner == profile else { return }
         savedAt = Date()
         if mixes.isEmpty || !visible { apply(fresh) } else { pending = fresh; freshReady = true }
     }

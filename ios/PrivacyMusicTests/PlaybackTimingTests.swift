@@ -22,4 +22,11 @@ final class PlaybackTimingTests: XCTestCase {
         XCTAssertEqual(probe.check(now: 66, position: 0, resolving: true, retried: false), .buffer)
         XCTAssertEqual(probe.check(now: 81, position: 0, resolving: true, retried: false), .fail)
     }
+
+    func testSessionWaitRestartsNetworkDeadline() {
+        var timing = PlaybackTiming()
+        for t in 0...60 { timing.reset(now: Double(t), position: 0) }
+        XCTAssertEqual(timing.check(now: 61, position: 0, resolving: false, retried: false), .play)
+        XCTAssertEqual(timing.check(now: 76, position: 0, resolving: false, retried: false), .retry)
+    }
 }
