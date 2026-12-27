@@ -64,12 +64,21 @@ enum MixHealth {
     /// Why the models are not used, as the pair's reason.
     static var refusal: MixWhy { known == false || gaveUp ? .modelsUnhealthy : .modelsWaiting }
 
-    /// Runs the check, off the main thread, in a task nobody cancels. Only `MixModels.prewarmIfIdle` calls it.
-    /// nil: no answer (a model threw), nothing kept.
+    /// The stop order of the warm-up that is running the check; one runs at a time.
+    nonisolated(unsafe) private static var token: MixModels.WarmToken?
+    private struct Stopped: Error {}
+    private static func goOn() throws {
+        if token?.goOn == false { throw Stopped() }
+    }
+
+    /// Runs the check, off the main thread. Only the warm-up calls it (`MixModels.prewarmIfIdle`).
+    /// nil: no answer (a model threw, or it was stopped), nothing kept.
     @discardableResult
-    static func verify() -> Bool? {
+    static func verify(_ stopOrder: MixModels.WarmToken? = nil) -> Bool? {
         if let known { return known }
         guard !gaveUp else { return nil }
+        token = stopOrder
+        defer { token = nil }
         do {
             let result = try runner()
             lock.lock()
@@ -82,6 +91,9 @@ enum MixHealth {
                 UserDefaults.standard.set(MixModels.modelsKey, forKey: failedKey)
             }
             return result
+        } catch is Stopped {
+            // Cut short by music or heat: nothing was learnt about the models, and no error is counted.
+            return nil
         } catch {
             UserDefaults.standard.set(UserDefaults.standard.integer(forKey: errorsKey) + 1, forKey: errorsKey)
             return nil
@@ -99,7 +111,12 @@ enum MixHealth {
     }
 
     private static func run() throws -> Bool {
-        guard let beats = MixModels.beats(), let vocals = MixModels.vocals(),
+        try goOn()
+        let loadedBeats = MixModels.beats()
+        try goOn()
+        let loadedVocals = MixModels.vocals()
+        try goOn()
+        guard let beats = loadedBeats, let vocals = loadedVocals,
               let goldenURL = Bundle.main.url(forResource: "check_golden", withExtension: "json"),
               let spectURL = Bundle.main.url(forResource: "check_spect_1500x128_f32", withExtension: "bin"),
               let golden = try? JSONDecoder().decode(Golden.self, from: Data(contentsOf: goldenURL)),
@@ -125,6 +142,7 @@ enum MixHealth {
             fields["beats"] = "\(type(of: error))"
         }
         fields["beatsMs"] = "\(Int(Date().timeIntervalSince(began) * 1000))"
+        try goOn()
         began = Date()
         do {
             let apart = vocalsApart(try voiceSums(vocals), golden.umx_V_sum_per_frame)

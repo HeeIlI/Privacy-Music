@@ -83,52 +83,136 @@ enum MixModels {
     }
     static var ready: Bool { !available || UserDefaults.standard.string(forKey: readyKey) == stamp }
 
-    @MainActor private static var warming = false
+    // MARK: - The warm-up
 
-    /// Only with the mixer on, on the charger, cool, and with nothing playing.
-    @MainActor static func prewarmIfIdle(playing: Bool) {
-        guard MixSettings.on, !ready, !playing, !warming, !MixHealth.gaveUp else { return }
+    /// One warm-up's stop order. A model that is already loading cannot be interrupted; nothing starts after it.
+    final class WarmToken: @unchecked Sendable {
+        private let lock = NSLock()
+        private var order: String?
+
+        /// The first reason given stays.
+        func stop(_ why: String) {
+            lock.lock(); defer { lock.unlock() }
+            if order == nil { order = why }
+        }
+
+        /// Why it has to stop now; nil: it may go on.
+        var why: String? {
+            lock.lock()
+            let given = order
+            lock.unlock()
+            return given ?? (MixModels.cool ? nil : "heat")
+        }
+
+        var goOn: Bool { why == nil }
+    }
+
+    static var cool: Bool {
+        ProcessInfo.processInfo.thermalState == .nominal && !ProcessInfo.processInfo.isLowPowerModeEnabled
+    }
+
+    /// A pause becomes an idle only after this long: calls, voice messages and Siri pause for seconds.
+    static let idleDelay: Double = 120
+
+    private static let warmLock = NSLock()
+    nonisolated(unsafe) private static var running: WarmToken?
+    static var warming: Bool {
+        warmLock.lock(); defer { warmLock.unlock() }
+        return running != nil
+    }
+    private static func setRunning(_ token: WarmToken?) {
+        warmLock.lock(); defer { warmLock.unlock() }
+        running = token
+    }
+
+    @MainActor private static var idleWait: Task<Void, Never>?
+    /// How many warm-ups were begun; for tests.
+    @MainActor static var warmStarts = 0
+    /// Whether there is anything to warm up for. Tests replace these three.
+    @MainActor static var warmNeeded: @MainActor () -> Bool = { MixSettings.on && !ready && !MixHealth.gaveUp }
+    /// Only with the app open, on the charger and cool.
+    @MainActor static var warmAllowed: @MainActor () -> Bool = {
         UIDevice.current.isBatteryMonitoringEnabled = true
         let battery = UIDevice.current.batteryState
-        guard battery == .charging || battery == .full, ProcessInfo.processInfo.thermalState == .nominal,
-              !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
-        warming = true
+        return (battery == .charging || battery == .full) && cool
+            && UIApplication.shared.applicationState != .background
+    }
+    /// The work itself; nil: stopped, or no answer.
+    nonisolated(unsafe) static var warmWork: @Sendable (WarmToken) -> Bool? = { token in
+        chooseVocalsUnits(token)
+        unload()
+        guard token.goOn else { return nil }
+        return MixHealth.verify(token)
+    }
+
+    /// Call with false at every pause: the warm-up starts only if nothing plays for `delay` seconds after it.
+    /// With true (music starts) a waiting one is dropped and a running one told to stop.
+    @MainActor static func prewarmIfIdle(playing: Bool, delay: Double = idleDelay) {
+        idleWait?.cancel()
+        idleWait = nil
+        guard !playing else { return stopWarm("music") }
+        guard warmNeeded() else { return }
+        idleWait = Task { @MainActor in
+            do { try await Task.sleep(nanoseconds: UInt64(delay * 1e9)) } catch { return }
+            startWarm()
+        }
+    }
+
+    static func stopWarm(_ why: String) {
+        warmLock.lock()
+        let token = running
+        warmLock.unlock()
+        token?.stop(why)
+    }
+
+    @MainActor private static func startWarm() {
+        guard !warming, warmNeeded(), warmAllowed() else { return }
+        let token = WarmToken()
+        setRunning(token)
+        warmStarts += 1
+        let work = warmWork
         Task.detached(priority: .background) {
             await ModelGate.shared.enter()
             let began = Date()
-            chooseVocalsUnits()
+            Diag.log("mixModel", ["name": "prewarm", "step": "start"])
+            let verdict = token.goOn ? work(token) : nil
             unload()
-            let verdict = MixHealth.verify()
-            unload()
+            let why = token.why
             // Without an answer the models stay unused, and the next chance tries once more.
-            if verdict != nil { UserDefaults.standard.set(stamp, forKey: readyKey) }
+            if verdict != nil && why == nil { UserDefaults.standard.set(stamp, forKey: readyKey) }
             await ModelGate.shared.leave()
-            Diag.log("mixModel", ["name": "prewarm", "ms": "\(Int(Date().timeIntervalSince(began) * 1000))"])
-            await MainActor.run { warming = false }
+            var fields = ["name": "prewarm", "step": why == nil ? "done" : "stop",
+                          "ms": "\(Int(Date().timeIntervalSince(began) * 1000))"]
+            if let why { fields["why"] = why }
+            Diag.log("mixModel", fields)
+            setRunning(nil)
         }
     }
 
     /// Times one piece of the voice model on the processor and on the Neural Engine, and keeps the choice.
-    private static func chooseVocalsUnits() {
+    private static func chooseVocalsUnits(_ token: WarmToken) {
         #if !targetEnvironment(simulator)
         let name = "VocalsUMXHQ"
-        guard let processor = bench(name, .cpuOnly), let engine = bench(name, .cpuAndNeuralEngine) else { return }
+        guard let processor = bench(name, .cpuOnly, token),
+              let engine = bench(name, .cpuAndNeuralEngine, token) else { return }
         let choice = processorWillDo(processor: processor, engine: engine) ? " cpu" : " ane"
         UserDefaults.standard.set(stamp + choice, forKey: unitsKey(name))
         #endif
     }
 
     /// Seconds one piece takes once the model has run; nil: it could not be loaded or did not answer.
-    private static func bench(_ name: String, _ units: MLComputeUnits) -> Double? {
-        guard let url = url(name) else { return nil }
+    private static func bench(_ name: String, _ units: MLComputeUnits, _ token: WarmToken) -> Double? {
+        guard token.goOn, let url = url(name) else { return nil }
         return autoreleasepool { () -> Double? in
             do {
                 let before = Diag.footprintMB()
                 var began = Date()
                 let model = try MLModel(contentsOf: url, configuration: configuration(units))
                 let load = Date().timeIntervalSince(began)
+                guard token.goOn else { return nil }
                 let spectra = try VocalSplitter.Transform().spectra(MixHealth.wave(), from: 0, count: VocalSplitter.chunk)
                 _ = try VocalSplitter.estimate(spectra.magnitudes, model: model)
+                guard token.goOn else { return nil }
                 began = Date()
                 _ = try VocalSplitter.estimate(spectra.magnitudes, model: model)
                 let run = Date().timeIntervalSince(began)

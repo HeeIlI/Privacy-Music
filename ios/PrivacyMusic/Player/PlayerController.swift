@@ -512,6 +512,9 @@ final class PlayerController: ObservableObject {
                 MixModels.prewarmIfIdle(playing: self.isPlaying)
             }
         })
+        sessionObservers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+            MixModels.stopWarm("background")
+        })
         sessionObservers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
             // The audio server started over: the session is no longer ours to assume.
             Task { @MainActor in self?.session.reset() }
@@ -1059,6 +1062,7 @@ final class PlayerController: ObservableObject {
     private func loadCurrent(autoplay: Bool, startAt: Double = 0, retry: Bool = false, fresh: Bool = true,
                              avoiding: String? = nil, by: String = "tap") {
         if !retry { endTrace(.skipped); unheard = false }
+        if autoplay { MixModels.prewarmIfIdle(playing: true) }
         ignoredEnd?.cancel()
         ignoredEnd = nil
         step("load", by)
@@ -1904,6 +1908,7 @@ final class PlayerController: ObservableObject {
         // A joint that is sounding is already in the buffers: cutting it saves nothing and A would jump back.
         let joining = stitching && (armedMix != nil || bridgePlayer != nil)
         let state = WorkState.now
+        if !MixModels.cool { MixModels.stopWarm("heat") }
         let budget = MixPreparationBudget(state)
         let previous = observedBudget
         observedBudget = budget
@@ -3726,6 +3731,7 @@ final class PlayerController: ObservableObject {
 
     func resume() {
         guard current != nil, !isPlaying else { return }
+        MixModels.prewarmIfIdle(playing: true)
         if player.currentItem == nil || player.currentItem?.status == .failed || failure != nil {
             loadCurrent(autoplay: true, startAt: position, by: "resume")
             return
