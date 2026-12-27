@@ -115,7 +115,7 @@ struct PhonePlayer: View {
             if !now { DispatchQueue.main.async { if pulling == true { pulling = nil; transition?.cancelDrag() } } }
         }
         .background { backdrop.modifier(PlayerBacking()) }
-        .onChange(of: largeSlot.width > 0 && panel == nil && !flying, initial: true) { _, ready in
+        .onChange(of: activeSlot.width > 0 && !flying, initial: true) { _, ready in
             transition?.coverReady = ready
         }
         .preferredColorScheme(palette.mode)
@@ -212,20 +212,22 @@ struct PhonePlayer: View {
         if let playerClose { playerClose() } else { dismiss() }
     }
 
-    /// The cover is on its way from or to the mini player: the large place stays empty meanwhile.
+    private var activeSlot: CGRect {
+        if panel != nil { return smallSlot }
+        let margin = player.isPlaying ? CGFloat.zero : largeSlot.width * 0.07
+        return largeSlot.insetBy(dx: margin, dy: margin)
+    }
+
     private var arriving: Bool {
         guard let transition else { return false }
-        return transition.moving && !transition.still && transition.miniCover.width > 0 && largeSlot.width > 0 && panel == nil
+        return transition.moving && !transition.still && transition.miniCover.width > 0 && activeSlot.width > 0
     }
 
     @ViewBuilder private var openingCover: some View {
-        if arriving, !flying, let transition, let track = player.current, largeSlot.width > 0 {
-            let scale: CGFloat = player.isPlaying ? 1 : 0.86
-            OpeningCover(model: transition,
-                         large: largeSlot.insetBy(dx: largeSlot.width * (1 - scale) / 2,
-                                                  dy: largeSlot.height * (1 - scale) / 2),
-                         origin: origin, largeRadius: coverShape == "square" ? 0 : PD.heroRadius, track: track,
-                         image: currentPicture(track))
+        if arriving, !flying, let transition, let track = player.current {
+            OpeningCover(model: transition, large: activeSlot, origin: origin,
+                         largeRadius: panel != nil ? PD.rowArtRadius : (coverShape == "square" ? 0 : PD.heroRadius),
+                         track: track, image: currentPicture(track))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
@@ -363,7 +365,7 @@ struct PhonePlayer: View {
             if let track = player.current, panel != nil || listsReady {
                 VStack(spacing: PD.tight) {
                     heading(track)
-                    if panel == .queue || panel == .related { queueBar }
+                    if panel == .queue || panel == .related { queueBar.modifier(PlayerReveal()) }
                     ZStack {
                         if panel == nil || panel == .queue || panel == .related {
                             // Both lists stay built while either is open: the switch has no empty frame (F33.5).
@@ -384,6 +386,7 @@ struct PhonePlayer: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .animation(PM.quick, value: panel)
+                    .modifier(PlayerReveal())
                 }
                 .opacity(panel == nil ? 0 : 1)
                 .animation(panel == nil ? PM.headingOut : PM.headingIn, value: panel == nil)
@@ -421,14 +424,15 @@ struct PhonePlayer: View {
 
     private func heading(_ track: Track) -> some View {
         HStack(spacing: PD.gap) {
-            PhonePlayerHeading(track: track, showCover: { show(nil) }, coverHidden: flying,
+            PhonePlayerHeading(track: track, showCover: { show(nil) }, coverHidden: flying || arriving,
                                // Only where it stands with the panel open: hidden in the closed layout it is lower, and
                                // the cover flew there and stood under the title.
                                coverFrame: { if panel != nil { smallSlot = $0 } }, open: { openCredit($0) })
             if let song = MusicLibrary.song(from: track) {
                 PhonePlayerRating(song: song, negative: false).opticalWidth(glyph("heart", 22))
+                    .modifier(PlayerReveal())
             }
-            more
+            more.modifier(PlayerReveal())
         }
         .padding(.horizontal, PD.playerMargin)
         .contentShape(Rectangle())
@@ -839,6 +843,7 @@ struct PhonePlayerHeading: View {
                 } else { Text(track.displayTitle).lineLimit(1) }
                 PhonePlayerByline(track: track, compact: true, open: open)
             }.font(.headline)
+                .modifier(PlayerMatch(part: .title))
             Spacer(minLength: 0)
         }.frame(minHeight: PD.sheetRow)
     }
