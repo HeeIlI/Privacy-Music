@@ -41,4 +41,11 @@ final class WordLyricsFormatTests: XCTestCase {
         XCTAssertEqual(WordLyricsFormat.stamp(62_500), "01:02.500")
         XCTAssertEqual(WordLyricsFormat.stamp(-5), "00:00.000")
     }
+
+    func testEmptyTextHasNoWordControl() {
+        let lyrics = PhoneLyrics(lines: [.init(text: "  ", start: 0, words: [])], source: "")
+        XCTAssertFalse(lyrics.hasWords)
+        XCTAssertFalse(lyrics.hasText)
+        XCTAssertEqual(lyrics.textLines, ["  "])
+    }
 }
