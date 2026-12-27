@@ -245,7 +245,7 @@ private struct LibraryChipLabel: View {
         .task(id: cover?.id) {
             guard LibraryTone.cached(cover) == nil else { return }
             let found = await LibraryTone.shared.tone(for: cover)
-            withAnimation(.easeOut(duration: 0.2)) { tone = found }
+            withAnimation(PM.quick) { tone = found }
         }
     }
 }
@@ -402,7 +402,7 @@ private struct LibraryArtistCard: View {
         .task(id: group.cover?.id) {
             guard LibraryTone.cached(group.cover) == nil else { return }
             let found = await LibraryTone.shared.tone(for: group.cover)
-            withAnimation(.easeOut(duration: 0.2)) { tone = found }
+            withAnimation(PM.quick) { tone = found }
         }
     }
 }

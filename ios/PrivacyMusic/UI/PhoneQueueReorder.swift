@@ -262,7 +262,7 @@ struct PhoneQueueReorderList: View {
             next = frames.filter { $0.value.maxY > height }.keys.min() ?? frames.keys.max().map { $0 + 1 }
         }
         guard let next, ids.indices.contains(next) else { return }
-        withAnimation(.linear(duration: 0.16)) { proxy.scrollTo(ids[next], anchor: edge < 0 ? .top : .bottom) }
+        withAnimation(PM.edgeScroll) { proxy.scrollTo(ids[next], anchor: edge < 0 ? .top : .bottom) }
     }
 }
 

@@ -24,7 +24,7 @@ import SwiftUI
     @ObservationIgnored private var token = 0
 
     private var spring: Animation {
-        still ? .easeOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.86).speed(PM.rate)
+        still ? PM.reduced : PM.sheet
     }
 
     func open() {

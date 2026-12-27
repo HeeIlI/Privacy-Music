@@ -345,7 +345,7 @@ struct PhonePlayer: View {
                     }
             }
             .opacity(panel == nil && !flying && !arriving ? 1 : 0)
-            .animation(reduceMotion ? .easeOut(duration: 0.2) : nil, value: panel == nil)
+            .animation(reduceMotion ? PM.reduced : nil, value: panel == nil)
             .animation(nil, value: flying)
             .animation(nil, value: arriving)
             .allowsHitTesting(panel == nil)
@@ -376,12 +376,12 @@ struct PhonePlayer: View {
                     .animation(PM.quick, value: panel)
                 }
                 .opacity(panel == nil ? 0 : 1)
-                .animation(panel == nil ? .easeOut(duration: 0.15).speed(PM.rate) : PM.headingIn, value: panel == nil)
+                .animation(panel == nil ? PM.headingOut : PM.headingIn, value: panel == nil)
                 .allowsHitTesting(panel != nil)
                 .accessibilityHidden(panel == nil)
                 .transition(reduceMotion ? .phoneFade : .asymmetric(
                     insertion: .opacity.animation(PM.headingIn),
-                    removal: .opacity.animation(.easeOut(duration: 0.15).speed(PM.rate))))
+                    removal: .opacity.animation(PM.headingOut)))
             }
         }
         .task(id: [panel == nil, closed]) {
@@ -657,7 +657,7 @@ struct PhonePlayer: View {
 
     private func show(_ next: Panel?) {
         if next != .queue { queueEditing = false }
-        if reduceMotion { withAnimation(.easeOut(duration: 0.2)) { panel = next }; return }
+        if reduceMotion { withAnimation(PM.reduced) { panel = next }; return }
         let toSmall = next != nil
         // Between two panels nothing flies.
         guard (panel == nil) == toSmall else { withAnimation(PM.sheet) { panel = next }; return }

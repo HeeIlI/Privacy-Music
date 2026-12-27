@@ -651,7 +651,7 @@ private struct HomeWobble: ViewModifier {
         if on {
             content.phaseAnimator(mirrored ? [0.6, -0.6] : [-0.6, 0.6]) { view, angle in
                 view.rotationEffect(.degrees(angle))
-            } animation: { _ in .easeInOut(duration: 0.13) }
+            } animation: { _ in PM.wobble }
         } else {
             content
         }

@@ -358,7 +358,7 @@ struct UserPlaylistView: View {
     @ViewBuilder private func actions(_ p: UserPlaylist) -> some View {
         Button { editingCover = true } label: { Label(T("Змінити обкладинку"), systemImage: "photo") }
         if id != nil {
-            Button { withAnimation { editMode = editMode == .active ? .inactive : .active } } label: {
+            Button { withAnimation(PM.standard) { editMode = editMode == .active ? .inactive : .active } } label: {
                 Label(T("Редагувати"), systemImage: "arrow.up.arrow.down")
             }
             Button { renaming = true } label: {

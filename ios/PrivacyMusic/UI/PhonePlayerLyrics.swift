@@ -688,7 +688,7 @@ struct PhonePlayerLyrics: View {
                 guard follow, let index else { return }
                 let glide = LyricsScrollPlan.decide(from: shown, to: index) == .animate && !reduceMotion
                 shown = index
-                var transaction = Transaction(animation: glide ? .spring(response: 0.5, dampingFraction: 0.9) : nil)
+                var transaction = Transaction(animation: glide ? PM.sheet : nil)
                 transaction.disablesAnimations = !glide
                 withTransaction(transaction) {
                     proxy.scrollTo(index, anchor: UnitPoint(x: 0.5, y: 0.3))

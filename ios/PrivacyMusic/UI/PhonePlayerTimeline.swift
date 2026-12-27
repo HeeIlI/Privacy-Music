@@ -52,7 +52,7 @@ struct PhonePlayerTimeline: View {
                 }
                 .frame(width: width, height: held && !reduceMotion ? 14 : 6)
                 .clipShape(Capsule())
-                .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.8), value: held)
+                .animation(reduceMotion ? nil : PM.standard, value: held)
                 .frame(width: width, height: PD.hit)
                 .contentShape(Rectangle())
                 .gesture(gesture(width: width, duration: duration))
@@ -87,7 +87,7 @@ struct PhonePlayerTimeline: View {
     @ViewBuilder private var track: some View {
         if quiet && !reduceMotion {
             Rectangle().fill(.primary)
-                .phaseAnimator([0.22, 0.38]) { view, level in view.opacity(level) } animation: { _ in .easeInOut(duration: 0.8) }
+                .phaseAnimator([0.22, 0.38]) { view, level in view.opacity(level) } animation: { _ in PM.pulse }
         } else {
             Rectangle().fill(.primary).opacity(quiet ? 0.30 : 0.22)
         }

@@ -175,6 +175,6 @@ struct PlayerCoverCarousel: View {
         // One view for both roles: a branch here rebuilt the cover as it arrived in the middle.
         picture
             .scaleEffect(current && player.isPlaying ? 1 : 0.86)
-            .animation(.spring(response: 0.45, dampingFraction: 0.75), value: player.isPlaying)
+            .animation(PM.sheet, value: player.isPlaying)
     }
 }

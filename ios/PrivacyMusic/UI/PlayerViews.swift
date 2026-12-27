@@ -217,7 +217,7 @@ struct LoadingRing: View {
             .rotationEffect(.degrees(turned ? 360 : 0))
             .onAppear {
                 guard !reduceMotion else { return }
-                withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { turned = true }
+                withAnimation(PM.spin) { turned = true }
             }
             .accessibilityHidden(true)
     }

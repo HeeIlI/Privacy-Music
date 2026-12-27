@@ -45,7 +45,7 @@ struct RemoteImage: View {
                 }
             }
             // Only a cover that arrives later fades in; one already in memory is there in the first frame.
-            .animation(reduceMotion ? nil : preview == nil ? .easeOut(duration: 0.18) : PM.standard, value: picture?.0)
+            .animation(reduceMotion ? nil : preview == nil ? PM.quick : PM.standard, value: picture?.0)
         .contentShape(Rectangle())
         .clipShape(round ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: sharp ? 0 : PD.rowArtRadius, style: .continuous)))
         .task(id: phase == .background ? nil : imageKey.map { $0 + (offline ? "#disk" : "") }) {

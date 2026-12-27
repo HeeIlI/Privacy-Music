@@ -217,7 +217,7 @@ struct PhoneTasteHome: View {
     /// Shown at the end of the "Mixes for you" title once a fresh set is ready; the set on screen never changes by itself.
     private var updateButton: some View {
         Button {
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { update() }
+            withAnimation(reduceMotion ? nil : PM.standard) { update() }
         } label: {
             Image(systemName: "arrow.clockwise")
         }
