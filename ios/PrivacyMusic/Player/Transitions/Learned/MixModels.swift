@@ -166,7 +166,8 @@ enum MixModels {
     }
 
     @MainActor private static func startWarm() {
-        guard !warming, warmNeeded(), warmAllowed() else { return }
+        // Asked again here: playback may have started by a way that dropped no wait.
+        guard !warming, warmNeeded(), warmAllowed(), PlayerController.shared?.isPlaying != true else { return }
         let token = WarmToken()
         setRunning(token)
         warmStarts += 1
