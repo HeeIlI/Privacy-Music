@@ -70,4 +70,10 @@ final class PhonePlayerPanelTests: XCTestCase {
         XCTAssertNil(otherSong)
         XCTAssertNil(otherProfile)
     }
+
+    func testRelatedSkipsHiddenAndQueuedSongsWithIndependentIndexes() {
+        let songs = ["a", "b", "c", "d", "a", "d"].map { Song(id: $0, title: $0) }
+        let result = PhoneQueueChoices.select(songs, excluding: ["b"], previous: ["a"], hidden: ["c"])
+        XCTAssertEqual(result.map(\.id), ["d", "a"])
+    }
 }

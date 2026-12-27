@@ -41,7 +41,21 @@ final class PlayerController: ObservableObject {
     }
 
     private(set) var queueGeneration: UInt64 = 0
-    @Published private(set) var queue: [Track] = [] { didSet { queueGeneration &+= 1; queueDirty = true; syncMark() } }
+    private var queueMembership: Set<String>?
+    var queuedVideoIDs: Set<String> {
+        if let queueMembership { return queueMembership }
+        let ids = Set(queue.lazy.compactMap(\.videoId))
+        queueMembership = ids
+        return ids
+    }
+    @Published private(set) var queue: [Track] = [] {
+        didSet {
+            queueMembership = nil
+            queueGeneration &+= 1
+            queueDirty = true
+            syncMark()
+        }
+    }
     @Published private(set) var index = 0 { didSet { syncMark() } }
     /// True while the user wants playback (playing or waiting for data).
     @Published private(set) var isPlaying = false { didSet { syncMark() } }

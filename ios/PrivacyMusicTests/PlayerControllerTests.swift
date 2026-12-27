@@ -365,6 +365,14 @@ final class PlayerControllerTests: XCTestCase {
     }
 
     /// Pause before the address arrives: the old result cannot attach or start an item.
+    func testRelatedQueueIndexReplacesAnEqualLengthQueue() {
+        let player = makePlayer()
+        player.play([song("A"), song("B")], startAt: 0)
+        XCTAssertEqual(player.queuedVideoIDs, ["A", "B"])
+        player.play([song("C"), song("C")], startAt: 0)
+        XCTAssertEqual(player.queuedVideoIDs, ["C"])
+    }
+
     func testReselectingSameSongRejectsTheFirstSwipe() throws {
         let player = makePlayer()
         player.play([song("A"), song("B")], startAt: 0)
