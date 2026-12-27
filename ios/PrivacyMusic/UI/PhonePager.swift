@@ -20,8 +20,6 @@ struct PhonePager<Page: View, Accessory: View>: View {
     @State private var progress = PagerProgress()
     /// Tabs with a page pushed over their root: swiping there belongs to "back".
     @State private var pushed: Set<Int> = []
-    /// A tab is built the first time it comes into view, so launch does no extra work.
-    @State private var mounted: Set<Int> = [0]
     @State private var resets: [Int: Int] = [:]
     @State private var barHeight: CGFloat = 0
     /// How far the dock reaches below the safe area (IMG_0979). Kept in state: reading the window while SwiftUI
@@ -165,10 +163,8 @@ struct PhonePager<Page: View, Accessory: View>: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
                 ForEach(items.indices, id: \.self) { index in
-                    ZStack {
-                        if mounted.contains(index) { stack(index) } else { PhoneBackdrop() }
-                    }
-                    .frame(width: size.width, height: size.height)
+                    stack(index)
+                        .frame(width: size.width, height: size.height)
                     // Only the tab in front has snow.
                     .environment(\.snowSeen, seen && index == snowPage)
                     .id(index)
@@ -200,7 +196,6 @@ struct PhonePager<Page: View, Accessory: View>: View {
         }
         .onAppear {
             // The tab chosen before the pager came (Classic navigation switched off on another tab).
-            mounted.insert(page)
             snowPage = page
             if position != page { position = page }
         }
@@ -225,20 +220,9 @@ struct PhonePager<Page: View, Accessory: View>: View {
                 snowPage = page
                 if horizontal == nil { progress.drag = nil }
                 settle(proxy)
-                mounted.formUnion([max(0, page - 1), page, min(items.count - 1, page + 1)])
             }
-        }
-        // Every page is built right after launch, not under the first swipe.
-        .task {
-            try? await Task.sleep(for: .milliseconds(600))
-            // Never while the pages move: a page built mid-glide can leave them standing between two tabs.
-            while !Task.isCancelled && (progress.finger || progress.swiping || progress.turning != nil) {
-                try? await Task.sleep(for: .milliseconds(100))
-            }
-            if !Task.isCancelled { mounted = Set(items.indices) }
         }
         .onChange(of: page) { _, value in
-            mounted.insert(value)
             progress.swiping = false
             guard position != value else { return }
             // A change that did not come from the bar («Відкрити пошук» on Home) glides there the same way.
@@ -255,7 +239,6 @@ struct PhonePager<Page: View, Accessory: View>: View {
     /// Glides the pages to a tab. The tab itself changes when they get there, as after a swipe: changed before,
     /// the screen was rebuilt in the first frame of the motion and the pages jumped.
     private func turn(to index: Int) -> Bool {
-        mounted.insert(index)
         progress.turning = index
         guard scroller.turn(to: index, animated: !reduceMotion) else {
             progress.turning = nil
@@ -284,7 +267,6 @@ struct PhonePager<Page: View, Accessory: View>: View {
         progress.swiping = false
         snowPage = index
         if horizontal == nil { progress.drag = nil }
-        mounted.formUnion([max(0, index - 1), index, min(items.count - 1, index + 1)])
     }
 
     private func stopTurning() {
@@ -391,7 +373,6 @@ struct PhonePager<Page: View, Accessory: View>: View {
             // A second tap on the open tab returns to its first page.
             if progress.turning == nil, pushed.contains(index) { resets[index, default: 0] += 1; pushed.remove(index) }
         } else {
-            mounted.insert(index)
             // Arranging Home holds the tabs still.
             if homeEdit.active || !turn(to: index) { page = index }
         }
