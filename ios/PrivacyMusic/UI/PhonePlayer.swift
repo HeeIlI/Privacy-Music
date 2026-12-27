@@ -144,6 +144,12 @@ struct PhonePlayer: View {
             // The actions sheet was opened for the previous song.
             if case .actions? = sheet { sheet = nil }
         }
+        .onDisappear {
+            flight += 1
+            flying = false
+            panelQueued = false
+            pendingPanel = nil
+        }
         .onChange(of: player.current == nil) { _, empty in if empty { close() } }
         .onChange(of: canSuggest) { _, online in
             if !online && (panel == .related || pendingPanel == .related) { show(nil) }
@@ -599,7 +605,11 @@ struct PhonePlayer: View {
 
     private func bottomButton(_ target: Panel, _ label: String, _ symbol: String) -> some View {
         let active = panel == target || (target == .queue && panel == .related)
-        return Button { show(active ? nil : target) } label: {
+        return Button {
+            let requested = panelQueued ? pendingPanel : panel
+            let selected = requested == target || (target == .queue && requested == .related)
+            show(selected ? nil : target)
+        } label: {
             bottomIcon(symbol, tint: active ? palette.base : Color.primary, active: active)
         }
         .accessibilityLabel(label)
