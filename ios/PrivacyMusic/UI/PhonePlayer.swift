@@ -34,7 +34,7 @@ struct PhonePlayer: View {
     @State private var listsBuild = 0
     @State private var relatedRefresh = 0
     @State private var sheet: Sheet?
-    private enum AfterMenu { case credit(PlayerCredit), about, mix }
+    private enum AfterMenu { case credit(PlayerCredit), about, mix, command(() -> Void) }
     @State private var afterMenu: AfterMenu?
     @Environment(\.phoneLimited) private var limited
     @Environment(\.dynamicTypeSize) private var textSize
@@ -157,7 +157,7 @@ struct PhonePlayer: View {
                 // The player swaps the menu for the page: a page over the menu brought the menu back when closed.
                 PhonePlayerActions(track: track, route: { openCredit($0); return true }, showInfo: {
                     leaveMenu(.about)
-                }, openMix: { leaveMenu(.mix) })
+                }, openMix: { leaveMenu(.mix) }, afterDismiss: { leaveMenu(.command($0)) })
                 .phoneSheet()
             case .credit(let target): PlayerCreditPage(credit: target).phoneSheet()
             }
@@ -240,6 +240,7 @@ struct PhonePlayer: View {
         case .credit(let credit): openCredit(credit)
         case .about: show(.about)
         case .mix: mixPanel = true
+        case .command(let perform): perform()
         }
     }
 
