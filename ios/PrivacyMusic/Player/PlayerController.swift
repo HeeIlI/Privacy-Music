@@ -3838,6 +3838,7 @@ final class PlayerController: ObservableObject {
         #endif
         let wasPlaying = isPlaying
         if wasPlaying { quietNow() }
+        selectionID = UUID()
         index = index + 1 < queue.count ? index + 1 : 0
         loadCurrent(autoplay: wasPlaying, by: "next")
     }
@@ -3872,6 +3873,8 @@ final class PlayerController: ObservableObject {
         load(selected: i, wasPlaying: wasPlaying)
     }
 
+    private(set) var selectionID = UUID()
+
     /// The first half of `show`: the song changes on screen, nothing is loaded yet. Says whether music was playing.
     func select(_ i: Int) -> Bool? {
         cancelCollection()
@@ -3898,7 +3901,7 @@ final class PlayerController: ObservableObject {
     /// The second half: loads the selected song, unless another one was picked meanwhile.
     func load(selected i: Int, wasPlaying: Bool) {
         guard index == i else { return }
-        loadCurrent(autoplay: wasPlaying)
+        loadCurrent(autoplay: wasPlaying && isPlaying)
         if isPlaying { resolveAhead() }
     }
 

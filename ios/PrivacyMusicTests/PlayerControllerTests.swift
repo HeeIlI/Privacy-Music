@@ -365,6 +365,16 @@ final class PlayerControllerTests: XCTestCase {
     }
 
     /// Pause before the address arrives: the old result cannot attach or start an item.
+    func testPauseBetweenCoverSelectionAndLoadingWins() throws {
+        let player = makePlayer()
+        player.play([song("A"), song("B")], startAt: 0)
+        let playing = try XCTUnwrap(player.select(1))
+        player.pause()
+        player.load(selected: 1, wasPlaying: playing)
+        XCTAssertFalse(player.isPlaying)
+        XCTAssertEqual(player.current?.videoId, "B")
+    }
+
     func testNewCollectionAndPauseInvalidatePreviousChoice() {
         let player = makePlayer()
         let first = player.beginCollection(Task { [] })
