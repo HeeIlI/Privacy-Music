@@ -58,6 +58,11 @@ private struct RootContent: View {
         navigation
         .diagTrace(tab: "\(selection)", player: showNowPlaying)
         .environment(transition)
+        .onChange(of: transition.mounted) { _, mounted in
+            guard !mounted, let credit = transition.pendingCredit else { return }
+            transition.pendingCredit = nil
+            PlayerRouter.shared.credit = credit
+        }
         .onReceive(RussianFilter.shared.$revision.dropFirst()) { _ in
             player.applyContentFilter()
             HomeFeed.shared.refilter()
