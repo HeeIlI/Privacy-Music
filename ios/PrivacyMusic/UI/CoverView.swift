@@ -64,14 +64,21 @@ func formatTime(_ seconds: Double) -> String {
 import ImageIO
 
 enum CoverWarmup {
+    static func unique(_ urls: [String?], limit: Int) -> [String] {
+        var seen = Set<String>()
+        return urls.compactMap { $0 }.prefix(max(0, limit)).filter { seen.insert($0).inserted }
+    }
+
+    private static var permitted: Bool { !Task.isCancelled && !PhonePolicy.energySaving && !PhonePolicy.offline }
     /// Reads covers from disk (or the network) and decodes them into memory before a new set is shown, so they
     /// appear together with the cards instead of popping in one by one.
     static func warm(_ urls: [String?], limit: Int = 16) async {
-        let list = Array(urls.compactMap { $0 }.prefix(limit))
+        guard permitted else { return }
+        let list = unique(urls, limit: limit)
         await withTaskGroup(of: Void.self) { group in
             for url in list {
                 group.addTask {
-                    guard CoverMemory.hit(url) == nil, let file = await ImageCache.shared.load(url) else { return }
+                    guard permitted, CoverMemory.hit(url) == nil, let file = await ImageCache.shared.load(url), permitted else { return }
                     _ = await CoverMemory.picture(url, local: file, side: nil)
                 }
             }
@@ -84,7 +91,7 @@ extension CoverWarmup {
     /// picture ready instead of decoding it on the main thread as it appears (F38.7, P1).
     static func ahead(_ urls: [String?], limit: Int = 200, decoded: Int = 60) async {
         guard !PhonePolicy.energySaving, !PhonePolicy.offline else { return }
-        let list = Array(urls.compactMap { $0 }.prefix(limit).enumerated())
+        let list = Array(unique(urls, limit: limit).enumerated())
         await withTaskGroup(of: Void.self) { group in
             var next = 0
             while next < min(4, list.count) {
@@ -93,7 +100,7 @@ extension CoverWarmup {
                 next += 1
             }
             while await group.next() != nil {
-                guard next < list.count, !Task.isCancelled else { continue }
+                guard next < list.count, permitted else { continue }
                 let (place, url) = list[next]
                 group.addTask { await ready(url, decode: place < decoded) }
                 next += 1
@@ -104,8 +111,8 @@ extension CoverWarmup {
     /// One cover of a row: on disk, and in memory under the key `RemoteImage` asks for.
     private static func ready(_ url: String, decode: Bool) async {
         let key = url + "#square150"
-        guard CoverMemory.hit(key) == nil, let first = YTParser.videoThumbnails(url).first,
-              let file = await ImageCache.shared.load(first), decode, !Task.isCancelled else { return }
+        guard permitted, CoverMemory.hit(key) == nil, let first = YTParser.videoThumbnails(url).first,
+              let file = await ImageCache.shared.load(first), decode, permitted else { return }
         _ = await CoverMemory.picture(key, local: file, side: 150)
     }
 }
@@ -113,7 +120,22 @@ extension CoverWarmup {
 extension View {
     /// The rows of this list get their covers before they are scrolled into view.
     func coversAhead(_ songs: [Song], pixels: Int = 120) -> some View {
-        task(id: songs.map(\.id)) { await CoverWarmup.ahead(songs.map { YTParser.resize($0.thumbnail, pixels) }) }
+        modifier(VisibleCovers(songs: songs, keys: songs.prefix(200).map(\.id), pixels: pixels))
+    }
+}
+
+struct VisibleCovers: ViewModifier {
+    let songs: [Song]
+    let keys: [String]
+    let pixels: Int
+    @Environment(\.snowSeen) private var seen
+    @Environment(\.scenePhase) private var phase
+    func body(content: Content) -> some View {
+        let ready = seen && phase == .active
+        return content.task(id: ready ? keys : nil) {
+            guard ready else { return }
+            await CoverWarmup.ahead(songs.prefix(200).map { YTParser.resize($0.thumbnail, pixels) })
+        }
     }
 }
 

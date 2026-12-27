@@ -69,4 +69,9 @@ final class HomeAndCoverTests: XCTestCase {
         taste.restoreItem("a:one")
         XCTAssertTrue(taste.hiddenCards.isEmpty)
     }
+
+    func testWarmupHonoursWindowAndSkipsDuplicates() {
+        XCTAssertEqual(CoverWarmup.unique(["a", nil, "a", "b", "c"], limit: 3), ["a", "b"])
+        XCTAssertTrue(CoverWarmup.unique(["a"], limit: 0).isEmpty)
+    }
 }

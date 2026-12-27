@@ -348,11 +348,14 @@ struct ShelfView: View {
         let cards = Set(taste.hiddenCards.map(\.id))
         return result.filter { $0.song != nil || !cards.contains($0.id) }
     }
+    @Environment(\.snowSeen) private var visibleShelf
+    @Environment(\.scenePhase) private var shelfPhase
+    private var canWarm: Bool { visibleShelf && shelfPhase == .active }
     private var videoWidth: CGFloat { type.isAccessibilitySize ? 280 : palette.dense ? 200 : 240 }
 
     /// Decodes the next four covers of a carousel before they scroll into view.
     private func warm(after item: Item) {
-        guard !PhonePolicy.energySaving, let i = items.firstIndex(where: { $0.id == item.id }) else { return }
+        guard canWarm, !PhonePolicy.energySaving, let i = items.firstIndex(where: { $0.id == item.id }) else { return }
         let urls = items.dropFirst(i + 1).prefix(4).map { YTParser.resize($0.thumbnail, 400) }
         guard !urls.isEmpty else { return }
         Task { await CoverWarmup.warm(urls) }
@@ -360,9 +363,12 @@ struct ShelfView: View {
 
     var body: some View {
         if !items.isEmpty {
-            content.task(id: items.map(\.id)) {
+            content.task(id: canWarm ? items.prefix(24).map(\.id) : nil) {
+                guard canWarm else { return }
                 let pixels = shelf.style == .carousel ? 400 : 120
-                await CoverWarmup.ahead(items.map { YTParser.resize($0.thumbnail, pixels) }, limit: 24)
+                let urls = items.prefix(24).map { YTParser.resize($0.thumbnail, pixels) }
+                if shelf.style == .carousel { await CoverWarmup.warm(urls, limit: 4) }
+                else { await CoverWarmup.ahead(urls, limit: 24) }
             }
         }
     }

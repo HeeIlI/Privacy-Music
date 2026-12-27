@@ -104,8 +104,12 @@ struct MiniPlayer: View {
             }
     }
 
-    private var progress: some View {
-        MiniClock(clock: player.clock, duration: player.duration)
+    @ViewBuilder private var progress: some View {
+        if phone, let transition, transition.shown && !transition.moving {
+            MiniProgress(position: player.clock.position, duration: player.duration)
+        } else {
+            MiniClock(clock: player.clock, duration: player.duration)
+        }
     }
 
     private var titleText: some View {
@@ -436,10 +440,16 @@ struct QueueView: View {
 private struct MiniClock: View {
     @ObservedObject var clock: PlaybackClock
     let duration: Double
+    var body: some View { MiniProgress(position: clock.position, duration: duration) }
+}
+
+private struct MiniProgress: View {
+    let position: Double
+    let duration: Double
     var body: some View {
         GeometryReader { proxy in
             Capsule().fill(.primary)
-                .frame(width: proxy.size.width * CGFloat(min(1, max(0, clock.position / max(1, duration)))))
+                .frame(width: proxy.size.width * CGFloat(min(1, max(0, position / max(1, duration)))))
         }.frame(height: 2).accessibilityHidden(true)
     }
 }
