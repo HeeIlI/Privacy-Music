@@ -174,6 +174,7 @@ struct PhonePlayerActions: View {
     var showInfo: (() -> Void)? = nil
     /// Shows the mix panel from the player, once this menu has closed.
     var openMix: () -> Void = {}
+    var afterDismiss: (@escaping () -> Void) -> Void
 
     private var song: Song? { MusicLibrary.song(from: track) }
 
@@ -183,7 +184,7 @@ struct PhonePlayerActions: View {
                 VStack(spacing: 14) {
                     shortcuts
                     actionCard {
-                        if let showInfo { action(T("Про пісню"), "info.circle") { showInfo() } }
+                        if let showInfo { Button(action: showInfo) { PhoneActionRow(title: T("Про пісню"), symbol: "info.circle") } }
                         if let song {
                             action(T("Почати радіо"), "dot.radiowaves.left.and.right") { player.playRadio(song) }
                         }
@@ -249,9 +250,7 @@ struct PhonePlayerActions: View {
     private var mixRow: some View {
         let status = player.mixStatus
         return Button {
-            dismiss()
-            let show = openMix
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { show() }
+            openMix()
         } label: {
             PhoneStateRow(title: T("Мікс переходів"), symbol: "waveform.path",
                           state: status == .off ? T("Вимк.") : status.chip)
@@ -274,8 +273,7 @@ struct PhonePlayerActions: View {
             Button {
                 // Other names: a local cannot take its own property's name inside a closure.
                 let controller = player, song = track
-                dismiss()
-                DispatchQueue.main.async { controller.playNext(song) }
+                afterDismiss { controller.playNext(song) }
             } label: {
                 tile(T("Наступною"), "text.insert")
             }
@@ -317,8 +315,7 @@ struct PhonePlayerActions: View {
     private func action(_ title: String, _ symbol: String, perform: @escaping () -> Void) -> some View {
         // The sheet starts leaving first: it stood still until the action was done (V11).
         Button {
-            dismiss()
-            DispatchQueue.main.async { perform() }
+            afterDismiss(perform)
         } label: { PhoneActionRow(title: title, symbol: symbol) }
     }
 }

@@ -12,4 +12,18 @@ final class ProfileCardTests: XCTestCase {
         XCTAssertNil(saved.bio)
         XCTAssertEqual(saved.color, "ruby")
     }
+
+    func testDamagedOrLostRegistryIsNotANewInstallation() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("profiles.json")
+        XCTAssertEqual(try ProfileStore.readProfiles(url).first?.id, "main")
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("Profiles/" + UUID().uuidString),
+                                                withIntermediateDirectories: true)
+        XCTAssertThrowsError(try ProfileStore.readProfiles(url))
+        try Data([1]).write(to: url)
+        XCTAssertThrowsError(try ProfileStore.readProfiles(url))
+        XCTAssertEqual(try Data(contentsOf: url), Data([1]))
+    }
 }

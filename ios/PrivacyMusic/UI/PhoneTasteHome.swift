@@ -49,6 +49,7 @@ struct PhoneTasteHome: View {
     @State private var ranking: Task<Void, Never>?
     @State private var frequent: [Song] = []
     var palette = PhonePalette()
+    var scrolling = false
     let refresh: Int
     let openSearch: () -> Void
     let openLibrary: () -> Void
@@ -106,7 +107,7 @@ struct PhoneTasteHome: View {
                         if !displayLiked.isEmpty { songs(T("Вподобані"), Array(displayLiked.prefix(12)), .liked) }
                     case .added:
                         HomeTrackShelf(title: T("Нещодавно додані"),
-                                       tracks: Array(library.tracks.reversed().filter { !filter.blocks($0) }.prefix(8)))
+                                       tracks: Array(library.tracks.reversed().lazy.filter { !filter.blocks($0) }.prefix(8)))
                     }
                 }
                 Button {
@@ -159,24 +160,32 @@ struct PhoneTasteHome: View {
             if front || history.isEmpty { rankPlays() } else { stale = true }
         }
         .onChange(of: front) { _, now in if now && stale { rankPlays() } }
+        .onChange(of: scrolling || editing.active, initial: true) { _, hold in
+            feed.holdRanking(hold)
+            if !hold && stale && front { rankPlays() }
+        }
+        .onDisappear { ranking?.cancel(); feed.holdRanking(false) }
     }
 
     /// Two passes over the whole play log: off the main thread, from a copy.
     private func rankPlays() {
+        guard !scrolling && !editing.active else { stale = true; return }
         stale = false
+        let owner = taste.profileID
         let plays = music.plays, songs = music.songs
         ranking?.cancel()
         ranking = Task { @MainActor in
             let ranked = await Task.detached(priority: .utility) {
                 (MusicLibrary.recent(plays, songs), HomeRecommendations.frequentSongs(plays: plays, songs: songs, limit: 24))
             }.value
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, owner == taste.profileID else { return }
+            guard !scrolling && !editing.active else { stale = true; return }
             // The same songs in the same order are not put in again: all of Home was laid out for it, at every song.
             withTransaction(Transaction(animation: nil)) {
                 if ranked.0.map(\.id) != history.map(\.id) { history = ranked.0 }
                 if ranked.1.map(\.id) != frequent.map(\.id) { frequent = ranked.1 }
             }
-            feed.remember(inputs)
+            feed.remember(inputs, owner: owner)
         }
     }
 
@@ -188,7 +197,7 @@ struct PhoneTasteHome: View {
 
     /// The statistics when they can be read, otherwise the local taste log (never both: plays would count twice).
     private var heardPlays: (plays: [PlayRecord], songs: [String: Song]) {
-        music.statsUnavailable ? TasteLog.shared.history : (music.plays, music.songs)
+        music.statsUnavailable ? music.tasteLog.history : (music.plays, music.songs)
     }
 
     /// The artists the mixes are made from: the most listened to, with the chosen ones as the base, and one new one.
@@ -217,7 +226,7 @@ struct PhoneTasteHome: View {
     /// Shown at the end of the "Mixes for you" title once a fresh set is ready; the set on screen never changes by itself.
     private var updateButton: some View {
         Button {
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { update() }
+            withAnimation(reduceMotion ? nil : PM.standard) { update() }
         } label: {
             Image(systemName: "arrow.clockwise")
         }
@@ -273,7 +282,7 @@ struct PhoneTasteHome: View {
         case .recent: return covers(recent)
         case .liked: return covers(liked)
         case .added:
-            return library.tracks.reversed().filter { !filter.blocks($0) }.prefix(4).map { HomeThumb(track: $0) }
+            return library.tracks.reversed().lazy.filter { !filter.blocks($0) }.prefix(4).map { HomeThumb(track: $0) }
         }
     }
 
@@ -590,7 +599,7 @@ struct PhoneTasteHome: View {
                 if let artist = pending.next() { tasks.addTask { await TasteMix.fetch(artist) } }
             }
         }
-        guard !Task.isCancelled, artists == taste.artists else { return }
+        guard !Task.isCancelled, request.profile == taste.profileID, artists == taste.artists else { return }
         guard !PhonePolicy.deferExtras else { loading = false; return }
         feed.recompute(inputs)
         await feed.offer(TasteMix.ordered(fetched, for: selection), visible: phase == .active)
@@ -598,5 +607,15 @@ struct PhoneTasteHome: View {
         if pulled { update() }
         loaded = request
         loading = false
+    }
+}
+
+struct HomeScrollPhase: ViewModifier {
+    @Binding var scrolling: Bool
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollPhaseChange { _, phase in scrolling = phase != .idle }
+                .onDisappear { scrolling = false }
+        } else { content }
     }
 }

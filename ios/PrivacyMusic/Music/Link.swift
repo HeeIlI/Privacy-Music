@@ -43,6 +43,7 @@ final class Link: ObservableObject {
     private var backupSaved: CheckedContinuation<Bool, Never>?
     private var backupFetched: CheckedContinuation<Data?, Never>?
     private var backupTimeout: Task<Void, Never>?
+    private var backupRequest: UUID?
 
     init() {
         do {
@@ -130,15 +131,21 @@ final class Link: ObservableObject {
     /// An older computer ignores these messages: do not wait for ever.
     private func expireBackupRequest() {
         backupTimeout?.cancel()
+        let token = UUID()
+        backupRequest = token
+        let owner = session
         backupTimeout = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(30)) } catch { return }
-            self?.endBackupRequest()
+            guard !Task.isCancelled, let self, self.backupRequest == token, self.session === owner else { return }
+            self.disconnect()
+            self.connect()
         }
     }
 
     private func endBackupRequest(saved: Bool = false, file: Data? = nil) {
         backupTimeout?.cancel()
         backupTimeout = nil
+        backupRequest = nil
         backupSaved?.resume(returning: saved)
         backupSaved = nil
         backupFetched?.resume(returning: file)
@@ -165,9 +172,14 @@ final class Link: ObservableObject {
         attempt = Task { await run(host: host, expect: peer) }
     }
 
-    func confirmPairing(_ ok: Bool) { pairDecision?.resume(returning: ok); pairDecision = nil }
+    func confirmPairing(_ ok: Bool) {
+        let waiting = pairDecision
+        pairDecision = nil
+        waiting?.resume(returning: ok)
+    }
 
     func connect() {
+        guard pendingSession == nil, pairDecision == nil else { return }
         guard identityReadable else { status = .failed(T("Не з'єднано")); return }
         guard !PhonePolicy.offline, enabled, let peer = peers.first, session == nil, status != .connecting else { return }
         status = .connecting
@@ -197,7 +209,7 @@ final class Link: ObservableObject {
         endBackupRequest()
         for t in timers { t.cancel() }
         timers = []
-        if case .pairing = status { confirmPairing(false) }
+        confirmPairing(false)
         status = enabled ? .failed(T("Не з'єднано")) : .off
     }
 
@@ -400,9 +412,9 @@ final class Link: ObservableObject {
             lastSync = Date()
         case "dirs":
             if SyncDirsIOS.adopt(m) { syncNow() }
-        case "backup_saved":
+        case "backup_saved" where backupSaved != nil:
             endBackupRequest(saved: (m["ok"] as? Bool) ?? false)
-        case "backup":
+        case "backup" where backupFetched != nil:
             endBackupRequest(file: m.s("data").flatMap { Data(base64Encoded: $0) })
         default:
             break

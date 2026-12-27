@@ -69,4 +69,19 @@ final class HomeAndCoverTests: XCTestCase {
         taste.restoreItem("a:one")
         XCTAssertTrue(taste.hiddenCards.isEmpty)
     }
+
+    func testWarmupHonoursWindowAndSkipsDuplicates() {
+        XCTAssertEqual(CoverWarmup.unique(["a", nil, "a", "b", "c"], limit: 3), ["a", "b"])
+        XCTAssertTrue(CoverWarmup.unique(["a"], limit: 0).isEmpty)
+    }
+
+    func testSuggestionIdentityAcrossSections() {
+        func section(_ q: String) -> JSONObj {
+            let endpoint: JSONObj = ["searchEndpoint": ["query": q]]
+            let item: JSONObj = ["searchSuggestionRenderer": ["navigationEndpoint": endpoint]]
+            return ["searchSuggestionsSectionRenderer": ["contents": [item]]]
+        }
+        let data: JSONObj = ["contents": [section("a"), section("b"), section("a")]]
+        XCTAssertEqual(YTParser.suggestions(data), ["a", "b"])
+    }
 }

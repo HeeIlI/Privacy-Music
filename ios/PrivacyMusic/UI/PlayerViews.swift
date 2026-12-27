@@ -49,17 +49,23 @@ struct MiniPlayer: View {
                     .background(.regularMaterial)
                     .background(palette.base)
                     .overlay(alignment: .top) { progress }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { measure($0) }
             } else {
                 phoneContent
                     .overlay(alignment: .bottom) { progress.padding(.horizontal, 18).padding(.bottom, 1).opacity(0.7) }
                     .phoneGlass(radius: PD.cardRadius)
                     .shadow(color: .black.opacity(0.14), radius: 10, y: 3)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { measure($0) }
                     .padding(.horizontal, 10).padding(.vertical, 5)
             }
         } else {
             content.padding(.horizontal, 16).padding(.vertical, 8)
                 .background(.bar).overlay(alignment: .top) { Divider() }
         }
+    }
+
+    private func measure(_ frame: CGRect) {
+        if !frame.isEmpty { transition?.miniFrame = frame }
     }
 
     private var phoneContent: some View {
@@ -69,13 +75,13 @@ struct MiniPlayer: View {
             .simultaneousGesture(swipe)
             .onChange(of: touching) { _, now in
                 // The system cancelled the drag, which never calls `onEnded`.
-                if !now { DispatchQueue.main.async { if lifting { lifting = false; transition?.close() } } }
+                if !now { DispatchQueue.main.async { if lifting { lifting = false; transition?.cancelDrag() } } }
             }
     }
 
     /// Sideways changes the song; upwards the large player follows the finger.
     private var swipe: some Gesture {
-        DragGesture(minimumDistance: 16)
+        DragGesture(minimumDistance: 16, coordinateSpace: .global)
             .updating($touching) { _, state, _ in state = true }
             .onChanged { drag in
                 let delta = drag.translation
@@ -85,26 +91,25 @@ struct MiniPlayer: View {
                     transition.still = UIAccessibility.isReduceMotionEnabled
                     lifting = true
                 }
-                transition.drag(to: -delta.height / max(1, transition.miniFrame.minY))
+                transition.drag(by: delta.height)
             }
             .onEnded { drag in
                 let delta = drag.translation
                 if lifting {
                     lifting = false
-                    let far = -delta.height > (transition?.miniFrame.minY ?? 0) * 0.3
-                    if drag.velocity.height < -500 || (far && drag.velocity.height < 200) {
-                        open()
-                    } else {
-                        transition?.close()
-                    }
+                    transition?.endDrag(velocity: drag.velocity.height)
                 } else if abs(delta.width) > abs(delta.height), abs(delta.width) > 45 {
                     if delta.width < 0 { player.next() } else { player.previous() }
                 } else if delta.height < -40 { open() }
             }
     }
 
-    private var progress: some View {
-        MiniClock(clock: player.clock, duration: player.duration)
+    @ViewBuilder private var progress: some View {
+        if phone, let transition, transition.shown && !transition.moving {
+            MiniProgress(position: player.clock.position, duration: player.duration)
+        } else {
+            MiniClock(clock: player.clock, duration: player.duration)
+        }
     }
 
     private var titleText: some View {
@@ -120,12 +125,14 @@ struct MiniPlayer: View {
                 HStack(spacing: inline ? 6 : 10) {
                     CoverView(track: player.current, size: accessory || compact ? 32 : 40)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { transition?.miniCover = $0 }
+                        .modifier(MiniCoverHandoff())
                     // By the height there really is: the accessory placement can lag behind the tab bar.
                     ViewThatFits(in: .vertical) {
                         VStack(alignment: .leading, spacing: 2) { titleText; artistText } // optical: two-line label
                         titleText
                     }
-                    Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { transition?.miniTitle = $0 }
                     if PrivateSession.active(privateUntil) {
                         Image(systemName: "eye.slash.fill").font(.caption).foregroundStyle(.secondary)
                             .accessibilityLabel(T("Приватний сеанс"))
@@ -139,12 +146,25 @@ struct MiniPlayer: View {
                 Button { player.previous() } label: {
                     Image(systemName: "backward.end.fill").font(.system(size: 19)).frame(width: 44, height: 44)
                 }.accessibilityLabel(T("Попередня"))
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { transition?.miniPrevious = $0 }
+                .onDisappear { transition?.miniPrevious = .zero }
             }
             PlayPauseButton(size: 20)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { transition?.miniPlay = $0 }
             Button { player.next() } label: { Image(systemName: phone && palette.dense ? "forward.end.fill" : "forward.fill").font(.system(size: 18)).frame(width: 40, height: 40) }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { transition?.miniNext = $0 }
                 .disabled(!player.canAdvance)
                 .accessibilityLabel(T("Наступна"))
         }
+    }
+}
+
+private struct MiniCoverHandoff: ViewModifier {
+    @Environment(PlayerTransition.self) private var model: PlayerTransition?
+
+    func body(content: Content) -> some View {
+        let carried = model?.moving == true && model?.still == false && model?.coverReady == true
+        content.opacity(carried ? 0 : 1).animation(nil, value: carried)
     }
 }
 
@@ -217,7 +237,7 @@ struct LoadingRing: View {
             .rotationEffect(.degrees(turned ? 360 : 0))
             .onAppear {
                 guard !reduceMotion else { return }
-                withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { turned = true }
+                withAnimation(PM.spin) { turned = true }
             }
             .accessibilityHidden(true)
     }
@@ -420,10 +440,16 @@ struct QueueView: View {
 private struct MiniClock: View {
     @ObservedObject var clock: PlaybackClock
     let duration: Double
+    var body: some View { MiniProgress(position: clock.position, duration: duration) }
+}
+
+private struct MiniProgress: View {
+    let position: Double
+    let duration: Double
     var body: some View {
         GeometryReader { proxy in
             Capsule().fill(.primary)
-                .frame(width: proxy.size.width * CGFloat(min(1, max(0, clock.position / max(1, duration)))))
+                .frame(width: proxy.size.width * CGFloat(min(1, max(0, position / max(1, duration)))))
         }.frame(height: 2).accessibilityHidden(true)
     }
 }

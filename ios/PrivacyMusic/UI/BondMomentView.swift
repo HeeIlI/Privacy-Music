@@ -48,14 +48,14 @@ struct BondMomentView: View {
     private func appear() async {
         if reduceMotion {
             reveal = 1
-            withAnimation(.easeOut(duration: 0.2)) { shown = true }
+            withAnimation(PM.quick) { shown = true }
             return
         }
-        withAnimation(.easeOut(duration: 0.2)) { shown = true }
-        withAnimation(.easeInOut(duration: 0.9)) { reveal = 1 }
+        withAnimation(PM.quick) { shown = true }
+        withAnimation(PM.ring) { reveal = 1 }
         try? await Task.sleep(for: .seconds(0.9))
         glow = 0.5
-        withAnimation(.easeOut(duration: 0.6)) { glow = 0.25 }
+        withAnimation(PM.sheet) { glow = 0.25 }
     }
 
     private var backdrop: some View {

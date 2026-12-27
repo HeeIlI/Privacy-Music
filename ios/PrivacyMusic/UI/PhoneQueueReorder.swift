@@ -5,12 +5,17 @@ enum QueueReorder {
     /// The position the song would take with its centre at `centre`. `mids` are the resting centres of the
     /// rows that are built, by queue position.
     static func target(source: Int, centre: CGFloat, mids: [Int: CGFloat], movable: Range<Int>) -> Int {
-        let others = mids.filter { movable.contains($0.key) && $0.key != source }
+        var first: Int?
+        var above: Int?
+        for (row, mid) in mids where movable.contains(row) && row != source {
+            first = min(first ?? row, row)
+            if mid < centre { above = max(above ?? row, row) }
+        }
         func withoutSource(_ row: Int) -> Int { row < source ? row : row - 1 }
         var place = source
-        if let above = others.filter({ $0.value < centre }).keys.max() {
+        if let above {
             place = withoutSource(above) + 1
-        } else if let first = others.keys.min() {
+        } else if let first {
             place = withoutSource(first)
         }
         return min(max(place, movable.lowerBound), max(movable.lowerBound, movable.upperBound - 1))
@@ -44,6 +49,7 @@ private struct QueueRowFrames: PreferenceKey {
 struct PhoneQueueReorderList: View {
     @EnvironmentObject private var player: PlayerController
     let ids: [String]
+    let ordered: [(String, Int)]
     let autoplayTitle: String
     /// The row to open at, so that entering this mode does not jump.
     let top: Int?
@@ -52,6 +58,7 @@ struct PhoneQueueReorderList: View {
 
     private struct Drag: Equatable {
         let id: String
+        let generation: UInt64
         let source: Int
         let startMid: CGFloat
         let height: CGFloat
@@ -79,12 +86,13 @@ struct PhoneQueueReorderList: View {
     }
 
     var body: some View {
-        GeometryReader { viewport in
+        let destination = target
+        return GeometryReader { viewport in
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: spacing) {
-                        ForEach(Array(zip(ids, player.queue.indices)), id: \.0) { id, index in
-                            element(id: id, index: index)
+                        ForEach(ordered, id: \.0) { id, index in
+                            element(id: id, index: index, target: destination)
                         }
                     }
                     .padding(.horizontal, PD.playerMargin)
@@ -122,9 +130,8 @@ struct PhoneQueueReorderList: View {
         .onDisappear { cancel() }
     }
 
-    @ViewBuilder private func element(id: String, index: Int) -> some View {
+    @ViewBuilder private func element(id: String, index: Int, target: Int?) -> some View {
         let step = (drag?.height ?? 0) + spacing
-        let target = self.target
         if index == player.index + 1 {
             heading(T("Далі · {0}", player.queue.count - index))
         }
@@ -210,7 +217,7 @@ struct PhoneQueueReorderList: View {
                     let y = value.startLocation.y
                     guard let hit = frames.first(where: { movable.contains($0.key) && y >= $0.value.minY - 6 && y <= $0.value.maxY + 6 }),
                           ids.indices.contains(hit.key) else { return }
-                    drag = Drag(id: ids[hit.key], source: hit.key, startMid: hit.value.midY, height: hit.value.height,
+                    drag = Drag(id: ids[hit.key], generation: player.queueGeneration, source: hit.key, startMid: hit.value.midY, height: hit.value.height,
                                 centre: hit.value.midY)
                     withAnimation(PM.quick) { drag?.lifted = true }
                 }
@@ -233,7 +240,9 @@ struct PhoneQueueReorderList: View {
             drag?.centre = mid
             drag?.lifted = false
         } completion: {
-            guard drag?.id == held.id else { return }
+            guard drag?.landing != nil else { return }
+            guard drag?.id == held.id, drag?.generation == held.generation else { return }
+            guard player.queueGeneration == held.generation, held.source > player.index else { cancel(); return }
             // The rows are already standing where the new order puts them.
             var still = Transaction()
             still.disablesAnimations = true
@@ -262,7 +271,7 @@ struct PhoneQueueReorderList: View {
             next = frames.filter { $0.value.maxY > height }.keys.min() ?? frames.keys.max().map { $0 + 1 }
         }
         guard let next, ids.indices.contains(next) else { return }
-        withAnimation(.linear(duration: 0.16)) { proxy.scrollTo(ids[next], anchor: edge < 0 ? .top : .bottom) }
+        withAnimation(PM.edgeScroll) { proxy.scrollTo(ids[next], anchor: edge < 0 ? .top : .bottom) }
     }
 }
 

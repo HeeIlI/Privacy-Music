@@ -17,11 +17,17 @@ struct PhoneLyrics {
     }
 
     let lines: [Line]
+    let textLines: [String]
+    let hasWords: Bool
+    let hasText: Bool
     let source: String
     private let fractions: [Double]
 
     init(lines: [Line], source: String) {
         self.lines = lines
+        textLines = lines.map(\.text)
+        hasWords = lines.contains { $0.words?.isEmpty == false }
+        hasText = lines.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         self.source = source
         // Untimed verses use a bounded length weight so short refrains take less time.
         var total = 0.0
@@ -124,7 +130,8 @@ struct PhoneLyrics {
         var found = false
         while let open = rest.firstIndex(of: "<"), let close = rest[open...].firstIndex(of: ">") {
             let parts = rest[rest.index(after: open)..<close].split(separator: ":")
-            guard parts.count == 2, let minutes = Int(parts[0]), let seconds = Double(parts[1]) else { break }
+            guard parts.count == 2, let minutes = Int(parts[0]), (0...1440).contains(minutes),
+                  let seconds = Double(parts[1]), (0..<60).contains(seconds) else { break }
             take(rest[..<open])
             found = true
             time = Double(minutes) * 60 + seconds
@@ -158,7 +165,6 @@ struct PhoneLyrics {
         return low - 1
     }
 
-    var hasWords: Bool { lines.contains { $0.words != nil } }
 
     /// Text made for another recording: it runs past the end of this one, or starts absurdly late.
     func mismatch(duration: Double) -> Bool {
@@ -293,7 +299,7 @@ struct PhonePlayerLyrics: View {
             if askLRCLib { lrclibQuestion.transition(.phoneFade) }
             if let lyrics {
                 lines(lyrics).id(imported).transition(.phoneFade)
-                    .modifier(LyricsTranslating(trackID: track.id, lines: lyrics.lines.map(\.text), translated: $translated))
+                    .modifier(LyricsTranslating(trackID: track.id, lines: lyrics.textLines, translated: $translated))
             } else if loading {
                 PhoneLoading(rows: 5, delay: 0.3, ink: 0.12).frame(maxHeight: .infinity).transition(.phoneFade)
             } else if failed {
@@ -311,7 +317,7 @@ struct PhonePlayerLyrics: View {
         .animation(PM.standard, value: lyrics == nil)
         .animation(PM.standard, value: loading)
         .animation(PM.standard, value: askLRCLib)
-        .overlay(alignment: .topTrailing) { if lyrics != nil { controls.transition(.phoneFade) } }
+        .overlay(alignment: .topTrailing) { if lyrics?.hasText == true { controls.id(track.id).transition(.phoneFade) } }
         .overlay(alignment: .bottom) { if showOffset && timed { offsetStrip } }
         .fileImporter(isPresented: $importing, allowedContentTypes: [
             UTType(filenameExtension: "lrc") ?? .data, .plainText
@@ -688,7 +694,7 @@ struct PhonePlayerLyrics: View {
                 guard follow, let index else { return }
                 let glide = LyricsScrollPlan.decide(from: shown, to: index) == .animate && !reduceMotion
                 shown = index
-                var transaction = Transaction(animation: glide ? .spring(response: 0.5, dampingFraction: 0.9) : nil)
+                var transaction = Transaction(animation: glide ? PM.sheet : nil)
                 transaction.disablesAnimations = !glide
                 withTransaction(transaction) {
                     proxy.scrollTo(index, anchor: UnitPoint(x: 0.5, y: 0.3))
@@ -773,6 +779,7 @@ private struct ProgressiveLine: View {
     let text: String
     let offset: Double
     let fraction: (Double) -> Double
+    @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(PlayerTransition.self) private var transition: PlayerTransition?
     var body: some View {
@@ -780,7 +787,7 @@ private struct ProgressiveLine: View {
             Text(verbatim: text)
         } else {
             // Only this one line redraws; the rest of the list is still text.
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !player.isPlaying || player.isBuffering || transition?.shown == false)) { _ in
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: phase != .active || !player.isPlaying || player.isBuffering || transition?.shown == false)) { _ in
                 filled(min(1, max(0, fraction(player.lyricPosition() - offset))))
             }
         }

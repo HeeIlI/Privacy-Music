@@ -1,0 +1,218 @@
+From abd6365aceab6bc6cd9ac4fa09fda97213286dcf Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 15:23:02 +0200
+Subject: [PATCH 13/16] fix(ios): carry the title and controls from their real
+ mini frames
+
+Late per-row reveals blanked the card on the return path. Measure title and transport in the accessory, map their visual transforms from one fraction in both directions and exercise cancellation and fast reopening in both modes.
+---
+ ios/PrivacyMusic/UI/PhonePlayer.swift       | 21 +++++-----
+ ios/PrivacyMusic/UI/PlayerHost.swift        | 45 ++++++++++++++++-----
+ ios/PrivacyMusic/UI/PlayerViews.swift       |  5 +++
+ ios/PrivacyMusicUITests/BasicsUITests.swift | 24 +++++++++++
+ 4 files changed, 74 insertions(+), 21 deletions(-)
+
+diff --git a/ios/PrivacyMusic/UI/PhonePlayer.swift b/ios/PrivacyMusic/UI/PhonePlayer.swift
+index fb5b3d6..c923593 100644
+--- a/ios/PrivacyMusic/UI/PhonePlayer.swift
++++ b/ios/PrivacyMusic/UI/PhonePlayer.swift
+@@ -76,7 +76,7 @@ struct PhonePlayer: View {
+         let _ = Diag.mark("player")
+         return PlayerColumnLayout(panel: panel != nil) {
+             header.contentShape(Rectangle()).simultaneousGesture(closeSwipe).modifier(PlayerChrome(shown: panel == nil))
+-                .modifier(PlayerReveal(start: 0.45))
++                .modifier(PlayerReveal())
+             media
+             ZStack {
+                 if let track = player.current {
+@@ -85,13 +85,12 @@ struct PhonePlayer: View {
+             }
+             .animation(PM.quick, value: player.current?.id)
+             .modifier(PlayerChrome(shown: panel == nil))
+-            .modifier(PlayerReveal(start: 0.48))
+             PhonePlayerTimeline(clock: player.clock)
+                 .fixedSize(horizontal: false, vertical: true)
+                 .id(player.current?.id)
+-                .modifier(PlayerReveal(start: 0.51))
+-            transport.modifier(PlayerReveal(start: 0.54))
+-            tabs.modifier(PlayerReveal(start: 0.57))
++                .modifier(PlayerReveal())
++            transport
++            tabs.modifier(PlayerReveal())
+         }
+         .buttonStyle(.plain)
+         .overlay(alignment: .topLeading) { flyingCover }
+@@ -450,8 +449,9 @@ struct PhonePlayer: View {
+                                   tight: true) { openCredit($0) }
+             }
+             .frame(maxWidth: .infinity, alignment: .leading)
++            .modifier(PlayerMatch(part: .title))
+             if let song = MusicLibrary.song(from: track) {
+-                PhonePlayerRating(song: song, negative: false).opticalWidth(glyph("heart", 22))
++                PhonePlayerRating(song: song, negative: false).opticalWidth(glyph("heart", 22)).modifier(PlayerReveal())
+             }
+         }
+     }
+@@ -506,10 +506,10 @@ struct PhonePlayer: View {
+ 
+     private var transport: some View {
+         HStack(spacing: 0) {
+-            column { shuffle }
++            column { shuffle.modifier(PlayerReveal()) }
+             column {
+                 Button { player.previous() } label: { skip("backward.fill") }
+-                    .accessibilityLabel(T("Попередня"))
++                    .accessibilityLabel(T("Попередня")).modifier(PlayerMatch(part: .previous))
+             }
+             column {
+                 PlayPauseButton(size: 34)
+@@ -528,12 +528,13 @@ struct PhonePlayer: View {
+                         .animation(PM.standard, value: player.mixing)
+                         .allowsHitTesting(false)
+                     }
++                    .modifier(PlayerMatch(part: .play))
+             }
+             column {
+                 Button { player.next() } label: { skip("forward.fill") }
+-                    .disabled(!player.canAdvance).accessibilityLabel(T("Наступна"))
++                    .disabled(!player.canAdvance).accessibilityLabel(T("Наступна")).modifier(PlayerMatch(part: .next))
+             }
+-            column { repeatButton }
++            column { repeatButton.modifier(PlayerReveal()) }
+         }
+     }
+ 
+diff --git a/ios/PrivacyMusic/UI/PlayerHost.swift b/ios/PrivacyMusic/UI/PlayerHost.swift
+index e0be8c6..a98ed13 100644
+--- a/ios/PrivacyMusic/UI/PlayerHost.swift
++++ b/ios/PrivacyMusic/UI/PlayerHost.swift
+@@ -12,6 +12,10 @@ import SwiftUI
+     private(set) var moving = false
+     var miniFrame = CGRect.zero
+     var miniCover = CGRect.zero
++    var miniTitle = CGRect.zero
++    var miniPlay = CGRect.zero
++    var miniNext = CGRect.zero
++    var miniPrevious = CGRect.zero
+     var still = false
+ 
+     @ObservationIgnored private var link: CADisplayLink?
+@@ -168,27 +172,46 @@ private struct PlayerShape: Shape {
+     }
+ }
+ 
+-/// A row of the large player comes in over the second half of the movement, rising a little.
++/// Secondary controls follow one reveal in either direction. The primary controls
++/// instead travel all the way to their measured mini-player positions.
+ struct PlayerReveal: ViewModifier {
+     @Environment(PlayerTransition.self) private var model: PlayerTransition?
+-    let start: CGFloat
+ 
+     func body(content: Content) -> some View {
+-        content.modifier(RevealEffect(progress: model?.still == true ? 1 : model?.progress ?? 1, start: start))
++        let t = model?.still == true ? 1 : model?.progress ?? 1
++        content.opacity(min(1, max(0, (t - 0.42) / 0.58)))
+     }
+ }
+ 
+-private struct RevealEffect: ViewModifier, Animatable {
+-    var progress: CGFloat
+-    let start: CGFloat
++enum PlayerPart: Sendable { case title, play, next, previous }
+ 
+-    var animatableData: CGFloat {
+-        get { progress }
+-        set { progress = newValue }
++struct PlayerMatch: ViewModifier {
++    @Environment(PlayerTransition.self) private var model: PlayerTransition?
++    let part: PlayerPart
++
++    private var source: CGRect {
++        switch part {
++        case .title: return model?.miniTitle ?? .zero
++        case .play: return model?.miniPlay ?? .zero
++        case .next: return model?.miniNext ?? .zero
++        case .previous: return model?.miniPrevious ?? .zero
++        }
+     }
+ 
+     func body(content: Content) -> some View {
+-        let shown = min(1, max(0, (progress - start) / (1 - start)))
+-        content.opacity(shown).offset(y: 12 * (1 - shown))
++        let mini = source
++        let t = model?.still == true ? 1 : model?.progress ?? 1
++        let title = part == .title
++        let fraction = mini.isEmpty ? CGFloat(0) : 1 - t
++        let alpha = mini.isEmpty ? (t - 0.42) / 0.58 : t / 0.16
++        content.visualEffect { view, proxy in
++            let full = proxy.frame(in: .global)
++            let fit = min(1, mini.width / max(1, full.width), mini.height / max(1, full.height))
++            let scale = 1 - (1 - fit) * fraction
++            let dx = title ? mini.minX - full.minX : mini.midX - full.midX
++            return view.scaleEffect(scale, anchor: title ? .leading : .center)
++                .offset(x: dx * fraction, y: (mini.midY - full.midY) * fraction)
++                .opacity(Double(min(1, max(0, alpha))))
++        }
+     }
+ }
+diff --git a/ios/PrivacyMusic/UI/PlayerViews.swift b/ios/PrivacyMusic/UI/PlayerViews.swift
+index def1560..41642f5 100644
+--- a/ios/PrivacyMusic/UI/PlayerViews.swift
++++ b/ios/PrivacyMusic/UI/PlayerViews.swift
+@@ -120,6 +120,7 @@ struct MiniPlayer: View {
+                         VStack(alignment: .leading, spacing: 2) { titleText; artistText } // optical: two-line label
+                         titleText
+                     }
++                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { transition?.miniTitle = $0 }
+                     Spacer(minLength: 0)
+                     if PrivateSession.active(privateUntil) {
+                         Image(systemName: "eye.slash.fill").font(.caption).foregroundStyle(.secondary)
+@@ -134,9 +135,13 @@ struct MiniPlayer: View {
+                 Button { player.previous() } label: {
+                     Image(systemName: "backward.end.fill").font(.system(size: 19)).frame(width: 44, height: 44)
+                 }.accessibilityLabel(T("Попередня"))
++                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { transition?.miniPrevious = $0 }
++                .onDisappear { transition?.miniPrevious = .zero }
+             }
+             PlayPauseButton(size: 20)
++                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { transition?.miniPlay = $0 }
+             Button { player.next() } label: { Image(systemName: phone && palette.dense ? "forward.end.fill" : "forward.fill").font(.system(size: 18)).frame(width: 40, height: 40) }
++                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { transition?.miniNext = $0 }
+                 .disabled(!player.canAdvance)
+                 .accessibilityLabel(T("Наступна"))
+         }
+diff --git a/ios/PrivacyMusicUITests/BasicsUITests.swift b/ios/PrivacyMusicUITests/BasicsUITests.swift
+index 08b4d99..8ffc802 100644
+--- a/ios/PrivacyMusicUITests/BasicsUITests.swift
++++ b/ios/PrivacyMusicUITests/BasicsUITests.swift
+@@ -152,6 +152,30 @@ final class BasicsUITests: XCTestCase {
+         arrives(2, "свайп вліво")
+     }
+ 
++    func testPlayerCancelledPullAndRapidReopen() {
++        for classic in [false, true] {
++            launch(classic: classic)
++            let mini = app.staticTexts["Test tone"].firstMatch
++            tap(mini)
++            let close = app.buttons["Закрити"].firstMatch
++            XCTAssertTrue(close.waitForExistence(timeout: 6))
++            let cover = app.buttons["Збільшити обкладинку"].firstMatch
++            let point = cover.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
++            point.press(forDuration: 0.05, thenDragTo: point.withOffset(CGVector(dx: 0, dy: 64)),
++                        withVelocity: .slow, thenHoldForDuration: 0.3)
++            XCTAssertTrue(close.isHittable)
++            close.tap()
++            XCTAssertTrue(mini.waitForExistence(timeout: 5))
++            mini.doubleTap()
++            XCTAssertTrue(close.waitForExistence(timeout: 5))
++            close.tap()
++            let available = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"),
++                                                     object: tabButton(0))
++            wait(for: [available], timeout: 6)
++            app.terminate()
++        }
++    }
++
+     /// The player closed by a swipe down on its cover, in both navigations; its queue is there when it opens again.
+     func testPlayerCloseBySwipeBothNavigations() {
+         for classic in [false, true] {

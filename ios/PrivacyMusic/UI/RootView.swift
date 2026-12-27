@@ -18,7 +18,15 @@ private struct RootContent: View {
     @Environment(\.dynamicTypeSize) private var size
     @AppStorage("phone.tasteComplete") private var complete = false
     @AppStorage(I18n.defaultsKey) private var language = I18n.defaultLanguage
-    @State private var showNowPlaying = false
+    @State private var tabletPlayerShown = false
+    private var showNowPlaying: Bool {
+        get { phone ? transition.shown : tabletPlayerShown }
+        nonmutating set {
+            guard phone else { tabletPlayerShown = newValue; return }
+            transition.still = reduceMotion
+            if newValue { transition.open() } else { transition.close() }
+        }
+    }
     @State private var transition = PlayerTransition()
     @State private var selection = RootContent.startTab
     @AppStorage("phone.classicTabs") private var classicTabs = false
@@ -50,6 +58,11 @@ private struct RootContent: View {
         navigation
         .diagTrace(tab: "\(selection)", player: showNowPlaying)
         .environment(transition)
+        .onChange(of: transition.mounted) { _, mounted in
+            guard !mounted, let credit = transition.pendingCredit else { return }
+            transition.pendingCredit = nil
+            PlayerRouter.shared.credit = credit
+        }
         .onReceive(RussianFilter.shared.$revision.dropFirst()) { _ in
             player.applyContentFilter()
             HomeFeed.shared.refilter()
@@ -82,10 +95,11 @@ private struct RootContent: View {
         .accessibilityHidden(phone && showNowPlaying)
         // Under the player the tabs' snow stops; the player has its own.
         .environment(\.snowSeen, !(phone && showNowPlaying))
-        // Under the open, still player nothing is drawn: the tabs and their glass were composed again with every
-        // frame of it. They stay in the tree, so scrolling and state are kept.
-        .opacity(transition.shown && !transition.moving && transition.progress >= 1 ? 0 : 1)
-        .onReceive(player.hasSongChanges) { hasSong = $0 }
+        // Keep the real tab bar in place. A close can expose it on the very first frame.
+        .onReceive(player.hasSongChanges) { present in
+            hasSong = present
+            if phone && !present { transition.close() }
+        }
         .overlay {
             if phone {
                 PlayerHost(model: transition) {
@@ -96,11 +110,6 @@ private struct RootContent: View {
             }
         }
         .environment(transition)
-        .onChange(of: showNowPlaying) { _, open in
-            guard phone else { return }
-            transition.still = reduceMotion
-            if open { transition.open() } else { transition.close() }
-        }
         // Home's edit mode (HM1): leaving that screen any way counts as "Done".
         .onChange(of: selection) { _, tab in if tab != .home { HomeEditSession.shared.finish() } }
         .onChange(of: showNowPlaying) { _, shown in if shown { HomeEditSession.shared.finish() } }
@@ -112,13 +121,14 @@ private struct RootContent: View {
     private var largePlayer: some View {
         NowPlayingView().environment(\.dynamicTypeSize, type).tint(phone ? palette.tint : nil).modifier(PhonePower())
             .scrollIndicators(.hidden, axes: .vertical)
-            // The closed player stays built for a while: the root's alert speaks then.
             .modifier(PlaybackFailureAlert(enabled: showNowPlaying))
     }
 
     /// The mini player tells the large one where to grow from.
     private func anchored<Content: View>(_ content: Content) -> some View {
-        content.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { transition.miniFrame = $0 }
+        content.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            if !frame.isEmpty { transition.miniFrame = frame }
+        }
     }
 
     /// How far notices rise so that they stand above the mini player, not on it.
@@ -161,7 +171,7 @@ private struct RootContent: View {
         } else {
             VStack(spacing: 0) {
                 tabs.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
-                if hasSong { anchored(MiniPlayer { showNowPlaying = true }) }
+                if hasSong { MiniPlayer { showNowPlaying = true } }
             }
             .background { if phone { PhoneBackdrop() } }
         }

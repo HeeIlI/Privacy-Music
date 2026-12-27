@@ -32,9 +32,28 @@ struct PhonePlayerQueue: View {
         let track: Track
     }
 
+    private final class Snapshot {
+        var generation: UInt64?
+        var rows: [Row] = []
+        var ids: [String] = []
+        var ordered: [(String, Int)] = []
+        var items: [Item] = []
+        var shown: Int?
+        var mix = false
+    }
+    @State private var snapshot = Snapshot()
+
     private var rows: [Row] {
-        let ids = PhoneQueueIDs.stable(player.queue.map(\.id))
-        return player.queue.indices.map { Row(id: ids[$0], index: $0, track: player.queue[$0]) }
+        if snapshot.generation != player.queueGeneration {
+            let tracks = player.queue
+            let ids = PhoneQueueIDs.stable(tracks.map(\.id))
+            snapshot.ids = ids
+            snapshot.ordered = Array(zip(ids, tracks.indices))
+            snapshot.rows = tracks.indices.map { Row(id: ids[$0], index: $0, track: tracks[$0]) }
+            snapshot.generation = player.queueGeneration
+            snapshot.shown = nil
+        }
+        return snapshot.rows
     }
 
     /// A row of the list: a song, or the "Up next" line that stands on its own instead of making one row taller
@@ -115,7 +134,7 @@ struct PhonePlayerQueue: View {
         let current = rows.indices.contains(player.index) ? rows[player.index].id : ""
         return ZStack {
             if editing {
-                PhoneQueueReorderList(ids: rows.map(\.id), autoplayTitle: autoplayTitle,
+                PhoneQueueReorderList(ids: snapshot.ids, ordered: snapshot.ordered, autoplayTitle: autoplayTitle,
                                       top: listRows.rows.min(), seen: editRows)
                     .transition(.phoneFade)
             } else {
@@ -167,12 +186,17 @@ struct PhonePlayerQueue: View {
         let shown = player.index
         let mix = MixSettings.active && !editing
         // With the mixer on, a transition's chip stands under each song from the shown one on.
-        let items: [Item] = PhoneQueueLayout.order(count: rows.count, shown: shown).flatMap { index -> [Item] in
-            guard let index else { return [.nextHeader(after: rows[shown])] }
-            let row = rows[index]
-            guard mix, index >= shown, index + 1 < rows.count else { return [.song(row)] }
-            return [.song(row), .transition(after: row)]
+        if snapshot.shown != shown || snapshot.mix != mix {
+            snapshot.shown = shown
+            snapshot.mix = mix
+            snapshot.items = PhoneQueueLayout.order(count: rows.count, shown: shown).flatMap { index -> [Item] in
+                guard let index else { return [.nextHeader(after: rows[shown])] }
+                let row = rows[index]
+                guard mix, index >= shown, index + 1 < rows.count else { return [.song(row)] }
+                return [.song(row), .transition(after: row)]
+            }
         }
+        let items = snapshot.items
         return List {
             ForEach(items) { item in
                 switch item {
@@ -223,11 +247,12 @@ struct PhonePlayerQueue: View {
                 // The list takes its new rows first. Scrolled in the same update, in which rows leave it, the
                 // collection view was sent to a row it no longer had and the app ended.
                 try? await Task.sleep(nanoseconds: 80_000_000)
-                let ids = PhoneQueueIDs.stable(player.queue.map(\.id))
-                guard !Task.isCancelled, ids.indices.contains(player.index) else { return }
-                withAnimation(PM.standard) { proxy.scrollTo(ids[player.index], anchor: .center) }
+                guard !Task.isCancelled, snapshot.generation == player.queueGeneration,
+                      snapshot.ids.indices.contains(player.index), snapshot.ids[player.index] == current else { return }
+                withAnimation(PM.standard) { proxy.scrollTo(current, anchor: .center) }
             }
         }
+        .onDisappear { following?.cancel(); following = nil }
     }
 
     var body: some View {

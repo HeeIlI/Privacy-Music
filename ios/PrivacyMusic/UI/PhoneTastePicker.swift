@@ -170,7 +170,7 @@ struct PhoneTastePicker: View {
             artist.thumbnail = artist.thumbnail ?? page.header?.thumbnail
             update(artist)
             let similar = TasteArtist.catalogue(page.shelves)
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+            withAnimation(reduceMotion ? nil : PM.quick) {
                 insert(similar)
             }
         }
@@ -179,7 +179,7 @@ struct PhoneTastePicker: View {
     private func artistButton(_ artist: TasteArtist) -> some View {
         let picked = choices.contains { $0.matches(artist) }
         return Button {
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
+            withAnimation(reduceMotion ? nil : PM.quick) {
                 if picked {
                     choices.removeAll { $0.matches(artist) }
                     if latest?.matches(artist) == true { latest = nil }

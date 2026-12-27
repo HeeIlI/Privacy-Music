@@ -296,7 +296,7 @@ struct SettingsIconPicker: View {
         // As the tiles read it: a value nobody knows is the theme's set.
         let selected = (SettingsIconStyle(rawValue: stored) ?? .theme) == style
         return Button {
-            withAnimation(reduceMotion ? .easeOut(duration: 0.2) : PM.standard) { stored = style.rawValue }
+            withAnimation(reduceMotion ? PM.reduced : PM.standard) { stored = style.rawValue }
         } label: {
             VStack(spacing: 10) {
                 VStack(spacing: 6) { // optical: two by two

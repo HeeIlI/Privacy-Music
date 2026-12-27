@@ -42,17 +42,17 @@ struct PhonePlayerTimeline: View {
         VStack(spacing: 6) { // optical: the times belong to the bar
             GeometryReader { proxy in
                 let width = max(1, proxy.size.width)
-                let x = width * CGFloat(position / max(duration, 0.001))
+                let fraction = CGFloat(position / max(duration, 0.001))
                 let held = drag != nil
                 ZStack(alignment: .leading) {
                     track
                     Rectangle().fill(.primary.opacity(0.32))
-                        .frame(width: width * CGFloat(min(1, clock.buffered / max(duration, 0.001))))
-                    Rectangle().fill(.primary).frame(width: x)
+                        .scaleEffect(x: CGFloat(min(1, max(0, clock.buffered / max(duration, 0.001)))), y: 1, anchor: .leading)
+                    Rectangle().fill(.primary).scaleEffect(x: fraction, y: 1, anchor: .leading)
                 }
                 .frame(width: width, height: held && !reduceMotion ? 14 : 6)
                 .clipShape(Capsule())
-                .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.8), value: held)
+                .animation(reduceMotion ? nil : PM.standard, value: held)
                 .frame(width: width, height: PD.hit)
                 .contentShape(Rectangle())
                 .gesture(gesture(width: width, duration: duration))
@@ -87,7 +87,7 @@ struct PhonePlayerTimeline: View {
     @ViewBuilder private var track: some View {
         if quiet && !reduceMotion {
             Rectangle().fill(.primary)
-                .phaseAnimator([0.22, 0.38]) { view, level in view.opacity(level) } animation: { _ in .easeInOut(duration: 0.8) }
+                .phaseAnimator([0.22, 0.38]) { view, level in view.opacity(level) } animation: { _ in PM.pulse }
         } else {
             Rectangle().fill(.primary).opacity(quiet ? 0.30 : 0.22)
         }

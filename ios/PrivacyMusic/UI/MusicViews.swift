@@ -3,8 +3,7 @@ import UIKit
 
 /// Where a tap on an item leads inside a tab's NavigationStack.
 enum MusicRoute: Hashable {
-    case album(String)
-    case playlist(String)
+    case collection(String, Item)
     case artist(String)
     case performer(TasteArtist)
 }
@@ -18,6 +17,13 @@ struct RemoteImage: View {
     var sharp = false
     /// A small copy of the same picture, shown blurred until the big one is here (L1).
     var preview: String? = nil
+    var cardURL: String? = nil
+    private var cachedPreview: UIImage? {
+        if let preview, small?.0 == preview { return small?.1 }
+        if let cardURL, let hit = CoverMemory.hit(YTParser.resize(cardURL, 400)) { return hit }
+        guard let preview else { return nil }
+        return CoverMemory.hit(preview + "#square150") ?? CoverMemory.hit(preview)
+    }
     @State private var small: (String, UIImage)?
     @Environment(\.scenePhase) private var phase
     @AppStorage("phone.offline") private var offline = false
@@ -39,13 +45,13 @@ struct RemoteImage: View {
                     Image(uiImage: image).resizable().scaledToFill().transition(.opacity)
                 } else if url == nil || failure?.key == imageKey {
                     PhoneArtFallback(seed: url ?? "")
-                } else if let preview, small?.0 == preview, let image = small?.1 {
+                } else if let image = cachedPreview {
                     Image(uiImage: image).resizable().scaledToFill().blur(radius: 16, opaque: true)
                         .transition(.opacity)
                 }
             }
             // Only a cover that arrives later fades in; one already in memory is there in the first frame.
-            .animation(reduceMotion ? nil : preview == nil ? .easeOut(duration: 0.18) : PM.standard, value: picture?.0)
+            .animation(reduceMotion ? nil : preview == nil ? PM.quick : PM.standard, value: picture?.0)
         .contentShape(Rectangle())
         .clipShape(round ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: sharp ? 0 : PD.rowArtRadius, style: .continuous)))
         .task(id: phase == .background ? nil : imageKey.map { $0 + (offline ? "#disk" : "") }) {
@@ -279,9 +285,9 @@ struct ItemLink<Content: View>: View {
             .buttonStyle(.plain)
             .phoneSongMenu(s)
         case .album(let a):
-            NavigationLink(value: MusicRoute.album(a.browseId)) { content() }.buttonStyle(.plain).modifier(CardMenu(item: item))
+            NavigationLink(value: MusicRoute.collection(a.browseId, item)) { content() }.buttonStyle(.plain).modifier(CardMenu(item: item))
         case .playlist(let p):
-            NavigationLink(value: MusicRoute.playlist(p.browseId)) { content() }.buttonStyle(.plain).modifier(CardMenu(item: item))
+            NavigationLink(value: MusicRoute.collection(p.browseId, item)) { content() }.buttonStyle(.plain).modifier(CardMenu(item: item))
         case .artist(let a):
             let artist = TasteArtist(name: a.name, browseID: a.browseId, thumbnail: a.thumbnail)
             let route = UIDevice.current.userInterfaceIdiom == .phone
@@ -342,11 +348,14 @@ struct ShelfView: View {
         let cards = Set(taste.hiddenCards.map(\.id))
         return result.filter { $0.song != nil || !cards.contains($0.id) }
     }
+    @Environment(\.snowSeen) private var visibleShelf
+    @Environment(\.scenePhase) private var shelfPhase
+    private var canWarm: Bool { visibleShelf && shelfPhase == .active }
     private var videoWidth: CGFloat { type.isAccessibilitySize ? 280 : palette.dense ? 200 : 240 }
 
     /// Decodes the next four covers of a carousel before they scroll into view.
     private func warm(after item: Item) {
-        guard !PhonePolicy.energySaving, let i = items.firstIndex(where: { $0.id == item.id }) else { return }
+        guard canWarm, !PhonePolicy.energySaving, let i = items.firstIndex(where: { $0.id == item.id }) else { return }
         let urls = items.dropFirst(i + 1).prefix(4).map { YTParser.resize($0.thumbnail, 400) }
         guard !urls.isEmpty else { return }
         Task { await CoverWarmup.warm(urls) }
@@ -354,9 +363,12 @@ struct ShelfView: View {
 
     var body: some View {
         if !items.isEmpty {
-            content.task(id: items.map(\.id)) {
+            content.task(id: canWarm ? items.prefix(24).map(\.id) : nil) {
+                guard canWarm else { return }
                 let pixels = shelf.style == .carousel ? 400 : 120
-                await CoverWarmup.ahead(items.map { YTParser.resize($0.thumbnail, pixels) }, limit: 24)
+                let urls = items.prefix(24).map { YTParser.resize($0.thumbnail, pixels) }
+                if shelf.style == .carousel { await CoverWarmup.warm(urls, limit: 4) }
+                else { await CoverWarmup.ahead(urls, limit: 24) }
             }
         }
     }
@@ -421,7 +433,11 @@ extension View {
     func musicDestinations() -> some View {
         navigationDestination(for: MusicRoute.self) { route in
             switch route {
-            case .album(let id), .playlist(let id), .artist(let id):
+            case .collection(let id, let item):
+                BrowsePageView(browseId: id, openingHeader: PageHeader(title: item.title, subtitle: item.subtitle,
+                    thumbnail: item.thumbnail, kind: item.id.hasPrefix("a:") ? .album : .playlist))
+                    .id(route).phoneSurface().phoneBack()
+            case .artist(let id):
                 BrowsePageView(browseId: id).id(route).phoneSurface().phoneBack()
             case .performer(let artist):
                 BrowsePageView(browseId: artist.browseID ?? "", expectedArtist: artist)
@@ -473,11 +489,12 @@ struct HomeView: View {
         }
     }
 
+    @State private var scrollingHome = false
     private var phoneHome: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: palette.dense ? 20 : 28) {
                 // No pull to refresh: the system's spinner stayed frozen over the tiles (IMG_1052). ↻ on the picks does it.
-                PhoneTasteHome(refresh: 0, openSearch: openSearch, openLibrary: openLibrary,
+                PhoneTasteHome(scrolling: scrollingHome, refresh: 0, openSearch: openSearch, openLibrary: openLibrary,
                                reload: { Task { await load(force: true) } })
 
                 if !editing.active, !HomeSection.hidden(hiddenSections).contains(HomeSection.youtube),
@@ -502,6 +519,7 @@ struct HomeView: View {
             }
             .padding(.top, 4).padding(.bottom)
         }
+        .modifier(HomeScrollPhase(scrolling: $scrollingHome))
         .diagScroll()
         // Edit mode (HM): its own bar stands where the greeting was, and the choice capsules get their menu.
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -740,8 +758,13 @@ struct SearchView: View {
         .onSubmit(of: .search) { submit(query) }
         .onChange(of: submitted) { _, _ in showFiltered = false }
         .onChange(of: query) { _, q in
-            if q.isEmpty { submitted = ""; results = []; suggestions = [] }
-            else if q != submitted { submitted = "" }
+            if q != submitted || q.isEmpty {
+                submitted = ""
+                results = []
+                suggestions = []
+                loading = false
+                error = nil
+            }
         }
         .task(id: query) {
             let input = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -749,12 +772,13 @@ struct SearchView: View {
             guard !input.isEmpty, submitted.isEmpty else { return }
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled, submitted.isEmpty else { return }
-            if let s = try? await YTMusic.shared.suggestions(input), !Task.isCancelled, submitted.isEmpty {
+            if let s = try? await YTMusic.shared.suggestions(input), !Task.isCancelled, submitted.isEmpty,
+               input == query.trimmingCharacters(in: .whitespacesAndNewlines) {
                 suggestions = contentFilter.enabled && contentFilter.languageOn ? s.filter { !RussianFilter.isRussian($0) } : s
             }
         }
-        .task(id: retry) {
-            guard completedRequest != retry else { return }
+        .task(id: "\(retry)|\(submitted)") {
+            guard !submitted.isEmpty, completedRequest != retry else { return }
             await run(submitted)
         }
     }
@@ -969,6 +993,22 @@ struct BrowsePageView: View {
     var palette = PhonePalette()
     let browseId: String
     var expectedArtist: TasteArtist? = nil
+    var openingHeader: PageHeader? = nil
+    private var displayed: Page? {
+        if let page { return page }
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return nil }
+        let known = openingHeader ?? expectedArtist.map {
+            PageHeader(title: $0.name, thumbnail: $0.thumbnail, kind: .artist)
+        }
+        return known.map { Page(header: $0, shelves: []) }
+    }
+
+    @ViewBuilder private var placeholder: some View {
+        if page == nil {
+            if let error { LoadError(message: error) { Task { await load() } }.transition(.phoneFade) }
+            else { PhoneLoading(rows: 6, delay: 0).transition(.phoneFade) }
+        }
+    }
     @EnvironmentObject private var music: MusicLibrary
     @State private var channel: String?
     @State private var localRank: Int?
@@ -980,6 +1020,7 @@ struct BrowsePageView: View {
     @State private var collapse: CGFloat = 0
     @State private var pageWidth: CGFloat = 393
     @State private var starting = false
+    @State private var requestToken: UUID?
     @State private var collecting = false
     @State private var notice: String?
     @ObservedObject private var contentFilter = RussianFilter.shared
@@ -994,21 +1035,24 @@ struct BrowsePageView: View {
 
     var body: some View {
         ScrollView {
-            if let page {
+            if let page = displayed {
                 if UIDevice.current.userInterfaceIdiom == .phone, let header = page.header, header.kind == .artist {
                     VStack(alignment: .leading, spacing: PD.section) {
                         VStack(alignment: .leading, spacing: PD.tight) {
                             artistHero(header)
                             artistActions(header, songs: visible(page.songs.filter { !$0.isVideo }))
+                                .disabled(self.page == nil)
                         }
                         ForEach(artistShelves(page.shelves)) { ShelfView(shelf: $0, showFiltered: showFiltered) }
                         if filteredCount > 0 { FilteredFooter(count: filteredCount, shown: $showFiltered) }
-                        ArtistAboutSection(header: header, localRank: localRank)
+                        if self.page == nil { placeholder }
+                        else { ArtistAboutSection(header: header, localRank: localRank) }
                     }
                     .padding(.bottom, PD.section)
                 } else if UIDevice.current.userInterfaceIdiom == .phone, let header = page.header {
                     VStack(alignment: .leading, spacing: 0) {
                         collectionHeader(header, songs: visible(page.songs))
+                        placeholder
                         VStack(alignment: .leading, spacing: PD.section) {
                             ForEach(page.shelves) { shelf in
                                 if shelf.style == .list {
@@ -1043,10 +1087,7 @@ struct BrowsePageView: View {
         }
         .overlay {
             ZStack {
-                if page == nil {
-                    if let error { LoadError(message: error) { Task { await load() } }.transition(.phoneFade) }
-                    else { PhoneLoading(rows: 6, delay: 0).transition(.phoneFade) }
-                }
+                if displayed == nil { placeholder }
             }
             .animation(PM.standard, value: page == nil)
         }
@@ -1055,8 +1096,13 @@ struct BrowsePageView: View {
         .navigationTitle(UIDevice.current.userInterfaceIdiom == .phone ? "" : (page?.header?.title ?? ""))
         .navigationBarTitleDisplayMode(.inline)
         .task { if page == nil { await load() } }
+        .onDisappear {
+            if let requestToken { player.cancelCollection(requestToken) }
+            requestToken = nil
+            starting = false
+        }
         .toolbar {
-            if heroPage, let name = page?.header?.title {
+            if heroPage, let name = displayed?.header?.title {
                 ToolbarItem(placement: .principal) {
                     Text(name).font(.headline).lineLimit(1)
                         .opacity(min(1, max(0, (collapse - 0.8) * 5)))
@@ -1093,13 +1139,15 @@ struct BrowsePageView: View {
             } else {
                 result = try await YTMusic.shared.browse(browseId)
             }
-            if let header = result.header, header.kind == .artist, !Task.isCancelled {
+            guard !Task.isCancelled else { return }
+            page = result
+            if let header = result.header, header.kind == .artist {
                 let ranking = await StatsMemo.calc(music, days: 28).artists
+                guard !Task.isCancelled else { return }
                 localRank = ranking.firstIndex { $0.0.localizedCaseInsensitiveCompare(header.title) == .orderedSame }
                     .map { $0 + 1 }
             }
             guard !Task.isCancelled else { return }
-            page = result
             error = nil
             if UIDevice.current.userInterfaceIdiom == .phone {
                 PlayerController.shared?.preheat(result.shelves.flatMap(\.items).compactMap(\.song))
@@ -1122,7 +1170,7 @@ struct BrowsePageView: View {
         page = shown
     }
 
-    private var heroPage: Bool { UIDevice.current.userInterfaceIdiom == .phone && page?.header?.kind == .artist }
+    private var heroPage: Bool { UIDevice.current.userInterfaceIdiom == .phone && displayed?.header?.kind == .artist }
     private var heroHeight: CGFloat { min(pageWidth * 1.05, 440) }
 
     private func artist(_ header: PageHeader) -> TasteArtist {
@@ -1137,7 +1185,7 @@ struct BrowsePageView: View {
             .frame(height: height)
             .overlay {
                 RemoteImage(url: YTParser.resize(picture, width: 1200, height: Int(1200 * height / max(1, pageWidth))), sharp: true,
-                            preview: YTParser.resize(picture, width: 120, height: Int(120 * height / max(1, pageWidth))))
+                            preview: YTParser.resize(picture, width: 120, height: Int(120 * height / max(1, pageWidth))), cardURL: picture)
             }
             .clipped()
             // The clock and the back button stay readable over a light photo (AH8).
@@ -1285,7 +1333,7 @@ struct BrowsePageView: View {
                                 canPlay: !(songs.isEmpty && h.playlistId == nil && h.radioPlaylistId == nil), starting: starting,
                                 play: { play(h, songs: songs, shuffled: false) },
                                 shuffle: { play(h, songs: songs, shuffled: true) }) {
-            RemoteImage(url: YTParser.resize(h.thumbnail, 800), preview: YTParser.resize(h.thumbnail, 120))
+            RemoteImage(url: YTParser.resize(h.thumbnail, 800), preview: YTParser.resize(h.thumbnail, 120), cardURL: h.thumbnail)
         }
     }
 
@@ -1358,16 +1406,24 @@ struct BrowsePageView: View {
         let pid = h.kind == .artist ? (h.playlistId ?? (songs.isEmpty ? h.radioPlaylistId : nil)) : h.playlistId
         guard let pid else { player.playAll(songs, shuffled: shuffled); return }
         starting = true
-        Task {
-            // BR1: the button never waits longer than 8 s; after that the songs already on the page play.
-            let fetch = Task { (try? await YTMusic.shared.playlistSongs(pid)) ?? [] }
+        let profile = taste.profileID
+        let generation = player.loadGeneration
+        let fetch = Task { (try? await YTMusic.shared.playlistSongs(pid)) ?? [] }
+        let token = player.beginCollection(fetch)
+        requestToken = token
+        Task { @MainActor in
             let timeout = Task {
                 try? await Task.sleep(nanoseconds: 8_000_000_000)
                 if !Task.isCancelled { fetch.cancel() }
             }
             let all = await fetch.value
             timeout.cancel()
+            guard requestToken == token else { return }
+            requestToken = nil
             starting = false
+            guard player.collectionRequest == token else { return }
+            player.cancelCollection(token)
+            guard !Task.isCancelled, taste.profileID == profile, player.loadGeneration == generation else { return }
             let playable = all.filter { !$0.isVideo || h.kind != .artist }
             let chosen = playable.isEmpty ? songs : playable
             if chosen.isEmpty { notice = T("Не вдалося завантажити"); return }

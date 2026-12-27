@@ -1,0 +1,154 @@
+From 1afe6da5e47c1bdd0e896e69923393da438073c9 Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 21:00:07 +0200
+Subject: [PATCH 43/53] fix(ios): invalidate delayed collection starts on a
+ newer playback command
+
+Playlist requests survived later choices and timeout fallback. Cancel the outstanding lookup and check command, load and profile identity before playAll.
+---
+ .../Player/PlayerController.swift             | 22 +++++++++++++++++++
+ ios/PrivacyMusic/UI/MusicViews.swift          | 20 ++++++++++++++---
+ .../PlayerControllerTests.swift               | 10 +++++++++
+ 3 files changed, 49 insertions(+), 3 deletions(-)
+
+diff --git a/ios/PrivacyMusic/Player/PlayerController.swift b/ios/PrivacyMusic/Player/PlayerController.swift
+index 808e79b..a96f432 100644
+--- a/ios/PrivacyMusic/Player/PlayerController.swift
++++ b/ios/PrivacyMusic/Player/PlayerController.swift
+@@ -414,6 +414,23 @@ final class PlayerController: ObservableObject {
+     private var radioWaitingFor: String?
+     var fetchRadio: @MainActor (String) async throws -> [Song] = { try await YTMusic.shared.radio($0) }
+     private(set) var loadGeneration = UUID()
++    private(set) var collectionRequest: UUID?
++    private var collectionFetch: Task<[Song], Never>?
++
++    func beginCollection(_ fetch: Task<[Song], Never>) -> UUID {
++        cancelCollection()
++        let token = UUID()
++        collectionRequest = token
++        collectionFetch = fetch
++        return token
++    }
++
++    func cancelCollection(_ token: UUID? = nil) {
++        guard token == nil || token == collectionRequest else { return }
++        collectionFetch?.cancel()
++        collectionFetch = nil
++        collectionRequest = nil
++    }
+     private(set) var staleResultsIgnored = 0
+     var seekGeneration: UUID { seekToken }
+     var loadedItemID: ObjectIdentifier? { player.currentItem.map { ObjectIdentifier($0) } }
+@@ -1070,6 +1087,7 @@ final class PlayerController: ObservableObject {
+         if by != "mix" && by != "mix4" { endMixing() }
+         let marked = Diag.now()
+         defer { Diag.mark("load", since: marked) }
++        cancelCollection()
+         loadGeneration = UUID()
+         noteFetchedNext()
+         askedWhole = false
+@@ -3729,6 +3747,7 @@ final class PlayerController: ObservableObject {
+     }
+ 
+     func resume() {
++        cancelCollection()
+         guard current != nil, !isPlaying else { return }
+         if player.currentItem == nil || player.currentItem?.status == .failed || failure != nil {
+             loadCurrent(autoplay: true, startAt: position, by: "resume")
+@@ -3752,6 +3771,7 @@ final class PlayerController: ObservableObject {
+ 
+     /// The reason goes into the diagnostics report, so that an unexpected pause can be explained.
+     func pause(reason: String) {
++        cancelCollection()
+         alternativeTask?.cancel()
+         alternativeTask = nil
+         ignoredEnd?.cancel()
+@@ -3845,6 +3865,7 @@ final class PlayerController: ObservableObject {
+ 
+     /// The first half of `show`: the song changes on screen, nothing is loaded yet. Says whether music was playing.
+     func select(_ i: Int) -> Bool? {
++        cancelCollection()
+         guard queue.indices.contains(i), i != index else { return nil }
+         #if DEBUG
+         SoundTrace.shared.mark("gesture")
+@@ -4095,6 +4116,7 @@ final class PlayerController: ObservableObject {
+         seedID = nil
+         setSleepTimer(0)
+         loadToken = nil
++        cancelCollection()
+         loadGeneration = UUID()
+         pendingSeek = nil
+         waitingForEQ = false
+diff --git a/ios/PrivacyMusic/UI/MusicViews.swift b/ios/PrivacyMusic/UI/MusicViews.swift
+index c10ed2a..3af8bd3 100644
+--- a/ios/PrivacyMusic/UI/MusicViews.swift
++++ b/ios/PrivacyMusic/UI/MusicViews.swift
+@@ -1020,6 +1020,7 @@ struct BrowsePageView: View {
+     @State private var collapse: CGFloat = 0
+     @State private var pageWidth: CGFloat = 393
+     @State private var starting = false
++    @State private var requestToken: UUID?
+     @State private var collecting = false
+     @State private var notice: String?
+     @ObservedObject private var contentFilter = RussianFilter.shared
+@@ -1095,6 +1096,11 @@ struct BrowsePageView: View {
+         .navigationTitle(UIDevice.current.userInterfaceIdiom == .phone ? "" : (page?.header?.title ?? ""))
+         .navigationBarTitleDisplayMode(.inline)
+         .task { if page == nil { await load() } }
++        .onDisappear {
++            if let requestToken { player.cancelCollection(requestToken) }
++            requestToken = nil
++            starting = false
++        }
+         .toolbar {
+             if heroPage, let name = displayed?.header?.title {
+                 ToolbarItem(placement: .principal) {
+@@ -1400,16 +1406,24 @@ struct BrowsePageView: View {
+         let pid = h.kind == .artist ? (h.playlistId ?? (songs.isEmpty ? h.radioPlaylistId : nil)) : h.playlistId
+         guard let pid else { player.playAll(songs, shuffled: shuffled); return }
+         starting = true
+-        Task {
+-            // BR1: the button never waits longer than 8 s; after that the songs already on the page play.
+-            let fetch = Task { (try? await YTMusic.shared.playlistSongs(pid)) ?? [] }
++        let profile = taste.profileID
++        let generation = player.loadGeneration
++        let fetch = Task { (try? await YTMusic.shared.playlistSongs(pid)) ?? [] }
++        let token = player.beginCollection(fetch)
++        requestToken = token
++        Task { @MainActor in
+             let timeout = Task {
+                 try? await Task.sleep(nanoseconds: 8_000_000_000)
+                 if !Task.isCancelled { fetch.cancel() }
+             }
+             let all = await fetch.value
+             timeout.cancel()
++            guard requestToken == token else { return }
++            requestToken = nil
+             starting = false
++            guard player.collectionRequest == token else { return }
++            player.cancelCollection(token)
++            guard !Task.isCancelled, taste.profileID == profile, player.loadGeneration == generation else { return }
+             let playable = all.filter { !$0.isVideo || h.kind != .artist }
+             let chosen = playable.isEmpty ? songs : playable
+             if chosen.isEmpty { notice = T("Не вдалося завантажити"); return }
+diff --git a/ios/PrivacyMusicTests/PlayerControllerTests.swift b/ios/PrivacyMusicTests/PlayerControllerTests.swift
+index 02d9cd7..00a0547 100644
+--- a/ios/PrivacyMusicTests/PlayerControllerTests.swift
++++ b/ios/PrivacyMusicTests/PlayerControllerTests.swift
+@@ -365,6 +365,16 @@ final class PlayerControllerTests: XCTestCase {
+     }
+ 
+     /// Pause before the address arrives: the old result cannot attach or start an item.
++    func testNewCollectionAndPauseInvalidatePreviousChoice() {
++        let player = makePlayer()
++        let first = player.beginCollection(Task { [] })
++        let next = player.beginCollection(Task { [] })
++        player.cancelCollection(first)
++        XCTAssertEqual(player.collectionRequest, next)
++        player.pause()
++        XCTAssertNil(player.collectionRequest)
++    }
++
+     func testPauseDuringResolveNeverAutoplays() async throws {
+         let player = makePlayer()
+         player.play([song("A")], startAt: 0)

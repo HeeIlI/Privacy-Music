@@ -1,0 +1,82 @@
+From c56d49850cac497ed06fed0386861bfa6a7e2a51 Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 21:03:45 +0200
+Subject: [PATCH 50/53] fix(ios): persist tombstone-only merges and retain
+ newer like times
+
+A deletion without a local row never triggered persistence and a repeated like ignored newer time. Save timestamp advances and retain deletion on equal times.
+---
+ ios/PrivacyMusic/Music/MusicLibrary.swift     | 14 +++++++++---
+ .../MusicLibraryStorageTests.swift            | 22 +++++++++++++++++++
+ 2 files changed, 33 insertions(+), 3 deletions(-)
+
+diff --git a/ios/PrivacyMusic/Music/MusicLibrary.swift b/ios/PrivacyMusic/Music/MusicLibrary.swift
+index bec5b14..4d8b028 100644
+--- a/ios/PrivacyMusic/Music/MusicLibrary.swift
++++ b/ios/PrivacyMusic/Music/MusicLibrary.swift
+@@ -682,7 +682,15 @@ extension MusicLibrary {
+             for p in pairs("likes") where p.count == 2 {
+                 guard let w = p[0] as? JSONObj, let s = PlaylistShare.song(w) else { continue }
+                 let at = num(p[1])
+-                if isLiked(s.id) || (tombs["like:" + s.id] ?? -1) >= at { continue }
++                if (tombs["like:" + s.id] ?? -1) >= at { continue }
++                if isLiked(s.id) {
++                    if at > (likedAt[s.id] ?? -1) {
++                        likedAt[s.id] = at
++                        tombs["like:" + s.id] = nil
++                        changed = true
++                    }
++                    continue
++                }
+                 liked.insert(s, at: 0); likedAt[s.id] = at; tombs["like:" + s.id] = nil; changed = true
+             }
+             for p in pairs("unlikes") where p.count == 2 {
+@@ -691,7 +699,7 @@ extension MusicLibrary {
+                 if let when = likedAt[id], isLiked(id) {
+                     if when <= at { liked.removeAll { $0.id == id }; likedAt[id] = nil; tombs["like:" + id] = at; changed = true }
+                 } else {
+-                    tombs["like:" + id] = max(tombs["like:" + id] ?? 0, at)
++                    if at > (tombs["like:" + id] ?? -1) { tombs["like:" + id] = at; changed = true }
+                 }
+             }
+         }
+@@ -715,7 +723,7 @@ extension MusicLibrary {
+                 if let i = playlists.firstIndex(where: { $0.id == uid }) {
+                     if playlists[i].modified <= at { playlists.remove(at: i); tombs["playlist:" + uid] = at; changed = true }
+                 } else {
+-                    tombs["playlist:" + uid] = max(tombs["playlist:" + uid] ?? 0, at)
++                    if at > (tombs["playlist:" + uid] ?? -1) { tombs["playlist:" + uid] = at; changed = true }
+                 }
+             }
+         }
+diff --git a/ios/PrivacyMusicTests/MusicLibraryStorageTests.swift b/ios/PrivacyMusicTests/MusicLibraryStorageTests.swift
+index 2be26ab..4153a6b 100644
+--- a/ios/PrivacyMusicTests/MusicLibraryStorageTests.swift
++++ b/ios/PrivacyMusicTests/MusicLibraryStorageTests.swift
+@@ -232,4 +232,26 @@ extension MusicLibraryStorageTests {
+             XCTAssertEqual(try written.load()?.plays, music.plays)
+         }
+     }
++
++    @MainActor
++    func testDeletionAlonePersistsAndNewerLikeWins() throws {
++        try withDirectory { directory in
++            let key = SymmetricKey(size: .bits256)
++            let vault = StatsVault(directory: directory) { _ in key }
++            let a = MusicLibrary(directory: directory, vault: vault)
++            let cats: Set<String> = ["likes", "playlists"]
++            XCTAssertTrue(a.syncMerge(["unlikes": [["a", 10]], "pldel": [["x", 10]]], accept: cats))
++            a.flushPendingSave()
++            let b = MusicLibrary(directory: directory, vault: vault)
++            XCTAssertEqual(b.tombs["like:a"], 10)
++            XCTAssertEqual(b.tombs["playlist:x"], 10)
++            let song: JSONObj = ["id": "a", "title": "A"]
++            for t in [20, 40] { XCTAssertTrue(b.syncMerge(["likes": [[song, t]]], accept: cats)) }
++            XCTAssertFalse(b.syncMerge(["unlikes": [["a", 30]]], accept: cats))
++            XCTAssertEqual(b.likedAt["a"], 40)
++            XCTAssertEqual(b.liked.count, 1)
++            XCTAssertTrue(b.syncMerge(["unlikes": [["a", 40]]], accept: cats))
++            XCTAssertTrue(b.liked.isEmpty)
++        }
++    }
+ }

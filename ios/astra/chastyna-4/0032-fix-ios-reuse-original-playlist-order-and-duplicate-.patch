@@ -1,0 +1,124 @@
+From edc9049bf0cee7c64ae9572848968c559e2c4e1e Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 20:53:04 +0200
+Subject: [PATCH 32/34] fix(ios): reuse original playlist order and duplicate
+ aware rows across scroll updates
+
+Even a title threshold change rebuilt playlist ids, filters and download sets. Cache the original view by library instance and mutation counter and bound cover keys.
+---
+ ios/PrivacyMusic/Music/Downloads.swift      |  6 +++-
+ ios/PrivacyMusic/Music/MusicLibrary.swift   |  7 ++--
+ ios/PrivacyMusic/UI/LibraryMusicViews.swift | 40 +++++++++++++++++----
+ 3 files changed, 44 insertions(+), 9 deletions(-)
+
+diff --git a/ios/PrivacyMusic/Music/Downloads.swift b/ios/PrivacyMusic/Music/Downloads.swift
+index 4e87a6f..c6a18a4 100644
+--- a/ios/PrivacyMusic/Music/Downloads.swift
++++ b/ios/PrivacyMusic/Music/Downloads.swift
+@@ -6,7 +6,10 @@ import Foundation
+ final class Downloads: ObservableObject {
+     static let shared = Downloads()
+ 
+-    @Published private(set) var songs: [Song] = []
++    private(set) var songIDs = Set<String>()
++    @Published private(set) var songs: [Song] = [] {
++        didSet { songIDs = Set(songs.map(\.id)) }
++    }
+     /// Songs being downloaded → progress 0…1.
+     @Published private(set) var progress: [String: Double] = [:]
+     /// Titles of songs in `progress`, for the Downloads screen (the row otherwise shows only the video id).
+@@ -45,6 +48,7 @@ final class Downloads: ObservableObject {
+     private var runStopped = false
+ 
+     init() {
++        defer { songIDs = Set(songs.map(\.id)) }
+         do {
+             let saved = try Storage.read([Song].self, from: Storage.downloadsFile)
+             songs = Self.reconcile(saved ?? [], in: Storage.downloads, catalogueExists: saved != nil)
+diff --git a/ios/PrivacyMusic/Music/MusicLibrary.swift b/ios/PrivacyMusic/Music/MusicLibrary.swift
+index 2183691..e5e274a 100644
+--- a/ios/PrivacyMusic/Music/MusicLibrary.swift
++++ b/ios/PrivacyMusic/Music/MusicLibrary.swift
+@@ -70,11 +70,14 @@ final class MusicLibrary: ObservableObject {
+         var statsOn = true
+     }
+ 
++    private(set) var playlistGeneration: UInt64 = 0
+     @Published private(set) var liked: [Song] = [] {
+-        didSet { likedIDs = Set(liked.map(\.id)) }
++        didSet { playlistGeneration &+= 1; likedIDs = Set(liked.map(\.id)) }
+     }
+     private var likedIDs = Set<String>()
+-    @Published private(set) var playlists: [UserPlaylist] = []
++    @Published private(set) var playlists: [UserPlaylist] = [] {
++        didSet { playlistGeneration &+= 1 }
++    }
+     /// Not published: every song start appends here, and all three tabs were evaluated again for it. The screens
+     /// that show the log watch `PlayLog`.
+     private(set) var plays: [PlayRecord] = [] {
+diff --git a/ios/PrivacyMusic/UI/LibraryMusicViews.swift b/ios/PrivacyMusic/UI/LibraryMusicViews.swift
+index 3f832e3..e5ccd73 100644
+--- a/ios/PrivacyMusic/UI/LibraryMusicViews.swift
++++ b/ios/PrivacyMusic/UI/LibraryMusicViews.swift
+@@ -148,11 +148,39 @@ struct UserPlaylistView: View {
+         .padSearch($query)
+     }
+ 
++    private final class RowCache {
++        weak var library: MusicLibrary?
++        var generation: UInt64?
++        var id: String?
++        var rows: [PlaylistRow] = []
++        var keys: [String] = []
++    }
++    @State private var cache = RowCache()
++
+     private func content(_ list: UserPlaylist) -> some View {
+-        let downloaded = Set(downloads.songs.map(\.id))
+-        let indices = order.indices(list, query: query, offline: offline ? playable ?? downloaded : nil)
+-        let songs = indices.map { list.songs[$0] }
+-        let movable = id != nil && order == .original && query.isEmpty && !offline
++        let downloaded = downloads.songIDs
++        let original = order == .original && query.isEmpty && !offline
++        let movable = id != nil && original
++        let songs: [Song]
++        let rows: [PlaylistRow]
++        let coverKeys: [String]
++        if original {
++            songs = list.songs
++            if cache.library !== music || cache.generation != music.playlistGeneration || cache.id != id {
++                cache.library = music
++                cache.generation = music.playlistGeneration
++                cache.id = id
++                cache.rows = PlaylistRow.rows(songs)
++                cache.keys = songs.prefix(200).map(\.id)
++            }
++            rows = cache.rows
++            coverKeys = cache.keys
++        } else {
++            let indices = order.indices(list, query: query, offline: offline ? playable ?? downloaded : nil)
++            songs = indices.map { list.songs[$0] }
++            rows = PlaylistRow.rows(songs)
++            coverKeys = songs.prefix(200).map(\.id)
++        }
+         return List {
+             if UIDevice.current.userInterfaceIdiom == .phone {
+                 Section {
+@@ -174,7 +202,7 @@ struct UserPlaylistView: View {
+                         PhoneEmptyState(T("Тут немає пісень, що грають без інтернету"), symbol: "wifi.slash")
+                     } else { PhoneEmptyState(T("Немає збігів"), symbol: "magnifyingglass") }
+                 }
+-                ForEach(PlaylistRow.rows(songs)) { row in
++                ForEach(rows) { row in
+                     Button {
+                         if let start = PlaylistRow.index(of: row.id, in: songs) { player.playSongs(songs, startAt: start, from: id) }
+                     } label: {
+@@ -197,7 +225,7 @@ struct UserPlaylistView: View {
+         .undoBar(count: removed.count, undo: restore, expired: { removed.clear() })
+         .environment(\.editMode, $editMode)
+         .onAppear { if UIDevice.current.userInterfaceIdiom == .phone { player.preheat(songs) } }
+-        .coversAhead(songs)
++        .task(id: coverKeys) { await CoverWarmup.ahead(songs.prefix(200).map { YTParser.resize($0.thumbnail, 120) }) }
+         // Looking for the files touches the disk: once per change, never in body.
+         .task(id: "\(offline) \(downloads.songs.count) \(list.songs.count)") {
+             guard offline else { playable = nil; return }

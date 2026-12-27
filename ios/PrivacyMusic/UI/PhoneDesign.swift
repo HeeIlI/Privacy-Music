@@ -75,12 +75,41 @@ enum PM {
         #endif
         return 1
     }()
+    static let reduced = Animation.easeOut(duration: 0.2)
     static let quick = Animation.easeOut(duration: 0.18).speed(rate)
     static let standard = Animation.smooth(duration: 0.3).speed(rate)
-    static let sheet = Animation.spring(response: 0.42, dampingFraction: 0.86).speed(rate)
+    static let playerTime = 0.42
+    static let sheet = Animation.spring(response: playerTime, dampingFraction: 0.86).speed(rate)
+    /// Cubic Hermite. A clamped tangent prevents overshooting either end of the capsule.
+    static func flight(_ time: CGFloat, tangent: CGFloat) -> CGFloat {
+        let t = min(1, max(0, time))
+        return t * t * (3 - 2 * t) + min(3, max(0, tangent)) * t * (1 - t) * (1 - t)
+    }
+
+    // The cover clears the title before the title moves left. The buttons then
+    // fan out underneath it. These are functions of position, also on reversal.
+    static func titleTravel(_ t: CGFloat) -> CGFloat {
+        flight((t - 0.14) / 0.36, tangent: 0)
+    }
+
+    static func controlTravel(_ t: CGFloat) -> CGFloat {
+        let eased = flight(t, tangent: 0)
+        return eased * eased
+    }
+
+    static func artTravel(_ t: CGFloat) -> CGFloat { t * t }
+
     /// The player's two headings are never on screen together: one leaves before the other arrives (F5+).
-    static let headingOut = Animation.easeOut(duration: 0.12).speed(rate)
+    static let headingOut = Animation.easeOut(duration: 0.15).speed(rate)
     static let headingIn = Animation.easeOut(duration: 0.18).delay(0.15).speed(rate)
+
+    // Continuous effects keep their cadence. They are not navigation transitions.
+    static let edgeScroll = Animation.linear(duration: 0.16).speed(rate)
+    static let wobble = Animation.easeInOut(duration: 0.13).speed(rate)
+    static let ring = Animation.easeInOut(duration: 0.9)
+    static let pulse = Animation.easeInOut(duration: 0.8).speed(rate)
+    static let spin = Animation.linear(duration: 0.9).speed(rate).repeatForever(autoreverses: false)
+    static let wind = CAMediaTimingFunction(name: .easeInEaseOut)
     /// An indicator shows only when its state outlasts this, so short waits do not blink.
     static let settle: Duration = .milliseconds(250)
 }

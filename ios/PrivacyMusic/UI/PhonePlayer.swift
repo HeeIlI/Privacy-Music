@@ -34,9 +34,20 @@ struct PhonePlayer: View {
     @State private var listsBuild = 0
     @State private var relatedRefresh = 0
     @State private var sheet: Sheet?
+    private enum AfterMenu { case credit(PlayerCredit), about, mix, command(() -> Void) }
+    @State private var afterMenu: AfterMenu?
     @Environment(\.phoneLimited) private var limited
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.displayScale) private var displayScale
     @State private var artworkImage: UIImage?
+
+    private func currentPicture(_ track: Track) -> UIImage? {
+        if artworkID == track.id, let artworkImage { return artworkImage }
+        let side = CoverMemory.pixels(transition?.miniCover.width ?? 0, scale: displayScale)
+        let address = ClipCovers.shared.known(track) ?? track.thumbnail
+        return CoverMemory.hit(CoverView.key(address: address, id: track.id, side: side))
+            ?? CoverMemory.hit(track.thumbnail)
+    }
     private struct Preview: Identifiable {
         let id = UUID()
         let title: String
@@ -52,6 +63,8 @@ struct PhonePlayer: View {
     @State private var flying = false
     @State private var flightProgress: CGFloat = 0
     @State private var flight = 0
+    @State private var pendingPanel: Panel?
+    @State private var panelQueued = false
     @AppStorage(Customize.coverShapeKey) private var coverShape = "rounded"
     /// The song the large picture (backdrop, zoom) belongs to.
     @State private var artworkID: String?
@@ -68,16 +81,15 @@ struct PhonePlayer: View {
         _panel = State(initialValue: startsWithQueue ? .queue : nil)
     }
 
-    /// Closed and still built (`PlayerHost`): nothing is loaded and no panel stays up.
-    private var closed: Bool { transition?.closed == true }
+    /// The host removes the entire subtree at rest. Defer optional work during either flight.
+    private var moving: Bool { transition?.moving == true }
+    @State private var checkedAutoLyrics = false
 
     var body: some View {
         let _ = Diag.mark("player")
-        // The planner's measure of what a hidden player costs.
-        let _ = closed ? Diag.count("player.hiddenBody") : ()
         return PlayerColumnLayout(panel: panel != nil) {
             header.contentShape(Rectangle()).simultaneousGesture(closeSwipe).modifier(PlayerChrome(shown: panel == nil))
-                .modifier(PlayerReveal(start: 0.45))
+                .modifier(PlayerReveal())
             media
             ZStack {
                 if let track = player.current {
@@ -86,20 +98,12 @@ struct PhonePlayer: View {
             }
             .animation(PM.quick, value: player.current?.id)
             .modifier(PlayerChrome(shown: panel == nil))
-            .modifier(PlayerReveal(start: 0.48))
-            // A closed player is out of sight: its timeline must not follow the clock four times a second.
-            Group {
-                if closed {
-                    PhonePlayerStillTimeline(position: player.position, duration: player.duration)
-                } else {
-                    PhonePlayerTimeline(clock: player.clock)
-                }
-            }
+            PhonePlayerTimeline(clock: player.clock)
                 .fixedSize(horizontal: false, vertical: true)
                 .id(player.current?.id)
-                .modifier(PlayerReveal(start: 0.51))
-            transport.modifier(PlayerReveal(start: 0.54))
-            tabs.modifier(PlayerReveal(start: 0.57))
+                .modifier(PlayerReveal())
+            transport
+            tabs.modifier(PlayerReveal())
         }
         .buttonStyle(.plain)
         .overlay(alignment: .topLeading) { flyingCover }
@@ -108,27 +112,26 @@ struct PhonePlayer: View {
         .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { origin = $0 }
         .onChange(of: touching) { _, now in
             // The system cancelled the drag, which never calls `onEnded`.
-            if !now { DispatchQueue.main.async { if pulling == true { pulling = nil; transition?.open() } } }
+            if !now { DispatchQueue.main.async { if pulling == true { pulling = nil; transition?.cancelDrag() } } }
         }
-        .background { backdrop }
+        .background { backdrop.modifier(PlayerBacking()) }
+        .onChange(of: largeSlot.width > 0 && panel == nil && !flying, initial: true) { _, ready in
+            transition?.coverReady = ready
+        }
         .preferredColorScheme(palette.mode)
-        .onChange(of: closed) { _, now in
-            // As the old cover did: the next opening starts on the artwork, and the panels' loads stop.
-            // The lists go too: a hidden queue was counted again at every song and every change of the queue.
-            if now { panel = nil; queueEditing = false; sheet = nil; mixPanel = false; listsReady = false }
-        }
-        .task(id: closed ? nil : player.current?.id) {
-            guard !closed, let track = player.current else { return }
-            // No empty frame between songs: the old picture stays until the next one is read.
-            if let small = CoverMemory.hit(track.thumbnail) { artworkImage = small; artworkID = track.id }
+        .task(id: player.current?.id) {
+            guard let track = player.current else { return }
+            if let small = currentPicture(track) { artworkImage = small; artworkID = track.id }
             let image = await PlayerCoverPage.load(track)
             guard !Task.isCancelled else { return }
             if image != nil || artworkID != track.id { artworkImage = image }
             artworkID = track.id
         }
-        .task(id: closed) {
+        .task(id: moving) {
             // Once, as the player opens.
-            guard !closed, UserDefaults.standard.bool(forKey: "phone.lyrics.auto"), panel == nil, let track = player.current,
+            guard !moving, !checkedAutoLyrics else { return }
+            checkedAutoLyrics = true
+            guard UserDefaults.standard.bool(forKey: "phone.lyrics.auto"), panel == nil, let track = player.current,
                   await PhonePlayerLyrics.exists(track, player: player),
                   !Task.isCancelled, panel == nil, player.current?.id == track.id else { return }
             show(.lyrics)
@@ -143,24 +146,22 @@ struct PhonePlayer: View {
         }
         .onChange(of: player.current == nil) { _, empty in if empty { close() } }
         .onChange(of: canSuggest) { _, online in
-            if !online && panel == .related { panel = nil }
+            if !online && (panel == .related || pendingPanel == .related) { show(nil) }
         }
         .fullScreenCover(item: $preview) { art in
             PhonePlayerArt(title: art.title, image: art.image)
         }
-        .sheet(item: $sheet) { destination in
+        .sheet(item: $sheet, onDismiss: finishMenu) { destination in
             switch destination {
             case .actions(let track):
                 // The player swaps the menu for the page: a page over the menu brought the menu back when closed.
                 PhonePlayerActions(track: track, route: { openCredit($0); return true }, showInfo: {
-                    sheet = nil
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { show(.about) }
-                }, openMix: { mixPanel = true })
+                    leaveMenu(.about)
+                }, openMix: { leaveMenu(.mix) }, afterDismiss: { leaveMenu(.command($0)) })
                 .phoneSheet()
             case .credit(let target): PlayerCreditPage(credit: target).phoneSheet()
             }
         }
-        // Not from a closed player that is still built: the root presents it then.
         .sheet(item: Binding(get: { sheet == nil && transition?.shown != false ? music.addToPlaylist : nil },
                              set: { music.addToPlaylist = $0 })) { pick in
             AddToPlaylistSheet(songs: pick.songs)
@@ -177,10 +178,7 @@ struct PhonePlayer: View {
                                    startPoint: .top, endPoint: .bottom)
                 }
                 if playerBackground == "cover" && palette.ambient && !solid && !limited,
-                   // Never the last song's picture behind the next one. A closed player keeps what it has: it is
-                   // out of sight, and drawing the blur anew cost a frame at every song start.
-                   let image = closed ? artworkImage : (artworkID == player.current?.id ? artworkImage : nil)
-                       ?? CoverMemory.hit(player.current?.thumbnail) {
+                   let track = player.current, let image = currentPicture(track) {
                     ZStack {
                     let side = max(proxy.size.width, proxy.size.height)
                     Image(uiImage: image).resizable().scaledToFill()
@@ -197,8 +195,7 @@ struct PhonePlayer: View {
                                    startPoint: .top, endPoint: .bottom)
                 }
                 // Over the blurred cover, under the artwork and the controls (S1).
-                // The player's overlay does not know it is hidden (`snowSeen` stays true): no snow while closed.
-                if !closed { SnowLayer(inPlayer: true) }
+                SnowLayer(inPlayer: true)
             }
         }
         .animation(PM.standard, value: artworkImage.map { ObjectIdentifier($0) })
@@ -212,7 +209,7 @@ struct PhonePlayer: View {
     /// The cover is on its way from or to the mini player: the large place stays empty meanwhile.
     private var arriving: Bool {
         guard let transition else { return false }
-        return transition.moving && transition.miniCover.width > 0 && panel == nil
+        return transition.moving && !transition.still && transition.miniCover.width > 0 && largeSlot.width > 0 && panel == nil
     }
 
     @ViewBuilder private var openingCover: some View {
@@ -222,27 +219,39 @@ struct PhonePlayer: View {
                          large: largeSlot.insetBy(dx: largeSlot.width * (1 - scale) / 2,
                                                   dy: largeSlot.height * (1 - scale) / 2),
                          origin: origin, largeRadius: coverShape == "square" ? 0 : PD.heroRadius, track: track,
-                         image: artworkID == track.id ? artworkImage : CoverMemory.hit(track.thumbnail))
+                         image: currentPicture(track))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
     }
 
     /// Closes the player and shows the page in the open tab, when nothing has to be chosen first.
-    private func openInTab(_ credit: PlayerCredit) -> Bool {
-        guard PlayerRouter.shared.takes(credit, offline: offline) else { return false }
-        let covered = sheet != nil
+    private func leaveMenu(_ next: AfterMenu) {
+        guard afterMenu == nil else { return }
+        afterMenu = next
         sheet = nil
-        // A sheet has to be gone before the player under it can close.
-        DispatchQueue.main.asyncAfter(deadline: .now() + (covered ? 0.35 : 0)) {
-            close()
-            PlayerRouter.shared.credit = credit
+    }
+
+    private func finishMenu() {
+        let next = afterMenu
+        afterMenu = nil
+        guard transition?.shown != false, sheet == nil, let next else { return }
+        switch next {
+        case .credit(let credit): openCredit(credit)
+        case .about: show(.about)
+        case .mix: mixPanel = true
+        case .command(let perform): perform()
         }
-        return true
     }
 
     private func openCredit(_ credit: PlayerCredit) {
-        if !openInTab(credit) { sheet = .credit(credit) }
+        if sheet != nil { leaveMenu(.credit(credit)); return }
+        guard let transition, PlayerRouter.shared.takes(credit, offline: offline) else {
+            sheet = .credit(credit)
+            return
+        }
+        transition.pendingCredit = credit
+        close()
     }
 
     /// The player follows the finger down; let go far or fast enough, it closes.
@@ -253,19 +262,14 @@ struct PhonePlayer: View {
                 let delta = drag.translation
                 guard let transition, playerClose != nil else { return }
                 if pulling == nil { pulling = delta.height > 0 && delta.height > abs(delta.width) * 1.5 }
-                if pulling == true { transition.drag(to: 1 - delta.height / max(1, transition.miniFrame.minY)) }
+                if pulling == true { transition.drag(by: delta.height) }
             }
             .onEnded { drag in
                 defer { pulling = nil }
                 let delta = drag.translation
                 if let transition, playerClose != nil {
                     guard pulling == true else { return }
-                    let far = delta.height > transition.miniFrame.minY * 0.25
-                    if drag.velocity.height > 500 || (far && drag.velocity.height > -200) {
-                        close()
-                    } else {
-                        transition.open()
-                    }
+                    transition.endDrag(velocity: drag.velocity.height)
                 } else if delta.height > 90, delta.height > abs(delta.width) * 1.5 {
                     close()
                 }
@@ -345,7 +349,7 @@ struct PhonePlayer: View {
                     }
             }
             .opacity(panel == nil && !flying && !arriving ? 1 : 0)
-            .animation(reduceMotion ? .easeOut(duration: 0.2) : nil, value: panel == nil)
+            .animation(reduceMotion ? PM.reduced : nil, value: panel == nil)
             .animation(nil, value: flying)
             .animation(nil, value: arriving)
             .allowsHitTesting(panel == nil)
@@ -376,17 +380,17 @@ struct PhonePlayer: View {
                     .animation(PM.quick, value: panel)
                 }
                 .opacity(panel == nil ? 0 : 1)
-                .animation(panel == nil ? .easeOut(duration: 0.15).speed(PM.rate) : PM.headingIn, value: panel == nil)
+                .animation(panel == nil ? PM.headingOut : PM.headingIn, value: panel == nil)
                 .allowsHitTesting(panel != nil)
                 .accessibilityHidden(panel == nil)
                 .transition(reduceMotion ? .phoneFade : .asymmetric(
                     insertion: .opacity.animation(PM.headingIn),
-                    removal: .opacity.animation(.easeOut(duration: 0.15).speed(PM.rate))))
+                    removal: .opacity.animation(PM.headingOut)))
             }
         }
-        .task(id: [panel == nil, closed]) {
-            guard panel == nil, !closed else { return }
-            try? await Task.sleep(for: .milliseconds(700))
+        .task(id: [panel == nil, moving]) {
+            guard panel == nil, !moving, !listsReady else { return }
+            await Task.yield()
             guard !Task.isCancelled else { return }
             // A fresh list each time, standing at the song that plays.
             listsBuild += 1
@@ -403,7 +407,7 @@ struct PhonePlayer: View {
                          width: PD.rowArt, height: PD.rowArt)
             PlayerFlyingCover(progress: flightProgress, large: large, small: small,
                               largeRadius: coverShape == "square" ? 0 : PD.heroRadius, track: track,
-                              image: artworkID == track.id ? artworkImage : CoverMemory.hit(track.thumbnail))
+                              image: currentPicture(track))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
@@ -441,7 +445,7 @@ struct PhonePlayer: View {
             Button { zoom() } label: {
                 ZStack {
                     if let track = player.current {
-                        PlayerCoverPage(track: track, side: side, closed: closed).id(track.id).transition(.phoneFade)
+                        PlayerCoverPage(track: track, side: side, closed: false, managed: true, supplied: currentPicture(track)).id(track.id).transition(.phoneFade)
                     }
                 }
                 .animation(PM.quick, value: player.current?.id)
@@ -457,7 +461,8 @@ struct PhonePlayer: View {
                 }
             })
         } else {
-            PlayerCoverCarousel(side: side, closed: closed, tap: { zoom() })
+            PlayerCoverCarousel(side: side, closed: moving, supplied: player.current.flatMap { currentPicture($0) },
+                                tap: { zoom() })
                 .simultaneousGesture(closeSwipe)
         }
     }
@@ -470,8 +475,9 @@ struct PhonePlayer: View {
                                   tight: true) { openCredit($0) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(PlayerMatch(part: .title))
             if let song = MusicLibrary.song(from: track) {
-                PhonePlayerRating(song: song, negative: false).opticalWidth(glyph("heart", 22))
+                PhonePlayerRating(song: song, negative: false).opticalWidth(glyph("heart", 22)).modifier(PlayerReveal())
             }
         }
     }
@@ -526,10 +532,10 @@ struct PhonePlayer: View {
 
     private var transport: some View {
         HStack(spacing: 0) {
-            column { shuffle }
+            column { shuffle.modifier(PlayerReveal()) }
             column {
                 Button { player.previous() } label: { skip("backward.fill") }
-                    .accessibilityLabel(T("Попередня"))
+                    .accessibilityLabel(T("Попередня")).modifier(PlayerMatch(part: .previous))
             }
             column {
                 PlayPauseButton(size: 34)
@@ -548,12 +554,13 @@ struct PhonePlayer: View {
                         .animation(PM.standard, value: player.mixing)
                         .allowsHitTesting(false)
                     }
+                    .modifier(PlayerMatch(part: .play))
             }
             column {
                 Button { player.next() } label: { skip("forward.fill") }
-                    .disabled(!player.canAdvance).accessibilityLabel(T("Наступна"))
+                    .disabled(!player.canAdvance).accessibilityLabel(T("Наступна")).modifier(PlayerMatch(part: .next))
             }
-            column { repeatButton }
+            column { repeatButton.modifier(PlayerReveal()) }
         }
     }
 
@@ -657,7 +664,16 @@ struct PhonePlayer: View {
 
     private func show(_ next: Panel?) {
         if next != .queue { queueEditing = false }
-        if reduceMotion { withAnimation(.easeOut(duration: 0.2)) { panel = next }; return }
+        if panelQueued {
+            flight += 1
+            panelQueued = false
+            pendingPanel = nil
+            if panel == next {
+                flying = false
+                return
+            }
+        }
+        if reduceMotion { flight += 1; flying = false; withAnimation(PM.reduced) { panel = next }; return }
         let toSmall = next != nil
         // Between two panels nothing flies.
         guard (panel == nil) == toSmall else { withAnimation(PM.sheet) { panel = next }; return }
@@ -665,8 +681,13 @@ struct PhonePlayer: View {
         if !flying { flightProgress = toSmall ? 0 : 1; flying = true }
         flight += 1
         let token = flight
+        panelQueued = true
+        pendingPanel = next
         // One frame later, so both places are already empty when the cover starts to move.
         DispatchQueue.main.async {
+            guard token == flight else { return }
+            panelQueued = false
+            pendingPanel = nil
             withAnimation(PM.sheet, completionCriteria: .logicallyComplete) {
                 panel = next
                 flightProgress = toSmall ? 1 : 0
@@ -685,6 +706,7 @@ private struct PanelSide: ViewModifier {
     func body(content: Content) -> some View {
         content.opacity(shown ? 1 : 0).offset(x: shown || still ? 0 : offset)
             .allowsHitTesting(shown).accessibilityHidden(!shown)
+            .animation(still ? PM.reduced : (shown ? PM.headingIn : PM.headingOut), value: shown)
     }
 }
 
@@ -709,7 +731,7 @@ private struct OpeningCover: View {
     var body: some View {
         PlayerFlyingCover(progress: 1 - model.progress, large: large,
                           small: model.miniCover.offsetBy(dx: -origin.x, dy: -origin.y),
-                          largeRadius: largeRadius, track: track, image: image)
+                          largeRadius: largeRadius, track: track, image: image, opening: true)
     }
 }
 
@@ -721,6 +743,7 @@ private struct PlayerFlyingCover: View, Animatable {
     let largeRadius: CGFloat
     let track: Track
     let image: UIImage?
+    var opening = false
 
     var animatableData: CGFloat {
         get { progress }
@@ -729,25 +752,22 @@ private struct PlayerFlyingCover: View, Animatable {
 
     var body: some View {
         let t = min(1, max(0, progress))
-        let side = large.width + (small.width - large.width) * t
+        // Leave space below the artwork for the moving title, even on the return path.
+        let sizeProgress = opening ? 1 - PM.artTravel(1 - t) : t
+        let side = large.width + (small.width - large.width) * sizeProgress
+        let scale = side / max(1, large.width)
         let x = large.minX + (small.minX - large.minX) * t
         let y = large.minY + (small.minY - large.minY) * t
         let radius = largeRadius + (small.width * 0.12 - largeRadius) * t
-        Group {
-            if let image {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else {
-                // At one size, then only scaled: a new size on every frame drew and loaded it again.
-                CoverView(track: track, size: large.width, corner: 0).scaleEffect(side / max(1, large.width))
+        let shape = RoundedRectangle(cornerRadius: max(0, radius) / max(0.001, scale), style: .continuous)
+        PlayerPicture(track: track, image: image, side: large.width)
+            .clipShape(shape)
+            .background {
+                shape.fill(.black)
+                    .shadow(color: .black.opacity(0.26 * (1 - t)), radius: 18, y: 12)
             }
-        }
-        .frame(width: side, height: side)
-        .clipShape(RoundedRectangle(cornerRadius: max(0, radius), style: .continuous))
-        .background {
-            RoundedRectangle(cornerRadius: max(0, radius), style: .continuous).fill(.black)
-                .shadow(color: .black.opacity(0.26 * (1 - t)), radius: 18, y: 12)
-        }
-        .offset(x: x, y: y)
+            .scaleEffect(scale, anchor: .topLeading)
+            .offset(x: x, y: y)
     }
 }
 

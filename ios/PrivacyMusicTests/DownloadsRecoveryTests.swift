@@ -53,4 +53,22 @@ final class DownloadsRecoveryTests: XCTestCase {
         XCTAssertEqual(downloads.titles["aaaaaaaaaaa"], "Song A")
         downloads.cancelPending()
     }
+
+    func testLostThenRebuiltCatalogueDoesNotEraseAudio() throws {
+        for id in ["aaaaaaaaaaa", "bbbbbbbbbbb"] { try touch(id + ".m4a") }
+        _ = Downloads.reconcile([], in: dir, catalogueExists: false)
+        try touch("ccccccccccc.m4a")
+        let data = try JSONEncoder().encode([Song(id: "ccccccccccc", title: "C")])
+        let list = try JSONDecoder().decode([Song].self, from: data)
+        for _ in 0..<2 { _ = Downloads.reconcile(list, in: dir, catalogueExists: true) }
+        for id in ["aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc"] {
+            XCTAssertTrue(exists(id + ".m4a"))
+        }
+    }
+
+    func testCompletedLeftoverIsRecoverable() throws {
+        try touch("aaaaaaaaaaa.m4a")
+        _ = Downloads.reconcile([], in: dir, catalogueExists: true)
+        XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent("Recovered/aaaaaaaaaaa.m4a")), Data([1, 2, 3]))
+    }
 }

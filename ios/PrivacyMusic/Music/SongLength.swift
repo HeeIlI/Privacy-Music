@@ -38,8 +38,10 @@ final class LengthBook: @unchecked Sendable {
         self.file = file
         self.limit = limit
         let loaded = ((try? Storage.read([String: SongLength].self, from: file)) ?? nil) ?? [:]
-        entries = loaded
-        order = Array(loaded.keys)
+        entries = loaded.filter { _, value in
+            (1..<(6.0 * 3600)).contains(value.seconds) && value.shown >= 1
+        }
+        order = Array(entries.keys)
     }
 
     func get(_ id: String) -> SongLength? {
@@ -86,7 +88,7 @@ final class LengthBook: @unchecked Sendable {
     func seconds(id: String, listed: Double?) -> Double? {
         let known = get(id)
         if let known, known.origin >= .catalogue { return known.shown }
-        if let listed, listed > 0 {
+        if let listed, (1..<(6.0 * 3600)).contains(listed) {
             if let legacy = known?.shown, listed >= legacy * 1.5 { return legacy }
             return listed
         }
@@ -108,11 +110,11 @@ final class LengthBook: @unchecked Sendable {
         var first: [String: Int] = [:]
         var twice = Set<String>()
         for song in songs {
-            guard let own = song.duration else { continue } // length-ok: the row's own number is what is compared
+            guard let own = song.duration, (1..<(6 * 3600)).contains(own) else { continue } // length-ok: the row's own number is what is compared
             if let earlier = first[song.id] { if abs(earlier - own) > 2 { twice.insert(song.id) } } else { first[song.id] = own }
         }
         return songs.compactMap { song in
-            guard let own = song.duration else { return nil } // length-ok: the row's own number is what is compared
+            guard let own = song.duration, (1..<(6 * 3600)).contains(own) else { return nil } // length-ok: the row's own number is what is compared
             let shown = seconds(for: song) ?? Double(own)
             let differs = abs(shown - Double(own)) > 2
             let known = get(song.id)

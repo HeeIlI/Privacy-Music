@@ -153,4 +153,20 @@ final class TasteEngineTests: XCTestCase {
         log.clear()
         XCTAssertTrue(TasteLog(file: file).all.isEmpty)
     }
+
+    func testProfileFallbacksAndLegacyFileAreSeparate() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let old = root.appendingPathComponent("taste-log.json")
+        try Data([1, 2]).write(to: old)
+        let a = TasteLog.local(to: root)
+        let b = TasteLog.local(to: root.appendingPathComponent("B"))
+        a.record(song("a", "A"), at: 1000, ms: 3000)
+        a.flush()
+        XCTAssertTrue(b.all.isEmpty)
+        b.clear()
+        XCTAssertEqual(TasteLog.local(to: root).all.first?.song.id, "a")
+        XCTAssertEqual(try Data(contentsOf: old), Data([1, 2]))
+    }
 }

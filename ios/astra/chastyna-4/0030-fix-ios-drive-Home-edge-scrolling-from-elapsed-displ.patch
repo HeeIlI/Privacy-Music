@@ -1,0 +1,113 @@
+From 605c60be0faf97023cb55bd78a01591b6bf3630d Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 20:52:02 +0200
+Subject: [PATCH 30/34] fix(ios): drive Home edge scrolling from elapsed
+ display time
+
+A fixed six point jump every 16 ms depended on scheduling. Integrate elapsed time, cap stalls, and invalidate on detach or inactivity.
+---
+ ios/PrivacyMusic/UI/HomeEditMode.swift    | 46 ++++++++++++++++++-----
+ ios/PrivacyMusicTests/HomeEditTests.swift |  6 +++
+ 2 files changed, 42 insertions(+), 10 deletions(-)
+
+diff --git a/ios/PrivacyMusic/UI/HomeEditMode.swift b/ios/PrivacyMusic/UI/HomeEditMode.swift
+index 1fe94ba..d63aede 100644
+--- a/ios/PrivacyMusic/UI/HomeEditMode.swift
++++ b/ios/PrivacyMusic/UI/HomeEditMode.swift
+@@ -96,6 +96,7 @@ struct HomeEditContent<Face: View>: View {
+     @State private var lastOver: String?
+     @State private var selected: Selected?
+     @State private var adding = false
++    @Environment(\.scenePhase) private var scenePhase
+     @State private var scroller = HomeAutoScroller()
+ 
+     private struct Drag {
+@@ -153,6 +154,9 @@ struct HomeEditContent<Face: View>: View {
+         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in
+             if drag != nil { scroller.run(0); drag = nil; lastOver = nil }
+         }
++        .onChange(of: scenePhase) { _, phase in
++            if phase != .active { scroller.run(0); drag = nil; lastOver = nil }
++        }
+         .onDisappear { scroller.run(0); drag = nil; lastOver = nil }
+         .sheet(item: $selected) { item in actions(item).phoneSheet() }
+         .sheet(isPresented: $adding) { HomePinSheet().phoneSheet() }
+@@ -670,7 +674,16 @@ private struct HomeWobble: ViewModifier {
+ /// Scrolls the page while a dragged item is held near its top or bottom.
+ @MainActor final class HomeAutoScroller {
+     weak var view: UIScrollView?
+-    private var task: Task<Void, Never>?
++    private var link: CADisplayLink?
++    private var previous: CFTimeInterval?
++    @MainActor private final class Tick: NSObject {
++        weak var owner: HomeAutoScroller?
++        init(_ owner: HomeAutoScroller) { self.owner = owner }
++        @objc func advance(_ link: CADisplayLink) {
++            guard let owner else { link.invalidate(); return }
++            owner.advance(link)
++        }
++    }
+     private var direction: CGFloat = 0
+ 
+     func follow(_ y: CGFloat) {
+@@ -684,16 +697,28 @@ private struct HomeWobble: ViewModifier {
+     func run(_ new: CGFloat) {
+         guard new != direction else { return }
+         direction = new
+-        task?.cancel()
++        link?.invalidate()
++        link = nil
++        previous = nil
+         guard new != 0 else { return }
+-        task = Task { [weak self] in
+-            while !Task.isCancelled, let view = self?.view {
+-                let low = -view.adjustedContentInset.top
+-                let high = max(low, view.contentSize.height - view.bounds.height + view.adjustedContentInset.bottom)
+-                view.contentOffset.y = min(high, max(low, view.contentOffset.y + 6 * new))
+-                try? await Task.sleep(for: .milliseconds(16))
+-            }
+-        }
++        let clock = CADisplayLink(target: Tick(self), selector: #selector(Tick.advance(_:)))
++        link = clock
++        clock.add(to: .main, forMode: .common)
++    }
++
++    nonisolated static func step(_ elapsed: CFTimeInterval) -> CGFloat {
++        CGFloat(min(1.0 / 30, max(0, elapsed))) * 375
++    }
++
++    private func advance(_ clock: CADisplayLink) {
++        guard clock === link, let view, view.window != nil else { run(0); return }
++        let delta = Self.step(clock.targetTimestamp - (previous ?? clock.timestamp))
++        previous = clock.targetTimestamp
++        let low = -view.adjustedContentInset.top
++        let high = max(low, view.contentSize.height - view.bounds.height + view.adjustedContentInset.bottom)
++        let next = min(high, max(low, view.contentOffset.y + delta * direction))
++        if next != view.contentOffset.y { view.contentOffset.y = next }
++        else { run(0) }
+     }
+ }
+ 
+@@ -770,6 +795,7 @@ private struct HomeDragHost: UIViewRepresentable {
+ 
+         func detach() {
+             guard let scroll, let coordinator else { return }
++            coordinator.host.scroller.run(0)
+             scroll.removeGestureRecognizer(coordinator.hold)
+             scroll.removeGestureRecognizer(coordinator.grip)
+             self.scroll = nil
+diff --git a/ios/PrivacyMusicTests/HomeEditTests.swift b/ios/PrivacyMusicTests/HomeEditTests.swift
+index e65dee6..3110120 100644
+--- a/ios/PrivacyMusicTests/HomeEditTests.swift
++++ b/ios/PrivacyMusicTests/HomeEditTests.swift
+@@ -100,4 +100,10 @@ final class HomeEditTests: XCTestCase {
+         XCTAssertNil(defaults.string(forKey: Customize.sectionsKey))
+         defaults.removePersistentDomain(forName: "HomeEditTests")
+     }
++
++    func testHomeEdgeDistanceIsIndependentOfRefreshRate() {
++        XCTAssertEqual(2 * HomeAutoScroller.step(1.0 / 120), HomeAutoScroller.step(1.0 / 60), accuracy: 0.001)
++        XCTAssertEqual(HomeAutoScroller.step(1), 12.5, accuracy: 0.001)
++        XCTAssertEqual(HomeAutoScroller.step(-1), 0)
++    }
+ }

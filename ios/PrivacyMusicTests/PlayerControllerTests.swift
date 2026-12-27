@@ -240,6 +240,29 @@ final class PlayerControllerTests: XCTestCase {
 
     /// IMG diag 24.12: two versions behind the age check offered each other, and the player went A → B → A
     /// until iOS closed it. The version already tried is never played again; the queue moves on.
+    func testPausedAlternativeCannotReplaceTheTrack() async throws {
+        let gate = SingleFlightTests.Gate()
+        addTeardownBlock { await gate.open(0) }
+        let started = PrefetchLog()
+        let player = makePlayer(alternative: { _ in
+            started.add("waiting")
+            _ = await gate.wait()
+            started.add("returned")
+            return Song(id: "B", title: "B")
+        })
+        player.play([song("A")], startAt: 0)
+        try await resolver.waitForRequests("A")
+        await resolver.complete("A", with: .failure(restricted()))
+        try await eventually("waiting for alternative") { started.all.count == 1 }
+        player.pause(reason: "route")
+        await gate.open(1)
+        try await eventually("lookup returned") { started.all.count == 2 }
+        await Task.yield()
+        XCTAssertFalse(player.isPlaying)
+        XCTAssertEqual(player.current?.videoId, "A")
+        XCTAssertEqual(player.queue.count, 1)
+    }
+
     func testTwoRestrictedVersionsDoNotReplaceEachOther() async throws {
         let player = makePlayer(alternative: { track in
             track.videoId == "A" ? Song(id: "B", title: "Song") : Song(id: "A", title: "Song")
@@ -342,6 +365,16 @@ final class PlayerControllerTests: XCTestCase {
     }
 
     /// Pause before the address arrives: the old result cannot attach or start an item.
+    func testNewCollectionAndPauseInvalidatePreviousChoice() {
+        let player = makePlayer()
+        let first = player.beginCollection(Task { [] })
+        let next = player.beginCollection(Task { [] })
+        player.cancelCollection(first)
+        XCTAssertEqual(player.collectionRequest, next)
+        player.pause()
+        XCTAssertNil(player.collectionRequest)
+    }
+
     func testPauseDuringResolveNeverAutoplays() async throws {
         let player = makePlayer()
         player.play([song("A")], startAt: 0)
@@ -381,6 +414,24 @@ final class PlayerControllerTests: XCTestCase {
     }
 
     // MARK: 5–6: restore and seeks
+
+    func testNewQueueRelaunchesBesideDamagedFile() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("player.json")
+        let original = Data("{bad".utf8)
+        try original.write(to: file)
+        let player = makePlayer(stateFile: file)
+        player.enqueue(song("A"))
+        player.saveState()
+        try await eventually("new queue persisted") {
+            FileManager.default.fileExists(atPath: file.appendingPathExtension("recovered").path)
+        }
+        let next = makePlayer(stateFile: file)
+        XCTAssertEqual(next.current?.videoId, "A")
+        XCTAssertEqual(try Data(contentsOf: file), original)
+    }
 
     func testUnreadableQueueSurvivesSave() async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

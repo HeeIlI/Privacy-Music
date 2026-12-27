@@ -232,4 +232,26 @@ extension MusicLibraryStorageTests {
             XCTAssertEqual(try written.load()?.plays, music.plays)
         }
     }
+
+    @MainActor
+    func testDeletionAlonePersistsAndNewerLikeWins() throws {
+        try withDirectory { directory in
+            let key = SymmetricKey(size: .bits256)
+            let vault = StatsVault(directory: directory) { _ in key }
+            let a = MusicLibrary(directory: directory, vault: vault)
+            let cats: Set<String> = ["likes", "playlists"]
+            XCTAssertTrue(a.syncMerge(["unlikes": [["a", 10]], "pldel": [["x", 10]]], accept: cats))
+            a.flushPendingSave()
+            let b = MusicLibrary(directory: directory, vault: vault)
+            XCTAssertEqual(b.tombs["like:a"], 10)
+            XCTAssertEqual(b.tombs["playlist:x"], 10)
+            let song: JSONObj = ["id": "a", "title": "A"]
+            for t in [20, 40] { XCTAssertTrue(b.syncMerge(["likes": [[song, t]]], accept: cats)) }
+            XCTAssertFalse(b.syncMerge(["unlikes": [["a", 30]]], accept: cats))
+            XCTAssertEqual(b.likedAt["a"], 40)
+            XCTAssertEqual(b.liked.count, 1)
+            XCTAssertTrue(b.syncMerge(["unlikes": [["a", 40]]], accept: cats))
+            XCTAssertTrue(b.liked.isEmpty)
+        }
+    }
 }

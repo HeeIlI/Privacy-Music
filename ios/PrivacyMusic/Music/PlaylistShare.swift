@@ -41,7 +41,7 @@ enum PlaylistShare {
     static func song(_ o: JSONObj) -> Song? {
         guard let id = o.s("id"), !id.hasPrefix("content:"), !id.hasPrefix("file:") else { return nil }
         func ref(_ x: JSONObj) -> NameRef { NameRef(name: x.s("n") ?? "", id: x.s("i").flatMap { $0 == "null" ? nil : $0 }) }
-        let duration = (o["duration"] as? Int).flatMap { $0 > 0 ? $0 : nil }
+        let duration = (o["duration"] as? Int).flatMap { (1..<(6 * 3600)).contains($0) ? $0 : nil }
         return Song(id: id, title: o.s("title") ?? "", artists: o.a("artists").map(ref), album: (o["album"] as? JSONObj).map(ref),
                     duration: duration, thumbnail: o.s("thumb").flatMap { $0 == "null" ? nil : $0 }, year: o["year"] as? Int)
     }

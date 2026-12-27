@@ -313,6 +313,6 @@ private struct LinkHero: View {
             }
         }
         .frame(maxWidth: .infinity).padding(.vertical, 8)
-        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: link.status)
+        .animation(reduceMotion ? nil : PM.standard, value: link.status)
     }
 }

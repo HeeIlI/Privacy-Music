@@ -1,0 +1,70 @@
+From 3dcbb1c2a6301968c124d21e81faf48fa6339ac3 Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 20:55:34 +0200
+Subject: [PATCH 35/39] fix(ios): detach obscured mini clock and pause inactive
+ word drawing
+
+Clock updates reached the mini behind a fully open player. Keep a static progress reading there and pause progressive drawing outside the active scene.
+---
+ ios/PrivacyMusic/UI/PhonePlayerLyrics.swift |  3 ++-
+ ios/PrivacyMusic/UI/PlayerViews.swift       | 16 +++++++++++++---
+ 2 files changed, 15 insertions(+), 4 deletions(-)
+
+diff --git a/ios/PrivacyMusic/UI/PhonePlayerLyrics.swift b/ios/PrivacyMusic/UI/PhonePlayerLyrics.swift
+index 9ce0d5a..e7e62b4 100644
+--- a/ios/PrivacyMusic/UI/PhonePlayerLyrics.swift
++++ b/ios/PrivacyMusic/UI/PhonePlayerLyrics.swift
+@@ -778,6 +778,7 @@ private struct ProgressiveLine: View {
+     let text: String
+     let offset: Double
+     let fraction: (Double) -> Double
++    @Environment(\.scenePhase) private var phase
+     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+     @Environment(PlayerTransition.self) private var transition: PlayerTransition?
+     var body: some View {
+@@ -785,7 +786,7 @@ private struct ProgressiveLine: View {
+             Text(verbatim: text)
+         } else {
+             // Only this one line redraws; the rest of the list is still text.
+-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !player.isPlaying || player.isBuffering || transition?.shown == false)) { _ in
++            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: phase != .active || !player.isPlaying || player.isBuffering || transition?.shown == false)) { _ in
+                 filled(min(1, max(0, fraction(player.lyricPosition() - offset))))
+             }
+         }
+diff --git a/ios/PrivacyMusic/UI/PlayerViews.swift b/ios/PrivacyMusic/UI/PlayerViews.swift
+index 2e58b32..7569f51 100644
+--- a/ios/PrivacyMusic/UI/PlayerViews.swift
++++ b/ios/PrivacyMusic/UI/PlayerViews.swift
+@@ -104,8 +104,12 @@ struct MiniPlayer: View {
+             }
+     }
+ 
+-    private var progress: some View {
+-        MiniClock(clock: player.clock, duration: player.duration)
++    @ViewBuilder private var progress: some View {
++        if phone, let transition, transition.shown && !transition.moving {
++            MiniProgress(position: player.clock.position, duration: player.duration)
++        } else {
++            MiniClock(clock: player.clock, duration: player.duration)
++        }
+     }
+ 
+     private var titleText: some View {
+@@ -436,10 +440,16 @@ struct QueueView: View {
+ private struct MiniClock: View {
+     @ObservedObject var clock: PlaybackClock
+     let duration: Double
++    var body: some View { MiniProgress(position: clock.position, duration: duration) }
++}
++
++private struct MiniProgress: View {
++    let position: Double
++    let duration: Double
+     var body: some View {
+         GeometryReader { proxy in
+             Capsule().fill(.primary)
+-                .frame(width: proxy.size.width * CGFloat(min(1, max(0, clock.position / max(1, duration)))))
++                .frame(width: proxy.size.width * CGFloat(min(1, max(0, position / max(1, duration)))))
+         }.frame(height: 2).accessibilityHidden(true)
+     }
+ }

@@ -39,17 +39,20 @@ final class HomeFeed: ObservableObject {
 
     func load(profile: String) {
         guard profile != self.profile || mixes.isEmpty else { return }
+        let switched = profile != self.profile
         clear()
+        if switched { inputs = Inputs(); pickRound = 0; held = false }
         self.profile = profile
         let saved = HomeSnapshot.loadWithDate(profile: profile)
         mixes = saved?.mixes ?? []
         savedAt = saved?.date
-        rank()
+        if !switched { rank() }
     }
 
     /// The person chose other artists or went offline: the old set does not belong on screen any more.
     func clear() {
         ranking += 1
+        deferred = nil
         mixes = []
         picks = []
         discoveries = []
@@ -83,7 +86,8 @@ final class HomeFeed: ObservableObject {
     }
 
     /// Keeps the latest listening data without moving anything on screen. Ranks only while there are no picks.
-    func remember(_ inputs: Inputs) {
+    func remember(_ inputs: Inputs, owner: String? = nil) {
+        guard owner == nil || owner == profile else { return }
         self.inputs = inputs
         if picks.isEmpty { rank() }
     }
@@ -97,7 +101,7 @@ final class HomeFeed: ObservableObject {
             [YTParser.resize(mix.artist.thumbnail, 280), YTParser.resize(mix.songs.first?.thumbnail, 420)]
                 + mix.songs.prefix(4).map { YTParser.resize($0.thumbnail, 240) }
         })
-        guard owner == profile else { return }
+        guard !Task.isCancelled, owner == profile else { return }
         savedAt = Date()
         if mixes.isEmpty || !visible { apply(fresh) } else { pending = fresh; freshReady = true }
     }
@@ -117,11 +121,21 @@ final class HomeFeed: ObservableObject {
 
     /// Counted with every ranking and every clearing: the late answer of an older one is dropped.
     private var ranking = 0
+    private var deferred: (picks: [Song], discoveries: [Song])?
+    private var held = false
+
+    func holdRanking(_ hold: Bool) {
+        held = hold
+        guard !held, let result = deferred else { return }
+        deferred = nil
+        show(result)
+    }
 
     /// Ranking passes over the whole play log, so it is done off the main thread. Only while nothing is shown yet
     /// is it done on the spot: Home must not come up empty and fill in under the finger a moment later.
     private func rank() {
         ranking += 1
+        deferred = nil
         let inputs = self.inputs, mixes = self.mixes, round = inputs.rotation + pickRound, now = Date()
         guard !picks.isEmpty else {
             show(Self.ranked(inputs, mixes: mixes, round: round, now: now))
@@ -139,6 +153,7 @@ final class HomeFeed: ObservableObject {
     }
 
     private func show(_ result: (picks: [Song], discoveries: [Song])) {
+        if held { deferred = result; return }
         picks = result.picks
         discoveries = result.discoveries
         computedAt = picks.isEmpty ? nil : Date()

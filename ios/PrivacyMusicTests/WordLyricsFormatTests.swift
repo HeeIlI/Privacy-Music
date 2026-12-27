@@ -41,4 +41,22 @@ final class WordLyricsFormatTests: XCTestCase {
         XCTAssertEqual(WordLyricsFormat.stamp(62_500), "01:02.500")
         XCTAssertEqual(WordLyricsFormat.stamp(-5), "00:00.000")
     }
+
+    func testEmptyTextHasNoWordControl() {
+        let lyrics = PhoneLyrics(lines: [.init(text: "  ", start: 0, words: [])], source: "")
+        XCTAssertFalse(lyrics.hasWords)
+        XCTAssertFalse(lyrics.hasText)
+        XCTAssertEqual(lyrics.textLines, ["  "])
+    }
+
+    func testMalformedWordAndSavedDurationCannotOverflow() throws {
+        XCTAssertEqual(WordLyricsFormat.yrcToLRC("[1,100](\(Int.max),100,0)bad"), "")
+        XCTAssertEqual(formatTime(Double(Int.max)), "0:00")
+        XCTAssertEqual(formatTime(61.8), "1:01")
+        let bad = try XCTUnwrap(PlaylistShare.song(["id": "bad", "duration": Int.max]))
+        XCTAssertNil(bad.duration) // length-ok: verifies rejected import
+        let old = Song(id: "invalid-duration", title: "A", duration: Int.max)
+        let decoded = try JSONDecoder().decode(Song.self, from: JSONEncoder().encode(old))
+        XCTAssertNil(LengthBook.shared.seconds(for: decoded))
+    }
 }

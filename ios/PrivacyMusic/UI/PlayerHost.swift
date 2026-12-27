@@ -6,115 +6,102 @@ import SwiftUI
 /// `progress` is 0 at the mini player and 1 full screen. Only small views and animatable modifiers read it, so
 /// a frame of the movement does not rebuild the player.
 @MainActor @Observable final class PlayerTransition {
-    var progress: CGFloat = 0
-    /// The player is in the tree.
-    private(set) var mounted = false
-    /// The player is open or on its way there.
+    private(set) var progress: CGFloat = 0
+    var mounted: Bool { shown || moving }
     private(set) var shown = false
-    /// Between the two ends: the flying cover stands in for the large one.
     private(set) var moving = false
-    /// Where the mini player and its cover are on the screen.
     var miniFrame = CGRect.zero
     var miniCover = CGRect.zero
-    /// Closing from the fully open player (the button, not a finger half-way down): the controls then stay until
-    /// the player has nearly landed. With the thresholds of the opening they were gone in the first two frames.
-    private(set) var closingFromTop = false
-    /// Reduce Motion: a plain fade.
-    @ObservationIgnored var still = false
-    @ObservationIgnored private var token = 0
+    var coverReady = false
+    var miniTitle = CGRect.zero
+    var miniPlay = CGRect.zero
+    var miniNext = CGRect.zero
+    var miniPrevious = CGRect.zero
+    var still = false
 
-    private var spring: Animation {
-        still ? .easeOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.86).speed(PM.rate)
-    }
+    @ObservationIgnored private var link: CADisplayLink?
+    @ObservationIgnored private var start: CFTimeInterval = 0
+    @ObservationIgnored private var seconds: CFTimeInterval = 0
+    @ObservationIgnored private var from: CGFloat = 0
+    @ObservationIgnored private var tangent: CGFloat = 0
+    @ObservationIgnored private var grip: CGFloat?
+    @ObservationIgnored private var distance: CGFloat = 1
 
-    func open() {
-        token += 1
-        let current = token
-        let fresh = !mounted
-        mounted = true
-        shown = true
-        closingFromTop = false
-        moving = !still
-        // One frame later: the player is built and measured before it starts to move. Built anew (first opening,
-        // or back from the background) it takes several frames: the motion waits until it is on screen, or it
-        // would jump into its middle.
-        if fresh {
-            Task { @MainActor in
-                await TwoFrames.wait()
-                self.run(to: 1, current)
-            }
-        } else {
-            DispatchQueue.main.async { self.run(to: 1, current) }
+    var pendingCredit: PlayerCredit?
+    func open() { pendingCredit = nil; settle(true) }
+    func close() { settle(false) }
+
+    // A new gesture takes over the visible position, never the old target.
+    func drag(by dy: CGFloat) {
+        if grip == nil {
+            stop()
+            grip = progress
+            distance = max(1, miniFrame.minY)
+            moving = true
+            Diag.count("player.drag")
         }
+        progress = min(1, max(0, (grip ?? progress) - dy / distance))
     }
 
-    func close() {
-        guard mounted else { return }
-        token += 1
-        let current = token
-        shown = false
-        closingFromTop = progress > 0.95
-        // Only from the still, open player: under a finger the tabs are drawn already, and waiting froze it.
-        let hidden = !moving && progress >= 1
-        moving = !still
-        // Two frames first: the tabs under the open player are not drawn (RootView), and moving at once showed a
-        // half-empty page without the mini player and the bar.
-        Task { @MainActor in
-            if hidden { await TwoFrames.wait() }
-            self.run(to: 0, current)
-        }
+    static func opens(progress: CGFloat, velocity: CGFloat, opening: Bool) -> Bool {
+        if abs(velocity) > 500 { return velocity < 0 }
+        return opening ? progress > 0.30 && velocity < 200 : progress >= 0.75 || velocity <= -200
     }
 
-    /// A finger holds the player at `value`.
-    func drag(to value: CGFloat) {
-        token += 1
-        mounted = true
-        shown = true
-        closingFromTop = false
-        if !moving { moving = !still }
-        withAnimation(.interactiveSpring(response: 0.15, dampingFraction: 0.86)) {
-            progress = min(1, max(0, value))
-        }
+    func endDrag(velocity: CGFloat) {
+        guard grip != nil else { return }
+        settle(Self.opens(progress: progress, velocity: velocity, opening: !shown), velocity: -velocity / distance)
     }
 
-    private func run(to target: CGFloat, _ current: Int) {
-        guard current == token else { return }
-        withAnimation(spring, completionCriteria: .logicallyComplete) {
+    func cancelDrag() {
+        if grip != nil { settle(shown) }
+    }
+
+    private func settle(_ open: Bool, velocity: CGFloat = 0) {
+        if grip == nil && shown == open && (link != nil || !moving) { return }
+        stop()
+        grip = nil
+        from = progress
+        let delta = (open ? CGFloat(1) : 0) - from
+        moving = delta != 0
+        shown = open
+        if !mounted { coverReady = false }
+        Diag.count(open ? "player.open" : "player.close")
+        guard moving else { return }
+        seconds = still ? 0.2 : PM.playerTime * sqrt(Double(abs(delta))) / PM.rate
+        tangent = still ? 2 : velocity * CGFloat(seconds) / delta
+        start = CACurrentMediaTime()
+        let clock = CADisplayLink(target: PlayerTick(self), selector: #selector(PlayerTick.tick(_:)))
+        link = clock
+        clock.add(to: .main, forMode: .common)
+    }
+
+    fileprivate func advance(_ clock: CADisplayLink) {
+        guard clock === link else { return }
+        let t = CGFloat((clock.targetTimestamp - start) / seconds)
+        let target: CGFloat = shown ? 1 : 0
+        if t >= 1 {
+            stop()
             progress = target
-        } completion: {
-            guard current == self.token else { return }
-            self.moving = false
+            moving = false
+            if !shown { coverReady = false }
+        } else {
+            progress = from + (target - from) * PM.flight(t, tangent: tangent)
         }
     }
 
-    /// Closed, but still built: opening it again does not build it under the finger. It loads nothing then.
-    var closed: Bool { !shown && !moving }
-
-    /// Only for the background and a memory warning.
-    func release() {
-        if !shown && !moving { mounted = false }
+    private func stop() {
+        link?.invalidate()
+        link = nil
     }
 }
 
-/// Resumes after two screen refreshes: a sleep by the clock did not say that a frame had been drawn.
-@MainActor private final class TwoFrames: NSObject {
-    private var left = 2
-    private var done: CheckedContinuation<Void, Never>?
-
-    static func wait() async {
-        let frames = TwoFrames()
-        await withCheckedContinuation { continuation in
-            frames.done = continuation
-            CADisplayLink(target: frames, selector: #selector(tick)).add(to: .main, forMode: .common)
-        }
-    }
-
-    @objc private func tick(_ link: CADisplayLink) {
-        left -= 1
-        guard left <= 0 else { return }
-        link.invalidate()
-        done?.resume()
-        done = nil
+@MainActor private final class PlayerTick: NSObject {
+    weak var owner: PlayerTransition?
+    init(_ owner: PlayerTransition) { self.owner = owner }
+    @objc func tick(_ link: CADisplayLink) {
+        guard let owner else { link.invalidate(); return }
+        owner.advance(link)
     }
 }
 
@@ -136,88 +123,125 @@ struct PlayerHost<Content: View>: View {
     @ViewBuilder let content: () -> Content
     var body: some View {
         if model.mounted {
-            // A closed player is out of sight: nothing in it animates, a new song included.
-            let still = model.closed
             ZStack {
-                Color.black.opacity(0.35 * model.progress)
-                    .ignoresSafeArea()
-                    .contentShape(Rectangle())
+                PlayerDim(model: model)
                 content()
-                    .transaction { if still { $0.animation = nil; $0.disablesAnimations = true } }
-                    .modifier(PlayerGrowth(progress: model.progress, from: model.miniFrame, still: model.still))
+                    .modifier(PlayerGrowth(model: model))
                     .accessibilityAddTraits(.isModal)
             }
+            .transition(.identity)
             .allowsHitTesting(model.shown)
             .accessibilityHidden(!model.shown)
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
-                model.release()
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
-                model.release()
-            }
         }
     }
 }
 
-private struct PlayerGrowth: ViewModifier, Animatable {
-    var progress: CGFloat
-    let from: CGRect
-    let still: Bool
-
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
-    }
-
-    func body(content: Content) -> some View {
-        content
-            // A mask, not `clipShape`: a clip stops at the safe areas and left black bands above and below.
-            .mask { PlayerShape(progress: still ? 1 : progress, from: from).ignoresSafeArea() }
-            .opacity(still ? progress : min(1, max(0, progress / 0.12)))
+private struct PlayerDim: View {
+    let model: PlayerTransition
+    var body: some View {
+        Color.black.opacity(0.35 * model.progress).ignoresSafeArea().contentShape(Rectangle())
     }
 }
 
-/// From the mini player's capsule to the whole screen. The shape is laid out over the whole screen, so the
-/// mini player's place on screen is its place in the shape.
-private struct PlayerShape: Shape {
-    var progress: CGFloat
+private struct PlayerGrowth: ViewModifier {
+    let model: PlayerTransition
+
+    func body(content: Content) -> some View {
+        // Only Reduce Motion fades the entire screen. Keep the real safe-area mask:
+        // a clip on the column cuts off its backdrop at the status and home bars.
+        content.mask { PlayerWindow(model: model).ignoresSafeArea() }
+            .opacity(model.still || model.miniFrame.isEmpty ? model.progress : 1)
+    }
+}
+
+/// The mask alone observes the moving edge. Keep global and mask coordinates distinct.
+private struct PlayerWindow: View {
+    let model: PlayerTransition
+    var body: some View {
+        GeometryReader { proxy in
+            let origin = proxy.frame(in: .global).origin
+            let mini = model.miniFrame.offsetBy(dx: -origin.x, dy: -origin.y)
+            PlayerShape(progress: model.still ? 1 : model.progress, from: mini)
+        }
+    }
+}
+
+struct PlayerShape: Shape {
+    let progress: CGFloat
     let from: CGRect
+
+    func frame(in rect: CGRect) -> CGRect {
+        let t = min(1, max(0, progress))
+        guard t < 1, !from.isEmpty else { return rect }
+        return CGRect(x: from.minX + (rect.minX - from.minX) * t,
+                      y: from.minY + (rect.minY - from.minY) * t,
+                      width: from.width + (rect.width - from.width) * t,
+                      height: from.height + (rect.height - from.height) * t)
+    }
 
     func path(in rect: CGRect) -> Path {
-        let t = min(1, max(0, progress))
-        guard t < 1, from.width > 0 else { return Path(rect) }
-        let frame = CGRect(x: from.minX + (rect.minX - from.minX) * t,
-                           y: from.minY + (rect.minY - from.minY) * t,
-                           width: from.width + (rect.width - from.width) * t,
-                           height: from.height + (rect.height - from.height) * t)
-        let start = from.height / 2
-        let radius = start + (44 - start) * t // the capsule's corner to the screen's
-        return Path(roundedRect: frame, cornerRadius: radius, style: .continuous)
+        guard progress < 1, !from.isEmpty else { return Path(rect) }
+        let radius = from.height / 2 + (44 - from.height / 2) * max(0, progress)
+        return Path(roundedRect: frame(in: rect), cornerRadius: radius, style: .continuous)
     }
 }
 
-/// A row of the large player comes in over the second half of the movement, rising a little.
+/// Crossfade only the backing with the real accessory. The carried artwork stays opaque.
+struct PlayerBacking: ViewModifier {
+    @Environment(PlayerTransition.self) private var model: PlayerTransition?
+    func body(content: Content) -> some View {
+        let t = model?.still == true ? 1 : model?.progress ?? 1
+        content.opacity(min(1, t / 0.16))
+    }
+}
+
+/// Secondary controls follow one reveal in either direction. The primary controls
+/// instead travel all the way to their measured mini-player positions.
 struct PlayerReveal: ViewModifier {
     @Environment(PlayerTransition.self) private var model: PlayerTransition?
-    let start: CGFloat
 
     func body(content: Content) -> some View {
-        content.modifier(RevealEffect(progress: model?.progress ?? 1,
-                                      start: model?.closingFromTop == true ? start * 0.3 : start))
+        let t = model?.still == true ? 1 : model?.progress ?? 1
+        let y = model?.miniFrame.midY ?? 0
+        content.visualEffect { view, proxy in
+            let dy = y - proxy.frame(in: .global).midY
+            return view.scaleEffect(t).offset(y: dy * (1 - t))
+                .opacity(Double(min(1, max(0, (t - 0.72) / 0.28))))
+        }
     }
 }
 
-private struct RevealEffect: ViewModifier, Animatable {
-    var progress: CGFloat
-    let start: CGFloat
+enum PlayerPart: Sendable { case title, play, next, previous }
 
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
+struct PlayerMatch: ViewModifier {
+    @Environment(PlayerTransition.self) private var model: PlayerTransition?
+    let part: PlayerPart
+
+    private var source: CGRect {
+        switch part {
+        case .title: return model?.miniTitle ?? .zero
+        case .play: return model?.miniPlay ?? .zero
+        case .next: return model?.miniNext ?? .zero
+        case .previous: return model?.miniPrevious ?? .zero
+        }
     }
 
     func body(content: Content) -> some View {
-        let shown = min(1, max(0, (progress - start) / (1 - start)))
-        content.opacity(shown).offset(y: 12 * (1 - shown))
+        let mini = source
+        let t = model?.still == true ? 1 : model?.progress ?? 1
+        let title = part == .title
+        let fraction = 1 - PM.controlTravel(t)
+        let horizontal = title ? 1 - PM.titleTravel(t) : fraction
+        let midY = mini.isEmpty ? model?.miniFrame.midY ?? 0 : mini.midY
+        let alpha = mini.isEmpty ? (t - 0.72) / 0.28 : t / 0.16
+        content.visualEffect { view, proxy in
+            let full = proxy.frame(in: .global)
+            let fit = min(1, mini.width / max(1, full.width), mini.height / max(1, full.height))
+            let scale = 1 - (1 - fit) * fraction
+            let dx = mini.isEmpty ? 0 : (title ? mini.minX - full.minX : mini.midX - full.midX)
+            return view.scaleEffect(scale, anchor: title ? .leading : .center)
+                .offset(x: dx * horizontal, y: (midY - full.midY) * (1 - t))
+                .opacity(Double(min(1, max(0, alpha))))
+        }
     }
 }

@@ -520,7 +520,7 @@ struct PhonePower: ViewModifier {
     /// Heat, battery, network and «Енергозбереження» never stop motion (F33): they only simplify the costly
     /// layers. «Зменшення руху» keeps every change animated, as a short fade-like ease without springs.
     static func adjust(_ transaction: inout Transaction, reduced: Bool) {
-        if reduced, transaction.animation != nil { transaction.animation = .easeOut(duration: 0.2) }
+        if reduced, transaction.animation != nil { transaction.animation = PM.reduced }
     }
 
     func body(content: Content) -> some View {

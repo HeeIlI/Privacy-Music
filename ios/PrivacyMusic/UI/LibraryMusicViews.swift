@@ -148,11 +148,39 @@ struct UserPlaylistView: View {
         .padSearch($query)
     }
 
+    private final class RowCache {
+        weak var library: MusicLibrary?
+        var generation: UInt64?
+        var id: String?
+        var rows: [PlaylistRow] = []
+        var keys: [String] = []
+    }
+    @State private var cache = RowCache()
+
     private func content(_ list: UserPlaylist) -> some View {
-        let downloaded = Set(downloads.songs.map(\.id))
-        let indices = order.indices(list, query: query, offline: offline ? playable ?? downloaded : nil)
-        let songs = indices.map { list.songs[$0] }
-        let movable = id != nil && order == .original && query.isEmpty && !offline
+        let downloaded = downloads.songIDs
+        let original = order == .original && query.isEmpty && !offline
+        let movable = id != nil && original
+        let songs: [Song]
+        let rows: [PlaylistRow]
+        let coverKeys: [String]
+        if original {
+            songs = list.songs
+            if cache.library !== music || cache.generation != music.playlistGeneration || cache.id != id {
+                cache.library = music
+                cache.generation = music.playlistGeneration
+                cache.id = id
+                cache.rows = PlaylistRow.rows(songs)
+                cache.keys = songs.prefix(200).map(\.id)
+            }
+            rows = cache.rows
+            coverKeys = cache.keys
+        } else {
+            let indices = order.indices(list, query: query, offline: offline ? playable ?? downloaded : nil)
+            songs = indices.map { list.songs[$0] }
+            rows = PlaylistRow.rows(songs)
+            coverKeys = songs.prefix(200).map(\.id)
+        }
         return List {
             if UIDevice.current.userInterfaceIdiom == .phone {
                 Section {
@@ -174,7 +202,7 @@ struct UserPlaylistView: View {
                         PhoneEmptyState(T("Тут немає пісень, що грають без інтернету"), symbol: "wifi.slash")
                     } else { PhoneEmptyState(T("Немає збігів"), symbol: "magnifyingglass") }
                 }
-                ForEach(PlaylistRow.rows(songs)) { row in
+                ForEach(rows) { row in
                     Button {
                         if let start = PlaylistRow.index(of: row.id, in: songs) { player.playSongs(songs, startAt: start, from: id) }
                     } label: {
@@ -197,7 +225,7 @@ struct UserPlaylistView: View {
         .undoBar(count: removed.count, undo: restore, expired: { removed.clear() })
         .environment(\.editMode, $editMode)
         .onAppear { if UIDevice.current.userInterfaceIdiom == .phone { player.preheat(songs) } }
-        .coversAhead(songs)
+        .modifier(VisibleCovers(songs: songs, keys: coverKeys, pixels: 120))
         // Looking for the files touches the disk: once per change, never in body.
         .task(id: "\(offline) \(downloads.songs.count) \(list.songs.count)") {
             guard offline else { playable = nil; return }
@@ -358,7 +386,7 @@ struct UserPlaylistView: View {
     @ViewBuilder private func actions(_ p: UserPlaylist) -> some View {
         Button { editingCover = true } label: { Label(T("Змінити обкладинку"), systemImage: "photo") }
         if id != nil {
-            Button { withAnimation { editMode = editMode == .active ? .inactive : .active } } label: {
+            Button { withAnimation(PM.standard) { editMode = editMode == .active ? .inactive : .active } } label: {
                 Label(T("Редагувати"), systemImage: "arrow.up.arrow.down")
             }
             Button { renaming = true } label: {

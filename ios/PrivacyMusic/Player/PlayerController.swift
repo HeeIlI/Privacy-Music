@@ -38,7 +38,8 @@ final class PlayerController: ObservableObject {
         var needsLogin = false
     }
 
-    @Published private(set) var queue: [Track] = [] { didSet { queueDirty = true; syncMark() } }
+    private(set) var queueGeneration: UInt64 = 0
+    @Published private(set) var queue: [Track] = [] { didSet { queueGeneration &+= 1; queueDirty = true; syncMark() } }
     @Published private(set) var index = 0 { didSet { syncMark() } }
     /// True while the user wants playback (playing or waiting for data).
     @Published private(set) var isPlaying = false { didSet { syncMark() } }
@@ -173,6 +174,7 @@ final class PlayerController: ObservableObject {
     private var resolving = false
     private var loadToken: UUID?
     private var loadTask: Task<Void, Never>?
+    private var alternativeTask: Task<Void, Never>?
     private var startup: PlaybackDiagnostics?
     /// The song plays from a short prefix of its file while the rest arrives (InstantFetch).
     private struct InstantPending { let file: URL; let seconds: Double?; let whole: Bool }
@@ -401,6 +403,11 @@ final class PlayerController: ObservableObject {
     private var session = SessionGate()
     private var stateFile: URL? { if let dependencies { return dependencies.stateFile }; return Storage.playerStateFile }
     private var stateWritable = true
+    private var recoveringFrom: URL?
+    private var writeDestination: URL? {
+        guard let file = stateFile else { return nil }
+        return recoveringFrom == file ? file.appendingPathExtension("recovered") : file
+    }
     private var waitingForEQ = false
     private var started = false
     private var radioTask: Task<Void, Never>?
@@ -412,6 +419,23 @@ final class PlayerController: ObservableObject {
     private var radioWaitingFor: String?
     var fetchRadio: @MainActor (String) async throws -> [Song] = { try await YTMusic.shared.radio($0) }
     private(set) var loadGeneration = UUID()
+    private(set) var collectionRequest: UUID?
+    private var collectionFetch: Task<[Song], Never>?
+
+    func beginCollection(_ fetch: Task<[Song], Never>) -> UUID {
+        cancelCollection()
+        let token = UUID()
+        collectionRequest = token
+        collectionFetch = fetch
+        return token
+    }
+
+    func cancelCollection(_ token: UUID? = nil) {
+        guard token == nil || token == collectionRequest else { return }
+        collectionFetch?.cancel()
+        collectionFetch = nil
+        collectionRequest = nil
+    }
     private(set) var staleResultsIgnored = 0
     var seekGeneration: UUID { seekToken }
     var loadedItemID: ObjectIdentifier? { player.currentItem.map { ObjectIdentifier($0) } }
@@ -759,6 +783,11 @@ final class PlayerController: ObservableObject {
                 do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
                 guard !Task.isCancelled, let self, self.isPlaying, let track = self.current else { return }
                 let seconds = self.player.currentItem?.currentTime().seconds ?? self.position
+                if self.waitingForSession || self.session.activating {
+                    self.timing.reset(now: ProcessInfo.processInfo.systemUptime,
+                                      position: seconds.isFinite ? seconds : self.position)
+                    continue
+                }
                 let action = self.timing.check(now: ProcessInfo.processInfo.systemUptime, position: seconds,
                                                resolving: self.resolving, retried: self.recovery.exhausted)
                 switch action {
@@ -963,7 +992,7 @@ final class PlayerController: ObservableObject {
         let music = MusicLibrary.shared
         // Cleared, taken out of the history or statistics switched off meanwhile: this listen is not written.
         guard entry.mark == music.historyMark(entry.videoId), music.statsOn else { listen = nil; return }
-        TasteLog.shared.record(song, at: entry.at, ms: entry.heard)
+        music.tasteLog.record(song, at: entry.at, ms: entry.heard)
         if entry.record == nil { listen?.record = music.startPlay(song, at: entry.at) }
         if let record = listen?.record { music.updatePlay(record, ms: entry.heard, final: true) }
     }
@@ -1061,6 +1090,8 @@ final class PlayerController: ObservableObject {
 
     private func loadCurrent(autoplay: Bool, startAt: Double = 0, retry: Bool = false, fresh: Bool = true,
                              avoiding: String? = nil, by: String = "tap") {
+        alternativeTask?.cancel()
+        alternativeTask = nil
         if !retry { endTrace(.skipped); unheard = false }
         if autoplay { MixModels.prewarmIfIdle(playing: true) }
         ignoredEnd?.cancel()
@@ -1070,6 +1101,7 @@ final class PlayerController: ObservableObject {
         if by != "mix" && by != "mix4" { endMixing() }
         let marked = Diag.now()
         defer { Diag.mark("load", since: marked) }
+        cancelCollection()
         loadGeneration = UUID()
         noteFetchedNext()
         askedWhole = false
@@ -1949,10 +1981,9 @@ final class PlayerController: ObservableObject {
     func networkChanged() {
         Task { [weak self] in
             NetPace.shared.networkMoved()
-            await StreamResolver.shared.networkMoved()
+            let network = await StreamResolver.shared.networkMoved()
             if let entry = self?.standby, !entry.url.isFileURL,
-               !(await StreamResolver.shared.stillGood(entry.url)) {
-                await StreamResolver.shared.forget(entry.id)
+               await StreamResolver.shared.invalidateStandby(entry.id, url: entry.url, network: network) {
                 if let self, self.standby?.url == entry.url { self.cancelStitch(); self.standby = nil }
             }
             guard let self, self.isPlaying, self.started, !self.resolving else { return }
@@ -3730,6 +3761,7 @@ final class PlayerController: ObservableObject {
     }
 
     func resume() {
+        cancelCollection()
         guard current != nil, !isPlaying else { return }
         MixModels.prewarmIfIdle(playing: true)
         if player.currentItem == nil || player.currentItem?.status == .failed || failure != nil {
@@ -3754,6 +3786,9 @@ final class PlayerController: ObservableObject {
 
     /// The reason goes into the diagnostics report, so that an unexpected pause can be explained.
     func pause(reason: String) {
+        cancelCollection()
+        alternativeTask?.cancel()
+        alternativeTask = nil
         ignoredEnd?.cancel()
         ignoredEnd = nil
         endMixing()
@@ -3845,6 +3880,7 @@ final class PlayerController: ObservableObject {
 
     /// The first half of `show`: the song changes on screen, nothing is loaded yet. Says whether music was playing.
     func select(_ i: Int) -> Bool? {
+        cancelCollection()
         guard queue.indices.contains(i), i != index else { return nil }
         #if DEBUG
         SoundTrace.shared.mark("gesture")
@@ -4085,6 +4121,7 @@ final class PlayerController: ObservableObject {
         pause()
         endInstant()
         finishListening()
+        MusicLibrary.shared.tasteLog.flush()
         MusicLibrary.shared.flushStats()
         radioTask?.cancel()
         radioRequest = UUID()
@@ -4095,6 +4132,7 @@ final class PlayerController: ObservableObject {
         seedID = nil
         setSleepTimer(0)
         loadToken = nil
+        cancelCollection()
         loadGeneration = UUID()
         pendingSeek = nil
         waitingForEQ = false
@@ -4126,14 +4164,16 @@ final class PlayerController: ObservableObject {
         let alternative = dependencies?.alternative
         let isTest = dependencies != nil
         let tried = triedVersions
-        Task { [weak self] in
+        alternativeTask?.cancel()
+        alternativeTask = Task { [weak self] in
             if !isTest, let id = track.videoId { await AlternativeFinder.shared.noteRestricted(id) }
             var found: Song?
             if let alternative { found = await alternative(track) }
             else { found = isTest ? nil : await AlternativeFinder.shared.find(track, excluding: tried) }
             // Never a version already tried here, whoever offered it.
             if let candidate = found, tried.contains(candidate.id) { found = nil }
-            guard let self, self.loadGeneration == generation, self.current?.id == track.id else { return }
+            guard !Task.isCancelled, let self, self.isPlaying, self.loadGeneration == generation,
+                  self.current?.id == track.id else { return }
             Diag.log("substitute", ["tag": Diag.tag(track.videoId), "found": "\(found != nil)", "tried": "\(tried.count)"])
             if let found {
                 self.playAlternative(found, for: track)
@@ -4367,7 +4407,7 @@ final class PlayerController: ObservableObject {
 
     func saveState() {
         lastSaved = Date()
-        guard Resume.enabled, stateWritable, !privateQueue, !PhonePolicy.offline, let file = stateFile else { return }
+        guard Resume.enabled, stateWritable, !privateQueue, !PhonePolicy.offline, let file = writeDestination else { return }
         let changed = queueDirty
         queueDirty = false
         if changed { revision = UUID() }
@@ -4403,14 +4443,30 @@ final class PlayerController: ObservableObject {
     /// Brings back the last queue and position, paused. Playback starts only when the user presses Play.
     private func restoreState() {
         stateWritable = true
-        guard !PhonePolicy.offline, let file = stateFile else { return }
+        recoveringFrom = nil
+        guard !PhonePolicy.offline, let original = stateFile else { return }
         writer.sync {}
         // Switched off: nothing comes back, and nothing is left on disk.
         guard Resume.enabled else { return forgetSavedState() }
         var state: SavedState
+        let recovered = original.appendingPathExtension("recovered")
+        let file: URL
         do {
-            guard let saved = try Storage.read(SavedState.self, from: file) else { return }
-            state = saved
+            if let saved = try Storage.read(SavedState.self, from: recovered) {
+                recoveringFrom = original
+                file = recovered
+                state = saved
+            } else {
+                file = original
+                do {
+                    guard let saved = try Storage.read(SavedState.self, from: original) else { return }
+                    state = saved
+                } catch is DecodingError {
+                    recoveringFrom = original
+                    queueDirty = true
+                    return
+                }
+            }
         } catch {
             stateWritable = false
             return
@@ -4449,7 +4505,12 @@ final class PlayerController: ObservableObject {
     /// Removes the remembered queue and position from disk.
     func forgetSavedState() {
         guard let file = stateFile else { return }
+        stateWritable = true
+        recoveringFrom = nil
         writer.async {
+            let recovered = file.appendingPathExtension("recovered")
+            try? FileManager.default.removeItem(at: recovered)
+            try? FileManager.default.removeItem(at: recovered.appendingPathExtension("position"))
             try? FileManager.default.removeItem(at: file)
             try? FileManager.default.removeItem(at: file.appendingPathExtension("position"))
         }

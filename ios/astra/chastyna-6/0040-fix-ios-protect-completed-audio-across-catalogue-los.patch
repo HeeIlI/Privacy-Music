@@ -1,0 +1,80 @@
+From fdb9f84a477a68452aff8c6dcd5446150f05aefd Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 20:58:15 +0200
+Subject: [PATCH 40/53] fix(ios): protect completed audio across catalogue loss
+ and reconstruction
+
+After a missing catalogue a later partial save made old audio look disposable. Mark that directory and preserve even unrelated completed leftovers in recovery instead of deleting them.
+---
+ ios/PrivacyMusic/Music/Downloads.swift         | 18 ++++++++++++++----
+ .../DownloadsRecoveryTests.swift               | 18 ++++++++++++++++++
+ 2 files changed, 32 insertions(+), 4 deletions(-)
+
+diff --git a/ios/PrivacyMusic/Music/Downloads.swift b/ios/PrivacyMusic/Music/Downloads.swift
+index 2c33248..f411008 100644
+--- a/ios/PrivacyMusic/Music/Downloads.swift
++++ b/ios/PrivacyMusic/Music/Downloads.swift
+@@ -68,8 +68,8 @@ final class Downloads: ObservableObject {
+     }
+ 
+     /// Brings the catalogue and the Downloads folder back in step after a crash or a failed write.
+-    /// Unfinished `.part` files are removed and catalogue entries without audio are dropped. Audio the catalogue
+-    /// does not list is removed only when a catalogue file was actually read, so a lost catalogue never wipes audio.
++    /// A missing catalogue can later be replaced by one containing just the newest song.
++    /// Preserve completed audio even if that partial catalogue appears valid.
+     nonisolated static func reconcile(_ list: [Song], in directory: URL, catalogueExists: Bool,
+                                       fileManager: FileManager = .default) -> [Song] {
+         var seen = Set<String>()
+@@ -79,13 +79,23 @@ final class Downloads: ObservableObject {
+         }
+         let listed = Set(kept.map(\.id))
+         let names = (try? fileManager.contentsOfDirectory(atPath: directory.path)) ?? []
++        let lost = directory.appendingPathComponent(".catalogue-lost")
++        if !catalogueExists, names.contains(where: { $0.hasSuffix(".m4a") }) {
++            try? Data().write(to: lost, options: .withoutOverwriting)
++        }
++        let protect = !catalogueExists || fileManager.fileExists(atPath: lost.path)
+         for name in names {
+             let url = directory.appendingPathComponent(name)
+             if name.hasSuffix(".m4a.part") {
+                 try? fileManager.removeItem(at: url)
+-            } else if catalogueExists, name.hasSuffix(".m4a") {
++            } else if !protect, name.hasSuffix(".m4a") {
+                 let id = String(name.dropLast(4))
+-                if validID(id), !listed.contains(id) { try? fileManager.removeItem(at: url) }
++                guard validID(id), !listed.contains(id) else { continue }
++                let recovery = directory.appendingPathComponent("Recovered", isDirectory: true)
++                do {
++                    try fileManager.createDirectory(at: recovery, withIntermediateDirectories: true)
++                    try fileManager.moveItem(at: url, to: recovery.appendingPathComponent(name))
++                } catch { continue } // Leave the original in place on collision or I/O failure.
+             }
+         }
+         return kept
+diff --git a/ios/PrivacyMusicTests/DownloadsRecoveryTests.swift b/ios/PrivacyMusicTests/DownloadsRecoveryTests.swift
+index a28d7a4..baa6ff0 100644
+--- a/ios/PrivacyMusicTests/DownloadsRecoveryTests.swift
++++ b/ios/PrivacyMusicTests/DownloadsRecoveryTests.swift
+@@ -53,4 +53,22 @@ final class DownloadsRecoveryTests: XCTestCase {
+         XCTAssertEqual(downloads.titles["aaaaaaaaaaa"], "Song A")
+         downloads.cancelPending()
+     }
++
++    func testLostThenRebuiltCatalogueDoesNotEraseAudio() throws {
++        for id in ["aaaaaaaaaaa", "bbbbbbbbbbb"] { try touch(id + ".m4a") }
++        _ = Downloads.reconcile([], in: dir, catalogueExists: false)
++        try touch("ccccccccccc.m4a")
++        let data = try JSONEncoder().encode([Song(id: "ccccccccccc", title: "C")])
++        let list = try JSONDecoder().decode([Song].self, from: data)
++        for _ in 0..<2 { _ = Downloads.reconcile(list, in: dir, catalogueExists: true) }
++        for id in ["aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc"] {
++            XCTAssertTrue(exists(id + ".m4a"))
++        }
++    }
++
++    func testCompletedLeftoverIsRecoverable() throws {
++        try touch("aaaaaaaaaaa.m4a")
++        _ = Downloads.reconcile([], in: dir, catalogueExists: true)
++        XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent("Recovered/aaaaaaaaaaa.m4a")), Data([1, 2, 3]))
++    }
+ }

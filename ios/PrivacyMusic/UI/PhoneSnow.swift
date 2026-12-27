@@ -303,7 +303,7 @@ final class SnowView: UIView {
         wind.keyTimes = [0, 0.28, 0.5, 0.76, 1]
         wind.duration = 38 // length-ok: an animation, not a song
         wind.repeatCount = .infinity
-        wind.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 4)
+        wind.timingFunctions = Array(repeating: PM.wind, count: 4)
         wind.isRemovedOnCompletion = false
         // A slow drift needs no 120 Hz.
         wind.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)

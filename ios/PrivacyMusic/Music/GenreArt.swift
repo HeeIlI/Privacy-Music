@@ -95,7 +95,7 @@ final class GenreArt: ObservableObject {
         guard !pending.isEmpty else { return }
         let batch = pending
         pending = [:]
-        withAnimation(.easeInOut(duration: 0.3)) { covers.merge(batch) { _, new in new } }
+        withAnimation(PM.standard) { covers.merge(batch) { _, new in new } }
         defaults.set(covers, forKey: key)
         defaults.set(stamps, forKey: stampKey)
     }
