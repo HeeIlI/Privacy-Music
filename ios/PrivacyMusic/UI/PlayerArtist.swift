@@ -177,7 +177,8 @@ struct PlayerCreditPage: View {
                     let artist = chosen ?? people[0]
                     BrowsePageView(browseId: artist.browseID ?? "", expectedArtist: artist)
                 } else if let album = (resolved ?? credit).channel {
-                    BrowsePageView(browseId: album)
+                    BrowsePageView(browseId: album, openingHeader: PageHeader(title: credit.name,
+                        subtitle: credit.track.artist ?? "", thumbnail: credit.track.thumbnail, kind: .album))
                 } else {
                     localTracks
                 }

@@ -27,7 +27,8 @@ import SwiftUI
     @ObservationIgnored private var grip: CGFloat?
     @ObservationIgnored private var distance: CGFloat = 1
 
-    func open() { settle(true) }
+    var pendingCredit: PlayerCredit?
+    func open() { pendingCredit = nil; settle(true) }
     func close() { settle(false) }
 
     // A new gesture takes over the visible position, never the old target.

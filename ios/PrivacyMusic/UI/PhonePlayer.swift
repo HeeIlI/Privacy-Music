@@ -34,6 +34,8 @@ struct PhonePlayer: View {
     @State private var listsBuild = 0
     @State private var relatedRefresh = 0
     @State private var sheet: Sheet?
+    private enum AfterMenu { case credit(PlayerCredit), about, mix }
+    @State private var afterMenu: AfterMenu?
     @Environment(\.phoneLimited) private var limited
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.displayScale) private var displayScale
@@ -147,14 +149,13 @@ struct PhonePlayer: View {
         .fullScreenCover(item: $preview) { art in
             PhonePlayerArt(title: art.title, image: art.image)
         }
-        .sheet(item: $sheet) { destination in
+        .sheet(item: $sheet, onDismiss: finishMenu) { destination in
             switch destination {
             case .actions(let track):
                 // The player swaps the menu for the page: a page over the menu brought the menu back when closed.
                 PhonePlayerActions(track: track, route: { openCredit($0); return true }, showInfo: {
-                    sheet = nil
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { show(.about) }
-                }, openMix: { mixPanel = true })
+                    leaveMenu(.about)
+                }, openMix: { leaveMenu(.mix) })
                 .phoneSheet()
             case .credit(let target): PlayerCreditPage(credit: target).phoneSheet()
             }
@@ -223,20 +224,31 @@ struct PhonePlayer: View {
     }
 
     /// Closes the player and shows the page in the open tab, when nothing has to be chosen first.
-    private func openInTab(_ credit: PlayerCredit) -> Bool {
-        guard PlayerRouter.shared.takes(credit, offline: offline) else { return false }
-        let covered = sheet != nil
+    private func leaveMenu(_ next: AfterMenu) {
+        guard afterMenu == nil else { return }
+        afterMenu = next
         sheet = nil
-        // A sheet has to be gone before the player under it can close.
-        DispatchQueue.main.asyncAfter(deadline: .now() + (covered ? 0.35 : 0)) {
-            close()
-            PlayerRouter.shared.credit = credit
+    }
+
+    private func finishMenu() {
+        let next = afterMenu
+        afterMenu = nil
+        guard transition?.shown != false, sheet == nil, let next else { return }
+        switch next {
+        case .credit(let credit): openCredit(credit)
+        case .about: show(.about)
+        case .mix: mixPanel = true
         }
-        return true
     }
 
     private func openCredit(_ credit: PlayerCredit) {
-        if !openInTab(credit) { sheet = .credit(credit) }
+        if sheet != nil { leaveMenu(.credit(credit)); return }
+        guard let transition, PlayerRouter.shared.takes(credit, offline: offline) else {
+            sheet = .credit(credit)
+            return
+        }
+        transition.pendingCredit = credit
+        close()
     }
 
     /// The player follows the finger down; let go far or fast enough, it closes.

@@ -183,7 +183,7 @@ struct PhonePlayerActions: View {
                 VStack(spacing: 14) {
                     shortcuts
                     actionCard {
-                        if let showInfo { action(T("Про пісню"), "info.circle") { showInfo() } }
+                        if let showInfo { Button(action: showInfo) { PhoneActionRow(title: T("Про пісню"), symbol: "info.circle") } }
                         if let song {
                             action(T("Почати радіо"), "dot.radiowaves.left.and.right") { player.playRadio(song) }
                         }
@@ -249,9 +249,7 @@ struct PhonePlayerActions: View {
     private var mixRow: some View {
         let status = player.mixStatus
         return Button {
-            dismiss()
-            let show = openMix
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { show() }
+            openMix()
         } label: {
             PhoneStateRow(title: T("Мікс переходів"), symbol: "waveform.path",
                           state: status == .off ? T("Вимк.") : status.chip)

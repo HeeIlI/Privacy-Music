@@ -93,6 +93,14 @@ final class BasicsUITests: XCTestCase {
         assertShows(2, "дотик після свайпу")
     }
 
+    func testDirectRoundTripAcrossLibrary() {
+        launch()
+        tabButton(2).tap()
+        assertShows(2, "0 → 2")
+        tabButton(0).tap()
+        assertShows(0, "2 → 0")
+    }
+
     /// Swipes cut short or interrupted still end on one whole tab.
     func testPagesNeverStayBetweenTabs() {
         launch()
