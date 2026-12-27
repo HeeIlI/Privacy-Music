@@ -416,10 +416,11 @@ enum YTParser {
     }
 
     static func suggestions(_ json: JSONObj) -> [String] {
+        var seen = Set<String>()
         var out: [String] = []
         for section in json.a("contents").compactMap({ $0["searchSuggestionsSectionRenderer"] as? JSONObj }) {
             for c in section.a("contents") {
-                if let r = c["searchSuggestionRenderer"] as? JSONObj, case .search(let q)? = endpoint(r["navigationEndpoint"] as? JSONObj) { out.append(q) }
+                if let r = c["searchSuggestionRenderer"] as? JSONObj, case .search(let q)? = endpoint(r["navigationEndpoint"] as? JSONObj), seen.insert(q).inserted { out.append(q) }
             }
         }
         return out
