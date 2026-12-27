@@ -291,7 +291,7 @@ final class Downloads: ObservableObject {
         pending.removeAll()
         breaker = DownloadBreaker()
         runStopped = true
-        if forbidden { Task { await StreamResolver.shared.mediaRefused() } }
+        if forbidden { Task { await StreamResolver.shared.throttleAfterRefusals() } }
     }
 
     func cancel(_ id: String) {

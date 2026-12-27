@@ -2008,6 +2008,17 @@ final class PlayerController: ObservableObject {
         }
     }
 
+    /// A refused media address: the resolver remembers the client, and a next song prepared with one of its
+    /// addresses is dropped.
+    private func noteRefused(_ id: String, client: String?) async {
+        guard dependencies == nil, await StreamResolver.shared.mediaRefused(id, client: client) else { return }
+        if let entry = standby, !entry.url.isFileURL,
+           await StreamResolver.shared.refuses(entry.url, id: entry.id), standby?.url == entry.url {
+            cancelStitch()
+            standby = nil
+        }
+    }
+
     private func cancelPreparation() {
         prepareTask?.cancel()
         prepareTask = nil

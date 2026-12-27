@@ -112,7 +112,53 @@ actor StreamResolver {
         return base.filter { $0.name != avoiding } + base.filter { $0.name == avoiding }
     }
     /// Media refused several songs in a row: background lanes (ahead, bulk) wait, a tap still goes.
-    func mediaRefused() { pacer.throttled(Date()) }
+    func throttleAfterRefusals() { pacer.throttled(Date()) }
+
+    /// Media servers that refused a client's addresses on this network: per song for 30 min, and for every song after
+    /// two different songs were refused within 10 min (28.12: on one Wi‑Fi every visionOS address was refused).
+    struct MediaNo: Sendable {
+        struct Entry: Sendable { let client: String; let at: Date }
+        var songs: [String: Entry] = [:]
+        var all: Entry?
+    }
+    static let mediaNoFor: TimeInterval = 30 * 60
+    private var mediaNo = MediaNo()
+
+    /// Notes the refusal; true: every song now takes the other client.
+    nonisolated static func refusal(_ state: inout MediaNo, videoId: String, client: String, now: Date) -> Bool {
+        let second = state.songs.contains { $0.key != videoId && $0.value.client == client
+            && now.timeIntervalSince($0.value.at) <= 10 * 60 }
+        state.songs[videoId] = MediaNo.Entry(client: client, at: now)
+        if second { state.all = MediaNo.Entry(client: client, at: now) }
+        guard let all = state.all else { return false }
+        return all.client == client && now.timeIntervalSince(all.at) < mediaNoFor
+    }
+
+    /// The client not to ask first for this song.
+    nonisolated static func avoid(_ state: MediaNo, videoId: String, now: Date) -> String? {
+        if let one = state.songs[videoId], now.timeIntervalSince(one.at) < mediaNoFor { return one.client }
+        if let all = state.all, now.timeIntervalSince(all.at) < mediaNoFor { return all.client }
+        return nil
+    }
+
+    private func refusedClient(_ videoId: String) -> String? { Self.avoid(mediaNo, videoId: videoId, now: Date()) }
+
+    /// The media server refused an address of `client`: the song's kept addresses go, and the other client is asked
+    /// first from now on. True: that now holds for every song.
+    @discardableResult
+    func mediaRefused(_ videoId: String, client: String?) -> Bool {
+        guard let client else { return false }
+        let all = Self.refusal(&mediaNo, videoId: videoId, client: client, now: Date())
+        for key in cache.keys.filter({ $0.hasSuffix(":" + videoId) }) { cache[key] = nil; issued[key] = nil }
+        Diag.log("media", ["step": "refused", "client": client, "songs": "\(mediaNo.songs.count)", "all": "\(all)"])
+        return all
+    }
+
+    /// An address already in hand comes from a client that is being refused. No request is made.
+    func refuses(_ url: URL, id: String) -> Bool {
+        guard let refused = refusedClient(id) else { return false }
+        return Self.issuer(of: url) == refused
+    }
 
     func preparationAllowed() -> Bool { Client.all.contains { !isBlocked($0) } && PhonePolicy.canResolveAhead }
 
@@ -168,7 +214,10 @@ actor StreamResolver {
         let quality = requested ?? StreamQuality.playback(expensive: PhoneResources.shared.expensiveNetwork)
         let key = YTMusic.language + ":" + YTMusic.region + ":" + quality + ":" + videoId
         try Task.checkCancellation()
+        // A client the media server refused here goes last, for taps, preparation and the next song alike.
+        let avoid = avoiding ?? refusedClient(videoId)
         while let hit = cache[key], hit.expires > Date().addingTimeInterval(120) {
+            if let avoid, Self.issuer(of: hit.url) == avoid { cache[key] = nil; issued[key] = nil; break }
             if issued[key, default: 0] == epoch { return hit }
             let now = epoch
             let valid = await stillGood(hit.url)
@@ -195,14 +244,15 @@ actor StreamResolver {
             }
             if wait > 0 { try await Task.sleep(nanoseconds: UInt64(wait * 1e9)) }
             try Task.checkCancellation()
-            if let hit = cache[key], issued[key] == epoch, hit.expires > Date().addingTimeInterval(120) { return hit }
+            if let hit = cache[key], issued[key] == epoch, Self.issuer(of: hit.url) != avoid || avoid == nil,
+               hit.expires > Date().addingTimeInterval(120) { return hit }
         }
-        let ordered = order(avoiding: avoiding)
+        let ordered = order(avoiding: avoid)
         // A client with a recent window goes last for background lookups too: a TV request sitting out its 5 s was
         // still in flight when the same song was tapped, so it was asked twice (24.12, ec466d).
-        let clients = avoiding != nil ? ordered
+        let clients = avoid != nil ? ordered
             : Self.urgentOrder(ordered, windowed: Set(Client.all.filter { isWindowed($0) }.map(\.key)))
-        let lookup = Lookup(key: key, clients: clients.map(\.key), avoiding: avoiding, epoch: epoch)
+        let lookup = Lookup(key: key, clients: clients.map(\.key), avoiding: avoid, epoch: epoch)
         let joined = Self.joins(running[lookup], urgent: urgent)
         var request = joined ? running[lookup] ?? Request() : Request()
         request.join(urgent: urgent)
@@ -218,7 +268,7 @@ actor StreamResolver {
         Diag.count(joined ? "resolve.joined" : urgent ? "resolve.tap" : "resolve.background")
         do {
             resolved = try await flights.run(key + generation.uuidString) {
-                try await self.resolve(videoId, quality: quality, urgent: urgent, avoiding: avoiding, clients: clients)
+                try await self.resolve(videoId, quality: quality, urgent: urgent, avoiding: avoid, clients: clients)
             }
         } catch {
             note(error, for: videoId)
@@ -275,7 +325,11 @@ actor StreamResolver {
 
     /// Song addresses belong to the network they were issued on. After a move they are kept, and each is checked
     /// with a two-byte request when it is next needed.
-    @discardableResult func networkMoved() -> Int { epoch += 1; return epoch }
+    @discardableResult func networkMoved() -> Int {
+        mediaNo = MediaNo() // on another network a refused client may work again
+        epoch += 1
+        return epoch
+    }
 
     func invalidateStandby(_ id: String, url: URL, network: Int) async -> Bool {
         guard network == epoch else { return false }
@@ -380,6 +434,7 @@ actor StreamResolver {
         blocked.removeAll()
         windowed.removeAll()
         refused.removeAll()
+        mediaNo = MediaNo()
         pacer = Pacer()
         let active = flights, setup = initialization
         flights = SingleFlight()
