@@ -1,13 +1,12 @@
 import SwiftUI
 
 struct RootView: View {
-    @EnvironmentObject private var player: PlayerController
+    let player: PlayerController
 
     var body: some View { RootContent(player: player) }
 }
 
-/// Not an observer of the player: it publishes its position four times a second, and the tabs were evaluated
-/// again each time. Only whether there is a song matters here.
+/// The tabs observe only song presence through hasSongChanges.
 private struct RootContent: View {
     private enum Tab: Hashable { case home, search, library, settings }
     let player: PlayerController

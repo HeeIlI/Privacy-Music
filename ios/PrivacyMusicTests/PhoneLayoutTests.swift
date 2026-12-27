@@ -30,7 +30,7 @@ final class PhoneLayoutTests: XCTestCase {
         }
         // Typed up front: the type checker gives up on a literal this long.
         let frames: [(String, AnyView, Int, Int)] = [
-            ("Home", AnyView(RootView()), 393, 852),
+            ("Home", AnyView(RootView(player: player)), 393, 852),
             ("Player", AnyView(NowPlayingView()), 393, 790),
             ("Compact", AnyView(NowPlayingView()), 375, 610),
             ("Library", AnyView(NavigationStack { LibraryView().phoneSurface() }), 393, 852),
@@ -61,7 +61,7 @@ final class PhoneLayoutTests: XCTestCase {
             ("Privacy", AnyView(NavigationStack { PrivacyOptions() }), 393, 852),
             ("Cache", AnyView(NavigationStack { OfflineMusicView() }), 393, 852),
             ("TripPicker", AnyView(NavigationStack { TripPicker(songs: [song.track], chosen: .constant([song.track.id])) }), 393, 852),
-            ("LargeType", AnyView(RootView().dynamicTypeSize(.accessibility2)), 375, 740),
+            ("LargeType", AnyView(RootView(player: player).dynamicTypeSize(.accessibility2)), 375, 740),
             ("LargePlayer", AnyView(NowPlayingView().dynamicTypeSize(.accessibility2)), 375, 690),
             ("Playlists", AnyView(NavigationStack { PlaylistsView().phoneSurface() }), 393, 852),
             ("Playlist", AnyView(NavigationStack { UserPlaylistView(id: weekend.id).phoneSurface() }), 393, 852),
@@ -76,7 +76,7 @@ final class PhoneLayoutTests: XCTestCase {
             ("XLDevices", AnyView(NavigationStack { DevicesView().phoneSurface() }.dynamicTypeSize(.xLarge)), 393, 852),
             ("AddToPlaylist", AnyView(AddToPlaylistSheet(songs: [song])), 393, 852),
             ("ImportPlaylist", AnyView(ImportPlaylistSheet()), 393, 852),
-            ("HomeLight", AnyView(RootView()), 393, 852),
+            ("HomeLight", AnyView(RootView(player: player)), 393, 852),
             ("LibraryLight", AnyView(NavigationStack { LibraryView().phoneSurface() }), 393, 852),
             ("PlayerLight", AnyView(NowPlayingView()), 393, 790),
             ("Settings", AnyView(NavigationStack { SettingsView() }), 393, 852),
@@ -86,7 +86,7 @@ final class PhoneLayoutTests: XCTestCase {
             ("light-queue", AnyView(NavigationStack { QueueView().phoneSurface() }), 393, 852),
             ("light-search", AnyView(NavigationStack { SearchView().phoneSurface() }), 393, 852),
             ("light-player", AnyView(NowPlayingView()), 393, 790),
-            ("XLHome", AnyView(RootView().dynamicTypeSize(.xLarge)), 393, 852),
+            ("XLHome", AnyView(RootView(player: player).dynamicTypeSize(.xLarge)), 393, 852),
             ("XLPlaylist", AnyView(NavigationStack { UserPlaylistView(id: weekend.id).phoneSurface() }.dynamicTypeSize(.xLarge)), 393, 852),
             ("XLLiked", AnyView(NavigationStack { LikedSongsView().phoneSurface() }.dynamicTypeSize(.xLarge)), 393, 852),
             ("XLDownloads", AnyView(NavigationStack { DownloadsView().phoneSurface() }.dynamicTypeSize(.xLarge)), 393, 852),

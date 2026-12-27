@@ -160,22 +160,21 @@ struct LibraryView: View {
 /// The imported songs' rows: only they watch the player, for the mark on the song that plays.
 private struct ImportedTrackRows: View {
     @EnvironmentObject private var library: LibraryStore
-    @EnvironmentObject private var player: PlayerController
 
     var body: some View {
         ForEach(Array(library.tracks.enumerated()), id: \.element.id) { i, track in
-            TrackRow(track: track, isCurrent: player.current?.id == track.id)
+            TrackRow(track: track, isCurrent: NowPlayingMark.shared.trackID == track.id)
                 .contentShape(Rectangle())
-                .onTapGesture { player.play(library.tracks, startAt: i) }
+                .onTapGesture { PlayerController.shared?.play(library.tracks, startAt: i) }
                 .accessibilityAddTraits(.isButton)
-                .accessibilityAction { player.play(library.tracks, startAt: i) }
+                .accessibilityAction { PlayerController.shared?.play(library.tracks, startAt: i) }
                 .swipeActions(edge: .leading) {
-                    Button(T("Відтворити наступним")) { player.playNext(track) }.tint(.indigo)
-                    Button(T("Додати в чергу")) { player.enqueue(track) }.tint(.teal)
+                    Button(T("Відтворити наступним")) { PlayerController.shared?.playNext(track) }.tint(.indigo)
+                    Button(T("Додати в чергу")) { PlayerController.shared?.enqueue(track) }.tint(.teal)
                 }
                 .swipeActions(edge: .trailing) {
                     Button(T("Видалити"), role: .destructive) {
-                        player.forget(track)
+                        PlayerController.shared?.forget(track)
                         library.delete(track)
                     }
                 }
@@ -277,7 +276,6 @@ struct LibraryGroupPage: View {
     let title: String
     let browseID: String?
     let tracks: [Track]
-    @EnvironmentObject private var player: PlayerController
 
     var body: some View {
         List {
@@ -289,8 +287,8 @@ struct LibraryGroupPage: View {
                     }
                 }
                 ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
-                    Button { player.play(tracks, startAt: index) } label: {
-                        TrackRow(track: track, isCurrent: player.current?.id == track.id)
+                    Button { PlayerController.shared?.play(tracks, startAt: index) } label: {
+                        TrackRow(track: track, isCurrent: NowPlayingMark.shared.trackID == track.id)
                     }.buttonStyle(.plain)
                 }
             }.phoneRows()

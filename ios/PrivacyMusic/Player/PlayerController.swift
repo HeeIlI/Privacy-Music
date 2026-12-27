@@ -10,9 +10,11 @@ import SwiftUI // IndexSet-based move/remove used by the queue list
 @MainActor @Observable final class NowPlayingMark {
     static let shared = NowPlayingMark()
     var videoID: String?
+    var trackID: String?
     var isPlaying = false
 
-    func set(videoID: String?, isPlaying: Bool) {
+    func set(videoID: String?, isPlaying: Bool, trackID: String? = nil) {
+        if self.trackID != trackID { self.trackID = trackID }
         if self.videoID != videoID { self.videoID = videoID }
         if self.isPlaying != isPlaying { self.isPlaying = isPlaying }
     }
@@ -500,7 +502,7 @@ final class PlayerController: ObservableObject {
     }
 
     private func syncMark() {
-        NowPlayingMark.shared.set(videoID: current?.videoId, isPlaying: isPlaying)
+        NowPlayingMark.shared.set(videoID: current?.videoId, isPlaying: isPlaying, trackID: current?.id)
     }
 
     // MARK: Audio session

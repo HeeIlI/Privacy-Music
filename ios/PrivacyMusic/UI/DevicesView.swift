@@ -4,7 +4,6 @@ import SwiftUI
 /// syncs and which way, move the music between the iPhone and the computer, keep a backup there.
 struct DevicesView: View {
     @EnvironmentObject private var link: Link
-    @EnvironmentObject private var player: PlayerController
     @State private var address = ""
     @State private var searching = false
     @State private var found: [String] = []
@@ -37,7 +36,7 @@ struct DevicesView: View {
                         PhoneRow(peer.name, value: peer.host)
                         PhoneDivider()
                         if link.status == .connected {
-                            if player.current != nil {
+                            if NowPlayingMark.shared.trackID != nil {
                                 PhoneButtonRow(title: T("Грати на комп'ютері"), symbol: "laptopcomputer") { link.playOnComputer() }
                                 PhoneDivider(icon: true)
                             }

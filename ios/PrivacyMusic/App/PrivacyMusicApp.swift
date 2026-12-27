@@ -146,7 +146,7 @@ struct PrivacyMusicApp: App {
     }
 
     private var appContent: some View {
-        RootView()
+        RootView(player: player)
             .diagOffer()
             .environmentObject(library)
             .environmentObject(player)

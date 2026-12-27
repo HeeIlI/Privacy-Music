@@ -4,7 +4,6 @@ import SwiftUI
 struct StorageSection: View {
     var palette = PhonePalette()
     @EnvironmentObject private var music: MusicLibrary
-    @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var downloads: Downloads
     @ObservedObject private var cache = TripCache.shared
     @AppStorage(CacheSettings.limitKey) private var limit = 430
@@ -193,6 +192,7 @@ struct StorageSection: View {
     }
 
     private func purge() async {
+        guard let player = PlayerController.shared else { return }
         clearing = true
         error = nil
         let selected = chosen

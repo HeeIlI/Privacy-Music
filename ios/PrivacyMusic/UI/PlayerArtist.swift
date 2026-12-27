@@ -109,7 +109,6 @@ struct PlayerCreditPage: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var downloads: Downloads
-    @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var music: MusicLibrary
     @State private var resolved: PlayerCredit?
     @State private var checked = false
@@ -215,9 +214,9 @@ struct PlayerCreditPage: View {
         return List {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, track in
                 Button {
-                    player.play(items, startAt: index)
+                    PlayerController.shared?.play(items, startAt: index)
                     dismiss()
-                } label: { TrackRow(track: track, isCurrent: player.current?.id == track.id) }
+                } label: { TrackRow(track: track, isCurrent: NowPlayingMark.shared.trackID == track.id) }
                 .buttonStyle(.plain)
             }.phoneRows()
         }.navigationTitle(credit.name)
