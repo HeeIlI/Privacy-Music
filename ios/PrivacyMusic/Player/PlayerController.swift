@@ -38,7 +38,8 @@ final class PlayerController: ObservableObject {
         var needsLogin = false
     }
 
-    @Published private(set) var queue: [Track] = [] { didSet { queueDirty = true; syncMark() } }
+    private(set) var queueGeneration: UInt64 = 0
+    @Published private(set) var queue: [Track] = [] { didSet { queueGeneration &+= 1; queueDirty = true; syncMark() } }
     @Published private(set) var index = 0 { didSet { syncMark() } }
     /// True while the user wants playback (playing or waiting for data).
     @Published private(set) var isPlaying = false { didSet { syncMark() } }
