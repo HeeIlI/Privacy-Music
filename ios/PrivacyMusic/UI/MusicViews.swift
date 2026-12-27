@@ -362,7 +362,9 @@ struct ShelfView: View {
         if !items.isEmpty {
             content.task(id: items.map(\.id)) {
                 let pixels = shelf.style == .carousel ? 400 : 120
-                await CoverWarmup.ahead(items.map { YTParser.resize($0.thumbnail, pixels) }, limit: 24)
+                let urls = items.prefix(24).map { YTParser.resize($0.thumbnail, pixels) }
+                if shelf.style == .carousel { await CoverWarmup.warm(urls, limit: 4) }
+                else { await CoverWarmup.ahead(urls, limit: 24) }
             }
         }
     }
