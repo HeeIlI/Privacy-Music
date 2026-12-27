@@ -118,7 +118,7 @@ struct ProfileAvatar: View {
     let id: String
     let size: CGFloat
     var revision: UUID? = nil
-    @State private var image: UIImage?
+    @State private var photo: (owner: String, image: UIImage)?
     /// A new or removed photo reaches every avatar on screen, the one in Home's bar too.
     static let changed = Notification.Name("profile.avatar.changed")
     @State private var edits = 0
@@ -128,7 +128,7 @@ struct ProfileAvatar: View {
         Circle().fill(LinearGradient(colors: [.orange, .pink], startPoint: .topLeading, endPoint: .bottomTrailing))
             .frame(width: size, height: size)
             .overlay {
-                if let image {
+                if let image = photo?.owner == id ? photo?.image : nil {
                     Image(uiImage: image).resizable().scaledToFill()
                 } else {
                     Image(systemName: "person.fill").font(.system(size: size * 0.5)).foregroundStyle(.white)
@@ -137,12 +137,17 @@ struct ProfileAvatar: View {
             .clipShape(Circle()).accessibilityHidden(true)
             .onReceive(NotificationCenter.default.publisher(for: Self.changed)) { _ in edits += 1 }
             .task(id: "\(id)|\(revision?.uuidString ?? "")|\(edits)|\(Int(size))") {
-                let url = PhoneProfile.directory(for: id).appendingPathComponent("avatar.jpg")
-                guard let date = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date else {
-                    image = nil; return
-                }
+                let owner = id
+                let url = PhoneProfile.directory(for: owner).appendingPathComponent("avatar.jpg")
+                let date = await Task.detached(priority: .userInitiated) {
+                    (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+                }.value
+                guard !Task.isCancelled else { return }
+                guard let date else { photo = nil; return }
                 let side = CoverMemory.pixels(size, scale: scale)
-                image = await CoverMemory.picture("avatar:\(id):\(date.timeIntervalSince1970):\(side)", local: url, side: side)
+                let image = await CoverMemory.picture("avatar:\(owner):\(date.timeIntervalSince1970):\(side)", local: url, side: side)
+                guard !Task.isCancelled else { return }
+                photo = image.map { (owner, $0) }
             }
     }
 }
