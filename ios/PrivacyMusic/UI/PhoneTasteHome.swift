@@ -49,6 +49,7 @@ struct PhoneTasteHome: View {
     @State private var ranking: Task<Void, Never>?
     @State private var frequent: [Song] = []
     var palette = PhonePalette()
+    var scrolling = false
     let refresh: Int
     let openSearch: () -> Void
     let openLibrary: () -> Void
@@ -106,7 +107,7 @@ struct PhoneTasteHome: View {
                         if !displayLiked.isEmpty { songs(T("Вподобані"), Array(displayLiked.prefix(12)), .liked) }
                     case .added:
                         HomeTrackShelf(title: T("Нещодавно додані"),
-                                       tracks: Array(library.tracks.reversed().filter { !filter.blocks($0) }.prefix(8)))
+                                       tracks: Array(library.tracks.reversed().lazy.filter { !filter.blocks($0) }.prefix(8)))
                     }
                 }
                 Button {
@@ -159,10 +160,16 @@ struct PhoneTasteHome: View {
             if front || history.isEmpty { rankPlays() } else { stale = true }
         }
         .onChange(of: front) { _, now in if now && stale { rankPlays() } }
+        .onChange(of: scrolling || editing.active, initial: true) { _, hold in
+            feed.holdRanking(hold)
+            if !hold && stale && front { rankPlays() }
+        }
+        .onDisappear { ranking?.cancel(); feed.holdRanking(false) }
     }
 
     /// Two passes over the whole play log: off the main thread, from a copy.
     private func rankPlays() {
+        guard !scrolling && !editing.active else { stale = true; return }
         stale = false
         let plays = music.plays, songs = music.songs
         ranking?.cancel()
@@ -171,6 +178,7 @@ struct PhoneTasteHome: View {
                 (MusicLibrary.recent(plays, songs), HomeRecommendations.frequentSongs(plays: plays, songs: songs, limit: 24))
             }.value
             guard !Task.isCancelled else { return }
+            guard !scrolling && !editing.active else { stale = true; return }
             // The same songs in the same order are not put in again: all of Home was laid out for it, at every song.
             withTransaction(Transaction(animation: nil)) {
                 if ranked.0.map(\.id) != history.map(\.id) { history = ranked.0 }
@@ -273,7 +281,7 @@ struct PhoneTasteHome: View {
         case .recent: return covers(recent)
         case .liked: return covers(liked)
         case .added:
-            return library.tracks.reversed().filter { !filter.blocks($0) }.prefix(4).map { HomeThumb(track: $0) }
+            return library.tracks.reversed().lazy.filter { !filter.blocks($0) }.prefix(4).map { HomeThumb(track: $0) }
         }
     }
 
@@ -598,5 +606,15 @@ struct PhoneTasteHome: View {
         if pulled { update() }
         loaded = request
         loading = false
+    }
+}
+
+struct HomeScrollPhase: ViewModifier {
+    @Binding var scrolling: Bool
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollPhaseChange { _, phase in scrolling = phase != .idle }
+                .onDisappear { scrolling = false }
+        } else { content }
     }
 }
