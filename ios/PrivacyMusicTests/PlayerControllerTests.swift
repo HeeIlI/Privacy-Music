@@ -365,6 +365,16 @@ final class PlayerControllerTests: XCTestCase {
     }
 
     /// Pause before the address arrives: the old result cannot attach or start an item.
+    func testNewCollectionAndPauseInvalidatePreviousChoice() {
+        let player = makePlayer()
+        let first = player.beginCollection(Task { [] })
+        let next = player.beginCollection(Task { [] })
+        player.cancelCollection(first)
+        XCTAssertEqual(player.collectionRequest, next)
+        player.pause()
+        XCTAssertNil(player.collectionRequest)
+    }
+
     func testPauseDuringResolveNeverAutoplays() async throws {
         let player = makePlayer()
         player.play([song("A")], startAt: 0)

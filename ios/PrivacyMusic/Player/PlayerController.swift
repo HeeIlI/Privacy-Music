@@ -414,6 +414,23 @@ final class PlayerController: ObservableObject {
     private var radioWaitingFor: String?
     var fetchRadio: @MainActor (String) async throws -> [Song] = { try await YTMusic.shared.radio($0) }
     private(set) var loadGeneration = UUID()
+    private(set) var collectionRequest: UUID?
+    private var collectionFetch: Task<[Song], Never>?
+
+    func beginCollection(_ fetch: Task<[Song], Never>) -> UUID {
+        cancelCollection()
+        let token = UUID()
+        collectionRequest = token
+        collectionFetch = fetch
+        return token
+    }
+
+    func cancelCollection(_ token: UUID? = nil) {
+        guard token == nil || token == collectionRequest else { return }
+        collectionFetch?.cancel()
+        collectionFetch = nil
+        collectionRequest = nil
+    }
     private(set) var staleResultsIgnored = 0
     var seekGeneration: UUID { seekToken }
     var loadedItemID: ObjectIdentifier? { player.currentItem.map { ObjectIdentifier($0) } }
@@ -1070,6 +1087,7 @@ final class PlayerController: ObservableObject {
         if by != "mix" && by != "mix4" { endMixing() }
         let marked = Diag.now()
         defer { Diag.mark("load", since: marked) }
+        cancelCollection()
         loadGeneration = UUID()
         noteFetchedNext()
         askedWhole = false
@@ -3729,6 +3747,7 @@ final class PlayerController: ObservableObject {
     }
 
     func resume() {
+        cancelCollection()
         guard current != nil, !isPlaying else { return }
         if player.currentItem == nil || player.currentItem?.status == .failed || failure != nil {
             loadCurrent(autoplay: true, startAt: position, by: "resume")
@@ -3752,6 +3771,7 @@ final class PlayerController: ObservableObject {
 
     /// The reason goes into the diagnostics report, so that an unexpected pause can be explained.
     func pause(reason: String) {
+        cancelCollection()
         alternativeTask?.cancel()
         alternativeTask = nil
         ignoredEnd?.cancel()
@@ -3845,6 +3865,7 @@ final class PlayerController: ObservableObject {
 
     /// The first half of `show`: the song changes on screen, nothing is loaded yet. Says whether music was playing.
     func select(_ i: Int) -> Bool? {
+        cancelCollection()
         guard queue.indices.contains(i), i != index else { return nil }
         #if DEBUG
         SoundTrace.shared.mark("gesture")
@@ -4095,6 +4116,7 @@ final class PlayerController: ObservableObject {
         seedID = nil
         setSleepTimer(0)
         loadToken = nil
+        cancelCollection()
         loadGeneration = UUID()
         pendingSeek = nil
         waitingForEQ = false
