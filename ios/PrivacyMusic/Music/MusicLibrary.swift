@@ -682,7 +682,15 @@ extension MusicLibrary {
             for p in pairs("likes") where p.count == 2 {
                 guard let w = p[0] as? JSONObj, let s = PlaylistShare.song(w) else { continue }
                 let at = num(p[1])
-                if isLiked(s.id) || (tombs["like:" + s.id] ?? -1) >= at { continue }
+                if (tombs["like:" + s.id] ?? -1) >= at { continue }
+                if isLiked(s.id) {
+                    if at > (likedAt[s.id] ?? -1) {
+                        likedAt[s.id] = at
+                        tombs["like:" + s.id] = nil
+                        changed = true
+                    }
+                    continue
+                }
                 liked.insert(s, at: 0); likedAt[s.id] = at; tombs["like:" + s.id] = nil; changed = true
             }
             for p in pairs("unlikes") where p.count == 2 {
@@ -691,7 +699,7 @@ extension MusicLibrary {
                 if let when = likedAt[id], isLiked(id) {
                     if when <= at { liked.removeAll { $0.id == id }; likedAt[id] = nil; tombs["like:" + id] = at; changed = true }
                 } else {
-                    tombs["like:" + id] = max(tombs["like:" + id] ?? 0, at)
+                    if at > (tombs["like:" + id] ?? -1) { tombs["like:" + id] = at; changed = true }
                 }
             }
         }
@@ -715,7 +723,7 @@ extension MusicLibrary {
                 if let i = playlists.firstIndex(where: { $0.id == uid }) {
                     if playlists[i].modified <= at { playlists.remove(at: i); tombs["playlist:" + uid] = at; changed = true }
                 } else {
-                    tombs["playlist:" + uid] = max(tombs["playlist:" + uid] ?? 0, at)
+                    if at > (tombs["playlist:" + uid] ?? -1) { tombs["playlist:" + uid] = at; changed = true }
                 }
             }
         }
