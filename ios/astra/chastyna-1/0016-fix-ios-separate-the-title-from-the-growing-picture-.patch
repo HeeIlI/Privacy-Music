@@ -1,0 +1,135 @@
+From fccb6df95949a3c4a96e9b2485de902bacaa4d3c Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 15:37:31 +0200
+Subject: [PATCH 16/16] fix(ios): separate the title from the growing picture
+ and transport
+
+Linear horizontal travel overlapped the title with the artwork and play bounds in the two modeled docks. Move art up before widening it, stage the horizontal spread using PM and keep auxiliary rows on the same vertical path. Add bounds checks for the shared trajectory.
+---
+ ios/PrivacyMusic/UI/PhoneDesign.swift         | 13 ++++++++++++
+ ios/PrivacyMusic/UI/PhonePlayer.swift         |  2 +-
+ ios/PrivacyMusic/UI/PlayerHost.swift          | 17 +++++++++++-----
+ ios/PrivacyMusic/UI/PlayerViews.swift         |  2 +-
+ .../PlayerTransitionTests.swift               | 20 +++++++++++++++++++
+ 5 files changed, 47 insertions(+), 7 deletions(-)
+
+diff --git a/ios/PrivacyMusic/UI/PhoneDesign.swift b/ios/PrivacyMusic/UI/PhoneDesign.swift
+index d445605..313d476 100644
+--- a/ios/PrivacyMusic/UI/PhoneDesign.swift
++++ b/ios/PrivacyMusic/UI/PhoneDesign.swift
+@@ -86,6 +86,19 @@ enum PM {
+         return t * t * (3 - 2 * t) + min(3, max(0, tangent)) * t * (1 - t) * (1 - t)
+     }
+ 
++    // The cover clears the title before the title moves left. The buttons then
++    // fan out underneath it. These are functions of position, also on reversal.
++    static func titleTravel(_ t: CGFloat) -> CGFloat {
++        flight((t - 0.14) / 0.36, tangent: 0)
++    }
++
++    static func controlTravel(_ t: CGFloat) -> CGFloat {
++        let eased = flight(t, tangent: 0)
++        return eased * eased
++    }
++
++    static func artTravel(_ t: CGFloat) -> CGFloat { t * t }
++
+     /// The player's two headings are never on screen together: one leaves before the other arrives (F5+).
+     static let headingOut = Animation.easeOut(duration: 0.15).speed(rate)
+     static let headingIn = Animation.easeOut(duration: 0.18).delay(0.15).speed(rate)
+diff --git a/ios/PrivacyMusic/UI/PhonePlayer.swift b/ios/PrivacyMusic/UI/PhonePlayer.swift
+index 857407e..0bc8371 100644
+--- a/ios/PrivacyMusic/UI/PhonePlayer.swift
++++ b/ios/PrivacyMusic/UI/PhonePlayer.swift
+@@ -723,7 +723,7 @@ private struct PlayerFlyingCover: View, Animatable {
+     var body: some View {
+         let t = min(1, max(0, progress))
+         // Leave space below the artwork for the moving title, even on the return path.
+-        let sizeProgress = opening ? t + 0.60 * t * (1 - t) : t
++        let sizeProgress = opening ? 1 - PM.artTravel(1 - t) : t
+         let side = large.width + (small.width - large.width) * sizeProgress
+         let scale = side / max(1, large.width)
+         let x = large.minX + (small.minX - large.minX) * t
+diff --git a/ios/PrivacyMusic/UI/PlayerHost.swift b/ios/PrivacyMusic/UI/PlayerHost.swift
+index ac1aa72..60e09cd 100644
+--- a/ios/PrivacyMusic/UI/PlayerHost.swift
++++ b/ios/PrivacyMusic/UI/PlayerHost.swift
+@@ -201,7 +201,12 @@ struct PlayerReveal: ViewModifier {
+ 
+     func body(content: Content) -> some View {
+         let t = model?.still == true ? 1 : model?.progress ?? 1
+-        content.opacity(min(1, max(0, (t - 0.42) / 0.58)))
++        let y = model?.miniFrame.midY ?? 0
++        content.visualEffect { view, proxy in
++            let dy = y - proxy.frame(in: .global).midY
++            return view.scaleEffect(t).offset(y: dy * (1 - t))
++                .opacity(Double(min(1, max(0, (t - 0.72) / 0.28))))
++        }
+     }
+ }
+ 
+@@ -224,15 +229,17 @@ struct PlayerMatch: ViewModifier {
+         let mini = source
+         let t = model?.still == true ? 1 : model?.progress ?? 1
+         let title = part == .title
+-        let fraction = mini.isEmpty ? CGFloat(0) : 1 - t
+-        let alpha = mini.isEmpty ? (t - 0.42) / 0.58 : t / 0.16
++        let fraction = 1 - PM.controlTravel(t)
++        let horizontal = title ? 1 - PM.titleTravel(t) : fraction
++        let midY = mini.isEmpty ? model?.miniFrame.midY ?? 0 : mini.midY
++        let alpha = mini.isEmpty ? (t - 0.72) / 0.28 : t / 0.16
+         content.visualEffect { view, proxy in
+             let full = proxy.frame(in: .global)
+             let fit = min(1, mini.width / max(1, full.width), mini.height / max(1, full.height))
+             let scale = 1 - (1 - fit) * fraction
+-            let dx = title ? mini.minX - full.minX : mini.midX - full.midX
++            let dx = mini.isEmpty ? 0 : (title ? mini.minX - full.minX : mini.midX - full.midX)
+             return view.scaleEffect(scale, anchor: title ? .leading : .center)
+-                .offset(x: dx * fraction, y: (mini.midY - full.midY) * fraction)
++                .offset(x: dx * horizontal, y: (midY - full.midY) * (1 - t))
+                 .opacity(Double(min(1, max(0, alpha))))
+         }
+     }
+diff --git a/ios/PrivacyMusic/UI/PlayerViews.swift b/ios/PrivacyMusic/UI/PlayerViews.swift
+index 50d629f..2e58b32 100644
+--- a/ios/PrivacyMusic/UI/PlayerViews.swift
++++ b/ios/PrivacyMusic/UI/PlayerViews.swift
+@@ -127,8 +127,8 @@ struct MiniPlayer: View {
+                         VStack(alignment: .leading, spacing: 2) { titleText; artistText } // optical: two-line label
+                         titleText
+                     }
++                    .frame(maxWidth: .infinity, alignment: .leading)
+                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { transition?.miniTitle = $0 }
+-                    Spacer(minLength: 0)
+                     if PrivateSession.active(privateUntil) {
+                         Image(systemName: "eye.slash.fill").font(.caption).foregroundStyle(.secondary)
+                             .accessibilityLabel(T("Приватний сеанс"))
+diff --git a/ios/PrivacyMusicTests/PlayerTransitionTests.swift b/ios/PrivacyMusicTests/PlayerTransitionTests.swift
+index 7ae0380..aa00b11 100644
+--- a/ios/PrivacyMusicTests/PlayerTransitionTests.swift
++++ b/ios/PrivacyMusicTests/PlayerTransitionTests.swift
+@@ -58,4 +58,24 @@ final class PlayerTransitionTests: XCTestCase {
+         }
+         XCTAssertEqual(PlayerShape(progress: 0, from: .zero).frame(in: screen), screen)
+     }
++
++    // Two illustrative docks. The simulator is still needed for real font and accessory bounds.
++    func testTitleClearsArtAndTransportOnTheWayInAndOut() {
++        for side: CGFloat in [32, 40] {
++            let start: CGFloat = side == 32 ? 28 : 22
++            let left = start + side + 10
++            let play: CGFloat = side == 32 ? 305 : 309
++            let width = play - 23 - left
++            for step in 0...100 {
++                let t = CGFloat(step) / 100
++                let control = PM.controlTravel(t)
++                let size = side + (345 - side) * PM.artTravel(t)
++                let x = left + (24 - left) * PM.titleTravel(t)
++                let right = x + width + (293 - width) * control
++                let button = play + (196.5 - play) * control
++                if t < 0.13 { XCTAssertLessThanOrEqual(start + (24 - start) * t + size, x) }
++                if t < 0.42 { XCTAssertLessThanOrEqual(right, button - 22 - 16 * control) }
++            }
++        }
++    }
+ }

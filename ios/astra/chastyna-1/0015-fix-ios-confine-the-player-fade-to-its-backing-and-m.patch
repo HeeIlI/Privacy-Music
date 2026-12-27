@@ -1,0 +1,187 @@
+From 90c93f0bcedb066c4513ae8475d024decf75ec56 Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 15:24:55 +0200
+Subject: [PATCH 15/16] fix(ios): confine the player fade to its backing and
+ measure the actual dock
+
+A full-layer fade attenuated the moving artwork and the older padded mini anchor extended past its card. Keep the safe-area mask in its own coordinates, fade the backing only and test both endpoints and the bottom edge.
+---
+ ios/PrivacyMusic/UI/PhonePlayer.swift         |  2 +-
+ ios/PrivacyMusic/UI/PlayerHost.swift          | 59 ++++++++++++-------
+ ios/PrivacyMusic/UI/PlayerViews.swift         |  6 ++
+ ios/PrivacyMusic/UI/RootView.swift            |  6 +-
+ .../PlayerTransitionTests.swift               | 17 ++++++
+ 5 files changed, 67 insertions(+), 23 deletions(-)
+
+diff --git a/ios/PrivacyMusic/UI/PhonePlayer.swift b/ios/PrivacyMusic/UI/PhonePlayer.swift
+index 1954e54..857407e 100644
+--- a/ios/PrivacyMusic/UI/PhonePlayer.swift
++++ b/ios/PrivacyMusic/UI/PhonePlayer.swift
+@@ -110,7 +110,7 @@ struct PhonePlayer: View {
+             // The system cancelled the drag, which never calls `onEnded`.
+             if !now { DispatchQueue.main.async { if pulling == true { pulling = nil; transition?.cancelDrag() } } }
+         }
+-        .background { backdrop }
++        .background { backdrop.modifier(PlayerBacking()) }
+         .onChange(of: largeSlot.width > 0 && panel == nil && !flying, initial: true) { _, ready in
+             transition?.coverReady = ready
+         }
+diff --git a/ios/PrivacyMusic/UI/PlayerHost.swift b/ios/PrivacyMusic/UI/PlayerHost.swift
+index c81ebb0..ac1aa72 100644
+--- a/ios/PrivacyMusic/UI/PlayerHost.swift
++++ b/ios/PrivacyMusic/UI/PlayerHost.swift
+@@ -146,32 +146,51 @@ private struct PlayerGrowth: ViewModifier {
+     let model: PlayerTransition
+ 
+     func body(content: Content) -> some View {
+-        let progress = model.progress
+-        let still = model.still
+-        let from = model.miniFrame
+-        return content
+-            // A mask, not `clipShape`: a clip stops at the safe areas and left black bands above and below.
+-            .mask { PlayerShape(progress: still ? 1 : progress, from: from).ignoresSafeArea() }
+-            .opacity(still ? progress : min(1, max(0, progress / 0.12)))
++        // Only Reduce Motion fades the entire screen. Keep the real safe-area mask:
++        // a clip on the column cuts off its backdrop at the status and home bars.
++        content.mask { PlayerWindow(model: model).ignoresSafeArea() }
++            .opacity(model.still || model.miniFrame.isEmpty ? model.progress : 1)
+     }
+ }
+ 
+-/// From the mini player's capsule to the whole screen. The shape is laid out over the whole screen, so the
+-/// mini player's place on screen is its place in the shape.
+-private struct PlayerShape: Shape {
+-    var progress: CGFloat
++/// The mask alone observes the moving edge. Keep global and mask coordinates distinct.
++private struct PlayerWindow: View {
++    let model: PlayerTransition
++    var body: some View {
++        GeometryReader { proxy in
++            let origin = proxy.frame(in: .global).origin
++            let mini = model.miniFrame.offsetBy(dx: -origin.x, dy: -origin.y)
++            PlayerShape(progress: model.still ? 1 : model.progress, from: mini)
++        }
++    }
++}
++
++struct PlayerShape: Shape {
++    let progress: CGFloat
+     let from: CGRect
+ 
+-    func path(in rect: CGRect) -> Path {
++    func frame(in rect: CGRect) -> CGRect {
+         let t = min(1, max(0, progress))
+-        guard t < 1, from.width > 0 else { return Path(rect) }
+-        let frame = CGRect(x: from.minX + (rect.minX - from.minX) * t,
+-                           y: from.minY + (rect.minY - from.minY) * t,
+-                           width: from.width + (rect.width - from.width) * t,
+-                           height: from.height + (rect.height - from.height) * t)
+-        let start = from.height / 2
+-        let radius = start + (44 - start) * t // the capsule's corner to the screen's
+-        return Path(roundedRect: frame, cornerRadius: radius, style: .continuous)
++        guard t < 1, !from.isEmpty else { return rect }
++        return CGRect(x: from.minX + (rect.minX - from.minX) * t,
++                      y: from.minY + (rect.minY - from.minY) * t,
++                      width: from.width + (rect.width - from.width) * t,
++                      height: from.height + (rect.height - from.height) * t)
++    }
++
++    func path(in rect: CGRect) -> Path {
++        guard progress < 1, !from.isEmpty else { return Path(rect) }
++        let radius = from.height / 2 + (44 - from.height / 2) * max(0, progress)
++        return Path(roundedRect: frame(in: rect), cornerRadius: radius, style: .continuous)
++    }
++}
++
++/// Crossfade only the backing with the real accessory. The carried artwork stays opaque.
++struct PlayerBacking: ViewModifier {
++    @Environment(PlayerTransition.self) private var model: PlayerTransition?
++    func body(content: Content) -> some View {
++        let t = model?.still == true ? 1 : model?.progress ?? 1
++        content.opacity(min(1, t / 0.16))
+     }
+ }
+ 
+diff --git a/ios/PrivacyMusic/UI/PlayerViews.swift b/ios/PrivacyMusic/UI/PlayerViews.swift
+index e1be20c..50d629f 100644
+--- a/ios/PrivacyMusic/UI/PlayerViews.swift
++++ b/ios/PrivacyMusic/UI/PlayerViews.swift
+@@ -49,11 +49,13 @@ struct MiniPlayer: View {
+                     .background(.regularMaterial)
+                     .background(palette.base)
+                     .overlay(alignment: .top) { progress }
++                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { measure($0) }
+             } else {
+                 phoneContent
+                     .overlay(alignment: .bottom) { progress.padding(.horizontal, 18).padding(.bottom, 1).opacity(0.7) }
+                     .phoneGlass(radius: PD.cardRadius)
+                     .shadow(color: .black.opacity(0.14), radius: 10, y: 3)
++                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { measure($0) }
+                     .padding(.horizontal, 10).padding(.vertical, 5)
+             }
+         } else {
+@@ -62,6 +64,10 @@ struct MiniPlayer: View {
+         }
+     }
+ 
++    private func measure(_ frame: CGRect) {
++        if !frame.isEmpty { transition?.miniFrame = frame }
++    }
++
+     private var phoneContent: some View {
+         content
+             .padding(.leading, accessory ? 12 : 10).padding(.trailing, accessory ? 8 : 6).padding(.vertical, accessory ? 0 : (compact ? 2 : 4))
+diff --git a/ios/PrivacyMusic/UI/RootView.swift b/ios/PrivacyMusic/UI/RootView.swift
+index f949adb..925141b 100644
+--- a/ios/PrivacyMusic/UI/RootView.swift
++++ b/ios/PrivacyMusic/UI/RootView.swift
+@@ -121,7 +121,9 @@ private struct RootContent: View {
+ 
+     /// The mini player tells the large one where to grow from.
+     private func anchored<Content: View>(_ content: Content) -> some View {
+-        content.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { transition.miniFrame = $0 }
++        content.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
++            if !frame.isEmpty { transition.miniFrame = frame }
++        }
+     }
+ 
+     /// How far notices rise so that they stand above the mini player, not on it.
+@@ -164,7 +166,7 @@ private struct RootContent: View {
+         } else {
+             VStack(spacing: 0) {
+                 tabs.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+-                if hasSong { anchored(MiniPlayer { showNowPlaying = true }) }
++                if hasSong { MiniPlayer { showNowPlaying = true } }
+             }
+             .background { if phone { PhoneBackdrop() } }
+         }
+diff --git a/ios/PrivacyMusicTests/PlayerTransitionTests.swift b/ios/PrivacyMusicTests/PlayerTransitionTests.swift
+index 821d421..7ae0380 100644
+--- a/ios/PrivacyMusicTests/PlayerTransitionTests.swift
++++ b/ios/PrivacyMusicTests/PlayerTransitionTests.swift
+@@ -1,3 +1,4 @@
++import SwiftUI
+ import XCTest
+ @testable import PrivacyMusic
+ 
+@@ -41,4 +42,20 @@ final class PlayerTransitionTests: XCTestCase {
+         model.close()
+         XCTAssertFalse(model.mounted)
+     }
++
++    func testCapsuleTracksBothAnchorsAndNeverExtendsPastTheInterpolatedBottom() {
++        let screen = CGRect(x: 0, y: 0, width: 393, height: 852)
++        for mini in [CGRect(x: 16, y: 694, width: 361, height: 56),
++                     CGRect(x: 10, y: 680, width: 373, height: 64)] {
++            XCTAssertEqual(PlayerShape(progress: 0, from: mini).frame(in: screen), mini)
++            XCTAssertEqual(PlayerShape(progress: 1, from: mini).frame(in: screen), screen)
++            for step in 0...100 {
++                let t = CGFloat(step) / 100
++                let frame = PlayerShape(progress: t, from: mini).frame(in: screen)
++                XCTAssertEqual(frame.maxY, mini.maxY + (screen.maxY - mini.maxY) * t, accuracy: 0.001)
++                XCTAssertTrue(frame.contains(mini))
++            }
++        }
++        XCTAssertEqual(PlayerShape(progress: 0, from: .zero).frame(in: screen), screen)
++    }
+ }

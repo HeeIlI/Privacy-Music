@@ -1,0 +1,325 @@
+From cbf09c4529dc1d03f7b973cb997107121d37ace5 Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 15:24:16 +0200
+Subject: [PATCH 14/16] fix(ios): share the current artwork across mini, flight
+ and carousel
+
+The raw thumbnail missed the mini cache key and the moving image changed its layout size every frame. Reuse the sized cache key and current image, scale one fixed surface, crossfade upgrades and omit the full queue scan while carrying it.
+---
+ ios/PrivacyMusic/UI/CoverView.swift           |  5 +-
+ ios/PrivacyMusic/UI/PhonePlayer.swift         | 59 +++++++++++--------
+ ios/PrivacyMusic/UI/PlayerCoverCarousel.swift | 39 ++++++++++--
+ ios/PrivacyMusic/UI/PlayerHost.swift          |  3 +
+ ios/PrivacyMusic/UI/PlayerViews.swift         | 10 ++++
+ 5 files changed, 86 insertions(+), 30 deletions(-)
+
+diff --git a/ios/PrivacyMusic/UI/CoverView.swift b/ios/PrivacyMusic/UI/CoverView.swift
+index 0b33f7b..5059729 100644
+--- a/ios/PrivacyMusic/UI/CoverView.swift
++++ b/ios/PrivacyMusic/UI/CoverView.swift
+@@ -14,7 +14,10 @@ struct CoverView: View {
+     private var side: Int { CoverMemory.pixels(size, scale: scale) }
+     /// A clip's release cover once it is known (ClipCovers), else the song's own picture.
+     private var address: String? { ClipCovers.shared.known(track) ?? track?.thumbnail }
+-    private var imageID: String { (address ?? track?.id ?? "") + "#square" + String(side) }
++    static func key(address: String?, id: String?, side: Int) -> String {
++        (address ?? id ?? "") + "#square" + String(side)
++    }
++    private var imageID: String { Self.key(address: address, id: track?.id, side: side) }
+ 
+     var body: some View {
+         Group {
+diff --git a/ios/PrivacyMusic/UI/PhonePlayer.swift b/ios/PrivacyMusic/UI/PhonePlayer.swift
+index c923593..1954e54 100644
+--- a/ios/PrivacyMusic/UI/PhonePlayer.swift
++++ b/ios/PrivacyMusic/UI/PhonePlayer.swift
+@@ -36,7 +36,16 @@ struct PhonePlayer: View {
+     @State private var sheet: Sheet?
+     @Environment(\.phoneLimited) private var limited
+     @Environment(\.dynamicTypeSize) private var textSize
++    @Environment(\.displayScale) private var displayScale
+     @State private var artworkImage: UIImage?
++
++    private func currentPicture(_ track: Track) -> UIImage? {
++        if artworkID == track.id, let artworkImage { return artworkImage }
++        let side = CoverMemory.pixels(transition?.miniCover.width ?? 0, scale: displayScale)
++        let address = ClipCovers.shared.known(track) ?? track.thumbnail
++        return CoverMemory.hit(CoverView.key(address: address, id: track.id, side: side))
++            ?? CoverMemory.hit(track.thumbnail)
++    }
+     private struct Preview: Identifiable {
+         let id = UUID()
+         let title: String
+@@ -102,11 +111,13 @@ struct PhonePlayer: View {
+             if !now { DispatchQueue.main.async { if pulling == true { pulling = nil; transition?.cancelDrag() } } }
+         }
+         .background { backdrop }
++        .onChange(of: largeSlot.width > 0 && panel == nil && !flying, initial: true) { _, ready in
++            transition?.coverReady = ready
++        }
+         .preferredColorScheme(palette.mode)
+         .task(id: player.current?.id) {
+             guard let track = player.current else { return }
+-            // No empty frame between songs: the old picture stays until the next one is read.
+-            if let small = CoverMemory.hit(track.thumbnail) { artworkImage = small; artworkID = track.id }
++            if let small = currentPicture(track) { artworkImage = small; artworkID = track.id }
+             let image = await PlayerCoverPage.load(track)
+             guard !Task.isCancelled else { return }
+             if image != nil || artworkID != track.id { artworkImage = image }
+@@ -164,8 +175,7 @@ struct PhonePlayer: View {
+                                    startPoint: .top, endPoint: .bottom)
+                 }
+                 if playerBackground == "cover" && palette.ambient && !solid && !limited,
+-                   let image = (artworkID == player.current?.id ? artworkImage : nil)
+-                       ?? CoverMemory.hit(player.current?.thumbnail) {
++                   let track = player.current, let image = currentPicture(track) {
+                     ZStack {
+                     let side = max(proxy.size.width, proxy.size.height)
+                     Image(uiImage: image).resizable().scaledToFill()
+@@ -196,7 +206,7 @@ struct PhonePlayer: View {
+     /// The cover is on its way from or to the mini player: the large place stays empty meanwhile.
+     private var arriving: Bool {
+         guard let transition else { return false }
+-        return transition.moving && !transition.still && transition.miniCover.width > 0 && panel == nil
++        return transition.moving && !transition.still && transition.miniCover.width > 0 && largeSlot.width > 0 && panel == nil
+     }
+ 
+     @ViewBuilder private var openingCover: some View {
+@@ -206,7 +216,7 @@ struct PhonePlayer: View {
+                          large: largeSlot.insetBy(dx: largeSlot.width * (1 - scale) / 2,
+                                                   dy: largeSlot.height * (1 - scale) / 2),
+                          origin: origin, largeRadius: coverShape == "square" ? 0 : PD.heroRadius, track: track,
+-                         image: artworkID == track.id ? artworkImage : CoverMemory.hit(track.thumbnail))
++                         image: currentPicture(track))
+                 .allowsHitTesting(false)
+                 .accessibilityHidden(true)
+         }
+@@ -382,7 +392,7 @@ struct PhonePlayer: View {
+                          width: PD.rowArt, height: PD.rowArt)
+             PlayerFlyingCover(progress: flightProgress, large: large, small: small,
+                               largeRadius: coverShape == "square" ? 0 : PD.heroRadius, track: track,
+-                              image: artworkID == track.id ? artworkImage : CoverMemory.hit(track.thumbnail))
++                              image: currentPicture(track))
+                 .allowsHitTesting(false)
+                 .accessibilityHidden(true)
+         }
+@@ -420,7 +430,7 @@ struct PhonePlayer: View {
+             Button { zoom() } label: {
+                 ZStack {
+                     if let track = player.current {
+-                        PlayerCoverPage(track: track, side: side, closed: false).id(track.id).transition(.phoneFade)
++                        PlayerCoverPage(track: track, side: side, closed: false, managed: true, supplied: currentPicture(track)).id(track.id).transition(.phoneFade)
+                     }
+                 }
+                 .animation(PM.quick, value: player.current?.id)
+@@ -436,7 +446,8 @@ struct PhonePlayer: View {
+                 }
+             })
+         } else {
+-            PlayerCoverCarousel(side: side, closed: moving, tap: { zoom() })
++            PlayerCoverCarousel(side: side, closed: moving, supplied: player.current.flatMap { currentPicture($0) },
++                                tap: { zoom() })
+                 .simultaneousGesture(closeSwipe)
+         }
+     }
+@@ -690,7 +701,7 @@ private struct OpeningCover: View {
+     var body: some View {
+         PlayerFlyingCover(progress: 1 - model.progress, large: large,
+                           small: model.miniCover.offsetBy(dx: -origin.x, dy: -origin.y),
+-                          largeRadius: largeRadius, track: track, image: image)
++                          largeRadius: largeRadius, track: track, image: image, opening: true)
+     }
+ }
+ 
+@@ -702,6 +713,7 @@ private struct PlayerFlyingCover: View, Animatable {
+     let largeRadius: CGFloat
+     let track: Track
+     let image: UIImage?
++    var opening = false
+ 
+     var animatableData: CGFloat {
+         get { progress }
+@@ -710,25 +722,22 @@ private struct PlayerFlyingCover: View, Animatable {
+ 
+     var body: some View {
+         let t = min(1, max(0, progress))
+-        let side = large.width + (small.width - large.width) * t
++        // Leave space below the artwork for the moving title, even on the return path.
++        let sizeProgress = opening ? t + 0.60 * t * (1 - t) : t
++        let side = large.width + (small.width - large.width) * sizeProgress
++        let scale = side / max(1, large.width)
+         let x = large.minX + (small.minX - large.minX) * t
+         let y = large.minY + (small.minY - large.minY) * t
+         let radius = largeRadius + (small.width * 0.12 - largeRadius) * t
+-        Group {
+-            if let image {
+-                Image(uiImage: image).resizable().scaledToFill()
+-            } else {
+-                // At one size, then only scaled: a new size on every frame drew and loaded it again.
+-                CoverView(track: track, size: large.width, corner: 0).scaleEffect(side / max(1, large.width))
++        let shape = RoundedRectangle(cornerRadius: max(0, radius) / max(0.001, scale), style: .continuous)
++        PlayerPicture(track: track, image: image, side: large.width)
++            .clipShape(shape)
++            .background {
++                shape.fill(.black)
++                    .shadow(color: .black.opacity(0.26 * (1 - t)), radius: 18, y: 12)
+             }
+-        }
+-        .frame(width: side, height: side)
+-        .clipShape(RoundedRectangle(cornerRadius: max(0, radius), style: .continuous))
+-        .background {
+-            RoundedRectangle(cornerRadius: max(0, radius), style: .continuous).fill(.black)
+-                .shadow(color: .black.opacity(0.26 * (1 - t)), radius: 18, y: 12)
+-        }
+-        .offset(x: x, y: y)
++            .scaleEffect(scale, anchor: .topLeading)
++            .offset(x: x, y: y)
+     }
+ }
+ 
+diff --git a/ios/PrivacyMusic/UI/PlayerCoverCarousel.swift b/ios/PrivacyMusic/UI/PlayerCoverCarousel.swift
+index a90d13e..2375a5d 100644
+--- a/ios/PrivacyMusic/UI/PlayerCoverCarousel.swift
++++ b/ios/PrivacyMusic/UI/PlayerCoverCarousel.swift
+@@ -16,6 +16,27 @@ enum CoverWindow {
+     }
+ }
+ 
++/// One fixed-size image surface. A sharper version fades in without changing its bounds.
++struct PlayerPicture: View {
++    let track: Track
++    let image: UIImage?
++    let side: CGFloat
++
++    var body: some View {
++        ZStack {
++            if let image {
++                Image(uiImage: image).resizable().scaledToFill()
++                    .frame(width: side, height: side)
++                    .id(ObjectIdentifier(image)).transition(.opacity)
++            } else {
++                CoverView(track: track, size: side, corner: 0)
++            }
++        }
++        .frame(width: side, height: side)
++        .animation(PM.quick, value: image.map { ObjectIdentifier($0) })
++    }
++}
++
+ /// The large cover of one song. The small picture already in memory stands in until the large one is read.
+ struct PlayerCoverPage: View {
+     let track: Track
+@@ -23,12 +44,17 @@ struct PlayerCoverPage: View {
+     let closed: Bool
+     /// Whether a clip's release cover may be asked for now; the page only decoded ahead does not ask.
+     var asks = true
++    var managed = false
++    var supplied: UIImage?
+     @State private var picture: (String, UIImage)?
+     @AppStorage(Customize.coverShapeKey) private var shape = "rounded"
+ 
+     var body: some View {
+         Group {
+-            if let image = picture?.0 == track.id ? picture?.1 : CoverMemory.hit(track.thumbnail) {
++            if managed {
++                PlayerPicture(track: track, image: supplied, side: side)
++                    .clipShape(RoundedRectangle(cornerRadius: shape == "square" ? 0 : PD.heroRadius, style: .continuous))
++            } else if let image = picture?.0 == track.id ? picture?.1 : CoverMemory.hit(track.thumbnail) {
+                 Image(uiImage: image).resizable().scaledToFill()
+                     .frame(width: side, height: side)
+                     .clipShape(RoundedRectangle(cornerRadius: shape == "square" ? 0 : PD.heroRadius, style: .continuous))
+@@ -39,8 +65,8 @@ struct PlayerCoverPage: View {
+             }
+         }
+         .accessibilityHidden(true)
+-        .task(id: closed ? nil : track.id) {
+-            guard !closed, !Task.isCancelled else { return }
++        .task(id: closed || managed ? nil : track.id) {
++            guard !closed, !managed, !Task.isCancelled else { return }
+             let id = track.id
+             if let image = await Self.load(track, asks: asks), !Task.isCancelled {
+                 withAnimation(PM.quick) { picture = (id, image) }
+@@ -78,6 +104,7 @@ struct PlayerCoverCarousel: View {
+     @EnvironmentObject private var player: PlayerController
+     let side: CGFloat
+     let closed: Bool
++    let supplied: UIImage?
+     let tap: () -> Void
+     @GestureState(resetTransaction: Transaction(animation: PM.standard)) private var drag = Drag()
+     @State private var width: CGFloat = 0
+@@ -98,6 +125,9 @@ struct PlayerCoverCarousel: View {
+     }
+ 
+     private var pages: [Page] {
++        if closed, let track = player.current {
++            return [Page(id: track.id, index: player.index, step: 0, track: track)]
++        }
+         let ids = PhoneQueueIDs.stable(player.queue.map(\.id))
+         let window = CoverWindow.indices(current: player.index, count: player.queue.count, wraps: player.wraps, closed: closed)
+         guard let current = window.firstIndex(of: player.index) else { return [] }
+@@ -165,7 +195,8 @@ struct PlayerCoverCarousel: View {
+         let current = page.step == 0
+         // The shadow is cast by a plain shape behind: from the picture itself it is worked out again, from the
+         // picture's alpha, on every frame the cover moves (P6).
+-        let picture = PlayerCoverPage(track: page.track, side: side, closed: closed, asks: page.step == 0 || page.step == 1)
++        let picture = PlayerCoverPage(track: page.track, side: side, closed: closed, asks: page.step == 1,
++                                      managed: current, supplied: current ? supplied : nil)
+             .background {
+                 RoundedRectangle(cornerRadius: shape == "square" ? 0 : PD.heroRadius, style: .continuous)
+                     .fill(.black)
+diff --git a/ios/PrivacyMusic/UI/PlayerHost.swift b/ios/PrivacyMusic/UI/PlayerHost.swift
+index a98ed13..c81ebb0 100644
+--- a/ios/PrivacyMusic/UI/PlayerHost.swift
++++ b/ios/PrivacyMusic/UI/PlayerHost.swift
+@@ -12,6 +12,7 @@ import SwiftUI
+     private(set) var moving = false
+     var miniFrame = CGRect.zero
+     var miniCover = CGRect.zero
++    var coverReady = false
+     var miniTitle = CGRect.zero
+     var miniPlay = CGRect.zero
+     var miniNext = CGRect.zero
+@@ -63,6 +64,7 @@ import SwiftUI
+         let delta = (open ? CGFloat(1) : 0) - from
+         moving = delta != 0
+         shown = open
++        if !mounted { coverReady = false }
+         Diag.count(open ? "player.open" : "player.close")
+         guard moving else { return }
+         seconds = still ? 0.2 : PM.playerTime * sqrt(Double(abs(delta))) / PM.rate
+@@ -81,6 +83,7 @@ import SwiftUI
+             stop()
+             progress = target
+             moving = false
++            if !shown { coverReady = false }
+         } else {
+             progress = from + (target - from) * PM.flight(t, tangent: tangent)
+         }
+diff --git a/ios/PrivacyMusic/UI/PlayerViews.swift b/ios/PrivacyMusic/UI/PlayerViews.swift
+index 41642f5..e1be20c 100644
+--- a/ios/PrivacyMusic/UI/PlayerViews.swift
++++ b/ios/PrivacyMusic/UI/PlayerViews.swift
+@@ -115,6 +115,7 @@ struct MiniPlayer: View {
+                 HStack(spacing: inline ? 6 : 10) {
+                     CoverView(track: player.current, size: accessory || compact ? 32 : 40)
+                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { transition?.miniCover = $0 }
++                        .modifier(MiniCoverHandoff())
+                     // By the height there really is: the accessory placement can lag behind the tab bar.
+                     ViewThatFits(in: .vertical) {
+                         VStack(alignment: .leading, spacing: 2) { titleText; artistText } // optical: two-line label
+@@ -148,6 +149,15 @@ struct MiniPlayer: View {
+     }
+ }
+ 
++private struct MiniCoverHandoff: ViewModifier {
++    @Environment(PlayerTransition.self) private var model: PlayerTransition?
++
++    func body(content: Content) -> some View {
++        let carried = model?.moving == true && model?.still == false && model?.coverReady == true
++        content.opacity(carried ? 0 : 1).animation(nil, value: carried)
++    }
++}
++
+ /// The docked mini player wears the tab bar's glass: the system bar is always the regular kind, so this is too,
+ /// with the theme's colour only as far as the glass slider asks (IMG_0988).
+ /// A warm phone, «Зменшити прозорість», more contrast, glass switched off and iOS 17–18 keep the app's own surface.
