@@ -752,8 +752,13 @@ struct SearchView: View {
         .onSubmit(of: .search) { submit(query) }
         .onChange(of: submitted) { _, _ in showFiltered = false }
         .onChange(of: query) { _, q in
-            if q.isEmpty { submitted = ""; results = []; suggestions = [] }
-            else if q != submitted { submitted = "" }
+            if q != submitted || q.isEmpty {
+                submitted = ""
+                results = []
+                suggestions = []
+                loading = false
+                error = nil
+            }
         }
         .task(id: query) {
             let input = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -761,12 +766,13 @@ struct SearchView: View {
             guard !input.isEmpty, submitted.isEmpty else { return }
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled, submitted.isEmpty else { return }
-            if let s = try? await YTMusic.shared.suggestions(input), !Task.isCancelled, submitted.isEmpty {
+            if let s = try? await YTMusic.shared.suggestions(input), !Task.isCancelled, submitted.isEmpty,
+               input == query.trimmingCharacters(in: .whitespacesAndNewlines) {
                 suggestions = contentFilter.enabled && contentFilter.languageOn ? s.filter { !RussianFilter.isRussian($0) } : s
             }
         }
-        .task(id: retry) {
-            guard completedRequest != retry else { return }
+        .task(id: "\(retry)|\(submitted)") {
+            guard !submitted.isEmpty, completedRequest != retry else { return }
             await run(submitted)
         }
     }
