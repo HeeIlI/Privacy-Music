@@ -50,6 +50,7 @@ final class HomeFeed: ObservableObject {
     /// The person chose other artists or went offline: the old set does not belong on screen any more.
     func clear() {
         ranking += 1
+        deferred = nil
         mixes = []
         picks = []
         discoveries = []
@@ -117,11 +118,21 @@ final class HomeFeed: ObservableObject {
 
     /// Counted with every ranking and every clearing: the late answer of an older one is dropped.
     private var ranking = 0
+    private var deferred: (picks: [Song], discoveries: [Song])?
+    private var held = false
+
+    func holdRanking(_ hold: Bool) {
+        held = hold
+        guard !held, let result = deferred else { return }
+        deferred = nil
+        show(result)
+    }
 
     /// Ranking passes over the whole play log, so it is done off the main thread. Only while nothing is shown yet
     /// is it done on the spot: Home must not come up empty and fill in under the finger a moment later.
     private func rank() {
         ranking += 1
+        deferred = nil
         let inputs = self.inputs, mixes = self.mixes, round = inputs.rotation + pickRound, now = Date()
         guard !picks.isEmpty else {
             show(Self.ranked(inputs, mixes: mixes, round: round, now: now))
@@ -139,6 +150,7 @@ final class HomeFeed: ObservableObject {
     }
 
     private func show(_ result: (picks: [Song], discoveries: [Song])) {
+        if held { deferred = result; return }
         picks = result.picks
         discoveries = result.discoveries
         computedAt = picks.isEmpty ? nil : Date()

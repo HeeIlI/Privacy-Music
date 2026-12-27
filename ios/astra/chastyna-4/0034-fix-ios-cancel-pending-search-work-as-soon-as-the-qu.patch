@@ -1,0 +1,48 @@
+From d2875b6a5d3f49eebf4da5ea59d90b4e45eca24f Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 20:53:30 +0200
+Subject: [PATCH 34/34] fix(ios): cancel pending search work as soon as the
+ query is abandoned
+
+Clearing text left a request running under the old retry key and a stale loading flag. Include submitted text in task identity and invalidate pending suggestions.
+---
+ ios/PrivacyMusic/UI/MusicViews.swift | 16 +++++++++++-----
+ 1 file changed, 11 insertions(+), 5 deletions(-)
+
+diff --git a/ios/PrivacyMusic/UI/MusicViews.swift b/ios/PrivacyMusic/UI/MusicViews.swift
+index 8f64eae..a38b670 100644
+--- a/ios/PrivacyMusic/UI/MusicViews.swift
++++ b/ios/PrivacyMusic/UI/MusicViews.swift
+@@ -752,8 +752,13 @@ struct SearchView: View {
+         .onSubmit(of: .search) { submit(query) }
+         .onChange(of: submitted) { _, _ in showFiltered = false }
+         .onChange(of: query) { _, q in
+-            if q.isEmpty { submitted = ""; results = []; suggestions = [] }
+-            else if q != submitted { submitted = "" }
++            if q != submitted || q.isEmpty {
++                submitted = ""
++                results = []
++                suggestions = []
++                loading = false
++                error = nil
++            }
+         }
+         .task(id: query) {
+             let input = query.trimmingCharacters(in: .whitespacesAndNewlines)
+@@ -761,12 +766,13 @@ struct SearchView: View {
+             guard !input.isEmpty, submitted.isEmpty else { return }
+             try? await Task.sleep(nanoseconds: 250_000_000)
+             guard !Task.isCancelled, submitted.isEmpty else { return }
+-            if let s = try? await YTMusic.shared.suggestions(input), !Task.isCancelled, submitted.isEmpty {
++            if let s = try? await YTMusic.shared.suggestions(input), !Task.isCancelled, submitted.isEmpty,
++               input == query.trimmingCharacters(in: .whitespacesAndNewlines) {
+                 suggestions = contentFilter.enabled && contentFilter.languageOn ? s.filter { !RussianFilter.isRussian($0) } : s
+             }
+         }
+-        .task(id: retry) {
+-            guard completedRequest != retry else { return }
++        .task(id: "\(retry)|\(submitted)") {
++            guard !submitted.isEmpty, completedRequest != retry else { return }
+             await run(submitted)
+         }
+     }

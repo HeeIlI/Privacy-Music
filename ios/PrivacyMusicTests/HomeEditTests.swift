@@ -100,4 +100,10 @@ final class HomeEditTests: XCTestCase {
         XCTAssertNil(defaults.string(forKey: Customize.sectionsKey))
         defaults.removePersistentDomain(forName: "HomeEditTests")
     }
+
+    func testHomeEdgeDistanceIsIndependentOfRefreshRate() {
+        XCTAssertEqual(2 * HomeAutoScroller.step(1.0 / 120), HomeAutoScroller.step(1.0 / 60), accuracy: 0.001)
+        XCTAssertEqual(HomeAutoScroller.step(1), 12.5, accuracy: 0.001)
+        XCTAssertEqual(HomeAutoScroller.step(-1), 0)
+    }
 }

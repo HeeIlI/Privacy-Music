@@ -6,7 +6,10 @@ import Foundation
 final class Downloads: ObservableObject {
     static let shared = Downloads()
 
-    @Published private(set) var songs: [Song] = []
+    private(set) var songIDs = Set<String>()
+    @Published private(set) var songs: [Song] = [] {
+        didSet { songIDs = Set(songs.map(\.id)) }
+    }
     /// Songs being downloaded → progress 0…1.
     @Published private(set) var progress: [String: Double] = [:]
     /// Titles of songs in `progress`, for the Downloads screen (the row otherwise shows only the video id).
@@ -45,6 +48,7 @@ final class Downloads: ObservableObject {
     private var runStopped = false
 
     init() {
+        defer { songIDs = Set(songs.map(\.id)) }
         do {
             let saved = try Storage.read([Song].self, from: Storage.downloadsFile)
             songs = Self.reconcile(saved ?? [], in: Storage.downloads, catalogueExists: saved != nil)
