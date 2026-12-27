@@ -247,11 +247,12 @@ struct PhonePlayerQueue: View {
                 // The list takes its new rows first. Scrolled in the same update, in which rows leave it, the
                 // collection view was sent to a row it no longer had and the app ended.
                 try? await Task.sleep(nanoseconds: 80_000_000)
-                let ids = PhoneQueueIDs.stable(player.queue.map(\.id))
-                guard !Task.isCancelled, ids.indices.contains(player.index) else { return }
-                withAnimation(PM.standard) { proxy.scrollTo(ids[player.index], anchor: .center) }
+                guard !Task.isCancelled, snapshot.generation == player.queueGeneration,
+                      snapshot.ids.indices.contains(player.index), snapshot.ids[player.index] == current else { return }
+                withAnimation(PM.standard) { proxy.scrollTo(current, anchor: .center) }
             }
         }
+        .onDisappear { following?.cancel(); following = nil }
     }
 
     var body: some View {
