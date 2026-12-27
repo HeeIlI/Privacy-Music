@@ -91,7 +91,7 @@ final class Downloads: ObservableObject {
         return kept
     }
 
-    func isDownloaded(_ id: String) -> Bool { songs.contains { $0.id == id } }
+    func isDownloaded(_ id: String) -> Bool { songIDs.contains(id) }
 
     private func persist(_ updated: [Song]) throws {
         try Storage.write(JSONEncoder().encode(updated), to: Storage.downloadsFile)
