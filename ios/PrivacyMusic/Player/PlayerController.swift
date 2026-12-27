@@ -888,8 +888,13 @@ final class PlayerController: ObservableObject {
         }
         if streaming && allowRetry && !PhonePolicy.offline,
            let attempt = recovery.next(now: ProcessInfo.processInfo.systemUptime, position: position) {
-            recover(attempt, status: status, error: error)
+            recover(attempt, status: status, error: error, id: playingID ?? track.videoId)
             return
+        }
+        // Not recovering this one: the refusal is remembered all the same.
+        if StreamRecovery.cause(online: true, status: status) == .refused, let id = playingID ?? track.videoId,
+           let client = failedClient {
+            Task { [weak self] in await self?.noteRefused(id, client: client) }
         }
         guard streaming else {
             report(track, T("Файл пошкоджено або цей формат не підтримується."))
@@ -924,7 +929,9 @@ final class PlayerController: ObservableObject {
         return nil
     }
 
-    private func recover(_ attempt: Int, status: Int?, error: NSError?) {
+    private func recover(_ attempt: Int, status: Int?, error: NSError?, id: String?) {
+        let refused = StreamRecovery.cause(online: true, status: status) == .refused
+        let client = failedClient
         if integrated { PlaybackDiagnostics.shared.stallRetry() }
         Diag.log("recover", ["attempt": "\(attempt)", "status": "\(status ?? 0)",
                              "online": "\(PhoneResources.shared.online)",
@@ -934,6 +941,7 @@ final class PlayerController: ObservableObject {
         let generation = loadGeneration
         let test = dependencies != nil
         recoveryTask = Task { [weak self] in
+            if refused, let id { await self?.noteRefused(id, client: client) }
             let delay = test ? 0 : StreamRecovery.delay(attempt)
             if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
             // Waiting for the network is not an attempt.
@@ -945,8 +953,9 @@ final class PlayerController: ObservableObject {
             guard let self, !Task.isCancelled else { return }
             self.recoveryTask = nil
             guard self.isPlaying, self.loadGeneration == generation else { return }
-            self.loadCurrent(autoplay: true, startAt: self.position, retry: true, fresh: StreamRecovery.fresh(attempt),
-                             avoiding: StreamRecovery.otherClient(attempt) ? self.failedClient : nil)
+            self.loadCurrent(autoplay: true, startAt: self.position, retry: true,
+                             fresh: StreamRecovery.fresh(attempt, refused: refused),
+                             avoiding: StreamRecovery.otherClient(attempt, refused: refused) ? self.failedClient : nil)
         }
     }
 
@@ -1634,9 +1643,11 @@ final class PlayerController: ObservableObject {
     /// Gives the instant start up: the song is loaded again the old way (a fresh address, the stream), where it is.
     private func abandonInstant(_ reason: String) {
         guard instant != nil else { return }
+        let refused = instant?.refused
         Diag.log("instant", ["tag": Diag.tag(current?.videoId), "result": "abandoned", "reason": reason])
         endInstant()
-        loadCurrent(autoplay: isPlaying, startAt: position, retry: true)
+        // After a refusal the resolver may already hold the other client's address: it is not thrown away.
+        loadCurrent(autoplay: isPlaying, startAt: position, retry: true, fresh: refused == nil, avoiding: refused)
     }
 
     /// A fade or a transition (a mix or a gapless join, planned or running) owns the volume and the second player.

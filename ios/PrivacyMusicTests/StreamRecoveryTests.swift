@@ -25,8 +25,13 @@ final class StreamRecoveryTests: XCTestCase {
     }
 
     func testOnlyLaterAttemptsAskForANewAddress() {
-        XCTAssertFalse(StreamRecovery.fresh(1))
-        XCTAssertTrue(StreamRecovery.fresh(2))
+        XCTAssertFalse(StreamRecovery.fresh(1, refused: false))
+        XCTAssertTrue(StreamRecovery.fresh(2, refused: false))
+        XCTAssertFalse(StreamRecovery.otherClient(2, refused: false))
+        XCTAssertTrue(StreamRecovery.otherClient(3, refused: false))
+        XCTAssertTrue(StreamRecovery.fresh(1, refused: true))
+        XCTAssertTrue(StreamRecovery.otherClient(1, refused: true))
+        XCTAssertEqual(StreamRecovery.delay(2), 0.5)
         XCTAssertEqual(StreamRecovery.delay(1), 0)
         XCTAssertEqual(StreamRecovery.delay(4), 5)
     }

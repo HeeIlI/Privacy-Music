@@ -28,13 +28,14 @@ struct StreamRecovery {
         if attempts > 0, position > brokeAt + 5 { self = StreamRecovery() }
     }
 
-    static func delay(_ attempt: Int) -> Double { [0, 0, 2, 5][min(max(attempt, 1), limit) - 1] }
+    static func delay(_ attempt: Int) -> Double { [0, 0.5, 2, 5][min(max(attempt, 1), limit) - 1] }
 
-    /// The first attempt takes the same address (a short break); the later ones ask YouTube anew.
-    static func fresh(_ attempt: Int) -> Bool { attempt > 1 }
+    /// The first attempt takes the same address (a short break); the later ones ask YouTube anew. A refused address
+    /// (403/410) is never tried again.
+    static func fresh(_ attempt: Int, refused: Bool) -> Bool { refused || attempt > 1 }
 
-    /// From the third attempt the other player client is asked first.
-    static func otherClient(_ attempt: Int) -> Bool { attempt > 2 }
+    /// From the third attempt, or at once after a refusal, the other player client is asked first.
+    static func otherClient(_ attempt: Int, refused: Bool) -> Bool { refused || attempt > 2 }
 
     enum Cause: Equatable { case offline, refused, other }
 
