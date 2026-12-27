@@ -1976,10 +1976,9 @@ final class PlayerController: ObservableObject {
     func networkChanged() {
         Task { [weak self] in
             NetPace.shared.networkMoved()
-            await StreamResolver.shared.networkMoved()
+            let network = await StreamResolver.shared.networkMoved()
             if let entry = self?.standby, !entry.url.isFileURL,
-               !(await StreamResolver.shared.stillGood(entry.url)) {
-                await StreamResolver.shared.forget(entry.id)
+               await StreamResolver.shared.invalidateStandby(entry.id, url: entry.url, network: network) {
                 if let self, self.standby?.url == entry.url { self.cancelStitch(); self.standby = nil }
             }
             guard let self, self.isPlaying, self.started, !self.resolving else { return }

@@ -45,6 +45,7 @@ actor StreamResolver {
     }
 
     struct Resolved {
+        let identity = UUID()
         let url: URL
         let expires: Date
         let duration: Double?
@@ -159,10 +160,15 @@ actor StreamResolver {
         let quality = requested ?? StreamQuality.playback(expensive: PhoneResources.shared.expensiveNetwork)
         let key = YTMusic.language + ":" + YTMusic.region + ":" + quality + ":" + videoId
         try Task.checkCancellation()
-        if let hit = cache[key], hit.expires > Date().addingTimeInterval(120) {
+        while let hit = cache[key], hit.expires > Date().addingTimeInterval(120) {
             if issued[key, default: 0] == epoch { return hit }
             let now = epoch
-            if await stillGood(hit.url) {
+            let valid = await stillGood(hit.url)
+            try Task.checkCancellation()
+            guard !PhonePolicy.offline else { throw URLError(.notConnectedToInternet) }
+            guard epoch == now, cache[key]?.identity == hit.identity,
+                  issued[key] != now else { continue }
+            if valid {
                 issued[key] = now
                 Diag.count("addresses.revalidated")
                 return hit
@@ -181,7 +187,7 @@ actor StreamResolver {
             }
             if wait > 0 { try await Task.sleep(nanoseconds: UInt64(wait * 1e9)) }
             try Task.checkCancellation()
-            if let hit = cache[key], hit.expires > Date().addingTimeInterval(120) { return hit }
+            if let hit = cache[key], issued[key] == epoch, hit.expires > Date().addingTimeInterval(120) { return hit }
         }
         let ordered = order(avoiding: avoiding)
         // A client with a recent window goes last for background lookups too: a TV request sitting out its 5 s was
@@ -261,7 +267,19 @@ actor StreamResolver {
 
     /// Song addresses belong to the network they were issued on. After a move they are kept, and each is checked
     /// with a two-byte request when it is next needed.
-    func networkMoved() { epoch += 1 }
+    @discardableResult func networkMoved() -> Int { epoch += 1; return epoch }
+
+    func invalidateStandby(_ id: String, url: URL, network: Int) async -> Bool {
+        guard network == epoch else { return false }
+        let keys = cache.filter { $0.key.hasSuffix(":" + id) && $0.value.url == url }.mapValues(\.identity)
+        let valid = await stillGood(url)
+        guard !valid, !Task.isCancelled, network == epoch else { return false }
+        for (key, identity) in keys {
+            guard cache[key]?.identity == identity, issued[key] != epoch else { return false }
+        }
+        for key in keys.keys { cache[key] = nil; issued[key] = nil }
+        return true
+    }
 
     func stillGood(_ url: URL) async -> Bool {
         var request = URLRequest(url: url, timeoutInterval: 1)
