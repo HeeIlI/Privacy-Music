@@ -96,6 +96,7 @@ struct HomeEditContent<Face: View>: View {
     @State private var lastOver: String?
     @State private var selected: Selected?
     @State private var adding = false
+    @Environment(\.scenePhase) private var scenePhase
     @State private var scroller = HomeAutoScroller()
 
     private struct Drag {
@@ -152,6 +153,9 @@ struct HomeEditContent<Face: View>: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in
             if drag != nil { scroller.run(0); drag = nil; lastOver = nil }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { scroller.run(0); drag = nil; lastOver = nil }
         }
         .onDisappear { scroller.run(0); drag = nil; lastOver = nil }
         .sheet(item: $selected) { item in actions(item).phoneSheet() }
@@ -670,7 +674,16 @@ private struct HomeWobble: ViewModifier {
 /// Scrolls the page while a dragged item is held near its top or bottom.
 @MainActor final class HomeAutoScroller {
     weak var view: UIScrollView?
-    private var task: Task<Void, Never>?
+    private var link: CADisplayLink?
+    private var previous: CFTimeInterval?
+    @MainActor private final class Tick: NSObject {
+        weak var owner: HomeAutoScroller?
+        init(_ owner: HomeAutoScroller) { self.owner = owner }
+        @objc func advance(_ link: CADisplayLink) {
+            guard let owner else { link.invalidate(); return }
+            owner.advance(link)
+        }
+    }
     private var direction: CGFloat = 0
 
     func follow(_ y: CGFloat) {
@@ -684,16 +697,28 @@ private struct HomeWobble: ViewModifier {
     func run(_ new: CGFloat) {
         guard new != direction else { return }
         direction = new
-        task?.cancel()
+        link?.invalidate()
+        link = nil
+        previous = nil
         guard new != 0 else { return }
-        task = Task { [weak self] in
-            while !Task.isCancelled, let view = self?.view {
-                let low = -view.adjustedContentInset.top
-                let high = max(low, view.contentSize.height - view.bounds.height + view.adjustedContentInset.bottom)
-                view.contentOffset.y = min(high, max(low, view.contentOffset.y + 6 * new))
-                try? await Task.sleep(for: .milliseconds(16))
-            }
-        }
+        let clock = CADisplayLink(target: Tick(self), selector: #selector(Tick.advance(_:)))
+        link = clock
+        clock.add(to: .main, forMode: .common)
+    }
+
+    nonisolated static func step(_ elapsed: CFTimeInterval) -> CGFloat {
+        CGFloat(min(1.0 / 30, max(0, elapsed))) * 375
+    }
+
+    private func advance(_ clock: CADisplayLink) {
+        guard clock === link, let view, view.window != nil else { run(0); return }
+        let delta = Self.step(clock.targetTimestamp - (previous ?? clock.timestamp))
+        previous = clock.targetTimestamp
+        let low = -view.adjustedContentInset.top
+        let high = max(low, view.contentSize.height - view.bounds.height + view.adjustedContentInset.bottom)
+        let next = min(high, max(low, view.contentOffset.y + delta * direction))
+        if next != view.contentOffset.y { view.contentOffset.y = next }
+        else { run(0) }
     }
 }
 
@@ -770,6 +795,7 @@ private struct HomeDragHost: UIViewRepresentable {
 
         func detach() {
             guard let scroll, let coordinator else { return }
+            coordinator.host.scroller.run(0)
             scroll.removeGestureRecognizer(coordinator.hold)
             scroll.removeGestureRecognizer(coordinator.grip)
             self.scroll = nil
