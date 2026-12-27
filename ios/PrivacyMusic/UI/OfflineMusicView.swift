@@ -143,8 +143,9 @@ struct OfflineMusicView: View {
     }
 
     private func albumRow(_ album: Album, saved: Set<String>) -> some View {
-        let missing = album.songs.filter { !saved.contains($0.id) && downloads.progress[$0.id] == nil }
-        let ready = album.songs.filter { saved.contains($0.id) }.count
+        let ready = album.songs.reduce(into: 0) { count, song in
+            if saved.contains(song.id) { count += 1 }
+        }
         return HStack(spacing: PD.gap) {
             RemoteImage(url: YTParser.resize(album.songs.first?.thumbnail, 240))
                 .frame(width: PD.rowArt, height: PD.rowArt)
