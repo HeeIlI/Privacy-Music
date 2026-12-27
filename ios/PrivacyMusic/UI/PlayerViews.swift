@@ -69,13 +69,13 @@ struct MiniPlayer: View {
             .simultaneousGesture(swipe)
             .onChange(of: touching) { _, now in
                 // The system cancelled the drag, which never calls `onEnded`.
-                if !now { DispatchQueue.main.async { if lifting { lifting = false; transition?.close() } } }
+                if !now { DispatchQueue.main.async { if lifting { lifting = false; transition?.cancelDrag() } } }
             }
     }
 
     /// Sideways changes the song; upwards the large player follows the finger.
     private var swipe: some Gesture {
-        DragGesture(minimumDistance: 16)
+        DragGesture(minimumDistance: 16, coordinateSpace: .global)
             .updating($touching) { _, state, _ in state = true }
             .onChanged { drag in
                 let delta = drag.translation
@@ -85,18 +85,13 @@ struct MiniPlayer: View {
                     transition.still = UIAccessibility.isReduceMotionEnabled
                     lifting = true
                 }
-                transition.drag(to: -delta.height / max(1, transition.miniFrame.minY))
+                transition.drag(by: delta.height)
             }
             .onEnded { drag in
                 let delta = drag.translation
                 if lifting {
                     lifting = false
-                    let far = -delta.height > (transition?.miniFrame.minY ?? 0) * 0.3
-                    if drag.velocity.height < -500 || (far && drag.velocity.height < 200) {
-                        open()
-                    } else {
-                        transition?.close()
-                    }
+                    transition?.endDrag(velocity: drag.velocity.height)
                 } else if abs(delta.width) > abs(delta.height), abs(delta.width) > 45 {
                     if delta.width < 0 { player.next() } else { player.previous() }
                 } else if delta.height < -40 { open() }

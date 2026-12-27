@@ -100,7 +100,7 @@ struct PhonePlayer: View {
         .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { origin = $0 }
         .onChange(of: touching) { _, now in
             // The system cancelled the drag, which never calls `onEnded`.
-            if !now { DispatchQueue.main.async { if pulling == true { pulling = nil; transition?.open() } } }
+            if !now { DispatchQueue.main.async { if pulling == true { pulling = nil; transition?.cancelDrag() } } }
         }
         .background { backdrop }
         .preferredColorScheme(palette.mode)
@@ -238,19 +238,14 @@ struct PhonePlayer: View {
                 let delta = drag.translation
                 guard let transition, playerClose != nil else { return }
                 if pulling == nil { pulling = delta.height > 0 && delta.height > abs(delta.width) * 1.5 }
-                if pulling == true { transition.drag(to: 1 - delta.height / max(1, transition.miniFrame.minY)) }
+                if pulling == true { transition.drag(by: delta.height) }
             }
             .onEnded { drag in
                 defer { pulling = nil }
                 let delta = drag.translation
                 if let transition, playerClose != nil {
                     guard pulling == true else { return }
-                    let far = delta.height > transition.miniFrame.minY * 0.25
-                    if drag.velocity.height > 500 || (far && drag.velocity.height > -200) {
-                        close()
-                    } else {
-                        transition.open()
-                    }
+                    transition.endDrag(velocity: drag.velocity.height)
                 } else if delta.height > 90, delta.height > abs(delta.width) * 1.5 {
                     close()
                 }

@@ -18,7 +18,15 @@ private struct RootContent: View {
     @Environment(\.dynamicTypeSize) private var size
     @AppStorage("phone.tasteComplete") private var complete = false
     @AppStorage(I18n.defaultsKey) private var language = I18n.defaultLanguage
-    @State private var showNowPlaying = false
+    @State private var tabletPlayerShown = false
+    private var showNowPlaying: Bool {
+        get { phone ? transition.shown : tabletPlayerShown }
+        nonmutating set {
+            guard phone else { tabletPlayerShown = newValue; return }
+            transition.still = reduceMotion
+            if newValue { transition.open() } else { transition.close() }
+        }
+    }
     @State private var transition = PlayerTransition()
     @State private var selection = RootContent.startTab
     @AppStorage("phone.classicTabs") private var classicTabs = false
@@ -82,10 +90,11 @@ private struct RootContent: View {
         .accessibilityHidden(phone && showNowPlaying)
         // Under the player the tabs' snow stops; the player has its own.
         .environment(\.snowSeen, !(phone && showNowPlaying))
-        // Under the open, still player nothing is drawn: the tabs and their glass were composed again with every
-        // frame of it. They stay in the tree, so scrolling and state are kept.
-        .opacity(transition.shown && !transition.moving && transition.progress >= 1 ? 0 : 1)
-        .onReceive(player.hasSongChanges) { hasSong = $0 }
+        // Keep the real tab bar in place. A close can expose it on the very first frame.
+        .onReceive(player.hasSongChanges) { present in
+            hasSong = present
+            if phone && !present { transition.close() }
+        }
         .overlay {
             if phone {
                 PlayerHost(model: transition) {
@@ -96,11 +105,6 @@ private struct RootContent: View {
             }
         }
         .environment(transition)
-        .onChange(of: showNowPlaying) { _, open in
-            guard phone else { return }
-            transition.still = reduceMotion
-            if open { transition.open() } else { transition.close() }
-        }
         // Home's edit mode (HM1): leaving that screen any way counts as "Done".
         .onChange(of: selection) { _, tab in if tab != .home { HomeEditSession.shared.finish() } }
         .onChange(of: showNowPlaying) { _, shown in if shown { HomeEditSession.shared.finish() } }

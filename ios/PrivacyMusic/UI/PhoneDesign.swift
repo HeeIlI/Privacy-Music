@@ -78,7 +78,14 @@ enum PM {
     static let reduced = Animation.easeOut(duration: 0.2)
     static let quick = Animation.easeOut(duration: 0.18).speed(rate)
     static let standard = Animation.smooth(duration: 0.3).speed(rate)
-    static let sheet = Animation.spring(response: 0.42, dampingFraction: 0.86).speed(rate)
+    static let playerTime = 0.42
+    static let sheet = Animation.spring(response: playerTime, dampingFraction: 0.86).speed(rate)
+    /// Cubic Hermite. A clamped tangent prevents overshooting either end of the capsule.
+    static func flight(_ time: CGFloat, tangent: CGFloat) -> CGFloat {
+        let t = min(1, max(0, time))
+        return t * t * (3 - 2 * t) + min(3, max(0, tangent)) * t * (1 - t) * (1 - t)
+    }
+
     /// The player's two headings are never on screen together: one leaves before the other arrives (F5+).
     static let headingOut = Animation.easeOut(duration: 0.15).speed(rate)
     static let headingIn = Animation.easeOut(duration: 0.18).delay(0.15).speed(rate)
