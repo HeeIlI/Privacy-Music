@@ -101,4 +101,37 @@ final class ArtworkEnergyTests: XCTestCase {
         XCTAssertFalse(PhonePolicy.bufferAllowed(base: true, eco: false, state: .serious))
         XCTAssertFalse(PhonePolicy.bufferAllowed(base: false, eco: false, state: .nominal))
     }
+
+    func testAFifthPictureWaitsForOneOfFour() async throws {
+        let lane = ArtworkLane(limit: 4)
+        for _ in 0..<4 {
+            let in1 = await lane.enter()
+            XCTAssertTrue(in1)
+        }
+        let fifth = Task { await lane.enter() }
+        let dropped = Task { await lane.enter() }
+        for _ in 0..<100 {
+            if await lane.queued == 2 { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        dropped.cancel()
+        let left = await dropped.value
+        XCTAssertFalse(left)
+        await lane.exit()
+        let turn = await fifth.value
+        XCTAssertTrue(turn)
+        let busy = await lane.busy
+        XCTAssertEqual(busy, 4)
+    }
+
+    func testAPictureThatIsNotThereIsNotAskedAgainForADay() async {
+        let cache = ImageCache()
+        let url = "https://i.ytimg.com/vi/x/maxresdefault.jpg"
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        await cache.markMissing(url, now: now)
+        let soon = await cache.isMissing(url, now: now.addingTimeInterval(23 * 3600))
+        XCTAssertTrue(soon)
+        let later = await cache.isMissing(url, now: now.addingTimeInterval(25 * 3600))
+        XCTAssertFalse(later)
+    }
 }

@@ -228,6 +228,37 @@ enum Net {
     }
 }
 
+/// At most `limit` at once, first come first served; a cancelled waiter leaves the queue.
+actor ArtworkLane {
+    private let limit: Int
+    private(set) var busy = 0
+    private var waiting: [(id: UUID, go: CheckedContinuation<Bool, Never>)] = []
+    var queued: Int { waiting.count }
+
+    init(limit: Int) { self.limit = limit }
+
+    /// False: cancelled before its turn. After true, `exit()` must follow.
+    func enter() async -> Bool {
+        if Task.isCancelled { return false }
+        if busy < limit { busy += 1; return true }
+        let id = UUID()
+        return await withTaskCancellationHandler(operation: {
+            await withCheckedContinuation { (go: CheckedContinuation<Bool, Never>) in
+                if Task.isCancelled { go.resume(returning: false) } else { waiting.append((id, go)) }
+            }
+        }, onCancel: { Task { await self.leave(id) } })
+    }
+
+    func exit() {
+        if waiting.isEmpty { busy -= 1 } else { waiting.removeFirst().go.resume(returning: true) }
+    }
+
+    private func leave(_ id: UUID) {
+        guard let index = waiting.firstIndex(where: { $0.id == id }) else { return }
+        waiting.remove(at: index).go.resume(returning: false)
+    }
+}
+
 /// Song covers from YouTube: kept in the cache folder so lists scroll smoothly and the lock screen shows them.
 actor ImageCache {
     static let shared = ImageCache()
@@ -236,6 +267,10 @@ actor ImageCache {
         var consumers: Set<UUID>
     }
     private var inflight: [String: Request] = [:]
+    /// Pictures are many and small: four requests at once leave the link to the song (28.12: 45 a minute).
+    private let lane = ArtworkLane(limit: 4)
+    /// Addresses with no picture behind them (mostly `maxresdefault`), not asked again for a day. Memory only.
+    private var missing: [String: Date] = [:]
     private var writes = 0
     private var trimming = false
 
@@ -280,6 +315,7 @@ actor ImageCache {
     func clear() {
         for request in inflight.values { request.task.cancel() }
         inflight.removeAll()
+        missing.removeAll()
         CoverMemory.clear()
     }
 
@@ -301,6 +337,7 @@ actor ImageCache {
         if StreamQuality.saving || PhonePolicy.offline, small != url, let saved = Self.cached(small) { return saved }
         guard !PhonePolicy.offline else { return nil }
         let wanted = StreamQuality.saving ? small : url
+        guard !isMissing(wanted) else { return nil }
         let token = UUID()
         let task: Task<URL?, Never>
         if var request = inflight[wanted] {
@@ -336,15 +373,33 @@ actor ImageCache {
         return scaled
     }
 
+    func isMissing(_ url: String, now: Date = Date()) -> Bool {
+        missing[url].map { now < $0 } ?? false
+    }
+
+    func markMissing(_ url: String, now: Date = Date()) {
+        if missing.count >= 500 {
+            missing = missing.filter { $0.value > now }
+            if missing.count >= 500, let oldest = missing.min(by: { $0.value < $1.value })?.key { missing[oldest] = nil }
+        }
+        missing[url] = now.addingTimeInterval(24 * 3600)
+    }
+
     private func fetch(_ url: String) async -> URL? {
-        guard !Task.isCancelled, let remote = URL(string: url),
-              let data = try? await Net.data(URLRequest(url: remote), for: .artwork),
-              !Task.isCancelled, !PhonePolicy.offline, !data.isEmpty, data.count <= 12_000_000,
+        guard !Task.isCancelled, let remote = URL(string: url), await lane.enter() else { return nil }
+        var answer: Data?
+        var gone = false
+        do { answer = try await Net.data(URLRequest(url: remote), for: .artwork) }
+        catch { gone = (error as? Net.HTTPError)?.code == 404 }
+        await lane.exit()
+        if gone { markMissing(url) }
+        guard let data = answer, !Task.isCancelled, !PhonePolicy.offline else { return nil }
+        guard !data.isEmpty, data.count <= 12_000_000,
               let source = CGImageSourceCreateWithData(data as CFData, nil),
               CGImageSourceGetCount(source) > 0,
               let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int,
-              w > 0, h > 0, w <= 25_000_000 / h else { return nil }
+              w > 0, h > 0, w <= 25_000_000 / h else { markMissing(url); return nil }
         let file = Self.file(for: url)
         do { try data.write(to: file, options: .atomic) } catch { return nil }
         writes += 1
