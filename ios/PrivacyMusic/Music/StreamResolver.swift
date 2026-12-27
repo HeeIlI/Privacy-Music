@@ -629,8 +629,6 @@ actor StreamResolver {
         }
     }
 
-    /// Background preparation asks one client after another (waiting costs nothing there). A tap asks the first client
-    /// and, after `hedge` seconds or at once if it fails, the second one too, and keeps the answer that plays soonest.
     private func attempt(_ client: Client, _ videoId: String, quality: String, _ tried: Tried) async throws -> Answer {
         do {
             let answer = try await ask(client, videoId, quality: quality)
@@ -649,6 +647,8 @@ actor StreamResolver {
         return answer
     }
 
+    /// Background preparation asks one client after another (waiting costs nothing there). A tap asks the first client
+    /// and, after `hedge` seconds or at once if it fails, the second one too, and keeps the answer that plays soonest.
     private func race(_ videoId: String, quality: String, urgent: Bool, avoiding: String?, clients: [Client],
                       tried: Tried) async throws -> Answer {
         // After a refused address the other client is asked first and alone: no race with the refused one.
