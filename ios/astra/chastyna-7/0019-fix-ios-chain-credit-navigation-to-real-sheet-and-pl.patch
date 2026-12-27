@@ -1,0 +1,140 @@
+From b30bf1975dceafd2e248218bd3c41b21258b2ef4 Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 20:45:21 +0200
+Subject: [PATCH 19/63] fix(ios): chain credit navigation to real sheet and
+ player completion
+
+A delayed route raced dismissal and a cancelled close. Consume the pending route once after dismissal and discard it on reversal.
+---
+ ios/PrivacyMusic/UI/PhonePlayer.swift        | 38 +++++++++++++-------
+ ios/PrivacyMusic/UI/PhonePlayerActions.swift |  6 ++--
+ ios/PrivacyMusic/UI/PlayerHost.swift         |  3 +-
+ ios/PrivacyMusic/UI/RootView.swift           |  5 +++
+ 4 files changed, 34 insertions(+), 18 deletions(-)
+
+diff --git a/ios/PrivacyMusic/UI/PhonePlayer.swift b/ios/PrivacyMusic/UI/PhonePlayer.swift
+index 0bc8371..a9ece1f 100644
+--- a/ios/PrivacyMusic/UI/PhonePlayer.swift
++++ b/ios/PrivacyMusic/UI/PhonePlayer.swift
+@@ -34,6 +34,8 @@ struct PhonePlayer: View {
+     @State private var listsBuild = 0
+     @State private var relatedRefresh = 0
+     @State private var sheet: Sheet?
++    private enum AfterMenu { case credit(PlayerCredit), about, mix }
++    @State private var afterMenu: AfterMenu?
+     @Environment(\.phoneLimited) private var limited
+     @Environment(\.dynamicTypeSize) private var textSize
+     @Environment(\.displayScale) private var displayScale
+@@ -147,14 +149,13 @@ struct PhonePlayer: View {
+         .fullScreenCover(item: $preview) { art in
+             PhonePlayerArt(title: art.title, image: art.image)
+         }
+-        .sheet(item: $sheet) { destination in
++        .sheet(item: $sheet, onDismiss: finishMenu) { destination in
+             switch destination {
+             case .actions(let track):
+                 // The player swaps the menu for the page: a page over the menu brought the menu back when closed.
+                 PhonePlayerActions(track: track, route: { openCredit($0); return true }, showInfo: {
+-                    sheet = nil
+-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { show(.about) }
+-                }, openMix: { mixPanel = true })
++                    leaveMenu(.about)
++                }, openMix: { leaveMenu(.mix) })
+                 .phoneSheet()
+             case .credit(let target): PlayerCreditPage(credit: target).phoneSheet()
+             }
+@@ -223,20 +224,31 @@ struct PhonePlayer: View {
+     }
+ 
+     /// Closes the player and shows the page in the open tab, when nothing has to be chosen first.
+-    private func openInTab(_ credit: PlayerCredit) -> Bool {
+-        guard PlayerRouter.shared.takes(credit, offline: offline) else { return false }
+-        let covered = sheet != nil
++    private func leaveMenu(_ next: AfterMenu) {
++        guard afterMenu == nil else { return }
++        afterMenu = next
+         sheet = nil
+-        // A sheet has to be gone before the player under it can close.
+-        DispatchQueue.main.asyncAfter(deadline: .now() + (covered ? 0.35 : 0)) {
+-            close()
+-            PlayerRouter.shared.credit = credit
++    }
++
++    private func finishMenu() {
++        let next = afterMenu
++        afterMenu = nil
++        guard transition?.shown != false, sheet == nil, let next else { return }
++        switch next {
++        case .credit(let credit): openCredit(credit)
++        case .about: show(.about)
++        case .mix: mixPanel = true
+         }
+-        return true
+     }
+ 
+     private func openCredit(_ credit: PlayerCredit) {
+-        if !openInTab(credit) { sheet = .credit(credit) }
++        if sheet != nil { leaveMenu(.credit(credit)); return }
++        guard let transition, PlayerRouter.shared.takes(credit, offline: offline) else {
++            sheet = .credit(credit)
++            return
++        }
++        transition.pendingCredit = credit
++        close()
+     }
+ 
+     /// The player follows the finger down; let go far or fast enough, it closes.
+diff --git a/ios/PrivacyMusic/UI/PhonePlayerActions.swift b/ios/PrivacyMusic/UI/PhonePlayerActions.swift
+index 40d2a7d..b460564 100644
+--- a/ios/PrivacyMusic/UI/PhonePlayerActions.swift
++++ b/ios/PrivacyMusic/UI/PhonePlayerActions.swift
+@@ -183,7 +183,7 @@ struct PhonePlayerActions: View {
+                 VStack(spacing: 14) {
+                     shortcuts
+                     actionCard {
+-                        if let showInfo { action(T("Про пісню"), "info.circle") { showInfo() } }
++                        if let showInfo { Button(action: showInfo) { PhoneActionRow(title: T("Про пісню"), symbol: "info.circle") } }
+                         if let song {
+                             action(T("Почати радіо"), "dot.radiowaves.left.and.right") { player.playRadio(song) }
+                         }
+@@ -249,9 +249,7 @@ struct PhonePlayerActions: View {
+     private var mixRow: some View {
+         let status = player.mixStatus
+         return Button {
+-            dismiss()
+-            let show = openMix
+-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { show() }
++            openMix()
+         } label: {
+             PhoneStateRow(title: T("Мікс переходів"), symbol: "waveform.path",
+                           state: status == .off ? T("Вимк.") : status.chip)
+diff --git a/ios/PrivacyMusic/UI/PlayerHost.swift b/ios/PrivacyMusic/UI/PlayerHost.swift
+index 60e09cd..4816cb4 100644
+--- a/ios/PrivacyMusic/UI/PlayerHost.swift
++++ b/ios/PrivacyMusic/UI/PlayerHost.swift
+@@ -27,7 +27,8 @@ import SwiftUI
+     @ObservationIgnored private var grip: CGFloat?
+     @ObservationIgnored private var distance: CGFloat = 1
+ 
+-    func open() { settle(true) }
++    var pendingCredit: PlayerCredit?
++    func open() { pendingCredit = nil; settle(true) }
+     func close() { settle(false) }
+ 
+     // A new gesture takes over the visible position, never the old target.
+diff --git a/ios/PrivacyMusic/UI/RootView.swift b/ios/PrivacyMusic/UI/RootView.swift
+index 925141b..f64fd42 100644
+--- a/ios/PrivacyMusic/UI/RootView.swift
++++ b/ios/PrivacyMusic/UI/RootView.swift
+@@ -58,6 +58,11 @@ private struct RootContent: View {
+         navigation
+         .diagTrace(tab: "\(selection)", player: showNowPlaying)
+         .environment(transition)
++        .onChange(of: transition.mounted) { _, mounted in
++            guard !mounted, let credit = transition.pendingCredit else { return }
++            transition.pendingCredit = nil
++            PlayerRouter.shared.credit = credit
++        }
+         .onReceive(RussianFilter.shared.$revision.dropFirst()) { _ in
+             player.applyContentFilter()
+             HomeFeed.shared.refilter()

@@ -1,0 +1,132 @@
+From b7ed4ba9e045abbff12b23698a9d9456414fd090 Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 21:16:25 +0200
+Subject: [PATCH 62/63] fix(ios): reuse queue and hidden membership across
+ related panel updates
+
+Repeated panel renders rebuilt two full sets and copied them again for deduplication. Lazily invalidate membership on mutations and partition a page in one pass without copying either index.
+---
+ ios/PrivacyMusic/Music/PhoneTaste.swift        |  9 ++++++++-
+ ios/PrivacyMusic/Player/PlayerController.swift | 16 +++++++++++++++-
+ ios/PrivacyMusic/UI/PhonePlayerPanels.swift    | 18 ++++++++++++------
+ .../PhonePlayerPanelTests.swift                |  6 ++++++
+ .../PlayerControllerTests.swift                |  8 ++++++++
+ 5 files changed, 49 insertions(+), 8 deletions(-)
+
+diff --git a/ios/PrivacyMusic/Music/PhoneTaste.swift b/ios/PrivacyMusic/Music/PhoneTaste.swift
+index f4a564e..63651bd 100644
+--- a/ios/PrivacyMusic/Music/PhoneTaste.swift
++++ b/ios/PrivacyMusic/Music/PhoneTaste.swift
+@@ -259,7 +259,14 @@ final class PhoneTaste: ObservableObject {
+         var cards: [HiddenCard]?
+     }
+     struct HiddenCard: Codable, Identifiable, Hashable { let id: String; let title: String }
+-    @Published private var preferences = Preferences()
++    private var hiddenMembership: Set<String>?
++    var hiddenSongIDs: Set<String> {
++        if let hiddenMembership { return hiddenMembership }
++        let ids = Set(hidden.lazy.map(\.id))
++        hiddenMembership = ids
++        return ids
++    }
++    @Published private var preferences = Preferences() { didSet { hiddenMembership = nil } }
+     @Published private(set) var profileID = ""
+     private let defaults: UserDefaults
+     private let currentProfile: () -> String
+diff --git a/ios/PrivacyMusic/Player/PlayerController.swift b/ios/PrivacyMusic/Player/PlayerController.swift
+index 5f6ec08..98e2223 100644
+--- a/ios/PrivacyMusic/Player/PlayerController.swift
++++ b/ios/PrivacyMusic/Player/PlayerController.swift
+@@ -41,7 +41,21 @@ final class PlayerController: ObservableObject {
+     }
+ 
+     private(set) var queueGeneration: UInt64 = 0
+-    @Published private(set) var queue: [Track] = [] { didSet { queueGeneration &+= 1; queueDirty = true; syncMark() } }
++    private var queueMembership: Set<String>?
++    var queuedVideoIDs: Set<String> {
++        if let queueMembership { return queueMembership }
++        let ids = Set(queue.lazy.compactMap(\.videoId))
++        queueMembership = ids
++        return ids
++    }
++    @Published private(set) var queue: [Track] = [] {
++        didSet {
++            queueMembership = nil
++            queueGeneration &+= 1
++            queueDirty = true
++            syncMark()
++        }
++    }
+     @Published private(set) var index = 0 { didSet { syncMark() } }
+     /// True while the user wants playback (playing or waiting for data).
+     @Published private(set) var isPlaying = false { didSet { syncMark() } }
+diff --git a/ios/PrivacyMusic/UI/PhonePlayerPanels.swift b/ios/PrivacyMusic/UI/PhonePlayerPanels.swift
+index 93095e6..b654266 100644
+--- a/ios/PrivacyMusic/UI/PhonePlayerPanels.swift
++++ b/ios/PrivacyMusic/UI/PhonePlayerPanels.swift
+@@ -405,10 +405,16 @@ enum PhoneQueueChoices {
+         shown && loaded != refresh ? refresh : nil
+     }
+ 
+-    static func select(_ songs: [Song], excluding: Set<String>, previous: Set<String>) -> [Song] {
+-        var seen = excluding
+-        let choices = songs.filter { !$0.id.isEmpty && !$0.isVideo && seen.insert($0.id).inserted }
+-        return choices.filter { !previous.contains($0.id) } + choices.filter { previous.contains($0.id) }
++    static func select(_ songs: [Song], excluding: Set<String>, previous: Set<String>, hidden: Set<String> = []) -> [Song] {
++        var seen = Set<String>()
++        var fresh: [Song] = []
++        var older: [Song] = []
++        for song in songs {
++            guard !song.id.isEmpty, !song.isVideo, !excluding.contains(song.id), !hidden.contains(song.id),
++                  seen.insert(song.id).inserted else { continue }
++            if previous.contains(song.id) { older.append(song) } else { fresh.append(song) }
++        }
++        return fresh + older
+     }
+ }
+ 
+@@ -430,8 +436,8 @@ struct PhonePlayerRelated: View {
+     @State private var retry = 0
+ 
+     var body: some View {
+-        let excluded = Set(player.queue.compactMap(\.videoId)).union(taste.hidden.map(\.id))
+-        let choices = PhoneQueueChoices.select(songs, excluding: excluded, previous: previous)
++        let choices: [Song] = songs.isEmpty ? [] : PhoneQueueChoices.select(
++            songs, excluding: player.queuedVideoIDs, previous: previous, hidden: taste.hiddenSongIDs)
+         VStack(spacing: 0) {
+             ScrollViewReader { proxy in
+                 ScrollView {
+diff --git a/ios/PrivacyMusicTests/PhonePlayerPanelTests.swift b/ios/PrivacyMusicTests/PhonePlayerPanelTests.swift
+index 8d6c5a6..e8757cf 100644
+--- a/ios/PrivacyMusicTests/PhonePlayerPanelTests.swift
++++ b/ios/PrivacyMusicTests/PhonePlayerPanelTests.swift
+@@ -70,4 +70,10 @@ final class PhonePlayerPanelTests: XCTestCase {
+         XCTAssertNil(otherSong)
+         XCTAssertNil(otherProfile)
+     }
++
++    func testRelatedSkipsHiddenAndQueuedSongsWithIndependentIndexes() {
++        let songs = ["a", "b", "c", "d", "a", "d"].map { Song(id: $0, title: $0) }
++        let result = PhoneQueueChoices.select(songs, excluding: ["b"], previous: ["a"], hidden: ["c"])
++        XCTAssertEqual(result.map(\.id), ["d", "a"])
++    }
+ }
+diff --git a/ios/PrivacyMusicTests/PlayerControllerTests.swift b/ios/PrivacyMusicTests/PlayerControllerTests.swift
+index 7c1f71d..30d4e86 100644
+--- a/ios/PrivacyMusicTests/PlayerControllerTests.swift
++++ b/ios/PrivacyMusicTests/PlayerControllerTests.swift
+@@ -365,6 +365,14 @@ final class PlayerControllerTests: XCTestCase {
+     }
+ 
+     /// Pause before the address arrives: the old result cannot attach or start an item.
++    func testRelatedQueueIndexReplacesAnEqualLengthQueue() {
++        let player = makePlayer()
++        player.play([song("A"), song("B")], startAt: 0)
++        XCTAssertEqual(player.queuedVideoIDs, ["A", "B"])
++        player.play([song("C"), song("C")], startAt: 0)
++        XCTAssertEqual(player.queuedVideoIDs, ["C"])
++    }
++
+     func testReselectingSameSongRejectsTheFirstSwipe() throws {
+         let player = makePlayer()
+         player.play([song("A"), song("B")], startAt: 0)

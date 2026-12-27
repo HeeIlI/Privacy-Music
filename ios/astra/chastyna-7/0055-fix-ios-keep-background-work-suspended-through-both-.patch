@@ -1,0 +1,24 @@
+From c4cabd86c9fa4372cbd92bebcde45596f6483c20 Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 21:06:52 +0200
+Subject: [PATCH 55/63] fix(ios): keep background work suspended through both
+ ends of player travel
+
+Shown was false while lifting and closing, waking Home, snow and image work. Gate the underlying tab by the mounted lifetime while retaining its rendered surface.
+---
+ ios/PrivacyMusic/UI/RootView.swift | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/ios/PrivacyMusic/UI/RootView.swift b/ios/PrivacyMusic/UI/RootView.swift
+index f64fd42..37f7809 100644
+--- a/ios/PrivacyMusic/UI/RootView.swift
++++ b/ios/PrivacyMusic/UI/RootView.swift
+@@ -94,7 +94,7 @@ private struct RootContent: View {
+         .modifier(PlaybackFailureAlert(enabled: !showNowPlaying, lift: miniLift))
+         .accessibilityHidden(phone && showNowPlaying)
+         // Under the player the tabs' snow stops; the player has its own.
+-        .environment(\.snowSeen, !(phone && showNowPlaying))
++        .environment(\.snowSeen, !(phone && transition.mounted))
+         // Keep the real tab bar in place. A close can expose it on the very first frame.
+         .onReceive(player.hasSongChanges) { present in
+             hasSong = present

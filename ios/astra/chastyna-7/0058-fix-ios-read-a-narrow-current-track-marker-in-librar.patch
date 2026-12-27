@@ -1,0 +1,258 @@
+From b12d65fb8c88c7c4fcd7f4f11627938d199d29e1 Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 21:08:42 +0200
+Subject: [PATCH 58/63] fix(ios): read a narrow current track marker in library
+ and credit rows
+
+Single field observers recomputed lists for unrelated playback properties. Extend the existing lightweight mark and pass the root controller as a stable value.
+---
+ ios/PrivacyMusic/App/PrivacyMusicApp.swift     |  2 +-
+ ios/PrivacyMusic/Player/PlayerController.swift |  6 ++++--
+ ios/PrivacyMusic/UI/DevicesView.swift          |  3 +--
+ ios/PrivacyMusic/UI/LibraryMusicViews.swift    |  5 ++---
+ ios/PrivacyMusic/UI/LibraryView.swift          | 18 ++++++++----------
+ ios/PrivacyMusic/UI/PlayerArtist.swift         |  5 ++---
+ ios/PrivacyMusic/UI/RootView.swift             |  5 ++---
+ ios/PrivacyMusic/UI/StorageView.swift          |  2 +-
+ ios/PrivacyMusicTests/PhoneLayoutTests.swift   |  8 ++++----
+ 9 files changed, 25 insertions(+), 29 deletions(-)
+
+diff --git a/ios/PrivacyMusic/App/PrivacyMusicApp.swift b/ios/PrivacyMusic/App/PrivacyMusicApp.swift
+index 8fd432e..2d54a8f 100644
+--- a/ios/PrivacyMusic/App/PrivacyMusicApp.swift
++++ b/ios/PrivacyMusic/App/PrivacyMusicApp.swift
+@@ -146,7 +146,7 @@ struct PrivacyMusicApp: App {
+     }
+ 
+     private var appContent: some View {
+-        RootView()
++        RootView(player: player)
+             .diagOffer()
+             .environmentObject(library)
+             .environmentObject(player)
+diff --git a/ios/PrivacyMusic/Player/PlayerController.swift b/ios/PrivacyMusic/Player/PlayerController.swift
+index 929652a..a2b7088 100644
+--- a/ios/PrivacyMusic/Player/PlayerController.swift
++++ b/ios/PrivacyMusic/Player/PlayerController.swift
+@@ -10,9 +10,11 @@ import SwiftUI // IndexSet-based move/remove used by the queue list
+ @MainActor @Observable final class NowPlayingMark {
+     static let shared = NowPlayingMark()
+     var videoID: String?
++    var trackID: String?
+     var isPlaying = false
+ 
+-    func set(videoID: String?, isPlaying: Bool) {
++    func set(videoID: String?, isPlaying: Bool, trackID: String? = nil) {
++        if self.trackID != trackID { self.trackID = trackID }
+         if self.videoID != videoID { self.videoID = videoID }
+         if self.isPlaying != isPlaying { self.isPlaying = isPlaying }
+     }
+@@ -500,7 +502,7 @@ final class PlayerController: ObservableObject {
+     }
+ 
+     private func syncMark() {
+-        NowPlayingMark.shared.set(videoID: current?.videoId, isPlaying: isPlaying)
++        NowPlayingMark.shared.set(videoID: current?.videoId, isPlaying: isPlaying, trackID: current?.id)
+     }
+ 
+     // MARK: Audio session
+diff --git a/ios/PrivacyMusic/UI/DevicesView.swift b/ios/PrivacyMusic/UI/DevicesView.swift
+index 01ee3c2..1feb22c 100644
+--- a/ios/PrivacyMusic/UI/DevicesView.swift
++++ b/ios/PrivacyMusic/UI/DevicesView.swift
+@@ -4,7 +4,6 @@ import SwiftUI
+ /// syncs and which way, move the music between the iPhone and the computer, keep a backup there.
+ struct DevicesView: View {
+     @EnvironmentObject private var link: Link
+-    @EnvironmentObject private var player: PlayerController
+     @State private var address = ""
+     @State private var searching = false
+     @State private var found: [String] = []
+@@ -37,7 +36,7 @@ struct DevicesView: View {
+                         PhoneRow(peer.name, value: peer.host)
+                         PhoneDivider()
+                         if link.status == .connected {
+-                            if player.current != nil {
++                            if NowPlayingMark.shared.trackID != nil {
+                                 PhoneButtonRow(title: T("Грати на комп'ютері"), symbol: "laptopcomputer") { link.playOnComputer() }
+                                 PhoneDivider(icon: true)
+                             }
+diff --git a/ios/PrivacyMusic/UI/LibraryMusicViews.swift b/ios/PrivacyMusic/UI/LibraryMusicViews.swift
+index 66bc76c..721f8de 100644
+--- a/ios/PrivacyMusic/UI/LibraryMusicViews.swift
++++ b/ios/PrivacyMusic/UI/LibraryMusicViews.swift
+@@ -724,7 +724,6 @@ private struct HistoryEntry: Identifiable {
+ struct HistoryView: View {
+     @EnvironmentObject private var music: MusicLibrary
+     @ObservedObject private var log = PlayLog.shared // redraws when a song is added to the log
+-    @EnvironmentObject private var player: PlayerController
+     @EnvironmentObject private var library: LibraryStore
+     @State private var confirm = false
+     /// Swiped away but not yet removed: the plays are gone for good once removed, so the undo bar comes first.
+@@ -740,8 +739,8 @@ struct HistoryView: View {
+             if music.statsUnavailable { StatsUnavailableRow() }
+             else if tracks.isEmpty { PhoneEmptyState(T("Історія порожня"), symbol: "clock") }
+             ForEach(Array(entries.enumerated()), id: \.element.id) { i, entry in
+-                Button { player.play(tracks, startAt: i) } label: {
+-                    TrackRow(track: entry.track, isCurrent: player.current?.id == entry.track.id)
++                Button { PlayerController.shared?.play(tracks, startAt: i) } label: {
++                    TrackRow(track: entry.track, isCurrent: NowPlayingMark.shared.trackID == entry.track.id)
+                 }.buttonStyle(.plain)
+                 .swipeToRemove(T("Видалити з історії")) { withAnimation(PM.standard) { removing.append(entry.song.id) } }
+             }
+diff --git a/ios/PrivacyMusic/UI/LibraryView.swift b/ios/PrivacyMusic/UI/LibraryView.swift
+index 3f2f6a3..a9183e4 100644
+--- a/ios/PrivacyMusic/UI/LibraryView.swift
++++ b/ios/PrivacyMusic/UI/LibraryView.swift
+@@ -160,22 +160,21 @@ struct LibraryView: View {
+ /// The imported songs' rows: only they watch the player, for the mark on the song that plays.
+ private struct ImportedTrackRows: View {
+     @EnvironmentObject private var library: LibraryStore
+-    @EnvironmentObject private var player: PlayerController
+ 
+     var body: some View {
+         ForEach(Array(library.tracks.enumerated()), id: \.element.id) { i, track in
+-            TrackRow(track: track, isCurrent: player.current?.id == track.id)
++            TrackRow(track: track, isCurrent: NowPlayingMark.shared.trackID == track.id)
+                 .contentShape(Rectangle())
+-                .onTapGesture { player.play(library.tracks, startAt: i) }
++                .onTapGesture { PlayerController.shared?.play(library.tracks, startAt: i) }
+                 .accessibilityAddTraits(.isButton)
+-                .accessibilityAction { player.play(library.tracks, startAt: i) }
++                .accessibilityAction { PlayerController.shared?.play(library.tracks, startAt: i) }
+                 .swipeActions(edge: .leading) {
+-                    Button(T("Відтворити наступним")) { player.playNext(track) }.tint(.indigo)
+-                    Button(T("Додати в чергу")) { player.enqueue(track) }.tint(.teal)
++                    Button(T("Відтворити наступним")) { PlayerController.shared?.playNext(track) }.tint(.indigo)
++                    Button(T("Додати в чергу")) { PlayerController.shared?.enqueue(track) }.tint(.teal)
+                 }
+                 .swipeActions(edge: .trailing) {
+                     Button(T("Видалити"), role: .destructive) {
+-                        player.forget(track)
++                        PlayerController.shared?.forget(track)
+                         library.delete(track)
+                     }
+                 }
+@@ -277,7 +276,6 @@ struct LibraryGroupPage: View {
+     let title: String
+     let browseID: String?
+     let tracks: [Track]
+-    @EnvironmentObject private var player: PlayerController
+ 
+     var body: some View {
+         List {
+@@ -289,8 +287,8 @@ struct LibraryGroupPage: View {
+                     }
+                 }
+                 ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
+-                    Button { player.play(tracks, startAt: index) } label: {
+-                        TrackRow(track: track, isCurrent: player.current?.id == track.id)
++                    Button { PlayerController.shared?.play(tracks, startAt: index) } label: {
++                        TrackRow(track: track, isCurrent: NowPlayingMark.shared.trackID == track.id)
+                     }.buttonStyle(.plain)
+                 }
+             }.phoneRows()
+diff --git a/ios/PrivacyMusic/UI/PlayerArtist.swift b/ios/PrivacyMusic/UI/PlayerArtist.swift
+index 069e6c5..5e918dd 100644
+--- a/ios/PrivacyMusic/UI/PlayerArtist.swift
++++ b/ios/PrivacyMusic/UI/PlayerArtist.swift
+@@ -109,7 +109,6 @@ struct PlayerCreditPage: View {
+     @Environment(\.dismiss) private var dismiss
+     @EnvironmentObject private var library: LibraryStore
+     @EnvironmentObject private var downloads: Downloads
+-    @EnvironmentObject private var player: PlayerController
+     @EnvironmentObject private var music: MusicLibrary
+     @State private var resolved: PlayerCredit?
+     @State private var checked = false
+@@ -215,9 +214,9 @@ struct PlayerCreditPage: View {
+         return List {
+             ForEach(Array(items.enumerated()), id: \.element.id) { index, track in
+                 Button {
+-                    player.play(items, startAt: index)
++                    PlayerController.shared?.play(items, startAt: index)
+                     dismiss()
+-                } label: { TrackRow(track: track, isCurrent: player.current?.id == track.id) }
++                } label: { TrackRow(track: track, isCurrent: NowPlayingMark.shared.trackID == track.id) }
+                 .buttonStyle(.plain)
+             }.phoneRows()
+         }.navigationTitle(credit.name)
+diff --git a/ios/PrivacyMusic/UI/RootView.swift b/ios/PrivacyMusic/UI/RootView.swift
+index 37f7809..fc91517 100644
+--- a/ios/PrivacyMusic/UI/RootView.swift
++++ b/ios/PrivacyMusic/UI/RootView.swift
+@@ -1,13 +1,12 @@
+ import SwiftUI
+ 
+ struct RootView: View {
+-    @EnvironmentObject private var player: PlayerController
++    let player: PlayerController
+ 
+     var body: some View { RootContent(player: player) }
+ }
+ 
+-/// Not an observer of the player: it publishes its position four times a second, and the tabs were evaluated
+-/// again each time. Only whether there is a song matters here.
++/// The tabs observe only song presence through hasSongChanges.
+ private struct RootContent: View {
+     private enum Tab: Hashable { case home, search, library, settings }
+     let player: PlayerController
+diff --git a/ios/PrivacyMusic/UI/StorageView.swift b/ios/PrivacyMusic/UI/StorageView.swift
+index a079768..3b28b47 100644
+--- a/ios/PrivacyMusic/UI/StorageView.swift
++++ b/ios/PrivacyMusic/UI/StorageView.swift
+@@ -4,7 +4,6 @@ import SwiftUI
+ struct StorageSection: View {
+     var palette = PhonePalette()
+     @EnvironmentObject private var music: MusicLibrary
+-    @EnvironmentObject private var player: PlayerController
+     @EnvironmentObject private var downloads: Downloads
+     @ObservedObject private var cache = TripCache.shared
+     @AppStorage(CacheSettings.limitKey) private var limit = 430
+@@ -193,6 +192,7 @@ struct StorageSection: View {
+     }
+ 
+     private func purge() async {
++        guard let player = PlayerController.shared else { return }
+         clearing = true
+         error = nil
+         let selected = chosen
+diff --git a/ios/PrivacyMusicTests/PhoneLayoutTests.swift b/ios/PrivacyMusicTests/PhoneLayoutTests.swift
+index e931b71..61d1a35 100644
+--- a/ios/PrivacyMusicTests/PhoneLayoutTests.swift
++++ b/ios/PrivacyMusicTests/PhoneLayoutTests.swift
+@@ -30,7 +30,7 @@ final class PhoneLayoutTests: XCTestCase {
+         }
+         // Typed up front: the type checker gives up on a literal this long.
+         let frames: [(String, AnyView, Int, Int)] = [
+-            ("Home", AnyView(RootView()), 393, 852),
++            ("Home", AnyView(RootView(player: player)), 393, 852),
+             ("Player", AnyView(NowPlayingView()), 393, 790),
+             ("Compact", AnyView(NowPlayingView()), 375, 610),
+             ("Library", AnyView(NavigationStack { LibraryView().phoneSurface() }), 393, 852),
+@@ -61,7 +61,7 @@ final class PhoneLayoutTests: XCTestCase {
+             ("Privacy", AnyView(NavigationStack { PrivacyOptions() }), 393, 852),
+             ("Cache", AnyView(NavigationStack { OfflineMusicView() }), 393, 852),
+             ("TripPicker", AnyView(NavigationStack { TripPicker(songs: [song.track], chosen: .constant([song.track.id])) }), 393, 852),
+-            ("LargeType", AnyView(RootView().dynamicTypeSize(.accessibility2)), 375, 740),
++            ("LargeType", AnyView(RootView(player: player).dynamicTypeSize(.accessibility2)), 375, 740),
+             ("LargePlayer", AnyView(NowPlayingView().dynamicTypeSize(.accessibility2)), 375, 690),
+             ("Playlists", AnyView(NavigationStack { PlaylistsView().phoneSurface() }), 393, 852),
+             ("Playlist", AnyView(NavigationStack { UserPlaylistView(id: weekend.id).phoneSurface() }), 393, 852),
+@@ -76,7 +76,7 @@ final class PhoneLayoutTests: XCTestCase {
+             ("XLDevices", AnyView(NavigationStack { DevicesView().phoneSurface() }.dynamicTypeSize(.xLarge)), 393, 852),
+             ("AddToPlaylist", AnyView(AddToPlaylistSheet(songs: [song])), 393, 852),
+             ("ImportPlaylist", AnyView(ImportPlaylistSheet()), 393, 852),
+-            ("HomeLight", AnyView(RootView()), 393, 852),
++            ("HomeLight", AnyView(RootView(player: player)), 393, 852),
+             ("LibraryLight", AnyView(NavigationStack { LibraryView().phoneSurface() }), 393, 852),
+             ("PlayerLight", AnyView(NowPlayingView()), 393, 790),
+             ("Settings", AnyView(NavigationStack { SettingsView() }), 393, 852),
+@@ -86,7 +86,7 @@ final class PhoneLayoutTests: XCTestCase {
+             ("light-queue", AnyView(NavigationStack { QueueView().phoneSurface() }), 393, 852),
+             ("light-search", AnyView(NavigationStack { SearchView().phoneSurface() }), 393, 852),
+             ("light-player", AnyView(NowPlayingView()), 393, 790),
+-            ("XLHome", AnyView(RootView().dynamicTypeSize(.xLarge)), 393, 852),
++            ("XLHome", AnyView(RootView(player: player).dynamicTypeSize(.xLarge)), 393, 852),
+             ("XLPlaylist", AnyView(NavigationStack { UserPlaylistView(id: weekend.id).phoneSurface() }.dynamicTypeSize(.xLarge)), 393, 852),
+             ("XLLiked", AnyView(NavigationStack { LikedSongsView().phoneSurface() }.dynamicTypeSize(.xLarge)), 393, 852),
+             ("XLDownloads", AnyView(NavigationStack { DownloadsView().phoneSurface() }.dynamicTypeSize(.xLarge)), 393, 852),

@@ -1,0 +1,78 @@
+From 776ce0403afe5b22f16827055826d3e7396d4207 Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 20:51:59 +0200
+Subject: [PATCH 29/63] fix(ios): retain the active grid order and horizontal
+ bounds for one lift
+
+Every drag sample rebuilt ids and scanned slot extrema. Capture geometry at pickup, renew order only on a move, and cancel on width changes.
+---
+ ios/PrivacyMusic/UI/HomeEditMode.swift | 21 +++++++++++++++------
+ 1 file changed, 15 insertions(+), 6 deletions(-)
+
+diff --git a/ios/PrivacyMusic/UI/HomeEditMode.swift b/ios/PrivacyMusic/UI/HomeEditMode.swift
+index 58919b3..1fe94ba 100644
+--- a/ios/PrivacyMusic/UI/HomeEditMode.swift
++++ b/ios/PrivacyMusic/UI/HomeEditMode.swift
+@@ -104,6 +104,9 @@ struct HomeEditContent<Face: View>: View {
+         /// From the cell's corner to the finger.
+         let grab: CGSize
+         let size: CGSize
++        let left: CGFloat
++        let right: CGFloat
++        var order: [String]
+         var finger: CGPoint
+         var dropping = false
+     }
+@@ -147,7 +150,10 @@ struct HomeEditContent<Face: View>: View {
+             origin = $0
+             retarget()
+         }
+-        .onDisappear { scroller.run(0) }
++        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in
++            if drag != nil { scroller.run(0); drag = nil; lastOver = nil }
++        }
++        .onDisappear { scroller.run(0); drag = nil; lastOver = nil }
+         .sheet(item: $selected) { item in actions(item).phoneSheet() }
+         .sheet(isPresented: $adding) { HomePinSheet().phoneSheet() }
+     }
+@@ -404,7 +410,11 @@ struct HomeEditContent<Face: View>: View {
+         let grab = CGSize(width: point.x - origin.x - frame.minX, height: point.y - origin.y - frame.minY)
+         Haptics.impact(.medium)
+         withAnimation(PM.quick) {
+-            drag = Drag(id: id, isTile: isTile, grab: grab, size: frame.size, finger: point)
++            let order = isTile ? draft.tiles.map(\.id) : draft.visible.map(\.rawValue)
++            let slots = order.compactMap { frames[$0] }
++            drag = Drag(id: id, isTile: isTile, grab: grab, size: frame.size,
++                        left: slots.map(\.minX).min() ?? frame.minX, right: slots.map(\.maxX).max() ?? frame.maxX,
++                        order: order, finger: point)
+         }
+         lastOver = id
+     }
+@@ -419,7 +429,7 @@ struct HomeEditContent<Face: View>: View {
+     /// Moves the dragged item to where the finger is, once per neighbour it enters.
+     private func retarget() {
+         guard let drag, !drag.dropping else { return }
+-        let ids = drag.isTile ? draft.tiles.map(\.id) : draft.visible.map(\.rawValue)
++        let ids = drag.order
+         let point = CGPoint(x: drag.finger.x - origin.x, y: drag.finger.y - origin.y)
+         guard let index = HomeEditDraft.target(for: point, ids: ids, frames: frames) else {
+             lastOver = nil
+@@ -432,6 +442,7 @@ struct HomeEditContent<Face: View>: View {
+         withAnimation(PM.standard) {
+             if drag.isTile { session.draft.move(tile: drag.id, to: index) }
+             else if let section = HomeSection(rawValue: drag.id) { session.draft.move(section: section, to: index) }
++            self.drag?.order = drag.isTile ? draft.tiles.map(\.id) : draft.visible.map(\.rawValue)
+         }
+     }
+ 
+@@ -453,9 +464,7 @@ struct HomeEditContent<Face: View>: View {
+             let up = !drag.dropping
+             let home = frames[drag.id] ?? .zero
+             // A section moves only up and down, a tile stays within the grid: nothing leaves the screen.
+-            let slots = draft.tiles.compactMap { frames[$0.id] }
+-            let left = slots.map(\.minX).min() ?? home.minX
+-            let right = slots.map(\.maxX).max() ?? home.maxX
++            let left = drag.left, right = drag.right
+             let finger = drag.finger.x - origin.x - drag.grab.width
+             let x = up && drag.isTile ? min(max(finger, left), max(left, right - drag.size.width)) : home.minX
+             let y = up ? drag.finger.y - origin.y - drag.grab.height : home.minY

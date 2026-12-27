@@ -1,0 +1,82 @@
+From 5949a16b31c1de04bc14c6982e4e8a27748f3a8f Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 20:49:23 +0200
+Subject: [PATCH 23/63] fix(ios): commit only the latest panel request and
+ stagger list fades
+
+Deferred panel writes survived a second tap and both lists faded together. Invalidate superseded requests and use existing outgoing and incoming timings.
+---
+ ios/PrivacyMusic/UI/PhonePlayer.swift | 23 ++++++++++++++++++++---
+ 1 file changed, 20 insertions(+), 3 deletions(-)
+
+diff --git a/ios/PrivacyMusic/UI/PhonePlayer.swift b/ios/PrivacyMusic/UI/PhonePlayer.swift
+index a9ece1f..ea9ab76 100644
+--- a/ios/PrivacyMusic/UI/PhonePlayer.swift
++++ b/ios/PrivacyMusic/UI/PhonePlayer.swift
+@@ -63,6 +63,8 @@ struct PhonePlayer: View {
+     @State private var flying = false
+     @State private var flightProgress: CGFloat = 0
+     @State private var flight = 0
++    @State private var pendingPanel: Panel?
++    @State private var panelQueued = false
+     @AppStorage(Customize.coverShapeKey) private var coverShape = "rounded"
+     /// The song the large picture (backdrop, zoom) belongs to.
+     @State private var artworkID: String?
+@@ -144,7 +146,7 @@ struct PhonePlayer: View {
+         }
+         .onChange(of: player.current == nil) { _, empty in if empty { close() } }
+         .onChange(of: canSuggest) { _, online in
+-            if !online && panel == .related { panel = nil }
++            if !online && (panel == .related || pendingPanel == .related) { show(nil) }
+         }
+         .fullScreenCover(item: $preview) { art in
+             PhonePlayerArt(title: art.title, image: art.image)
+@@ -387,7 +389,7 @@ struct PhonePlayer: View {
+         }
+         .task(id: [panel == nil, moving]) {
+             guard panel == nil, !moving, !listsReady else { return }
+-            try? await Task.sleep(for: .milliseconds(700))
++            await Task.yield()
+             guard !Task.isCancelled else { return }
+             // A fresh list each time, standing at the song that plays.
+             listsBuild += 1
+@@ -661,7 +663,16 @@ struct PhonePlayer: View {
+ 
+     private func show(_ next: Panel?) {
+         if next != .queue { queueEditing = false }
+-        if reduceMotion { withAnimation(PM.reduced) { panel = next }; return }
++        if panelQueued {
++            flight += 1
++            panelQueued = false
++            pendingPanel = nil
++            if panel == next {
++                flying = false
++                return
++            }
++        }
++        if reduceMotion { flight += 1; flying = false; withAnimation(PM.reduced) { panel = next }; return }
+         let toSmall = next != nil
+         // Between two panels nothing flies.
+         guard (panel == nil) == toSmall else { withAnimation(PM.sheet) { panel = next }; return }
+@@ -669,8 +680,13 @@ struct PhonePlayer: View {
+         if !flying { flightProgress = toSmall ? 0 : 1; flying = true }
+         flight += 1
+         let token = flight
++        panelQueued = true
++        pendingPanel = next
+         // One frame later, so both places are already empty when the cover starts to move.
+         DispatchQueue.main.async {
++            guard token == flight else { return }
++            panelQueued = false
++            pendingPanel = nil
+             withAnimation(PM.sheet, completionCriteria: .logicallyComplete) {
+                 panel = next
+                 flightProgress = toSmall ? 1 : 0
+@@ -689,6 +705,7 @@ private struct PanelSide: ViewModifier {
+     func body(content: Content) -> some View {
+         content.opacity(shown ? 1 : 0).offset(x: shown || still ? 0 : offset)
+             .allowsHitTesting(shown).accessibilityHidden(!shown)
++            .animation(still ? PM.reduced : (shown ? PM.headingIn : PM.headingOut), value: shown)
+     }
+ }
+ 

@@ -1,0 +1,95 @@
+From d2d6e7d0cf078cb3eb637594c42b078f9d25c6a5 Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 20:58:18 +0200
+Subject: [PATCH 41/63] fix(ios): cancel automatic alternative selection on
+ pause or a new load
+
+The lookup outlived pause because track and load generation were unchanged. Cancel it and require active intent after suspension, without changing manual selection.
+---
+ .../Player/PlayerController.swift             | 11 +++++++--
+ .../PlayerControllerTests.swift               | 23 +++++++++++++++++++
+ 2 files changed, 32 insertions(+), 2 deletions(-)
+
+diff --git a/ios/PrivacyMusic/Player/PlayerController.swift b/ios/PrivacyMusic/Player/PlayerController.swift
+index 772c546..808e79b 100644
+--- a/ios/PrivacyMusic/Player/PlayerController.swift
++++ b/ios/PrivacyMusic/Player/PlayerController.swift
+@@ -174,6 +174,7 @@ final class PlayerController: ObservableObject {
+     private var resolving = false
+     private var loadToken: UUID?
+     private var loadTask: Task<Void, Never>?
++    private var alternativeTask: Task<Void, Never>?
+     private var startup: PlaybackDiagnostics?
+     /// The song plays from a short prefix of its file while the rest arrives (InstantFetch).
+     private struct InstantPending { let file: URL; let seconds: Double?; let whole: Bool }
+@@ -1059,6 +1060,8 @@ final class PlayerController: ObservableObject {
+ 
+     private func loadCurrent(autoplay: Bool, startAt: Double = 0, retry: Bool = false, fresh: Bool = true,
+                              avoiding: String? = nil, by: String = "tap") {
++        alternativeTask?.cancel()
++        alternativeTask = nil
+         if !retry { endTrace(.skipped); unheard = false }
+         ignoredEnd?.cancel()
+         ignoredEnd = nil
+@@ -3749,6 +3752,8 @@ final class PlayerController: ObservableObject {
+ 
+     /// The reason goes into the diagnostics report, so that an unexpected pause can be explained.
+     func pause(reason: String) {
++        alternativeTask?.cancel()
++        alternativeTask = nil
+         ignoredEnd?.cancel()
+         ignoredEnd = nil
+         endMixing()
+@@ -4121,14 +4126,16 @@ final class PlayerController: ObservableObject {
+         let alternative = dependencies?.alternative
+         let isTest = dependencies != nil
+         let tried = triedVersions
+-        Task { [weak self] in
++        alternativeTask?.cancel()
++        alternativeTask = Task { [weak self] in
+             if !isTest, let id = track.videoId { await AlternativeFinder.shared.noteRestricted(id) }
+             var found: Song?
+             if let alternative { found = await alternative(track) }
+             else { found = isTest ? nil : await AlternativeFinder.shared.find(track, excluding: tried) }
+             // Never a version already tried here, whoever offered it.
+             if let candidate = found, tried.contains(candidate.id) { found = nil }
+-            guard let self, self.loadGeneration == generation, self.current?.id == track.id else { return }
++            guard !Task.isCancelled, let self, self.isPlaying, self.loadGeneration == generation,
++                  self.current?.id == track.id else { return }
+             Diag.log("substitute", ["tag": Diag.tag(track.videoId), "found": "\(found != nil)", "tried": "\(tried.count)"])
+             if let found {
+                 self.playAlternative(found, for: track)
+diff --git a/ios/PrivacyMusicTests/PlayerControllerTests.swift b/ios/PrivacyMusicTests/PlayerControllerTests.swift
+index 496b238..02d9cd7 100644
+--- a/ios/PrivacyMusicTests/PlayerControllerTests.swift
++++ b/ios/PrivacyMusicTests/PlayerControllerTests.swift
+@@ -240,6 +240,29 @@ final class PlayerControllerTests: XCTestCase {
+ 
+     /// IMG diag 24.12: two versions behind the age check offered each other, and the player went A → B → A
+     /// until iOS closed it. The version already tried is never played again; the queue moves on.
++    func testPausedAlternativeCannotReplaceTheTrack() async throws {
++        let gate = SingleFlightTests.Gate()
++        addTeardownBlock { await gate.open(0) }
++        let started = PrefetchLog()
++        let player = makePlayer(alternative: { _ in
++            started.add("waiting")
++            _ = await gate.wait()
++            started.add("returned")
++            return Song(id: "B", title: "B")
++        })
++        player.play([song("A")], startAt: 0)
++        try await resolver.waitForRequests("A")
++        await resolver.complete("A", with: .failure(restricted()))
++        try await eventually("waiting for alternative") { started.all.count == 1 }
++        player.pause(reason: "route")
++        await gate.open(1)
++        try await eventually("lookup returned") { started.all.count == 2 }
++        await Task.yield()
++        XCTAssertFalse(player.isPlaying)
++        XCTAssertEqual(player.current?.videoId, "A")
++        XCTAssertEqual(player.queue.count, 1)
++    }
++
+     func testTwoRestrictedVersionsDoNotReplaceEachOther() async throws {
+         let player = makePlayer(alternative: { track in
+             track.videoId == "A" ? Song(id: "B", title: "Song") : Song(id: "A", title: "Song")

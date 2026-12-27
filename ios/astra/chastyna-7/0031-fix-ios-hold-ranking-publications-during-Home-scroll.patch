@@ -1,0 +1,150 @@
+From d9c4b9606e71796b85418e71d3a1765c8e81571e Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 20:53:01 +0200
+Subject: [PATCH 31/63] fix(ios): hold ranking publications during Home
+ scrolling and editing
+
+A background ranking could reorder visible history while dragging. Defer the latest result until idle and invalidate it on a new ranking or clear.
+---
+ ios/PrivacyMusic/Music/HomeFeed.swift    | 12 ++++++++++++
+ ios/PrivacyMusic/UI/MusicViews.swift     |  4 +++-
+ ios/PrivacyMusic/UI/PhoneTasteHome.swift | 22 ++++++++++++++++++++--
+ 3 files changed, 35 insertions(+), 3 deletions(-)
+
+diff --git a/ios/PrivacyMusic/Music/HomeFeed.swift b/ios/PrivacyMusic/Music/HomeFeed.swift
+index 93dc7c2..f960093 100644
+--- a/ios/PrivacyMusic/Music/HomeFeed.swift
++++ b/ios/PrivacyMusic/Music/HomeFeed.swift
+@@ -50,6 +50,7 @@ final class HomeFeed: ObservableObject {
+     /// The person chose other artists or went offline: the old set does not belong on screen any more.
+     func clear() {
+         ranking += 1
++        deferred = nil
+         mixes = []
+         picks = []
+         discoveries = []
+@@ -117,11 +118,21 @@ final class HomeFeed: ObservableObject {
+ 
+     /// Counted with every ranking and every clearing: the late answer of an older one is dropped.
+     private var ranking = 0
++    private var deferred: (picks: [Song], discoveries: [Song])?
++    private var held = false
++
++    func holdRanking(_ hold: Bool) {
++        held = hold
++        guard !held, let result = deferred else { return }
++        deferred = nil
++        show(result)
++    }
+ 
+     /// Ranking passes over the whole play log, so it is done off the main thread. Only while nothing is shown yet
+     /// is it done on the spot: Home must not come up empty and fill in under the finger a moment later.
+     private func rank() {
+         ranking += 1
++        deferred = nil
+         let inputs = self.inputs, mixes = self.mixes, round = inputs.rotation + pickRound, now = Date()
+         guard !picks.isEmpty else {
+             show(Self.ranked(inputs, mixes: mixes, round: round, now: now))
+@@ -139,6 +150,7 @@ final class HomeFeed: ObservableObject {
+     }
+ 
+     private func show(_ result: (picks: [Song], discoveries: [Song])) {
++        if held { deferred = result; return }
+         picks = result.picks
+         discoveries = result.discoveries
+         computedAt = picks.isEmpty ? nil : Date()
+diff --git a/ios/PrivacyMusic/UI/MusicViews.swift b/ios/PrivacyMusic/UI/MusicViews.swift
+index dbb8eb0..8f64eae 100644
+--- a/ios/PrivacyMusic/UI/MusicViews.swift
++++ b/ios/PrivacyMusic/UI/MusicViews.swift
+@@ -483,11 +483,12 @@ struct HomeView: View {
+         }
+     }
+ 
++    @State private var scrollingHome = false
+     private var phoneHome: some View {
+         ScrollView {
+             LazyVStack(alignment: .leading, spacing: palette.dense ? 20 : 28) {
+                 // No pull to refresh: the system's spinner stayed frozen over the tiles (IMG_1052). ↻ on the picks does it.
+-                PhoneTasteHome(refresh: 0, openSearch: openSearch, openLibrary: openLibrary,
++                PhoneTasteHome(scrolling: scrollingHome, refresh: 0, openSearch: openSearch, openLibrary: openLibrary,
+                                reload: { Task { await load(force: true) } })
+ 
+                 if !editing.active, !HomeSection.hidden(hiddenSections).contains(HomeSection.youtube),
+@@ -512,6 +513,7 @@ struct HomeView: View {
+             }
+             .padding(.top, 4).padding(.bottom)
+         }
++        .modifier(HomeScrollPhase(scrolling: $scrollingHome))
+         .diagScroll()
+         // Edit mode (HM): its own bar stands where the greeting was, and the choice capsules get their menu.
+         .safeAreaInset(edge: .top, spacing: 0) {
+diff --git a/ios/PrivacyMusic/UI/PhoneTasteHome.swift b/ios/PrivacyMusic/UI/PhoneTasteHome.swift
+index 11157f9..9e24901 100644
+--- a/ios/PrivacyMusic/UI/PhoneTasteHome.swift
++++ b/ios/PrivacyMusic/UI/PhoneTasteHome.swift
+@@ -49,6 +49,7 @@ struct PhoneTasteHome: View {
+     @State private var ranking: Task<Void, Never>?
+     @State private var frequent: [Song] = []
+     var palette = PhonePalette()
++    var scrolling = false
+     let refresh: Int
+     let openSearch: () -> Void
+     let openLibrary: () -> Void
+@@ -106,7 +107,7 @@ struct PhoneTasteHome: View {
+                         if !displayLiked.isEmpty { songs(T("Вподобані"), Array(displayLiked.prefix(12)), .liked) }
+                     case .added:
+                         HomeTrackShelf(title: T("Нещодавно додані"),
+-                                       tracks: Array(library.tracks.reversed().filter { !filter.blocks($0) }.prefix(8)))
++                                       tracks: Array(library.tracks.reversed().lazy.filter { !filter.blocks($0) }.prefix(8)))
+                     }
+                 }
+                 Button {
+@@ -159,10 +160,16 @@ struct PhoneTasteHome: View {
+             if front || history.isEmpty { rankPlays() } else { stale = true }
+         }
+         .onChange(of: front) { _, now in if now && stale { rankPlays() } }
++        .onChange(of: scrolling || editing.active, initial: true) { _, hold in
++            feed.holdRanking(hold)
++            if !hold && stale && front { rankPlays() }
++        }
++        .onDisappear { ranking?.cancel(); feed.holdRanking(false) }
+     }
+ 
+     /// Two passes over the whole play log: off the main thread, from a copy.
+     private func rankPlays() {
++        guard !scrolling && !editing.active else { stale = true; return }
+         stale = false
+         let plays = music.plays, songs = music.songs
+         ranking?.cancel()
+@@ -171,6 +178,7 @@ struct PhoneTasteHome: View {
+                 (MusicLibrary.recent(plays, songs), HomeRecommendations.frequentSongs(plays: plays, songs: songs, limit: 24))
+             }.value
+             guard !Task.isCancelled else { return }
++            guard !scrolling && !editing.active else { stale = true; return }
+             // The same songs in the same order are not put in again: all of Home was laid out for it, at every song.
+             withTransaction(Transaction(animation: nil)) {
+                 if ranked.0.map(\.id) != history.map(\.id) { history = ranked.0 }
+@@ -273,7 +281,7 @@ struct PhoneTasteHome: View {
+         case .recent: return covers(recent)
+         case .liked: return covers(liked)
+         case .added:
+-            return library.tracks.reversed().filter { !filter.blocks($0) }.prefix(4).map { HomeThumb(track: $0) }
++            return library.tracks.reversed().lazy.filter { !filter.blocks($0) }.prefix(4).map { HomeThumb(track: $0) }
+         }
+     }
+ 
+@@ -600,3 +608,13 @@ struct PhoneTasteHome: View {
+         loading = false
+     }
+ }
++
++struct HomeScrollPhase: ViewModifier {
++    @Binding var scrolling: Bool
++    func body(content: Content) -> some View {
++        if #available(iOS 18.0, *) {
++            content.onScrollPhaseChange { _, phase in scrolling = phase != .idle }
++                .onDisappear { scrolling = false }
++        } else { content }
++    }
++}

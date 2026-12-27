@@ -1,0 +1,363 @@
+From 39cf0d1162c197c5e919de7bad4fea392d25a83f Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 15:19:15 +0200
+Subject: [PATCH 10/63] fix(ios): use PM for shared motion and continuous
+ effects
+
+Local curves and implicit defaults diverged across screens. Use the shared quick, standard and sheet timings and keep the tested 0.2 s reduced fade. Keep continuous effects separate from navigation.
+---
+ ios/PrivacyMusic/Music/GenreArt.swift         |  2 +-
+ ios/PrivacyMusic/UI/BondMomentView.swift      |  8 ++++----
+ ios/PrivacyMusic/UI/DevicesView.swift         |  2 +-
+ ios/PrivacyMusic/UI/HomeEditMode.swift        |  2 +-
+ ios/PrivacyMusic/UI/LibraryHome.swift         |  4 ++--
+ ios/PrivacyMusic/UI/LibraryMusicViews.swift   |  2 +-
+ ios/PrivacyMusic/UI/MusicViews.swift          |  2 +-
+ ios/PrivacyMusic/UI/PhoneAppearance.swift     |  2 +-
+ ios/PrivacyMusic/UI/PhoneDesign.swift         | 11 ++++++++++-
+ ios/PrivacyMusic/UI/PhonePlayer.swift         |  8 ++++----
+ ios/PrivacyMusic/UI/PhonePlayerLyrics.swift   |  2 +-
+ ios/PrivacyMusic/UI/PhonePlayerTimeline.swift |  4 ++--
+ ios/PrivacyMusic/UI/PhoneQueueReorder.swift   |  2 +-
+ ios/PrivacyMusic/UI/PhoneSnow.swift           |  2 +-
+ ios/PrivacyMusic/UI/PhoneTasteHome.swift      |  2 +-
+ ios/PrivacyMusic/UI/PhoneTastePicker.swift    |  4 ++--
+ ios/PrivacyMusic/UI/PlayerCoverCarousel.swift |  2 +-
+ ios/PrivacyMusic/UI/PlayerHost.swift          |  2 +-
+ ios/PrivacyMusic/UI/PlayerViews.swift         |  2 +-
+ ios/PrivacyMusic/UI/SettingsKit.swift         |  2 +-
+ 20 files changed, 38 insertions(+), 29 deletions(-)
+
+diff --git a/ios/PrivacyMusic/Music/GenreArt.swift b/ios/PrivacyMusic/Music/GenreArt.swift
+index 2d4ca56..c149c1c 100644
+--- a/ios/PrivacyMusic/Music/GenreArt.swift
++++ b/ios/PrivacyMusic/Music/GenreArt.swift
+@@ -95,7 +95,7 @@ final class GenreArt: ObservableObject {
+         guard !pending.isEmpty else { return }
+         let batch = pending
+         pending = [:]
+-        withAnimation(.easeInOut(duration: 0.3)) { covers.merge(batch) { _, new in new } }
++        withAnimation(PM.standard) { covers.merge(batch) { _, new in new } }
+         defaults.set(covers, forKey: key)
+         defaults.set(stamps, forKey: stampKey)
+     }
+diff --git a/ios/PrivacyMusic/UI/BondMomentView.swift b/ios/PrivacyMusic/UI/BondMomentView.swift
+index 4aef877..0bd595b 100644
+--- a/ios/PrivacyMusic/UI/BondMomentView.swift
++++ b/ios/PrivacyMusic/UI/BondMomentView.swift
+@@ -48,14 +48,14 @@ struct BondMomentView: View {
+     private func appear() async {
+         if reduceMotion {
+             reveal = 1
+-            withAnimation(.easeOut(duration: 0.2)) { shown = true }
++            withAnimation(PM.quick) { shown = true }
+             return
+         }
+-        withAnimation(.easeOut(duration: 0.2)) { shown = true }
+-        withAnimation(.easeInOut(duration: 0.9)) { reveal = 1 }
++        withAnimation(PM.quick) { shown = true }
++        withAnimation(PM.ring) { reveal = 1 }
+         try? await Task.sleep(for: .seconds(0.9))
+         glow = 0.5
+-        withAnimation(.easeOut(duration: 0.6)) { glow = 0.25 }
++        withAnimation(PM.sheet) { glow = 0.25 }
+     }
+ 
+     private var backdrop: some View {
+diff --git a/ios/PrivacyMusic/UI/DevicesView.swift b/ios/PrivacyMusic/UI/DevicesView.swift
+index a737255..01ee3c2 100644
+--- a/ios/PrivacyMusic/UI/DevicesView.swift
++++ b/ios/PrivacyMusic/UI/DevicesView.swift
+@@ -313,6 +313,6 @@ private struct LinkHero: View {
+             }
+         }
+         .frame(maxWidth: .infinity).padding(.vertical, 8)
+-        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: link.status)
++        .animation(reduceMotion ? nil : PM.standard, value: link.status)
+     }
+ }
+diff --git a/ios/PrivacyMusic/UI/HomeEditMode.swift b/ios/PrivacyMusic/UI/HomeEditMode.swift
+index 1c48c24..58919b3 100644
+--- a/ios/PrivacyMusic/UI/HomeEditMode.swift
++++ b/ios/PrivacyMusic/UI/HomeEditMode.swift
+@@ -651,7 +651,7 @@ private struct HomeWobble: ViewModifier {
+         if on {
+             content.phaseAnimator(mirrored ? [0.6, -0.6] : [-0.6, 0.6]) { view, angle in
+                 view.rotationEffect(.degrees(angle))
+-            } animation: { _ in .easeInOut(duration: 0.13) }
++            } animation: { _ in PM.wobble }
+         } else {
+             content
+         }
+diff --git a/ios/PrivacyMusic/UI/LibraryHome.swift b/ios/PrivacyMusic/UI/LibraryHome.swift
+index 85cf535..c3a339c 100644
+--- a/ios/PrivacyMusic/UI/LibraryHome.swift
++++ b/ios/PrivacyMusic/UI/LibraryHome.swift
+@@ -245,7 +245,7 @@ private struct LibraryChipLabel: View {
+         .task(id: cover?.id) {
+             guard LibraryTone.cached(cover) == nil else { return }
+             let found = await LibraryTone.shared.tone(for: cover)
+-            withAnimation(.easeOut(duration: 0.2)) { tone = found }
++            withAnimation(PM.quick) { tone = found }
+         }
+     }
+ }
+@@ -402,7 +402,7 @@ private struct LibraryArtistCard: View {
+         .task(id: group.cover?.id) {
+             guard LibraryTone.cached(group.cover) == nil else { return }
+             let found = await LibraryTone.shared.tone(for: group.cover)
+-            withAnimation(.easeOut(duration: 0.2)) { tone = found }
++            withAnimation(PM.quick) { tone = found }
+         }
+     }
+ }
+diff --git a/ios/PrivacyMusic/UI/LibraryMusicViews.swift b/ios/PrivacyMusic/UI/LibraryMusicViews.swift
+index 2e34353..3f832e3 100644
+--- a/ios/PrivacyMusic/UI/LibraryMusicViews.swift
++++ b/ios/PrivacyMusic/UI/LibraryMusicViews.swift
+@@ -358,7 +358,7 @@ struct UserPlaylistView: View {
+     @ViewBuilder private func actions(_ p: UserPlaylist) -> some View {
+         Button { editingCover = true } label: { Label(T("Змінити обкладинку"), systemImage: "photo") }
+         if id != nil {
+-            Button { withAnimation { editMode = editMode == .active ? .inactive : .active } } label: {
++            Button { withAnimation(PM.standard) { editMode = editMode == .active ? .inactive : .active } } label: {
+                 Label(T("Редагувати"), systemImage: "arrow.up.arrow.down")
+             }
+             Button { renaming = true } label: {
+diff --git a/ios/PrivacyMusic/UI/MusicViews.swift b/ios/PrivacyMusic/UI/MusicViews.swift
+index 77e5675..f0d1421 100644
+--- a/ios/PrivacyMusic/UI/MusicViews.swift
++++ b/ios/PrivacyMusic/UI/MusicViews.swift
+@@ -45,7 +45,7 @@ struct RemoteImage: View {
+                 }
+             }
+             // Only a cover that arrives later fades in; one already in memory is there in the first frame.
+-            .animation(reduceMotion ? nil : preview == nil ? .easeOut(duration: 0.18) : PM.standard, value: picture?.0)
++            .animation(reduceMotion ? nil : preview == nil ? PM.quick : PM.standard, value: picture?.0)
+         .contentShape(Rectangle())
+         .clipShape(round ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: sharp ? 0 : PD.rowArtRadius, style: .continuous)))
+         .task(id: phase == .background ? nil : imageKey.map { $0 + (offline ? "#disk" : "") }) {
+diff --git a/ios/PrivacyMusic/UI/PhoneAppearance.swift b/ios/PrivacyMusic/UI/PhoneAppearance.swift
+index 1da0162..3bb5f87 100644
+--- a/ios/PrivacyMusic/UI/PhoneAppearance.swift
++++ b/ios/PrivacyMusic/UI/PhoneAppearance.swift
+@@ -520,7 +520,7 @@ struct PhonePower: ViewModifier {
+     /// Heat, battery, network and «Енергозбереження» never stop motion (F33): they only simplify the costly
+     /// layers. «Зменшення руху» keeps every change animated, as a short fade-like ease without springs.
+     static func adjust(_ transaction: inout Transaction, reduced: Bool) {
+-        if reduced, transaction.animation != nil { transaction.animation = .easeOut(duration: 0.2) }
++        if reduced, transaction.animation != nil { transaction.animation = PM.reduced }
+     }
+ 
+     func body(content: Content) -> some View {
+diff --git a/ios/PrivacyMusic/UI/PhoneDesign.swift b/ios/PrivacyMusic/UI/PhoneDesign.swift
+index 9846f32..dc4a80e 100644
+--- a/ios/PrivacyMusic/UI/PhoneDesign.swift
++++ b/ios/PrivacyMusic/UI/PhoneDesign.swift
+@@ -75,12 +75,21 @@ enum PM {
+         #endif
+         return 1
+     }()
++    static let reduced = Animation.easeOut(duration: 0.2)
+     static let quick = Animation.easeOut(duration: 0.18).speed(rate)
+     static let standard = Animation.smooth(duration: 0.3).speed(rate)
+     static let sheet = Animation.spring(response: 0.42, dampingFraction: 0.86).speed(rate)
+     /// The player's two headings are never on screen together: one leaves before the other arrives (F5+).
+-    static let headingOut = Animation.easeOut(duration: 0.12).speed(rate)
++    static let headingOut = Animation.easeOut(duration: 0.15).speed(rate)
+     static let headingIn = Animation.easeOut(duration: 0.18).delay(0.15).speed(rate)
++
++    // Continuous effects keep their cadence. They are not navigation transitions.
++    static let edgeScroll = Animation.linear(duration: 0.16).speed(rate)
++    static let wobble = Animation.easeInOut(duration: 0.13).speed(rate)
++    static let ring = Animation.easeInOut(duration: 0.9)
++    static let pulse = Animation.easeInOut(duration: 0.8).speed(rate)
++    static let spin = Animation.linear(duration: 0.9).speed(rate).repeatForever(autoreverses: false)
++    static let wind = CAMediaTimingFunction(name: .easeInEaseOut)
+     /// An indicator shows only when its state outlasts this, so short waits do not blink.
+     static let settle: Duration = .milliseconds(250)
+ }
+diff --git a/ios/PrivacyMusic/UI/PhonePlayer.swift b/ios/PrivacyMusic/UI/PhonePlayer.swift
+index 5ccbe6c..6159ad0 100644
+--- a/ios/PrivacyMusic/UI/PhonePlayer.swift
++++ b/ios/PrivacyMusic/UI/PhonePlayer.swift
+@@ -345,7 +345,7 @@ struct PhonePlayer: View {
+                     }
+             }
+             .opacity(panel == nil && !flying && !arriving ? 1 : 0)
+-            .animation(reduceMotion ? .easeOut(duration: 0.2) : nil, value: panel == nil)
++            .animation(reduceMotion ? PM.reduced : nil, value: panel == nil)
+             .animation(nil, value: flying)
+             .animation(nil, value: arriving)
+             .allowsHitTesting(panel == nil)
+@@ -376,12 +376,12 @@ struct PhonePlayer: View {
+                     .animation(PM.quick, value: panel)
+                 }
+                 .opacity(panel == nil ? 0 : 1)
+-                .animation(panel == nil ? .easeOut(duration: 0.15).speed(PM.rate) : PM.headingIn, value: panel == nil)
++                .animation(panel == nil ? PM.headingOut : PM.headingIn, value: panel == nil)
+                 .allowsHitTesting(panel != nil)
+                 .accessibilityHidden(panel == nil)
+                 .transition(reduceMotion ? .phoneFade : .asymmetric(
+                     insertion: .opacity.animation(PM.headingIn),
+-                    removal: .opacity.animation(.easeOut(duration: 0.15).speed(PM.rate))))
++                    removal: .opacity.animation(PM.headingOut)))
+             }
+         }
+         .task(id: [panel == nil, closed]) {
+@@ -657,7 +657,7 @@ struct PhonePlayer: View {
+ 
+     private func show(_ next: Panel?) {
+         if next != .queue { queueEditing = false }
+-        if reduceMotion { withAnimation(.easeOut(duration: 0.2)) { panel = next }; return }
++        if reduceMotion { withAnimation(PM.reduced) { panel = next }; return }
+         let toSmall = next != nil
+         // Between two panels nothing flies.
+         guard (panel == nil) == toSmall else { withAnimation(PM.sheet) { panel = next }; return }
+diff --git a/ios/PrivacyMusic/UI/PhonePlayerLyrics.swift b/ios/PrivacyMusic/UI/PhonePlayerLyrics.swift
+index aecf0e5..4151084 100644
+--- a/ios/PrivacyMusic/UI/PhonePlayerLyrics.swift
++++ b/ios/PrivacyMusic/UI/PhonePlayerLyrics.swift
+@@ -688,7 +688,7 @@ struct PhonePlayerLyrics: View {
+                 guard follow, let index else { return }
+                 let glide = LyricsScrollPlan.decide(from: shown, to: index) == .animate && !reduceMotion
+                 shown = index
+-                var transaction = Transaction(animation: glide ? .spring(response: 0.5, dampingFraction: 0.9) : nil)
++                var transaction = Transaction(animation: glide ? PM.sheet : nil)
+                 transaction.disablesAnimations = !glide
+                 withTransaction(transaction) {
+                     proxy.scrollTo(index, anchor: UnitPoint(x: 0.5, y: 0.3))
+diff --git a/ios/PrivacyMusic/UI/PhonePlayerTimeline.swift b/ios/PrivacyMusic/UI/PhonePlayerTimeline.swift
+index eba9d5e..b48e7ca 100644
+--- a/ios/PrivacyMusic/UI/PhonePlayerTimeline.swift
++++ b/ios/PrivacyMusic/UI/PhonePlayerTimeline.swift
+@@ -52,7 +52,7 @@ struct PhonePlayerTimeline: View {
+                 }
+                 .frame(width: width, height: held && !reduceMotion ? 14 : 6)
+                 .clipShape(Capsule())
+-                .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.8), value: held)
++                .animation(reduceMotion ? nil : PM.standard, value: held)
+                 .frame(width: width, height: PD.hit)
+                 .contentShape(Rectangle())
+                 .gesture(gesture(width: width, duration: duration))
+@@ -87,7 +87,7 @@ struct PhonePlayerTimeline: View {
+     @ViewBuilder private var track: some View {
+         if quiet && !reduceMotion {
+             Rectangle().fill(.primary)
+-                .phaseAnimator([0.22, 0.38]) { view, level in view.opacity(level) } animation: { _ in .easeInOut(duration: 0.8) }
++                .phaseAnimator([0.22, 0.38]) { view, level in view.opacity(level) } animation: { _ in PM.pulse }
+         } else {
+             Rectangle().fill(.primary).opacity(quiet ? 0.30 : 0.22)
+         }
+diff --git a/ios/PrivacyMusic/UI/PhoneQueueReorder.swift b/ios/PrivacyMusic/UI/PhoneQueueReorder.swift
+index f249d27..0d28b88 100644
+--- a/ios/PrivacyMusic/UI/PhoneQueueReorder.swift
++++ b/ios/PrivacyMusic/UI/PhoneQueueReorder.swift
+@@ -262,7 +262,7 @@ struct PhoneQueueReorderList: View {
+             next = frames.filter { $0.value.maxY > height }.keys.min() ?? frames.keys.max().map { $0 + 1 }
+         }
+         guard let next, ids.indices.contains(next) else { return }
+-        withAnimation(.linear(duration: 0.16)) { proxy.scrollTo(ids[next], anchor: edge < 0 ? .top : .bottom) }
++        withAnimation(PM.edgeScroll) { proxy.scrollTo(ids[next], anchor: edge < 0 ? .top : .bottom) }
+     }
+ }
+ 
+diff --git a/ios/PrivacyMusic/UI/PhoneSnow.swift b/ios/PrivacyMusic/UI/PhoneSnow.swift
+index 3879495..c3636a7 100644
+--- a/ios/PrivacyMusic/UI/PhoneSnow.swift
++++ b/ios/PrivacyMusic/UI/PhoneSnow.swift
+@@ -303,7 +303,7 @@ final class SnowView: UIView {
+         wind.keyTimes = [0, 0.28, 0.5, 0.76, 1]
+         wind.duration = 38 // length-ok: an animation, not a song
+         wind.repeatCount = .infinity
+-        wind.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 4)
++        wind.timingFunctions = Array(repeating: PM.wind, count: 4)
+         wind.isRemovedOnCompletion = false
+         // A slow drift needs no 120 Hz.
+         wind.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
+diff --git a/ios/PrivacyMusic/UI/PhoneTasteHome.swift b/ios/PrivacyMusic/UI/PhoneTasteHome.swift
+index 8ba4391..11157f9 100644
+--- a/ios/PrivacyMusic/UI/PhoneTasteHome.swift
++++ b/ios/PrivacyMusic/UI/PhoneTasteHome.swift
+@@ -217,7 +217,7 @@ struct PhoneTasteHome: View {
+     /// Shown at the end of the "Mixes for you" title once a fresh set is ready; the set on screen never changes by itself.
+     private var updateButton: some View {
+         Button {
+-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { update() }
++            withAnimation(reduceMotion ? nil : PM.standard) { update() }
+         } label: {
+             Image(systemName: "arrow.clockwise")
+         }
+diff --git a/ios/PrivacyMusic/UI/PhoneTastePicker.swift b/ios/PrivacyMusic/UI/PhoneTastePicker.swift
+index 4cbf03f..e512648 100644
+--- a/ios/PrivacyMusic/UI/PhoneTastePicker.swift
++++ b/ios/PrivacyMusic/UI/PhoneTastePicker.swift
+@@ -170,7 +170,7 @@ struct PhoneTastePicker: View {
+             artist.thumbnail = artist.thumbnail ?? page.header?.thumbnail
+             update(artist)
+             let similar = TasteArtist.catalogue(page.shelves)
+-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
++            withAnimation(reduceMotion ? nil : PM.quick) {
+                 insert(similar)
+             }
+         }
+@@ -179,7 +179,7 @@ struct PhoneTastePicker: View {
+     private func artistButton(_ artist: TasteArtist) -> some View {
+         let picked = choices.contains { $0.matches(artist) }
+         return Button {
+-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
++            withAnimation(reduceMotion ? nil : PM.quick) {
+                 if picked {
+                     choices.removeAll { $0.matches(artist) }
+                     if latest?.matches(artist) == true { latest = nil }
+diff --git a/ios/PrivacyMusic/UI/PlayerCoverCarousel.swift b/ios/PrivacyMusic/UI/PlayerCoverCarousel.swift
+index 6f44055..a90d13e 100644
+--- a/ios/PrivacyMusic/UI/PlayerCoverCarousel.swift
++++ b/ios/PrivacyMusic/UI/PlayerCoverCarousel.swift
+@@ -175,6 +175,6 @@ struct PlayerCoverCarousel: View {
+         // One view for both roles: a branch here rebuilt the cover as it arrived in the middle.
+         picture
+             .scaleEffect(current && player.isPlaying ? 1 : 0.86)
+-            .animation(.spring(response: 0.45, dampingFraction: 0.75), value: player.isPlaying)
++            .animation(PM.sheet, value: player.isPlaying)
+     }
+ }
+diff --git a/ios/PrivacyMusic/UI/PlayerHost.swift b/ios/PrivacyMusic/UI/PlayerHost.swift
+index ba0d47d..0785ec9 100644
+--- a/ios/PrivacyMusic/UI/PlayerHost.swift
++++ b/ios/PrivacyMusic/UI/PlayerHost.swift
+@@ -24,7 +24,7 @@ import SwiftUI
+     @ObservationIgnored private var token = 0
+ 
+     private var spring: Animation {
+-        still ? .easeOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.86).speed(PM.rate)
++        still ? PM.reduced : PM.sheet
+     }
+ 
+     func open() {
+diff --git a/ios/PrivacyMusic/UI/PlayerViews.swift b/ios/PrivacyMusic/UI/PlayerViews.swift
+index 743c571..53aeb84 100644
+--- a/ios/PrivacyMusic/UI/PlayerViews.swift
++++ b/ios/PrivacyMusic/UI/PlayerViews.swift
+@@ -217,7 +217,7 @@ struct LoadingRing: View {
+             .rotationEffect(.degrees(turned ? 360 : 0))
+             .onAppear {
+                 guard !reduceMotion else { return }
+-                withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { turned = true }
++                withAnimation(PM.spin) { turned = true }
+             }
+             .accessibilityHidden(true)
+     }
+diff --git a/ios/PrivacyMusic/UI/SettingsKit.swift b/ios/PrivacyMusic/UI/SettingsKit.swift
+index d241acf..0f8f2fe 100644
+--- a/ios/PrivacyMusic/UI/SettingsKit.swift
++++ b/ios/PrivacyMusic/UI/SettingsKit.swift
+@@ -296,7 +296,7 @@ struct SettingsIconPicker: View {
+         // As the tiles read it: a value nobody knows is the theme's set.
+         let selected = (SettingsIconStyle(rawValue: stored) ?? .theme) == style
+         return Button {
+-            withAnimation(reduceMotion ? .easeOut(duration: 0.2) : PM.standard) { stored = style.rawValue }
++            withAnimation(reduceMotion ? PM.reduced : PM.standard) { stored = style.rawValue }
+         } label: {
+             VStack(spacing: 10) {
+                 VStack(spacing: 6) { // optical: two by two

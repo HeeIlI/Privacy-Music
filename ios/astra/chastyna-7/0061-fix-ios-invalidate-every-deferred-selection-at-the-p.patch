@@ -1,0 +1,95 @@
+From 95819bc91a481bee216bf449975f64d1025c57fd Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 21:13:50 +0200
+Subject: [PATCH 61/63] fix(ios): invalidate every deferred selection at the
+ point of choice
+
+The token was renewed by next, but the carousel uses select. Invalidate the previous generation there and let explicit resume load the pending song instead of the previous item.
+---
+ ios/PrivacyMusic/Player/PlayerController.swift    | 11 +++++++++--
+ ios/PrivacyMusicTests/PlayerControllerTests.swift | 15 +++++++++++++++
+ 2 files changed, 24 insertions(+), 2 deletions(-)
+
+diff --git a/ios/PrivacyMusic/Player/PlayerController.swift b/ios/PrivacyMusic/Player/PlayerController.swift
+index a2b7088..5f6ec08 100644
+--- a/ios/PrivacyMusic/Player/PlayerController.swift
++++ b/ios/PrivacyMusic/Player/PlayerController.swift
+@@ -1089,6 +1089,7 @@ final class PlayerController: ObservableObject {
+         let marked = Diag.now()
+         defer { Diag.mark("load", since: marked) }
+         cancelCollection()
++        selectionID = nil
+         loadGeneration = UUID()
+         noteFetchedNext()
+         askedWhole = false
+@@ -3747,6 +3748,10 @@ final class PlayerController: ObservableObject {
+     func resume() {
+         cancelCollection()
+         guard current != nil, !isPlaying else { return }
++        if selectionID != nil {
++            loadCurrent(autoplay: true, by: "resume")
++            return
++        }
+         if player.currentItem == nil || player.currentItem?.status == .failed || failure != nil {
+             loadCurrent(autoplay: true, startAt: position, by: "resume")
+             return
+@@ -3826,7 +3831,6 @@ final class PlayerController: ObservableObject {
+         #endif
+         let wasPlaying = isPlaying
+         if wasPlaying { quietNow() }
+-        selectionID = UUID()
+         index = index + 1 < queue.count ? index + 1 : 0
+         loadCurrent(autoplay: wasPlaying, by: "next")
+     }
+@@ -3861,7 +3865,7 @@ final class PlayerController: ObservableObject {
+         load(selected: i, wasPlaying: wasPlaying)
+     }
+ 
+-    private(set) var selectionID = UUID()
++    private(set) var selectionID: UUID?
+ 
+     /// The first half of `show`: the song changes on screen, nothing is loaded yet. Says whether music was playing.
+     func select(_ i: Int) -> Bool? {
+@@ -3872,6 +3876,8 @@ final class PlayerController: ObservableObject {
+         #endif
+         let wasPlaying = isPlaying
+         if wasPlaying { quietNow() }
++        loadGeneration = UUID()
++        selectionID = loadGeneration
+         index = i
+         return wasPlaying
+     }
+@@ -4118,6 +4124,7 @@ final class PlayerController: ObservableObject {
+         setSleepTimer(0)
+         loadToken = nil
+         cancelCollection()
++        selectionID = nil
+         loadGeneration = UUID()
+         pendingSeek = nil
+         waitingForEQ = false
+diff --git a/ios/PrivacyMusicTests/PlayerControllerTests.swift b/ios/PrivacyMusicTests/PlayerControllerTests.swift
+index 64fcad8..7c1f71d 100644
+--- a/ios/PrivacyMusicTests/PlayerControllerTests.swift
++++ b/ios/PrivacyMusicTests/PlayerControllerTests.swift
+@@ -365,6 +365,21 @@ final class PlayerControllerTests: XCTestCase {
+     }
+ 
+     /// Pause before the address arrives: the old result cannot attach or start an item.
++    func testReselectingSameSongRejectsTheFirstSwipe() throws {
++        let player = makePlayer()
++        player.play([song("A"), song("B")], startAt: 0)
++        _ = try XCTUnwrap(player.select(1))
++        let first = try XCTUnwrap(player.selectionID)
++        _ = try XCTUnwrap(player.select(0))
++        _ = try XCTUnwrap(player.select(1))
++        XCTAssertNotEqual(first, try XCTUnwrap(player.selectionID))
++        player.pause()
++        player.resume()
++        XCTAssertNil(player.selectionID)
++        XCTAssertTrue(player.isPlaying)
++        XCTAssertEqual(player.current?.videoId, "B")
++    }
++
+     func testPauseBetweenCoverSelectionAndLoadingWins() throws {
+         let player = makePlayer()
+         player.play([song("A"), song("B")], startAt: 0)

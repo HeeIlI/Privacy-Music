@@ -1,0 +1,48 @@
+From 022051cd2d59bb04fedebaae53886265a5857606 Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 21:03:53 +0200
+Subject: [PATCH 53/63] fix(ios): deduplicate suggestions across search
+ sections in server order
+
+ForEach used the raw string key but separate sections could repeat it. Admit only the first occurrence before either device layout sees it.
+---
+ ios/PrivacyMusic/Music/YTParser.swift         |  3 ++-
+ ios/PrivacyMusicTests/HomeAndCoverTests.swift | 10 ++++++++++
+ 2 files changed, 12 insertions(+), 1 deletion(-)
+
+diff --git a/ios/PrivacyMusic/Music/YTParser.swift b/ios/PrivacyMusic/Music/YTParser.swift
+index aaecee0..a34e3d2 100644
+--- a/ios/PrivacyMusic/Music/YTParser.swift
++++ b/ios/PrivacyMusic/Music/YTParser.swift
+@@ -416,10 +416,11 @@ enum YTParser {
+     }
+ 
+     static func suggestions(_ json: JSONObj) -> [String] {
++        var seen = Set<String>()
+         var out: [String] = []
+         for section in json.a("contents").compactMap({ $0["searchSuggestionsSectionRenderer"] as? JSONObj }) {
+             for c in section.a("contents") {
+-                if let r = c["searchSuggestionRenderer"] as? JSONObj, case .search(let q)? = endpoint(r["navigationEndpoint"] as? JSONObj) { out.append(q) }
++                if let r = c["searchSuggestionRenderer"] as? JSONObj, case .search(let q)? = endpoint(r["navigationEndpoint"] as? JSONObj), seen.insert(q).inserted { out.append(q) }
+             }
+         }
+         return out
+diff --git a/ios/PrivacyMusicTests/HomeAndCoverTests.swift b/ios/PrivacyMusicTests/HomeAndCoverTests.swift
+index 979b1ac..2641c05 100644
+--- a/ios/PrivacyMusicTests/HomeAndCoverTests.swift
++++ b/ios/PrivacyMusicTests/HomeAndCoverTests.swift
+@@ -74,4 +74,14 @@ final class HomeAndCoverTests: XCTestCase {
+         XCTAssertEqual(CoverWarmup.unique(["a", nil, "a", "b", "c"], limit: 3), ["a", "b"])
+         XCTAssertTrue(CoverWarmup.unique(["a"], limit: 0).isEmpty)
+     }
++
++    func testSuggestionIdentityAcrossSections() {
++        func section(_ q: String) -> JSONObj {
++            let endpoint: JSONObj = ["searchEndpoint": ["query": q]]
++            let item: JSONObj = ["searchSuggestionRenderer": ["navigationEndpoint": endpoint]]
++            return ["searchSuggestionsSectionRenderer": ["contents": [item]]]
++        }
++        let data: JSONObj = ["contents": [section("a"), section("b"), section("a")]]
++        XCTAssertEqual(YTParser.suggestions(data), ["a", "b"])
++    }
+ }

@@ -259,7 +259,14 @@ final class PhoneTaste: ObservableObject {
         var cards: [HiddenCard]?
     }
     struct HiddenCard: Codable, Identifiable, Hashable { let id: String; let title: String }
-    @Published private var preferences = Preferences()
+    private var hiddenMembership: Set<String>?
+    var hiddenSongIDs: Set<String> {
+        if let hiddenMembership { return hiddenMembership }
+        let ids = Set(hidden.lazy.map(\.id))
+        hiddenMembership = ids
+        return ids
+    }
+    @Published private var preferences = Preferences() { didSet { hiddenMembership = nil } }
     @Published private(set) var profileID = ""
     private let defaults: UserDefaults
     private let currentProfile: () -> String

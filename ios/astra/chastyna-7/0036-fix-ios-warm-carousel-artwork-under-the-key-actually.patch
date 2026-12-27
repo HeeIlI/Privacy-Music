@@ -1,0 +1,99 @@
+From f97729f6711a416eb496b83cf2fabf7cef2a3c0b Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 20:55:37 +0200
+Subject: [PATCH 36/63] fix(ios): warm carousel artwork under the key actually
+ read by the card
+
+The ahead loader produced 150px squares for full card requests. Separate those keys, deduplicate addresses and stop scheduling speculative reads when budget changes.
+---
+ ios/PrivacyMusic/UI/CoverView.swift           | 19 +++++++++++++------
+ ios/PrivacyMusic/UI/MusicViews.swift          |  4 +++-
+ ios/PrivacyMusicTests/HomeAndCoverTests.swift |  5 +++++
+ 3 files changed, 21 insertions(+), 7 deletions(-)
+
+diff --git a/ios/PrivacyMusic/UI/CoverView.swift b/ios/PrivacyMusic/UI/CoverView.swift
+index 5059729..75b6b18 100644
+--- a/ios/PrivacyMusic/UI/CoverView.swift
++++ b/ios/PrivacyMusic/UI/CoverView.swift
+@@ -64,14 +64,21 @@ func formatTime(_ seconds: Double) -> String {
+ import ImageIO
+ 
+ enum CoverWarmup {
++    static func unique(_ urls: [String?], limit: Int) -> [String] {
++        var seen = Set<String>()
++        return urls.compactMap { $0 }.prefix(max(0, limit)).filter { seen.insert($0).inserted }
++    }
++
++    private static var permitted: Bool { !Task.isCancelled && !PhonePolicy.energySaving && !PhonePolicy.offline }
+     /// Reads covers from disk (or the network) and decodes them into memory before a new set is shown, so they
+     /// appear together with the cards instead of popping in one by one.
+     static func warm(_ urls: [String?], limit: Int = 16) async {
+-        let list = Array(urls.compactMap { $0 }.prefix(limit))
++        guard permitted else { return }
++        let list = unique(urls, limit: limit)
+         await withTaskGroup(of: Void.self) { group in
+             for url in list {
+                 group.addTask {
+-                    guard CoverMemory.hit(url) == nil, let file = await ImageCache.shared.load(url) else { return }
++                    guard permitted, CoverMemory.hit(url) == nil, let file = await ImageCache.shared.load(url), permitted else { return }
+                     _ = await CoverMemory.picture(url, local: file, side: nil)
+                 }
+             }
+@@ -84,7 +91,7 @@ extension CoverWarmup {
+     /// picture ready instead of decoding it on the main thread as it appears (F38.7, P1).
+     static func ahead(_ urls: [String?], limit: Int = 200, decoded: Int = 60) async {
+         guard !PhonePolicy.energySaving, !PhonePolicy.offline else { return }
+-        let list = Array(urls.compactMap { $0 }.prefix(limit).enumerated())
++        let list = Array(unique(urls, limit: limit).enumerated())
+         await withTaskGroup(of: Void.self) { group in
+             var next = 0
+             while next < min(4, list.count) {
+@@ -93,7 +100,7 @@ extension CoverWarmup {
+                 next += 1
+             }
+             while await group.next() != nil {
+-                guard next < list.count, !Task.isCancelled else { continue }
++                guard next < list.count, permitted else { continue }
+                 let (place, url) = list[next]
+                 group.addTask { await ready(url, decode: place < decoded) }
+                 next += 1
+@@ -104,8 +111,8 @@ extension CoverWarmup {
+     /// One cover of a row: on disk, and in memory under the key `RemoteImage` asks for.
+     private static func ready(_ url: String, decode: Bool) async {
+         let key = url + "#square150"
+-        guard CoverMemory.hit(key) == nil, let first = YTParser.videoThumbnails(url).first,
+-              let file = await ImageCache.shared.load(first), decode, !Task.isCancelled else { return }
++        guard permitted, CoverMemory.hit(key) == nil, let first = YTParser.videoThumbnails(url).first,
++              let file = await ImageCache.shared.load(first), decode, permitted else { return }
+         _ = await CoverMemory.picture(key, local: file, side: 150)
+     }
+ }
+diff --git a/ios/PrivacyMusic/UI/MusicViews.swift b/ios/PrivacyMusic/UI/MusicViews.swift
+index a38b670..145676f 100644
+--- a/ios/PrivacyMusic/UI/MusicViews.swift
++++ b/ios/PrivacyMusic/UI/MusicViews.swift
+@@ -362,7 +362,9 @@ struct ShelfView: View {
+         if !items.isEmpty {
+             content.task(id: items.map(\.id)) {
+                 let pixels = shelf.style == .carousel ? 400 : 120
+-                await CoverWarmup.ahead(items.map { YTParser.resize($0.thumbnail, pixels) }, limit: 24)
++                let urls = items.prefix(24).map { YTParser.resize($0.thumbnail, pixels) }
++                if shelf.style == .carousel { await CoverWarmup.warm(urls, limit: 4) }
++                else { await CoverWarmup.ahead(urls, limit: 24) }
+             }
+         }
+     }
+diff --git a/ios/PrivacyMusicTests/HomeAndCoverTests.swift b/ios/PrivacyMusicTests/HomeAndCoverTests.swift
+index 9c2b101..979b1ac 100644
+--- a/ios/PrivacyMusicTests/HomeAndCoverTests.swift
++++ b/ios/PrivacyMusicTests/HomeAndCoverTests.swift
+@@ -69,4 +69,9 @@ final class HomeAndCoverTests: XCTestCase {
+         taste.restoreItem("a:one")
+         XCTAssertTrue(taste.hiddenCards.isEmpty)
+     }
++
++    func testWarmupHonoursWindowAndSkipsDuplicates() {
++        XCTAssertEqual(CoverWarmup.unique(["a", nil, "a", "b", "c"], limit: 3), ["a", "b"])
++        XCTAssertTrue(CoverWarmup.unique(["a"], limit: 0).isEmpty)
++    }
+ }

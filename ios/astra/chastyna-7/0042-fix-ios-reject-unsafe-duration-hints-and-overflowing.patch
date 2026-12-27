@@ -1,0 +1,146 @@
+From c0a831c94a94598f841cb1c2802ccc43aa670152 Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 20:58:52 +0200
+Subject: [PATCH 42/63] fix(ios): reject unsafe duration hints and overflowing
+ word times
+
+Int.max rounded outside Int when displayed, and word end addition could overflow. Validate imported and saved values, check additions and use exact formatting conversions.
+---
+ ios/PrivacyMusic/Music/PlaylistShare.swift        |  2 +-
+ ios/PrivacyMusic/Music/SongLength.swift           | 12 +++++++-----
+ ios/PrivacyMusic/Music/WordLyricsFormat.swift     |  4 +++-
+ ios/PrivacyMusic/Music/WordLyricsSource.swift     |  2 +-
+ ios/PrivacyMusic/UI/CoverView.swift               |  3 +--
+ ios/PrivacyMusic/UI/PhonePlayerLyrics.swift       |  3 ++-
+ ios/PrivacyMusicTests/WordLyricsFormatTests.swift | 11 +++++++++++
+ 7 files changed, 26 insertions(+), 11 deletions(-)
+
+diff --git a/ios/PrivacyMusic/Music/PlaylistShare.swift b/ios/PrivacyMusic/Music/PlaylistShare.swift
+index da6b7cb..a715f0a 100644
+--- a/ios/PrivacyMusic/Music/PlaylistShare.swift
++++ b/ios/PrivacyMusic/Music/PlaylistShare.swift
+@@ -41,7 +41,7 @@ enum PlaylistShare {
+     static func song(_ o: JSONObj) -> Song? {
+         guard let id = o.s("id"), !id.hasPrefix("content:"), !id.hasPrefix("file:") else { return nil }
+         func ref(_ x: JSONObj) -> NameRef { NameRef(name: x.s("n") ?? "", id: x.s("i").flatMap { $0 == "null" ? nil : $0 }) }
+-        let duration = (o["duration"] as? Int).flatMap { $0 > 0 ? $0 : nil }
++        let duration = (o["duration"] as? Int).flatMap { (1..<(6 * 3600)).contains($0) ? $0 : nil }
+         return Song(id: id, title: o.s("title") ?? "", artists: o.a("artists").map(ref), album: (o["album"] as? JSONObj).map(ref),
+                     duration: duration, thumbnail: o.s("thumb").flatMap { $0 == "null" ? nil : $0 }, year: o["year"] as? Int)
+     }
+diff --git a/ios/PrivacyMusic/Music/SongLength.swift b/ios/PrivacyMusic/Music/SongLength.swift
+index 7bcec3c..3f916eb 100644
+--- a/ios/PrivacyMusic/Music/SongLength.swift
++++ b/ios/PrivacyMusic/Music/SongLength.swift
+@@ -38,8 +38,10 @@ final class LengthBook: @unchecked Sendable {
+         self.file = file
+         self.limit = limit
+         let loaded = ((try? Storage.read([String: SongLength].self, from: file)) ?? nil) ?? [:]
+-        entries = loaded
+-        order = Array(loaded.keys)
++        entries = loaded.filter { _, value in
++            (1..<(6.0 * 3600)).contains(value.seconds) && value.shown >= 1
++        }
++        order = Array(entries.keys)
+     }
+ 
+     func get(_ id: String) -> SongLength? {
+@@ -86,7 +88,7 @@ final class LengthBook: @unchecked Sendable {
+     func seconds(id: String, listed: Double?) -> Double? {
+         let known = get(id)
+         if let known, known.origin >= .catalogue { return known.shown }
+-        if let listed, listed > 0 {
++        if let listed, (1..<(6.0 * 3600)).contains(listed) {
+             if let legacy = known?.shown, listed >= legacy * 1.5 { return legacy }
+             return listed
+         }
+@@ -108,11 +110,11 @@ final class LengthBook: @unchecked Sendable {
+         var first: [String: Int] = [:]
+         var twice = Set<String>()
+         for song in songs {
+-            guard let own = song.duration else { continue } // length-ok: the row's own number is what is compared
++            guard let own = song.duration, (1..<(6 * 3600)).contains(own) else { continue } // length-ok: the row's own number is what is compared
+             if let earlier = first[song.id] { if abs(earlier - own) > 2 { twice.insert(song.id) } } else { first[song.id] = own }
+         }
+         return songs.compactMap { song in
+-            guard let own = song.duration else { return nil } // length-ok: the row's own number is what is compared
++            guard let own = song.duration, (1..<(6 * 3600)).contains(own) else { return nil } // length-ok: the row's own number is what is compared
+             let shown = seconds(for: song) ?? Double(own)
+             let differs = abs(shown - Double(own)) > 2
+             let known = get(song.id)
+diff --git a/ios/PrivacyMusic/Music/WordLyricsFormat.swift b/ios/PrivacyMusic/Music/WordLyricsFormat.swift
+index d4a73e8..e95b222 100644
+--- a/ios/PrivacyMusic/Music/WordLyricsFormat.swift
++++ b/ios/PrivacyMusic/Music/WordLyricsFormat.swift
+@@ -56,7 +56,9 @@ enum WordLyricsFormat {
+                       let length = group(tag, 2, body).flatMap(Int.init) else { return nil }
+                 let from = tag.range.location + tag.range.length
+                 let to = index + 1 < tags.count ? tags[index + 1].range.location : ns.length
+-                return Piece(start: start, end: start + length,
++                let (end, overflow) = start.addingReportingOverflow(length)
++                guard !overflow, end <= 86_400_000 else { return nil }
++                return Piece(start: start, end: end,
+                              text: ns.substring(with: NSRange(location: from, length: to - from)))
+             }
+             return wordRow(pieces)
+diff --git a/ios/PrivacyMusic/Music/WordLyricsSource.swift b/ios/PrivacyMusic/Music/WordLyricsSource.swift
+index 702dcb5..bf6c02b 100644
+--- a/ios/PrivacyMusic/Music/WordLyricsSource.swift
++++ b/ios/PrivacyMusic/Music/WordLyricsSource.swift
+@@ -43,7 +43,7 @@ actor WordLyricsSource {
+         for (artist, name) in asks {
+             var items = [URLQueryItem(name: "s", value: title.trimmingCharacters(in: .whitespaces)),
+                          URLQueryItem(name: "a", value: artist), URLQueryItem(name: "al", value: name)]
+-            if let duration, duration > 0 { items.append(URLQueryItem(name: "d", value: String(Int(duration.rounded())))) }
++            if let duration, duration > 0, let whole = Int(exactly: duration.rounded()) { items.append(URLQueryItem(name: "d", value: String(whole))) }
+             let answer: [String: Any]
+             do { answer = try await ask("https://api.betterlyrics.org/getLyrics", items) }
+             catch let error as Net.HTTPError where error.code == 401 || error.code == 404 { continue } // not under this name
+diff --git a/ios/PrivacyMusic/UI/CoverView.swift b/ios/PrivacyMusic/UI/CoverView.swift
+index 8d1e63c..dfa1724 100644
+--- a/ios/PrivacyMusic/UI/CoverView.swift
++++ b/ios/PrivacyMusic/UI/CoverView.swift
+@@ -55,8 +55,7 @@ struct CoverView: View {
+ }
+ 
+ func formatTime(_ seconds: Double) -> String {
+-    guard seconds.isFinite, seconds > 0 else { return "0:00" }
+-    let total = Int(seconds.rounded(.down))
++    guard seconds > 0, let total = Int(exactly: seconds.rounded(.down)) else { return "0:00" }
+     let h = total / 3600, m = total / 60 % 60, s = total % 60
+     return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+ }
+diff --git a/ios/PrivacyMusic/UI/PhonePlayerLyrics.swift b/ios/PrivacyMusic/UI/PhonePlayerLyrics.swift
+index e7e62b4..bd17db1 100644
+--- a/ios/PrivacyMusic/UI/PhonePlayerLyrics.swift
++++ b/ios/PrivacyMusic/UI/PhonePlayerLyrics.swift
+@@ -130,7 +130,8 @@ struct PhoneLyrics {
+         var found = false
+         while let open = rest.firstIndex(of: "<"), let close = rest[open...].firstIndex(of: ">") {
+             let parts = rest[rest.index(after: open)..<close].split(separator: ":")
+-            guard parts.count == 2, let minutes = Int(parts[0]), let seconds = Double(parts[1]) else { break }
++            guard parts.count == 2, let minutes = Int(parts[0]), (0...1440).contains(minutes),
++                  let seconds = Double(parts[1]), (0..<60).contains(seconds) else { break }
+             take(rest[..<open])
+             found = true
+             time = Double(minutes) * 60 + seconds
+diff --git a/ios/PrivacyMusicTests/WordLyricsFormatTests.swift b/ios/PrivacyMusicTests/WordLyricsFormatTests.swift
+index f5dc6d1..5b3641a 100644
+--- a/ios/PrivacyMusicTests/WordLyricsFormatTests.swift
++++ b/ios/PrivacyMusicTests/WordLyricsFormatTests.swift
+@@ -48,4 +48,15 @@ final class WordLyricsFormatTests: XCTestCase {
+         XCTAssertFalse(lyrics.hasText)
+         XCTAssertEqual(lyrics.textLines, ["  "])
+     }
++
++    func testMalformedWordAndSavedDurationCannotOverflow() throws {
++        XCTAssertEqual(WordLyricsFormat.yrcToLRC("[1,100](\(Int.max),100,0)bad"), "")
++        XCTAssertEqual(formatTime(Double(Int.max)), "0:00")
++        XCTAssertEqual(formatTime(61.8), "1:01")
++        let bad = try XCTUnwrap(PlaylistShare.song(["id": "bad", "duration": Int.max]))
++        XCTAssertNil(bad.duration) // length-ok: verifies rejected import
++        let old = Song(id: "invalid-duration", title: "A", duration: Int.max)
++        let decoded = try JSONDecoder().decode(Song.self, from: JSONEncoder().encode(old))
++        XCTAssertNil(LengthBook.shared.seconds(for: decoded))
++    }
+ }

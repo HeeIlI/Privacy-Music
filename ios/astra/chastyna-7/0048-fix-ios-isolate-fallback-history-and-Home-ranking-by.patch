@@ -1,0 +1,233 @@
+From 6b9c45bd296953590189c5c331fcb64ace05e79f Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 21:02:33 +0200
+Subject: [PATCH 48/63] fix(ios): isolate fallback history and Home ranking by
+ profile
+
+Ranking reused previous profile inputs and a common log. Reset on switch and bind fallback history to the owning library directory.
+---
+ ios/PrivacyMusic/Music/HomeFeed.swift          |  9 ++++++---
+ ios/PrivacyMusic/Music/MusicLibrary.swift      |  9 ++++++---
+ ios/PrivacyMusic/Music/PhoneProfile.swift      |  1 +
+ ios/PrivacyMusic/Music/TasteLog.swift          | 12 +++++++-----
+ ios/PrivacyMusic/Player/PlayerController.swift |  3 ++-
+ ios/PrivacyMusic/UI/PhoneTasteHome.swift       |  9 +++++----
+ ios/PrivacyMusicTests/TasteEngineTests.swift   | 16 ++++++++++++++++
+ 7 files changed, 43 insertions(+), 16 deletions(-)
+
+diff --git a/ios/PrivacyMusic/Music/HomeFeed.swift b/ios/PrivacyMusic/Music/HomeFeed.swift
+index f960093..3285d00 100644
+--- a/ios/PrivacyMusic/Music/HomeFeed.swift
++++ b/ios/PrivacyMusic/Music/HomeFeed.swift
+@@ -39,12 +39,14 @@ final class HomeFeed: ObservableObject {
+ 
+     func load(profile: String) {
+         guard profile != self.profile || mixes.isEmpty else { return }
++        let switched = profile != self.profile
+         clear()
++        if switched { inputs = Inputs(); pickRound = 0; held = false }
+         self.profile = profile
+         let saved = HomeSnapshot.loadWithDate(profile: profile)
+         mixes = saved?.mixes ?? []
+         savedAt = saved?.date
+-        rank()
++        if !switched { rank() }
+     }
+ 
+     /// The person chose other artists or went offline: the old set does not belong on screen any more.
+@@ -84,7 +86,8 @@ final class HomeFeed: ObservableObject {
+     }
+ 
+     /// Keeps the latest listening data without moving anything on screen. Ranks only while there are no picks.
+-    func remember(_ inputs: Inputs) {
++    func remember(_ inputs: Inputs, owner: String? = nil) {
++        guard owner == nil || owner == profile else { return }
+         self.inputs = inputs
+         if picks.isEmpty { rank() }
+     }
+@@ -98,7 +101,7 @@ final class HomeFeed: ObservableObject {
+             [YTParser.resize(mix.artist.thumbnail, 280), YTParser.resize(mix.songs.first?.thumbnail, 420)]
+                 + mix.songs.prefix(4).map { YTParser.resize($0.thumbnail, 240) }
+         })
+-        guard owner == profile else { return }
++        guard !Task.isCancelled, owner == profile else { return }
+         savedAt = Date()
+         if mixes.isEmpty || !visible { apply(fresh) } else { pending = fresh; freshReady = true }
+     }
+diff --git a/ios/PrivacyMusic/Music/MusicLibrary.swift b/ios/PrivacyMusic/Music/MusicLibrary.swift
+index e5e274a..bec5b14 100644
+--- a/ios/PrivacyMusic/Music/MusicLibrary.swift
++++ b/ios/PrivacyMusic/Music/MusicLibrary.swift
+@@ -126,7 +126,10 @@ final class MusicLibrary: ObservableObject {
+ 
+     nonisolated static func now() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+ 
++    let tasteLog: TasteLog
++
+     init(directory: URL = Storage.root, vault: StatsVault? = nil) {
++        tasteLog = TasteLog.local(to: directory)
+         musicFile = directory.appendingPathComponent(Storage.musicFile.lastPathComponent)
+         self.vault = vault ?? StatsVault(directory: directory)
+         let legacyLikesFile = directory.appendingPathComponent(Storage.likesFile.lastPathComponent)
+@@ -147,7 +150,7 @@ final class MusicLibrary: ObservableObject {
+             statsFailure = "\(privateStep) · Keychain \(StatsVault.lastKeyStatus)"
+         }
+         likedIDs = Set(liked.map(\.id))
+-        if LengthMigration.runOnce(downloads: Downloads.shared.songs) { TasteLog.shared.cleanLengths() }
++        if LengthMigration.runOnce(downloads: Downloads.shared.songs) { tasteLog.cleanLengths() }
+         initialized = true
+         cleanStatsLengths()
+         applyLengths()
+@@ -526,7 +529,7 @@ final class MusicLibrary: ObservableObject {
+         activePlay = nil
+         plays = []
+         songs = [:]
+-        TasteLog.shared.clear()
++        tasteLog.clear()
+         return true
+     }
+ 
+@@ -585,7 +588,7 @@ final class MusicLibrary: ObservableObject {
+     @discardableResult
+     func removeFromHistory(_ songID: String) -> Bool {
+         if PlayLog.shared.current?.id == songID { PlayLog.shared.current = nil }
+-        TasteLog.shared.remove(songID)
++        tasteLog.remove(songID)
+         removals[songID, default: 0] += 1
+         guard plays.contains(where: { $0.song == songID }) else { return true }
+         let previous = (plays, songs, activePlay)
+diff --git a/ios/PrivacyMusic/Music/PhoneProfile.swift b/ios/PrivacyMusic/Music/PhoneProfile.swift
+index c7cb2c3..08117df 100644
+--- a/ios/PrivacyMusic/Music/PhoneProfile.swift
++++ b/ios/PrivacyMusic/Music/PhoneProfile.swift
+@@ -64,6 +64,7 @@ final class ProfileStore: ObservableObject {
+         library = MusicLibrary.shared
+         PlayLog.shared.version &+= 1 // another profile's log
+         PhoneTaste.shared.reload()
++        HomeFeed.shared.load(profile: id)
+         active = id
+         Link.shared.syncOn = defaults.object(forKey: "link_sync." + id) as? Bool ?? false
+         Link.shared.enabled = defaults.bool(forKey: "link_on." + id)
+diff --git a/ios/PrivacyMusic/Music/TasteLog.swift b/ios/PrivacyMusic/Music/TasteLog.swift
+index 6df1df3..6969336 100644
+--- a/ios/PrivacyMusic/Music/TasteLog.swift
++++ b/ios/PrivacyMusic/Music/TasteLog.swift
+@@ -11,7 +11,9 @@ final class TasteLog: @unchecked Sendable {
+         var ms: Int64
+     }
+ 
+-    static let shared = TasteLog(file: Storage.root.appendingPathComponent("taste-log.json"))
++    static func local(to directory: URL) -> TasteLog {
++        TasteLog(file: directory.appendingPathComponent("taste-log-v2.json"))
++    }
+ 
+     static let limit = 3000
+     static let lifetime: Int64 = 90 * 86_400_000
+@@ -76,11 +78,11 @@ final class TasteLog: @unchecked Sendable {
+ 
+     func clear() {
+         lock.lock()
+-        defer { lock.unlock() }
+         entries = []
+-        let file = file
+-        // After any write still waiting, so a cleared log does not come back.
+-        disk.sync { try? FileManager.default.removeItem(at: file) }
++        let destination = file
++        disk.async { try? FileManager.default.removeItem(at: destination) }
++        lock.unlock()
++        flush()
+     }
+ 
+     /// Returns once everything recorded so far is on disk (tests).
+diff --git a/ios/PrivacyMusic/Player/PlayerController.swift b/ios/PrivacyMusic/Player/PlayerController.swift
+index 6d2c23e..4f4bc0d 100644
+--- a/ios/PrivacyMusic/Player/PlayerController.swift
++++ b/ios/PrivacyMusic/Player/PlayerController.swift
+@@ -989,7 +989,7 @@ final class PlayerController: ObservableObject {
+         let music = MusicLibrary.shared
+         // Cleared, taken out of the history or statistics switched off meanwhile: this listen is not written.
+         guard entry.mark == music.historyMark(entry.videoId), music.statsOn else { listen = nil; return }
+-        TasteLog.shared.record(song, at: entry.at, ms: entry.heard)
++        music.tasteLog.record(song, at: entry.at, ms: entry.heard)
+         if entry.record == nil { listen?.record = music.startPlay(song, at: entry.at) }
+         if let record = listen?.record { music.updatePlay(record, ms: entry.heard, final: true) }
+     }
+@@ -4115,6 +4115,7 @@ final class PlayerController: ObservableObject {
+         pause()
+         endInstant()
+         finishListening()
++        MusicLibrary.shared.tasteLog.flush()
+         MusicLibrary.shared.flushStats()
+         radioTask?.cancel()
+         radioRequest = UUID()
+diff --git a/ios/PrivacyMusic/UI/PhoneTasteHome.swift b/ios/PrivacyMusic/UI/PhoneTasteHome.swift
+index 9e24901..df72804 100644
+--- a/ios/PrivacyMusic/UI/PhoneTasteHome.swift
++++ b/ios/PrivacyMusic/UI/PhoneTasteHome.swift
+@@ -171,20 +171,21 @@ struct PhoneTasteHome: View {
+     private func rankPlays() {
+         guard !scrolling && !editing.active else { stale = true; return }
+         stale = false
++        let owner = taste.profileID
+         let plays = music.plays, songs = music.songs
+         ranking?.cancel()
+         ranking = Task { @MainActor in
+             let ranked = await Task.detached(priority: .utility) {
+                 (MusicLibrary.recent(plays, songs), HomeRecommendations.frequentSongs(plays: plays, songs: songs, limit: 24))
+             }.value
+-            guard !Task.isCancelled else { return }
++            guard !Task.isCancelled, owner == taste.profileID else { return }
+             guard !scrolling && !editing.active else { stale = true; return }
+             // The same songs in the same order are not put in again: all of Home was laid out for it, at every song.
+             withTransaction(Transaction(animation: nil)) {
+                 if ranked.0.map(\.id) != history.map(\.id) { history = ranked.0 }
+                 if ranked.1.map(\.id) != frequent.map(\.id) { frequent = ranked.1 }
+             }
+-            feed.remember(inputs)
++            feed.remember(inputs, owner: owner)
+         }
+     }
+ 
+@@ -196,7 +197,7 @@ struct PhoneTasteHome: View {
+ 
+     /// The statistics when they can be read, otherwise the local taste log (never both: plays would count twice).
+     private var heardPlays: (plays: [PlayRecord], songs: [String: Song]) {
+-        music.statsUnavailable ? TasteLog.shared.history : (music.plays, music.songs)
++        music.statsUnavailable ? music.tasteLog.history : (music.plays, music.songs)
+     }
+ 
+     /// The artists the mixes are made from: the most listened to, with the chosen ones as the base, and one new one.
+@@ -598,7 +599,7 @@ struct PhoneTasteHome: View {
+                 if let artist = pending.next() { tasks.addTask { await TasteMix.fetch(artist) } }
+             }
+         }
+-        guard !Task.isCancelled, artists == taste.artists else { return }
++        guard !Task.isCancelled, request.profile == taste.profileID, artists == taste.artists else { return }
+         guard !PhonePolicy.deferExtras else { loading = false; return }
+         feed.recompute(inputs)
+         await feed.offer(TasteMix.ordered(fetched, for: selection), visible: phase == .active)
+diff --git a/ios/PrivacyMusicTests/TasteEngineTests.swift b/ios/PrivacyMusicTests/TasteEngineTests.swift
+index ec1c097..b5dce4e 100644
+--- a/ios/PrivacyMusicTests/TasteEngineTests.swift
++++ b/ios/PrivacyMusicTests/TasteEngineTests.swift
+@@ -153,4 +153,20 @@ final class TasteEngineTests: XCTestCase {
+         log.clear()
+         XCTAssertTrue(TasteLog(file: file).all.isEmpty)
+     }
++
++    func testProfileFallbacksAndLegacyFileAreSeparate() throws {
++        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
++        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
++        defer { try? FileManager.default.removeItem(at: root) }
++        let old = root.appendingPathComponent("taste-log.json")
++        try Data([1, 2]).write(to: old)
++        let a = TasteLog.local(to: root)
++        let b = TasteLog.local(to: root.appendingPathComponent("B"))
++        a.record(song("a", "A"), at: 1000, ms: 3000)
++        a.flush()
++        XCTAssertTrue(b.all.isEmpty)
++        b.clear()
++        XCTAssertEqual(TasteLog.local(to: root).all.first?.song.id, "a")
++        XCTAssertEqual(try Data(contentsOf: old), Data([1, 2]))
++    }
+ }

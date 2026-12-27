@@ -1,0 +1,27 @@
+From bc9ef5f2ccc1f453aab1de78175cf6ea8cdd3f61 Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 21:22:42 +0200
+Subject: [PATCH 63/63] fix(ios): count offline album entries without creating
+ filtered arrays
+
+Album rows filtered every song twice, including a result Xcode flagged as unused. Count saved IDs in one pass without observing progress for a discarded list.
+---
+ ios/PrivacyMusic/UI/OfflineMusicView.swift | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/ios/PrivacyMusic/UI/OfflineMusicView.swift b/ios/PrivacyMusic/UI/OfflineMusicView.swift
+index b421aa7..fe977a2 100644
+--- a/ios/PrivacyMusic/UI/OfflineMusicView.swift
++++ b/ios/PrivacyMusic/UI/OfflineMusicView.swift
+@@ -143,8 +143,9 @@ struct OfflineMusicView: View {
+     }
+ 
+     private func albumRow(_ album: Album, saved: Set<String>) -> some View {
+-        let missing = album.songs.filter { !saved.contains($0.id) && downloads.progress[$0.id] == nil }
+-        let ready = album.songs.filter { saved.contains($0.id) }.count
++        let ready = album.songs.reduce(into: 0) { count, song in
++            if saved.contains(song.id) { count += 1 }
++        }
+         return HStack(spacing: PD.gap) {
+             RemoteImage(url: YTParser.resize(album.songs.first?.thumbnail, 240))
+                 .frame(width: PD.rowArt, height: PD.rowArt)

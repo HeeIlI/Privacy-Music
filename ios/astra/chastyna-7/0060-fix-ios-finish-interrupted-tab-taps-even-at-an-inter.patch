@@ -1,0 +1,68 @@
+From 9bb171ce8fd739ae9614d995b16babb6820ee738 Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 21:12:31 +0200
+Subject: [PATCH 60/63] fix(ios): finish interrupted tab taps even at an
+ intermediate page
+
+The rest check discarded whole offsets and near misses even when a different tab was pending. Keep that target until arrival or finger takeover and reuse the existing rest check.
+---
+ ios/PrivacyMusic/UI/PhonePager.swift       | 15 ++++++++-------
+ ios/PrivacyMusicTests/PagerDragTests.swift |  8 ++++++++
+ 2 files changed, 16 insertions(+), 7 deletions(-)
+
+diff --git a/ios/PrivacyMusic/UI/PhonePager.swift b/ios/PrivacyMusic/UI/PhonePager.swift
+index 3eec506..74bf1ce 100644
+--- a/ios/PrivacyMusic/UI/PhonePager.swift
++++ b/ios/PrivacyMusic/UI/PhonePager.swift
+@@ -119,16 +119,15 @@ struct PhonePager<Page: View, Accessory: View>: View {
+ 
+     /// The pages stopped between two tabs: they finish the way to the nearer one.
+     private func settle(_ proxy: ScrollViewProxy) {
+-        guard let nearest = PagerDrag.unfinished(progress.value, count: items.count), !homeEdit.active else { return }
+-        guard !progress.finger else { return }
+-        let target = progress.turning ?? nearest
++        guard !homeEdit.active, !progress.finger,
++              let target = PagerDrag.unfinished(progress.value, count: items.count, target: progress.turning) else { return }
+         if !turn(to: target) {
+             withAnimation(reduceMotion ? nil : PM.standard) { proxy.scrollTo(target, anchor: .leading) }
+         }
+     }
+ 
+     private func watchRest(_ proxy: ScrollViewProxy) {
+-        guard let nearest = PagerDrag.unfinished(progress.value, count: items.count) else {
++        guard let nearest = PagerDrag.unfinished(progress.value, count: items.count, target: progress.turning) else {
+             progress.rest?.cancel()
+             progress.rest = nil
+             progress.watch = nil
+@@ -418,9 +417,11 @@ struct PagerRest: Equatable {
+ }
+ 
+ enum PagerDrag {
+-    /// The tab the pages should finish at when they stand at `value` tabs; nil on a whole tab. Past the ends
+-    /// (the bounce) is the system's own business.
+-    static func unfinished(_ value: CGFloat, count: Int) -> Int? {
++    /// A tap may stop on a whole but different page. A free swipe only needs repair between pages.
++    static func unfinished(_ value: CGFloat, count: Int, target: Int? = nil) -> Int? {
++        if let target, (0..<max(0, count)).contains(target) {
++            return abs(value - CGFloat(target)) < 0.002 ? nil : target
++        }
+         guard count > 0, value > 0, value < CGFloat(count - 1), abs(value - value.rounded()) > 0.01 else { return nil }
+         return Int(value.rounded())
+     }
+diff --git a/ios/PrivacyMusicTests/PagerDragTests.swift b/ios/PrivacyMusicTests/PagerDragTests.swift
+index 40f992a..429be3f 100644
+--- a/ios/PrivacyMusicTests/PagerDragTests.swift
++++ b/ios/PrivacyMusicTests/PagerDragTests.swift
+@@ -30,4 +30,12 @@ final class PagerDragTests: XCTestCase {
+         XCTAssertNil(PagerDrag.unfinished(-0.3, count: 3))
+         XCTAssertNil(PagerDrag.unfinished(2.3, count: 3))
+     }
++
++    func testTapAtIntermediatePageStillHasADestinationUntilFingerTakeover() {
++        XCTAssertEqual(PagerDrag.unfinished(1, count: 3, target: 2), 2)
++        XCTAssertEqual(PagerDrag.unfinished(1.996, count: 3, target: 2), 2)
++        XCTAssertNil(PagerDrag.unfinished(1.999, count: 3, target: 2))
++        XCTAssertNil(PagerDrag.unfinished(1, count: 3, target: nil))
++        XCTAssertEqual(PagerDrag.unfinished(1, count: 3, target: 0), 0)
++    }
+ }
