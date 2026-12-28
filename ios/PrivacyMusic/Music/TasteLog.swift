@@ -11,29 +11,33 @@ final class TasteLog: @unchecked Sendable {
         var ms: Int64
     }
 
-    /// The main profile takes over the journal of earlier builds once; the old file stays. Other profiles start empty.
+    /// The main profile takes over the journal of earlier builds once; the update leaves the old file, clearing the
+    /// history removes it. Other profiles start empty.
     static func local(to directory: URL, main: URL = Storage.root) -> TasteLog {
         let file = directory.appendingPathComponent("taste-log-v2.json")
         let old = directory.appendingPathComponent("taste-log.json")
         let files = FileManager.default
-        if directory.standardizedFileURL.path == main.standardizedFileURL.path,
-           !files.fileExists(atPath: file.path), files.fileExists(atPath: old.path) {
+        let isMain = directory.standardizedFileURL.path == main.standardizedFileURL.path
+        if isMain, !files.fileExists(atPath: file.path), files.fileExists(atPath: old.path) {
             try? files.copyItem(at: old, to: file)
         }
-        return TasteLog(file: file)
+        return TasteLog(file: file, legacy: isMain ? old : nil)
     }
 
     static let limit = 3000
     static let lifetime: Int64 = 90 * 86_400_000
 
     private let file: URL
+    /// The journal of earlier builds this one was taken over from.
+    private let legacy: URL?
     private let lock = NSLock()
     /// Writing up to 3000 entries took place on the main thread just as the next song's cover moved (P2).
     private let disk = DispatchQueue(label: "taste-log", qos: .utility)
     private var entries: [Entry]
 
-    init(file: URL) {
+    init(file: URL, legacy: URL? = nil) {
         self.file = file
+        self.legacy = legacy
         entries = ((try? Storage.read([Entry].self, from: file)) ?? nil) ?? []
     }
 
@@ -87,8 +91,12 @@ final class TasteLog: @unchecked Sendable {
     func clear() {
         lock.lock()
         entries = []
-        let destination = file
-        disk.async { try? FileManager.default.removeItem(at: destination) }
+        let destination = file, old = legacy
+        disk.async {
+            // The old one first: left behind alone, it would be copied over again at the next launch.
+            if let old { try? FileManager.default.removeItem(at: old) }
+            try? FileManager.default.removeItem(at: destination)
+        }
         lock.unlock()
         flush()
     }
