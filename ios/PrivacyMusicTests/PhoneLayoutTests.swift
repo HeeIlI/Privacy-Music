@@ -70,7 +70,7 @@ final class PhoneLayoutTests: XCTestCase {
             ("History", AnyView(NavigationStack { HistoryView().phoneSurface() }), 393, 852),
             ("Queue", AnyView(NavigationStack { QueueView().phoneSurface() }), 393, 852),
             ("Search", AnyView(NavigationStack { SearchView().phoneSurface() }), 393, 852),
-            ("Actions", AnyView(PhonePlayerActions(track: song.track)), 393, 852),
+            ("Actions", AnyView(PhonePlayerActions(track: song.track, afterDismiss: { $0() })), 393, 852),
             ("Equalizer", AnyView(EqualizerSheet()), 393, 852),
             ("Devices", AnyView(NavigationStack { DevicesView().phoneSurface() }), 393, 852),
             ("XLDevices", AnyView(NavigationStack { DevicesView().phoneSurface() }.dynamicTypeSize(.xLarge)), 393, 852),
