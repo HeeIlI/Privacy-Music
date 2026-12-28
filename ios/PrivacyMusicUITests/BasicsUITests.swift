@@ -177,6 +177,7 @@ final class BasicsUITests: XCTestCase {
             mini.doubleTap()
             XCTAssertTrue(close.waitForExistence(timeout: 5))
             close.tap()
+            XCTAssertTrue(tabButton(0).exists, "Одразу після закриття вкладок немає")
             let available = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"),
                                                      object: tabButton(0))
             wait(for: [available], timeout: 6)
