@@ -186,6 +186,14 @@ jobs:
           echo "Simulator width: $(( ${PIXELS:-0} / 3 )) pt (${PIXELS:-unknown} px at 3x)" | tee -a build/logs/simulator.txt
           rm -f build/logs/size.png
           if [ "${{ matrix.part }}" != unit ]; then exit 0; fi
+          # The host app's threads every half minute: a unit test that hangs is named by the main thread's stack.
+          ( while true; do
+              sleep 30
+              PID=$(pgrep -x PrivacyMusic | head -1) || true
+              if [ -n "$PID" ]; then sample "$PID" 2 -file "build/logs/sample-$(date +%H%M%S).txt" >/dev/null 2>&1 || true; fi
+            done ) &
+          SAMPLER=$!
+          trap 'kill $SAMPLER 2>/dev/null || true' EXIT
           xcodebuild test \
             -project PrivacyMusic.xcodeproj -scheme PrivacyMusic \
             -destination "id=$UDID" \
