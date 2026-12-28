@@ -59,6 +59,50 @@ final class InstantSeamTests: XCTestCase {
         XCTAssertEqual(CMTimeGetSeconds(CMTimeSubtract(host, now)), 0.3, accuracy: 0.002)
     }
 
+    func testBuild1387Seams() throws {
+        // at in seconds, the other values in ms. An anchored timebase can start in the future.
+        let cases: [(at: Double, lead: Double, stop: Double, diff: Double, jump: Int)] = [
+            (0.59, 297, -253,    0, 253),
+            (0.61, 296, -257,    0, 257),
+            (1.08, 297, -268,    0, 268),
+            (0.54, 296, -249, -173,  76),
+            (0.30, 425,    0,    0,   0)
+        ]
+        let clock = CMClockGetHostTimeClock()
+        var made: CMTimebase?
+        CMTimebaseCreateWithSourceClock(allocator: nil, sourceClock: clock, timebaseOut: &made)
+        let timebase = try XCTUnwrap(made)
+        let now = CMClockGetTime(clock)
+        for row in cases {
+            let jump = PlayerController.seamJump(diff: row.diff, stop: row.stop)
+            XCTAssertEqual(jump.ms, row.jump)
+            XCTAssertEqual(jump.kind, row.jump == 0 ? "clean" : "skip")
+            let origin = CMTimeAdd(now, CMTime(seconds: row.lead / 1000 - row.at, preferredTimescale: 48_000))
+            CMTimebaseSetRateAndAnchorTime(timebase, rate: 1, anchorTime: .zero, immediateSourceTime: origin)
+            let historical = CMTime(seconds: row.at, preferredTimescale: 48_000)
+            let oldHost = PlayerController.seamHostTime(historical, from: timebase)
+            XCTAssertEqual(CMTimeSubtract(oldHost, now).seconds * 1000, row.lead, accuracy: 0.1)
+
+            // Same clock, but retain an example 2 s prefix's preinstalled end instead of moving it.
+            let end = CMTime(seconds: PlayerController.prefixEnd(2), preferredTimescale: 48_000)
+            let later = CMTime(seconds: 5, preferredTimescale: 48_000)
+            let target = try XCTUnwrap(PlayerController.seamTarget(now: max(CMTime.zero, CMTimeSubtract(now, origin)),
+                                                                  end: end, nextEnd: row.diff == 0 ? later : nil))
+            XCTAssertEqual(target, end)
+            let host = PlayerController.seamHostTime(target, from: timebase)
+            XCTAssertEqual(CMTimeSubtract(host, oldHost).seconds, 1.92 - row.at, accuracy: 0.0001)
+        }
+    }
+
+    func testSeamNeedsAValidFutureEndAndMoreData() {
+        let end = CMTime(value: 3, timescale: 2)
+        XCTAssertNil(PlayerController.seamTarget(now: .zero, end: .invalid, nextEnd: nil))
+        XCTAssertNil(PlayerController.seamTarget(now: end, end: end, nextEnd: nil))
+        XCTAssertNil(PlayerController.seamTarget(now: .zero, end: end, nextEnd: end))
+        XCTAssertNil(PlayerController.seamTarget(now: .zero, end: end, nextEnd: .indefinite))
+        XCTAssertEqual(PlayerController.seamTarget(now: .zero, end: end, nextEnd: nil), end)
+    }
+
     func testWhatTheEarGot() {
         XCTAssertEqual(PlayerController.seamJump(diff: 2, stop: 0).kind, "clean")
         XCTAssertEqual(PlayerController.seamJump(diff: 0, stop: 30).kind, "repeat")

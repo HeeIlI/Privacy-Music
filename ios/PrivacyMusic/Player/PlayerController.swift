@@ -234,6 +234,7 @@ final class PlayerController: ObservableObject {
     private var seamNext: InstantPending?
     /// Both players are scheduled on the host clock: the old one stopping is not buffering.
     private var seamHost: CMTime?
+    private var seamEndNotification: CMTime?
     private var seaming: Bool { seamHost != nil }
     private var onPrefix: Bool { instant.map { !$0.whole } ?? false }
     /// The start that has not been heard yet (diagnostics).
@@ -1545,6 +1546,7 @@ final class PlayerController: ObservableObject {
         }
         let center = NotificationCenter.default
         itemObservers.append(center.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+            let notified = CMClockGetTime(CMClockGetHostTimeClock())
             Task { @MainActor in
                 self?.step("item.end")
                 guard let self else { return }
@@ -1555,7 +1557,10 @@ final class PlayerController: ObservableObject {
                 // A scheduled stitch moves the queue on itself: the old song's end must not move it a second time.
                 guard self.player.currentItem === item, self.isPlaying, !self.stitching else { return }
                 // At a join the old item ends where the new one takes over: that is not the song's end.
-                if self.seaming { return }
+                if self.seaming {
+                    self.seamEndNotification = notified
+                    return
+                }
                 if self.onPrefix { self.prefixRanOut(); return }
                 self.finishedCurrent(ObjectIdentifier(item), generation: generation)
             }
@@ -1836,7 +1841,9 @@ final class PlayerController: ObservableObject {
                     if !lead.isFinite { self.instant?.waitingForSeamWindow = true }
                     break
                 }
+                self.seamEndNotification = nil
                 self.seamHost = host
+                let latencyMS = Int((self.outputLatency * 1000).rounded())
                 self.applyVolume(incoming, 1, track: track)
                 incoming.isMuted = false
                 self.player.automaticallyWaitsToMinimizeStalling = false
@@ -1845,6 +1852,9 @@ final class PlayerController: ObservableObject {
                 try? await Task.sleep(for: .seconds(lead + 0.03))
                 guard !Task.isCancelled, self.loadGeneration == generation, self.isPlaying,
                       self.player.currentItem === playing, self.seamPlayer === incoming else { return }
+                let endMS = self.seamEndNotification.map {
+                    String(Int((CMTimeSubtract($0, host).seconds * 1000).rounded()))
+                } ?? "-"
                 self.seamHost = nil
                 self.seamPlayer = nil
                 self.seamNext = nil
@@ -1872,7 +1882,7 @@ final class PlayerController: ObservableObject {
                     Diag.log("seam", ["tag": Diag.tag(track.videoId), "to": next.whole ? "whole" : "longer",
                                       "at": String(format: "%.2f", target.seconds), "diff": "\(Int(diff.rounded()))",
                                       "stop": "\(Int(stop.rounded()))", "jump": "\(jump.ms)", "heard": jump.kind, "n": "\(swaps)",
-                                      "lead": "\(Int(lead * 1000))"])
+                                      "lead": "\(Int(lead * 1000))", "end": endMS, "lat": "\(latencyMS)"])
                 }
                 return
             }
