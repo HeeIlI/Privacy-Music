@@ -78,6 +78,7 @@ import SwiftUI
         building = !wasMounted
         let clock = CADisplayLink(target: PlayerTick(self), selector: #selector(PlayerTick.tick(_:)))
         link = clock
+        clock.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
         clock.add(to: .main, forMode: .common)
     }
 

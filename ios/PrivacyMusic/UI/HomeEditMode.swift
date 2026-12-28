@@ -703,6 +703,7 @@ private struct HomeWobble: ViewModifier {
         guard new != 0 else { return }
         let clock = CADisplayLink(target: Tick(self), selector: #selector(Tick.advance(_:)))
         link = clock
+        clock.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
         clock.add(to: .main, forMode: .common)
     }
 
