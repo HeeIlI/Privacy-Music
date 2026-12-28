@@ -388,6 +388,38 @@ final class PlayerControllerTests: XCTestCase {
         XCTAssertEqual(player.current?.videoId, "B")
     }
 
+    func testPlaybackGoesOnAfterACallWhenTheSystemSaysItMay() {
+        let player = makePlayer()
+        player.play([song("A")], startAt: 0)
+        player.interruptionBegan()
+        XCTAssertFalse(player.isPlaying)
+        player.interruptionEnded(mayResume: true)
+        XCTAssertTrue(player.isPlaying)
+    }
+
+    func testPlaybackStaysPausedAfterACallWithoutTheSystemsHint() {
+        let player = makePlayer()
+        player.play([song("A")], startAt: 0)
+        player.interruptionBegan()
+        player.interruptionEnded(mayResume: false)
+        XCTAssertFalse(player.isPlaying)
+    }
+
+    func testAPauseOrAChoiceDuringACallIsNotUndoneAtItsEnd() {
+        let player = makePlayer()
+        player.play([song("A"), song("B")], startAt: 0)
+        player.interruptionBegan()
+        player.pause()
+        player.interruptionEnded(mayResume: true)
+        XCTAssertFalse(player.isPlaying)
+
+        player.resume()
+        player.interruptionBegan()
+        _ = player.select(1)
+        player.interruptionEnded(mayResume: true)
+        XCTAssertFalse(player.isPlaying)
+    }
+
     func testPauseBetweenCoverSelectionAndLoadingWins() throws {
         let player = makePlayer()
         player.play([song("A"), song("B")], startAt: 0)

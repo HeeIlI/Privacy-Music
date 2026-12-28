@@ -287,6 +287,8 @@ final class PlayerController: ObservableObject {
     private var startExtensions = 0
     /// A call holds the audio session: the tapped song waits for it instead of showing an error.
     private var waitingForSession = false
+    /// A call stopped a song that was playing. Any other pause or a song choice takes this back.
+    private var resumeAfterCall = false
     /// Since when, for which load: asking again stops after ten minutes, the end of the call still starts it.
     private var heldSince: (load: UUID, date: Date)?
     private var seekToken = UUID()
@@ -568,18 +570,16 @@ final class PlayerController: ObservableObject {
         sessionObservers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
             guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
             if AVAudioSession.InterruptionType(rawValue: raw) == .ended {
-                // Only an explicit request made while the session was unavailable can still be waiting.
-                Task { @MainActor in self?.sessionFreed() }
+                let may = PlayerController.mayResume(note.userInfo)
+                // A song tapped during the call starts; one the call stopped goes on if iOS says it may.
+                Task { @MainActor in self?.interruptionEnded(mayResume: may) }
                 return
             }
             guard AVAudioSession.InterruptionType(rawValue: raw) == .began else { return }
             Task { @MainActor in self?.session.reset() }
             // The system already paused us.
             guard PlayerController.shouldPause(forInterruption: note.userInfo) else { return }
-            Task { @MainActor in
-                guard let self else { return }
-                self.pause(reason: "interruption")
-            }
+            Task { @MainActor in self?.interruptionBegan() }
         })
     }
 
@@ -594,6 +594,18 @@ final class PlayerController: ObservableObject {
         if current?.videoId != nil, gone((player.currentItem?.asset as? AVURLAsset)?.url) {
             loadCurrent(autoplay: isPlaying, startAt: position, retry: true, fresh: false)
         }
+    }
+
+    func interruptionBegan() {
+        if isPlaying { resumeAfterCall = true }
+        pause(reason: "interruption")
+    }
+
+    func interruptionEnded(mayResume: Bool) {
+        sessionFreed()
+        let was = resumeAfterCall
+        resumeAfterCall = false
+        if was, mayResume { resume() }
     }
 
     nonisolated static func mayResume(_ info: [AnyHashable: Any]?) -> Bool {
@@ -3681,6 +3693,8 @@ final class PlayerController: ObservableObject {
     }
 
     func play(_ tracks: [Track], startAt start: Int, from playlist: String? = nil) {
+        // A song chosen during a call is its own order to play: nothing is left to go on with afterwards.
+        resumeAfterCall = false
         guard tracks.indices.contains(start) else { return }
         radioRequest = UUID()
         restrictedSkips = 0
@@ -3899,6 +3913,7 @@ final class PlayerController: ObservableObject {
         cancelSeam(resume: false)
         started = false
         waitingForSession = false
+        if reason != "interruption" { resumeAfterCall = false }
         cancelRadio()
         stopFade(keepCurve: true)
         cancelTransition()
@@ -3938,6 +3953,7 @@ final class PlayerController: ObservableObject {
         #endif
         let wasPlaying = isPlaying
         if wasPlaying { quietNow() }
+        resumeAfterCall = false
         index = index + 1 < queue.count ? index + 1 : 0
         loadCurrent(autoplay: wasPlaying, by: "next")
     }
@@ -3983,6 +3999,7 @@ final class PlayerController: ObservableObject {
         #endif
         let wasPlaying = isPlaying
         if wasPlaying { quietNow() }
+        resumeAfterCall = false
         loadGeneration = UUID()
         selectionID = loadGeneration
         index = i
@@ -4229,6 +4246,7 @@ final class PlayerController: ObservableObject {
         resetAutoplay()
         seedID = nil
         setSleepTimer(0)
+        resumeAfterCall = false
         loadToken = nil
         cancelCollection()
         selectionID = nil
