@@ -43,6 +43,20 @@ final class PlayerTransitionTests: XCTestCase {
         XCTAssertFalse(model.mounted)
     }
 
+    @MainActor func testTimeCountsFromTheFirstTickAndNotFromTheTap() {
+        let model = PlayerTransition()
+        model.miniFrame = CGRect(x: 0, y: 700, width: 360, height: 56)
+        model.open()
+        XCTAssertEqual(model.progress, 0)
+        model.tick(target: 100, duration: 1.0 / 120) // the player is only just built
+        XCTAssertEqual(model.progress, 0)
+        model.tick(target: 200, duration: 1.0 / 120) // however late, this is the first frame of the way
+        XCTAssertGreaterThan(model.progress, 0)
+        XCTAssertLessThan(model.progress, 0.2)
+        model.tick(target: 300, duration: 1.0 / 120)
+        XCTAssertEqual(model.progress, 1)
+    }
+
     func testCapsuleTracksBothAnchorsAndNeverExtendsPastTheInterpolatedBottom() {
         let screen = CGRect(x: 0, y: 0, width: 393, height: 852)
         for mini in [CGRect(x: 16, y: 694, width: 361, height: 56),

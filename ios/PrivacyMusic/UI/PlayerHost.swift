@@ -20,7 +20,10 @@ import SwiftUI
     var still = false
 
     @ObservationIgnored private var link: CADisplayLink?
+    /// 0 until the first tick: the clock starts with the movement, not with the tap.
     @ObservationIgnored private var start: CFTimeInterval = 0
+    /// The player was just mounted: its first frame is drawn at the starting point, before any time passes.
+    @ObservationIgnored private var building = false
     @ObservationIgnored private var seconds: CFTimeInterval = 0
     @ObservationIgnored private var from: CGFloat = 0
     @ObservationIgnored private var tangent: CGFloat = 0
@@ -60,6 +63,7 @@ import SwiftUI
     private func settle(_ open: Bool, velocity: CGFloat = 0) {
         if grip == nil && shown == open && (link != nil || !moving) { return }
         stop()
+        let wasMounted = mounted
         grip = nil
         from = progress
         let delta = (open ? CGFloat(1) : 0) - from
@@ -70,7 +74,8 @@ import SwiftUI
         guard moving else { return }
         seconds = still ? 0.2 : PM.playerTime * sqrt(Double(abs(delta))) / PM.rate
         tangent = still ? 2 : velocity * CGFloat(seconds) / delta
-        start = CACurrentMediaTime()
+        start = 0
+        building = !wasMounted
         let clock = CADisplayLink(target: PlayerTick(self), selector: #selector(PlayerTick.tick(_:)))
         link = clock
         clock.add(to: .main, forMode: .common)
@@ -78,7 +83,15 @@ import SwiftUI
 
     fileprivate func advance(_ clock: CADisplayLink) {
         guard clock === link else { return }
-        let t = CGFloat((clock.targetTimestamp - start) / seconds)
+        tick(target: clock.targetTimestamp, duration: clock.duration)
+    }
+
+    /// One frame of the movement; apart from `advance` so that a test can give the times.
+    func tick(target time: CFTimeInterval, duration: CFTimeInterval) {
+        guard moving, grip == nil else { return }
+        if building { building = false; return }
+        if start == 0 { start = time - duration }
+        let t = CGFloat((time - start) / seconds)
         let target: CGFloat = shown ? 1 : 0
         if t >= 1 {
             stop()
