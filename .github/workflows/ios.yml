@@ -149,6 +149,8 @@ jobs:
 
       - name: Unit tests (simulator)
         if: matrix.part != 'ipa'
+        # Below the job's limit: a step that is cut still lets "Upload logs" run and name the test that hung.
+        timeout-minutes: 85
         run: |
           set -euo pipefail
           # The owner's phone is 393×852 points: a simulator of that size is taken, or made, before any other iPhone.
@@ -190,6 +192,9 @@ jobs:
             -derivedDataPath build/DerivedData-test \
             -skip-testing:PrivacyMusicTests/YouTubeMusicLiveTests \
             -skip-testing:PrivacyMusicUITests \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 300 \
+            -maximum-test-execution-time-allowance 600 \
             SWIFT_OPTIMIZATION_LEVEL=-O \
             -resultBundlePath build/logs/tests.xcresult \
             CODE_SIGNING_ALLOWED=NO \
@@ -197,6 +202,7 @@ jobs:
 
       - name: UI smoke tests (simulator)
         if: matrix.part != 'unit' && matrix.part != 'ipa'
+        timeout-minutes: 85
         # Taps through tabs, Library and Settings in Privacy mode (no network). Not blocking yet: the first runs show
         # whether the selectors are stable on the runner. Failures are in ui-test.log and ui-tests.xcresult.
         continue-on-error: true
