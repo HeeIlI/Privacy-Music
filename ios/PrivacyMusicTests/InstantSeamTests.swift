@@ -132,7 +132,7 @@ final class InstantSeamTests: XCTestCase {
             try await Task.sleep(nanoseconds: 20_000_000)
         }
         let prefix = try XCTUnwrap(first.currentItem)
-        PlayerController.stop(prefix, atEndOfPrefix: 1.38)
+        PlayerController.stop(prefix, atEndOfPrefix: 2.38)
         let originalEnd = prefix.forwardPlaybackEndTime
         first.playImmediately(atRate: 1)
         try await Task.sleep(nanoseconds: 1_000_000_000)
@@ -141,7 +141,7 @@ final class InstantSeamTests: XCTestCase {
         }
         let target = try XCTUnwrap(PlayerController.seamTarget(now: playing.currentTime(),
                                                               end: playing.forwardPlaybackEndTime, nextEnd: nil))
-        XCTAssertEqual(target.seconds, 1.3, accuracy: 0.0001)
+        XCTAssertEqual(target.seconds, 2.3, accuracy: 0.0001)
         let sought = await second.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
         let rolled = await second.preroll(atRate: 1)
         XCTAssertTrue(sought && rolled)

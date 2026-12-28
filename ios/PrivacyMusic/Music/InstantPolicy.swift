@@ -7,6 +7,8 @@ enum InstantPolicy {
     static let seamNeed = 0.45
     /// A longer file is asked for when less than this is left.
     static let seamAt = 2.5
+    /// How early before the prefix's end the next player is prepared: opening, the EQ tap, seek and preroll.
+    static let seamPrepare = 5.0
     static let minStep = 48 * 1024, maxStep = 480 * 1024
 
     /// Seconds of sound in the head.

@@ -1097,8 +1097,10 @@ final class PlayerController: ObservableObject {
         if onPrefix, let playable = instant?.playable {
             instantPace?.setPosition(seconds)
             MediaFirst.playing(prefixWithAhead: playable - seconds)
-            if isPlaying, playable - seconds < InstantPolicy.seamAt {
-                if instant?.waitingForSeamWindow == true { advanceInstant() } else { askLonger() }
+            if isPlaying {
+                let left = playable - seconds
+                if instant?.waitingForSeamWindow == true, left < InstantPolicy.seamPrepare { advanceInstant() }
+                else if left < InstantPolicy.seamAt { askLonger() }
             }
         }
         if sleepAfterSong, duration > 0, SleepFade.enabled {
@@ -1725,7 +1727,7 @@ final class PlayerController: ObservableObject {
         let joining = isPlaying && started && !state.ranOut && pendingSeek == nil
         // A whole file can arrive many seconds early. The existing prefix tick revisits this window.
         if joining, let now = player.currentItem?.currentTime().seconds,
-           state.playable - now >= InstantPolicy.seamAt {
+           state.playable - now >= InstantPolicy.seamPrepare {
             instant?.waitingForSeamWindow = true
             return
         }
