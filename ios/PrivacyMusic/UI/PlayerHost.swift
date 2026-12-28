@@ -39,7 +39,8 @@ import SwiftUI
         if grip == nil {
             stop()
             grip = progress
-            distance = max(1, miniFrame.minY)
+            // No measured mini player yet: a point of the finger must not be the whole way.
+            distance = miniFrame.isEmpty ? UIScreen.main.bounds.height * 0.8 : max(1, miniFrame.minY)
             moving = true
             Diag.count("player.drag")
         }

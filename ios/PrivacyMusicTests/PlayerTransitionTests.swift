@@ -57,6 +57,12 @@ final class PlayerTransitionTests: XCTestCase {
         XCTAssertEqual(model.progress, 1)
     }
 
+    @MainActor func testDragWithoutAMeasuredMiniPlayerStillTakesMostOfTheScreen() {
+        let model = PlayerTransition()
+        model.drag(by: -UIScreen.main.bounds.height * 0.4)
+        XCTAssertEqual(model.progress, 0.5, accuracy: 0.001)
+    }
+
     func testCapsuleTracksBothAnchorsAndNeverExtendsPastTheInterpolatedBottom() {
         let screen = CGRect(x: 0, y: 0, width: 393, height: 852)
         for mini in [CGRect(x: 16, y: 694, width: 361, height: 56),
