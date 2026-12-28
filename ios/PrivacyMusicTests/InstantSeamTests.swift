@@ -87,12 +87,17 @@ final class InstantSeamTests: XCTestCase {
             || first.currentItem?.status != .readyToPlay || second.currentItem?.status != .readyToPlay {
             try await Task.sleep(nanoseconds: 20_000_000)
         }
+        let prefix = try XCTUnwrap(first.currentItem)
+        PlayerController.stop(prefix, atEndOfPrefix: 1.38)
+        let originalEnd = prefix.forwardPlaybackEndTime
         first.playImmediately(atRate: 1)
         try await Task.sleep(nanoseconds: 1_000_000_000)
         guard let playing = first.currentItem, let timebase = playing.timebase, playing.currentTime().seconds > 0.3 else {
             throw XCTSkip("no audio clock on this simulator")
         }
-        let target = CMTimeAdd(playing.currentTime(), CMTime(value: 3, timescale: 10))
+        let target = try XCTUnwrap(PlayerController.seamTarget(now: playing.currentTime(),
+                                                              end: playing.forwardPlaybackEndTime, nextEnd: nil))
+        XCTAssertEqual(target.seconds, 1.3, accuracy: 0.0001)
         let sought = await second.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
         let rolled = await second.preroll(atRate: 1)
         XCTAssertTrue(sought && rolled)
@@ -100,7 +105,8 @@ final class InstantSeamTests: XCTestCase {
         let host = CMSyncConvertTime(target, from: timebase, to: clock)
         let lead = CMTimeGetSeconds(CMTimeSubtract(host, CMClockGetTime(clock)))
         XCTAssertGreaterThan(lead, 0.03)
-        PlayerController.handOver(playing, to: second, at: target, host: host)
+        PlayerController.handOver(to: second, at: target, host: host)
+        XCTAssertEqual(playing.forwardPlaybackEndTime, originalEnd)
         try await Task.sleep(nanoseconds: UInt64((max(0, lead) + 0.25) * 1_000_000_000))
 
         let elapsed = CMTimeGetSeconds(CMTimeSubtract(CMClockGetTime(clock), host))

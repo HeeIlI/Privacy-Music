@@ -202,6 +202,7 @@ final class PlayerController: ObservableObject {
         var ranOut = false
         var failed = false
         var pending: InstantPending?
+        var waitingForSeamWindow = false
         /// The load's bytes on disk: a longer prefix is made from them when the player asks.
         var store: InstantStore? = nil
         var askedAt = 0.0
@@ -232,7 +233,8 @@ final class PlayerController: ObservableObject {
     private var seamPlayer: AVPlayer?
     private var seamNext: InstantPending?
     /// Both players are scheduled on the host clock: the old one stopping is not buffering.
-    private var seaming = false
+    private var seamHost: CMTime?
+    private var seaming: Bool { seamHost != nil }
     private var onPrefix: Bool { instant.map { !$0.whole } ?? false }
     /// The start that has not been heard yet (diagnostics).
     private(set) var trace: StartTrace?
@@ -1094,7 +1096,9 @@ final class PlayerController: ObservableObject {
         if onPrefix, let playable = instant?.playable {
             instantPace?.setPosition(seconds)
             MediaFirst.playing(prefixWithAhead: playable - seconds)
-            if isPlaying, playable - seconds < InstantPolicy.seamAt { askLonger() }
+            if isPlaying, playable - seconds < InstantPolicy.seamAt {
+                if instant?.waitingForSeamWindow == true { advanceInstant() } else { askLonger() }
+            }
         }
         if sleepAfterSong, duration > 0, SleepFade.enabled {
             setSleepScale(SleepFade.scale(remaining: duration - seconds, window: SleepFade.song))
@@ -1678,15 +1682,19 @@ final class PlayerController: ObservableObject {
         CMSyncConvertTime(target, from: timebase, to: CMClockGetHostTimeClock())
     }
 
-    /// The switch of a join: the new player starts `target` at `host`, and the playing item ends itself at `target`.
-    /// The old player must not be told a rate of 0 for a later host time: it stops at once, and the quarter second
-    /// up to the join was silent (build 1293, "seam heard=skip jump=300").
-    static func handOver(_ playing: AVPlayerItem, to incoming: AVPlayer, at target: CMTime, host: CMTime) {
-        incoming.setRate(1, time: target, atHostTime: host)
-        playing.forwardPlaybackEndTime = target
+    /// Keep the limit installed before playback. Both files use the same media timeline.
+    nonisolated static func seamTarget(now: CMTime, end: CMTime, nextEnd: CMTime?) -> CMTime? {
+        guard now.isNumeric, end.isNumeric, end > now else { return nil }
+        if let nextEnd, !nextEnd.isNumeric || nextEnd <= end { return nil }
+        return end
     }
 
-    /// What the ear got at a join. `diff`: the new player ahead (+) of where it was told to be; `stop`: the old one
+    /// Only the incoming player needs a command. The prefix already ends at target.
+    static func handOver(to incoming: AVPlayer, at target: CMTime, host: CMTime) {
+        incoming.setRate(1, time: target, atHostTime: host)
+    }
+
+    /// Timeline estimate, not a measurement of rendered audio. `diff`: the new player ahead (+) of where it was told to be; `stop`: the old one
     /// stopped past (+) the join. The music jumped forward (a skip) or back (a repeat) by their difference.
     nonisolated static func seamJump(diff: Double, stop: Double) -> (ms: Int, kind: String) {
         let ms = Int((diff - stop).rounded())
@@ -1709,8 +1717,16 @@ final class PlayerController: ObservableObject {
         if !next.whole, state.ranOut,
            (next.seconds ?? 0) < position + InstantPolicy.resumeAhead(rate: NetPace.shared.rate ?? state.audio,
                                                                       rtt: NetPace.shared.rtt) { return }
+        let joining = isPlaying && started && !state.ranOut && pendingSeek == nil
+        // A whole file can arrive many seconds early. The existing prefix tick revisits this window.
+        if joining, let now = player.currentItem?.currentTime().seconds,
+           state.playable - now >= InstantPolicy.seamAt {
+            instant?.waitingForSeamWindow = true
+            return
+        }
+        instant?.waitingForSeamWindow = false
         instant?.pending = nil
-        if !isPlaying || !started || state.ranOut || pendingSeek != nil { swapInstant(to: next) } else { seamInstant(to: next) }
+        if joining { seamInstant(to: next) } else { swapInstant(to: next) }
     }
 
     /// A longer prefix from what is on disk by now, at most one ask in 0.4 s. While the song waits at the end of a
@@ -1769,7 +1785,7 @@ final class PlayerController: ObservableObject {
             seamTask = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 guard let self, !Task.isCancelled, self.loadGeneration == generation else { return }
-                self.cancelSeam(resume: false)
+                self.cancelSeam()
                 self.advanceInstant()
             }
             return
@@ -1800,31 +1816,40 @@ final class PlayerController: ObservableObject {
             }
             for _ in 0..<3 {
                 guard let self, !Task.isCancelled else { return }
-                guard self.loadGeneration == generation, self.isPlaying, self.player.currentItem === playing,
-                      let timebase = playing.timebase else { self.seamFailed(generation: generation); return }
-                let target = CMTimeAdd(playing.currentTime(), CMTime(value: 3, timescale: 10))
-                // Too close to the end of this prefix: let it run out, the new file then takes its place.
-                guard target.seconds < (self.instant?.playable ?? 0) - 0.1 else { self.seamFailed(generation: generation); return }
+                guard self.loadGeneration == generation, self.isPlaying, self.player.currentItem === playing else { break }
+                guard let target = Self.seamTarget(now: playing.currentTime(), end: playing.forwardPlaybackEndTime,
+                                                   nextEnd: next.whole ? nil : item.forwardPlaybackEndTime) else { break }
                 guard await incoming.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero),
                       incoming.status == .readyToPlay, await incoming.preroll(atRate: 1) else { continue }
                 guard !Task.isCancelled else { return }
-                guard self.isPlaying, self.player.currentItem === playing else { self.seamFailed(generation: generation); return }
+                guard self.isPlaying, self.loadGeneration == generation, self.player.currentItem === playing,
+                      playing.forwardPlaybackEndTime == target, self.seamPlayer === incoming else { break }
                 let clock = CMClockGetHostTimeClock()
+                guard let timebase = playing.timebase else {
+                    self.instant?.waitingForSeamWindow = true
+                    break
+                }
                 let host = Self.seamHostTime(target, from: timebase)
                 let lead = CMTimeGetSeconds(CMTimeSubtract(host, CMClockGetTime(clock)))
-                guard lead > 0.03 else { continue }
-                self.seaming = true
+                guard lead.isFinite, lead > 0.03 else {
+                    // A just-started prefix may not have a running timebase yet. Retry from its next tick.
+                    if !lead.isFinite { self.instant?.waitingForSeamWindow = true }
+                    break
+                }
+                self.seamHost = host
                 self.applyVolume(incoming, 1, track: track)
                 incoming.isMuted = false
                 self.player.automaticallyWaitsToMinimizeStalling = false
-                Self.handOver(playing, to: incoming, at: target, host: host)
-                try? await Task.sleep(nanoseconds: UInt64((lead + 0.03) * 1e9))
-                guard !Task.isCancelled else { return } // cancelSeam stopped `incoming` already
-                self.seaming = false
+                Self.handOver(to: incoming, at: target, host: host)
+                // Audio is scheduled by AVFoundation. Allow the end notification before moving observers.
+                try? await Task.sleep(for: .seconds(lead + 0.03))
+                guard !Task.isCancelled, self.loadGeneration == generation, self.isPlaying,
+                      self.player.currentItem === playing, self.seamPlayer === incoming else { return }
+                self.seamHost = nil
                 self.seamPlayer = nil
                 self.seamNext = nil
                 self.seamTask = nil
-                // Read before the old player lets its item go: it stands where the sound stopped.
+                // Sample the outgoing media clock before detaching its item.
                 let stop = (playing.currentTime().seconds - target.seconds) * 1000
                 // Before the promotion: the whole file's first status callback must see it as the whole file (lengths).
                 if next.whole { self.instant?.whole = true } else { self.instant?.playable = next.seconds ?? 0 }
@@ -1835,7 +1860,11 @@ final class PlayerController: ObservableObject {
                     self.finishInstant()
                     if self.started { self.prepareNext() }
                 }
+                self.advanceInstant()
+                let seek = self.seekToken
                 try? await Task.sleep(nanoseconds: 250_000_000)
+                guard self.loadGeneration == generation, self.player.currentItem === item,
+                      self.seekToken == seek, self.isPlaying else { return }
                 let elapsed = CMTimeGetSeconds(CMTimeSubtract(CMClockGetTime(clock), host))
                 let diff = (item.currentTime().seconds - target.seconds - elapsed) * 1000
                 if diff.isFinite, stop.isFinite {
@@ -1845,7 +1874,6 @@ final class PlayerController: ObservableObject {
                                       "stop": "\(Int(stop.rounded()))", "jump": "\(jump.ms)", "heard": jump.kind, "n": "\(swaps)",
                                       "lead": "\(Int(lead * 1000))"])
                 }
-                self.advanceInstant()
                 return
             }
             self?.seamFailed(generation: generation)
@@ -1882,8 +1910,8 @@ final class PlayerController: ObservableObject {
         publishState()
     }
 
-    /// `resume`: the old player goes on if it was already told to stop for a join that will not happen.
-    private func cancelSeam(resume: Bool) {
+    /// The original end stays in place even when a join is cancelled.
+    private func cancelSeam() {
         seamTask?.cancel()
         seamTask = nil
         seamPlayer?.pause()
@@ -1892,10 +1920,7 @@ final class PlayerController: ObservableObject {
         if let next = seamNext, instant?.pending == nil { instant?.pending = next }
         seamNext = nil
         if seaming {
-            seaming = false
-            // The join will not happen: the playing prefix gets its own end back.
-            if let item = player.currentItem, let playable = instant?.playable { Self.stop(item, atEndOfPrefix: playable) }
-            if resume, isPlaying, started { player.playImmediately(atRate: 1) }
+            seamHost = nil
             refreshClock()
         }
     }
@@ -1904,13 +1929,13 @@ final class PlayerController: ObservableObject {
     private func seamFailed(generation: UUID) {
         guard loadGeneration == generation, onPrefix else { return }
         Diag.log("seam", ["tag": Diag.tag(current?.videoId), "result": "failed"])
-        cancelSeam(resume: true)
+        cancelSeam()
     }
 
     private func prefixRanOut() {
         guard onPrefix, let track = current else { return }
         if instant?.failed == true { position = instant.map { Self.prefixEnd($0.playable) } ?? position; abandonInstant("restFailed"); return }
-        cancelSeam(resume: false)
+        cancelSeam()
         instant?.ranOut = true
         instantPace?.hurry()
         position = instant.map { Self.prefixEnd($0.playable) } ?? position
@@ -1975,7 +2000,7 @@ final class PlayerController: ObservableObject {
     }
 
     private func endInstant() {
-        cancelSeam(resume: false)
+        cancelSeam()
         instantTask?.cancel()
         instantTask = nil
         instantPace = nil
@@ -3910,7 +3935,10 @@ final class PlayerController: ObservableObject {
         }
         letSleep()
         session.reset()
-        cancelSeam(resume: false)
+        // Pause can reach the main actor after the audio boundary but before promotion.
+        let crossed = seamHost.map { CMClockGetTime(CMClockGetHostTimeClock()) >= $0 } ?? false
+        let joinedPosition = crossed ? seamPlayer?.currentTime().seconds : nil
+        cancelSeam()
         started = false
         waitingForSession = false
         if reason != "interruption" { resumeAfterCall = false }
@@ -3933,9 +3961,11 @@ final class PlayerController: ObservableObject {
             position = max(0, seconds)
         }
         // Paused music may be left like that until iOS ends the app: what was heard is written now.
+        if let joinedPosition, joinedPosition.isFinite { position = max(position, joinedPosition) }
         saveListen()
         isPlaying = false
         isBuffering = false
+        if crossed { advanceInstant() }
         publishState()
         saveState()
         if integrated, dependencies == nil { MixModels.prewarmIfIdle(playing: false) }
@@ -4009,6 +4039,7 @@ final class PlayerController: ObservableObject {
     /// The song being left goes silent at the gesture, before any animation frame: what is heard next is the new
     /// song or nothing, never more of the old one.
     private func quietNow() {
+        if seamTask != nil { cancelSeam() }
         let old = player
         cancelTransition()
         stopFade()
@@ -4052,7 +4083,7 @@ final class PlayerController: ObservableObject {
 
     func seek(to seconds: Double) {
         guard seconds.isFinite else { return }
-        cancelSeam(resume: false)
+        cancelSeam()
         startup?.cancel()
         startup = nil
         stopFade()
