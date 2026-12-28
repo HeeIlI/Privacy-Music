@@ -94,7 +94,9 @@ private struct RootContent: View {
         .accessibilityHidden(phone && showNowPlaying)
         // Under the player the tabs' snow stops; the player has its own.
         .environment(\.snowSeen, !(phone && transition.mounted))
-        // Keep the real tab bar in place. A close can expose it on the very first frame.
+        // Under the open, still player nothing is drawn. A close sets `moving` in the same transaction, so the tabs
+        // and their bar are back on its very first frame. `progress` is read only while the player stands still.
+        .opacity(transition.shown && !transition.moving && transition.progress >= 1 ? 0 : 1)
         .onReceive(player.hasSongChanges) { present in
             hasSong = present
             if phone && !present { transition.close() }
