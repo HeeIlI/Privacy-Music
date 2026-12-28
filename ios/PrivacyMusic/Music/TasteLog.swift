@@ -11,8 +11,16 @@ final class TasteLog: @unchecked Sendable {
         var ms: Int64
     }
 
-    static func local(to directory: URL) -> TasteLog {
-        TasteLog(file: directory.appendingPathComponent("taste-log-v2.json"))
+    /// The main profile takes over the journal of earlier builds once; the old file stays. Other profiles start empty.
+    static func local(to directory: URL, main: URL = Storage.root) -> TasteLog {
+        let file = directory.appendingPathComponent("taste-log-v2.json")
+        let old = directory.appendingPathComponent("taste-log.json")
+        let files = FileManager.default
+        if directory.standardizedFileURL.path == main.standardizedFileURL.path,
+           !files.fileExists(atPath: file.path), files.fileExists(atPath: old.path) {
+            try? files.copyItem(at: old, to: file)
+        }
+        return TasteLog(file: file)
     }
 
     static let limit = 3000

@@ -154,6 +154,21 @@ final class TasteEngineTests: XCTestCase {
         XCTAssertTrue(TasteLog(file: file).all.isEmpty)
     }
 
+    func testTheMainProfileTakesOverTheOldJournalAndAnotherDoesNot() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let other = root.appendingPathComponent("B")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        let old = root.appendingPathComponent("taste-log.json")
+        let before = TasteLog(file: old)
+        before.record(song("a", "A"), at: 1000, ms: 3000)
+        before.flush()
+        XCTAssertEqual(TasteLog.local(to: root, main: root).all.first?.song.id, "a")
+        XCTAssertTrue(TasteLog.local(to: other, main: root).all.isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: old.path))
+    }
+
     func testProfileFallbacksAndLegacyFileAreSeparate() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
