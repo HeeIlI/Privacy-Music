@@ -1,0 +1,24 @@
+From 06a67cae538a68927f0d6331008ce0eb3fd4cdab Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 20:56:06 +0200
+Subject: [PATCH 39/63] fix(ios): reuse the download membership index in song
+ cells
+
+A cell asked the catalogue to scan all downloaded songs even though its membership index was current. Read the existing index.
+---
+ ios/PrivacyMusic/Music/Downloads.swift | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/ios/PrivacyMusic/Music/Downloads.swift b/ios/PrivacyMusic/Music/Downloads.swift
+index c6a18a4..2c33248 100644
+--- a/ios/PrivacyMusic/Music/Downloads.swift
++++ b/ios/PrivacyMusic/Music/Downloads.swift
+@@ -91,7 +91,7 @@ final class Downloads: ObservableObject {
+         return kept
+     }
+ 
+-    func isDownloaded(_ id: String) -> Bool { songs.contains { $0.id == id } }
++    func isDownloaded(_ id: String) -> Bool { songIDs.contains(id) }
+ 
+     private func persist(_ updated: [Song]) throws {
+         try Storage.write(JSONEncoder().encode(updated), to: Storage.downloadsFile)

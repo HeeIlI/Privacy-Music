@@ -405,10 +405,16 @@ enum PhoneQueueChoices {
         shown && loaded != refresh ? refresh : nil
     }
 
-    static func select(_ songs: [Song], excluding: Set<String>, previous: Set<String>) -> [Song] {
-        var seen = excluding
-        let choices = songs.filter { !$0.id.isEmpty && !$0.isVideo && seen.insert($0.id).inserted }
-        return choices.filter { !previous.contains($0.id) } + choices.filter { previous.contains($0.id) }
+    static func select(_ songs: [Song], excluding: Set<String>, previous: Set<String>, hidden: Set<String> = []) -> [Song] {
+        var seen = Set<String>()
+        var fresh: [Song] = []
+        var older: [Song] = []
+        for song in songs {
+            guard !song.id.isEmpty, !song.isVideo, !excluding.contains(song.id), !hidden.contains(song.id),
+                  seen.insert(song.id).inserted else { continue }
+            if previous.contains(song.id) { older.append(song) } else { fresh.append(song) }
+        }
+        return fresh + older
     }
 }
 
@@ -430,8 +436,8 @@ struct PhonePlayerRelated: View {
     @State private var retry = 0
 
     var body: some View {
-        let excluded = Set(player.queue.compactMap(\.videoId)).union(taste.hidden.map(\.id))
-        let choices = PhoneQueueChoices.select(songs, excluding: excluded, previous: previous)
+        let choices: [Song] = songs.isEmpty ? [] : PhoneQueueChoices.select(
+            songs, excluding: player.queuedVideoIDs, previous: previous, hidden: taste.hiddenSongIDs)
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {

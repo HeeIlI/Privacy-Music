@@ -1,0 +1,83 @@
+From 62935edcb7f0eda6bb0dac61714bcea96898b915 Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 21:06:49 +0200
+Subject: [PATCH 54/63] fix(ios): honour pause and a newer selection across
+ deferred carousel loads
+
+Checking only the numeric index allowed a stale swipe to restart playback after pause or load a reused slot. Match selection and load identities, and recheck playing intent.
+---
+ ios/PrivacyMusic/Player/PlayerController.swift    |  5 ++++-
+ ios/PrivacyMusic/UI/PlayerCoverCarousel.swift     |  8 +++++++-
+ ios/PrivacyMusicTests/PlayerControllerTests.swift | 10 ++++++++++
+ 3 files changed, 21 insertions(+), 2 deletions(-)
+
+diff --git a/ios/PrivacyMusic/Player/PlayerController.swift b/ios/PrivacyMusic/Player/PlayerController.swift
+index 4f4bc0d..b48ef75 100644
+--- a/ios/PrivacyMusic/Player/PlayerController.swift
++++ b/ios/PrivacyMusic/Player/PlayerController.swift
+@@ -3838,6 +3838,7 @@ final class PlayerController: ObservableObject {
+         #endif
+         let wasPlaying = isPlaying
+         if wasPlaying { quietNow() }
++        selectionID = UUID()
+         index = index + 1 < queue.count ? index + 1 : 0
+         loadCurrent(autoplay: wasPlaying, by: "next")
+     }
+@@ -3872,6 +3873,8 @@ final class PlayerController: ObservableObject {
+         load(selected: i, wasPlaying: wasPlaying)
+     }
+ 
++    private(set) var selectionID = UUID()
++
+     /// The first half of `show`: the song changes on screen, nothing is loaded yet. Says whether music was playing.
+     func select(_ i: Int) -> Bool? {
+         cancelCollection()
+@@ -3898,7 +3901,7 @@ final class PlayerController: ObservableObject {
+     /// The second half: loads the selected song, unless another one was picked meanwhile.
+     func load(selected i: Int, wasPlaying: Bool) {
+         guard index == i else { return }
+-        loadCurrent(autoplay: wasPlaying)
++        loadCurrent(autoplay: wasPlaying && isPlaying)
+         if isPlaying { resolveAhead() }
+     }
+ 
+diff --git a/ios/PrivacyMusic/UI/PlayerCoverCarousel.swift b/ios/PrivacyMusic/UI/PlayerCoverCarousel.swift
+index 8b18a9d..25b10e2 100644
+--- a/ios/PrivacyMusic/UI/PlayerCoverCarousel.swift
++++ b/ios/PrivacyMusic/UI/PlayerCoverCarousel.swift
+@@ -200,7 +200,13 @@ struct PlayerCoverCarousel: View {
+                 withAnimation(PM.standard) { wasPlaying = player.select(next.index) }
+                 guard let wasPlaying else { return }
+                 let controller = player
+-                DispatchQueue.main.async { controller.load(selected: next.index, wasPlaying: wasPlaying) }
++                let generation = controller.loadGeneration
++                let choice = controller.selectionID
++                DispatchQueue.main.async {
++                    guard controller.selectionID == choice, controller.loadGeneration == generation,
++                          controller.current?.id == next.track.id else { return }
++                    controller.load(selected: next.index, wasPlaying: wasPlaying)
++                }
+             }
+     }
+ 
+diff --git a/ios/PrivacyMusicTests/PlayerControllerTests.swift b/ios/PrivacyMusicTests/PlayerControllerTests.swift
+index b7600dd..64fcad8 100644
+--- a/ios/PrivacyMusicTests/PlayerControllerTests.swift
++++ b/ios/PrivacyMusicTests/PlayerControllerTests.swift
+@@ -365,6 +365,16 @@ final class PlayerControllerTests: XCTestCase {
+     }
+ 
+     /// Pause before the address arrives: the old result cannot attach or start an item.
++    func testPauseBetweenCoverSelectionAndLoadingWins() throws {
++        let player = makePlayer()
++        player.play([song("A"), song("B")], startAt: 0)
++        let playing = try XCTUnwrap(player.select(1))
++        player.pause()
++        player.load(selected: 1, wasPlaying: playing)
++        XCTAssertFalse(player.isPlaying)
++        XCTAssertEqual(player.current?.videoId, "B")
++    }
++
+     func testNewCollectionAndPauseInvalidatePreviousChoice() {
+         let player = makePlayer()
+         let first = player.beginCollection(Task { [] })

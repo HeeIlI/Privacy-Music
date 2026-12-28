@@ -365,6 +365,39 @@ final class PlayerControllerTests: XCTestCase {
     }
 
     /// Pause before the address arrives: the old result cannot attach or start an item.
+    func testRelatedQueueIndexReplacesAnEqualLengthQueue() {
+        let player = makePlayer()
+        player.play([song("A"), song("B")], startAt: 0)
+        XCTAssertEqual(player.queuedVideoIDs, ["A", "B"])
+        player.play([song("C"), song("C")], startAt: 0)
+        XCTAssertEqual(player.queuedVideoIDs, ["C"])
+    }
+
+    func testReselectingSameSongRejectsTheFirstSwipe() throws {
+        let player = makePlayer()
+        player.play([song("A"), song("B")], startAt: 0)
+        _ = try XCTUnwrap(player.select(1))
+        let first = try XCTUnwrap(player.selectionID)
+        _ = try XCTUnwrap(player.select(0))
+        _ = try XCTUnwrap(player.select(1))
+        XCTAssertNotEqual(first, try XCTUnwrap(player.selectionID))
+        player.pause()
+        player.resume()
+        XCTAssertNil(player.selectionID)
+        XCTAssertTrue(player.isPlaying)
+        XCTAssertEqual(player.current?.videoId, "B")
+    }
+
+    func testPauseBetweenCoverSelectionAndLoadingWins() throws {
+        let player = makePlayer()
+        player.play([song("A"), song("B")], startAt: 0)
+        let playing = try XCTUnwrap(player.select(1))
+        player.pause()
+        player.load(selected: 1, wasPlaying: playing)
+        XCTAssertFalse(player.isPlaying)
+        XCTAssertEqual(player.current?.videoId, "B")
+    }
+
     func testNewCollectionAndPauseInvalidatePreviousChoice() {
         let player = makePlayer()
         let first = player.beginCollection(Task { [] })

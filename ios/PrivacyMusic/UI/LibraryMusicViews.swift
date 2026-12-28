@@ -724,7 +724,6 @@ private struct HistoryEntry: Identifiable {
 struct HistoryView: View {
     @EnvironmentObject private var music: MusicLibrary
     @ObservedObject private var log = PlayLog.shared // redraws when a song is added to the log
-    @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var library: LibraryStore
     @State private var confirm = false
     /// Swiped away but not yet removed: the plays are gone for good once removed, so the undo bar comes first.
@@ -740,8 +739,8 @@ struct HistoryView: View {
             if music.statsUnavailable { StatsUnavailableRow() }
             else if tracks.isEmpty { PhoneEmptyState(T("Історія порожня"), symbol: "clock") }
             ForEach(Array(entries.enumerated()), id: \.element.id) { i, entry in
-                Button { player.play(tracks, startAt: i) } label: {
-                    TrackRow(track: entry.track, isCurrent: player.current?.id == entry.track.id)
+                Button { PlayerController.shared?.play(tracks, startAt: i) } label: {
+                    TrackRow(track: entry.track, isCurrent: NowPlayingMark.shared.trackID == entry.track.id)
                 }.buttonStyle(.plain)
                 .swipeToRemove(T("Видалити з історії")) { withAnimation(PM.standard) { removing.append(entry.song.id) } }
             }

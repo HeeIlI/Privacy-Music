@@ -1,0 +1,41 @@
+From 77ca8bf91edbff0816d74f324de9a6064d80537f Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 21:06:55 +0200
+Subject: [PATCH 56/63] fix(ios): respect a second tap before a panel animation
+ starts
+
+The toggle used the old panel until the deferred animation began. Toggle the pending destination instead and cancel queued UI work when leaving.
+---
+ ios/PrivacyMusic/UI/PhonePlayer.swift | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/ios/PrivacyMusic/UI/PhonePlayer.swift b/ios/PrivacyMusic/UI/PhonePlayer.swift
+index 2104251..98b3506 100644
+--- a/ios/PrivacyMusic/UI/PhonePlayer.swift
++++ b/ios/PrivacyMusic/UI/PhonePlayer.swift
+@@ -144,6 +144,12 @@ struct PhonePlayer: View {
+             // The actions sheet was opened for the previous song.
+             if case .actions? = sheet { sheet = nil }
+         }
++        .onDisappear {
++            flight += 1
++            flying = false
++            panelQueued = false
++            pendingPanel = nil
++        }
+         .onChange(of: player.current == nil) { _, empty in if empty { close() } }
+         .onChange(of: canSuggest) { _, online in
+             if !online && (panel == .related || pendingPanel == .related) { show(nil) }
+@@ -599,7 +605,11 @@ struct PhonePlayer: View {
+ 
+     private func bottomButton(_ target: Panel, _ label: String, _ symbol: String) -> some View {
+         let active = panel == target || (target == .queue && panel == .related)
+-        return Button { show(active ? nil : target) } label: {
++        return Button {
++            let requested = panelQueued ? pendingPanel : panel
++            let selected = requested == target || (target == .queue && requested == .related)
++            show(selected ? nil : target)
++        } label: {
+             bottomIcon(symbol, tint: active ? palette.base : Color.primary, active: active)
+         }
+         .accessibilityLabel(label)

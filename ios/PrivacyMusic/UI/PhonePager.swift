@@ -119,16 +119,15 @@ struct PhonePager<Page: View, Accessory: View>: View {
 
     /// The pages stopped between two tabs: they finish the way to the nearer one.
     private func settle(_ proxy: ScrollViewProxy) {
-        guard let nearest = PagerDrag.unfinished(progress.value, count: items.count), !homeEdit.active else { return }
-        guard !progress.finger else { return }
-        let target = progress.turning ?? nearest
+        guard !homeEdit.active, !progress.finger,
+              let target = PagerDrag.unfinished(progress.value, count: items.count, target: progress.turning) else { return }
         if !turn(to: target) {
             withAnimation(reduceMotion ? nil : PM.standard) { proxy.scrollTo(target, anchor: .leading) }
         }
     }
 
     private func watchRest(_ proxy: ScrollViewProxy) {
-        guard let nearest = PagerDrag.unfinished(progress.value, count: items.count) else {
+        guard let nearest = PagerDrag.unfinished(progress.value, count: items.count, target: progress.turning) else {
             progress.rest?.cancel()
             progress.rest = nil
             progress.watch = nil
@@ -418,9 +417,11 @@ struct PagerRest: Equatable {
 }
 
 enum PagerDrag {
-    /// The tab the pages should finish at when they stand at `value` tabs; nil on a whole tab. Past the ends
-    /// (the bounce) is the system's own business.
-    static func unfinished(_ value: CGFloat, count: Int) -> Int? {
+    /// A tap may stop on a whole but different page. A free swipe only needs repair between pages.
+    static func unfinished(_ value: CGFloat, count: Int, target: Int? = nil) -> Int? {
+        if let target, (0..<max(0, count)).contains(target) {
+            return abs(value - CGFloat(target)) < 0.002 ? nil : target
+        }
         guard count > 0, value > 0, value < CGFloat(count - 1), abs(value - value.rounded()) > 0.01 else { return nil }
         return Int(value.rounded())
     }

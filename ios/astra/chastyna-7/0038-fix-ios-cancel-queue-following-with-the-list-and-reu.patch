@@ -1,0 +1,31 @@
+From f6ddc64b3474cde4ce6484142d8f5326ba383d65 Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 20:56:03 +0200
+Subject: [PATCH 38/63] fix(ios): cancel queue following with the list and
+ reuse current row identity
+
+Cancelled scroll tasks still enumerated the queue and could outlive the list. Check cancellation and the current snapshot before scrolling.
+---
+ ios/PrivacyMusic/UI/PhonePlayerPanels.swift | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/ios/PrivacyMusic/UI/PhonePlayerPanels.swift b/ios/PrivacyMusic/UI/PhonePlayerPanels.swift
+index 84b3aa4..93095e6 100644
+--- a/ios/PrivacyMusic/UI/PhonePlayerPanels.swift
++++ b/ios/PrivacyMusic/UI/PhonePlayerPanels.swift
+@@ -247,11 +247,12 @@ struct PhonePlayerQueue: View {
+                 // The list takes its new rows first. Scrolled in the same update, in which rows leave it, the
+                 // collection view was sent to a row it no longer had and the app ended.
+                 try? await Task.sleep(nanoseconds: 80_000_000)
+-                let ids = PhoneQueueIDs.stable(player.queue.map(\.id))
+-                guard !Task.isCancelled, ids.indices.contains(player.index) else { return }
+-                withAnimation(PM.standard) { proxy.scrollTo(ids[player.index], anchor: .center) }
++                guard !Task.isCancelled, snapshot.generation == player.queueGeneration,
++                      snapshot.ids.indices.contains(player.index), snapshot.ids[player.index] == current else { return }
++                withAnimation(PM.standard) { proxy.scrollTo(current, anchor: .center) }
+             }
+         }
++        .onDisappear { following?.cancel(); following = nil }
+     }
+ 
+     var body: some View {

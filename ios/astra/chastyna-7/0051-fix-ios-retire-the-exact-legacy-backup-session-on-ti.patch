@@ -1,0 +1,58 @@
+From a36d2469b90d1ddcc4ce51c20e81052c3b6b3e65 Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 21:03:47 +0200
+Subject: [PATCH 51/63] fix(ios): retire the exact legacy backup session on
+ timeout
+
+An untagged late acknowledgement could satisfy a later backup. Guard timeout ownership and response kind, close the stale channel before allowing another request.
+---
+ ios/PrivacyMusic/Music/Link.swift | 13 ++++++++++---
+ 1 file changed, 10 insertions(+), 3 deletions(-)
+
+diff --git a/ios/PrivacyMusic/Music/Link.swift b/ios/PrivacyMusic/Music/Link.swift
+index f85a7ac..5b5bfda 100644
+--- a/ios/PrivacyMusic/Music/Link.swift
++++ b/ios/PrivacyMusic/Music/Link.swift
+@@ -43,6 +43,7 @@ final class Link: ObservableObject {
+     private var backupSaved: CheckedContinuation<Bool, Never>?
+     private var backupFetched: CheckedContinuation<Data?, Never>?
+     private var backupTimeout: Task<Void, Never>?
++    private var backupRequest: UUID?
+ 
+     init() {
+         do {
+@@ -130,15 +131,21 @@ final class Link: ObservableObject {
+     /// An older computer ignores these messages: do not wait for ever.
+     private func expireBackupRequest() {
+         backupTimeout?.cancel()
++        let token = UUID()
++        backupRequest = token
++        let owner = session
+         backupTimeout = Task { [weak self] in
+             do { try await Task.sleep(for: .seconds(30)) } catch { return }
+-            self?.endBackupRequest()
++            guard !Task.isCancelled, let self, self.backupRequest == token, self.session === owner else { return }
++            self.disconnect()
++            self.connect()
+         }
+     }
+ 
+     private func endBackupRequest(saved: Bool = false, file: Data? = nil) {
+         backupTimeout?.cancel()
+         backupTimeout = nil
++        backupRequest = nil
+         backupSaved?.resume(returning: saved)
+         backupSaved = nil
+         backupFetched?.resume(returning: file)
+@@ -400,9 +407,9 @@ final class Link: ObservableObject {
+             lastSync = Date()
+         case "dirs":
+             if SyncDirsIOS.adopt(m) { syncNow() }
+-        case "backup_saved":
++        case "backup_saved" where backupSaved != nil:
+             endBackupRequest(saved: (m["ok"] as? Bool) ?? false)
+-        case "backup":
++        case "backup" where backupFetched != nil:
+             endBackupRequest(file: m.s("data").flatMap { Data(base64Encoded: $0) })
+         default:
+             break

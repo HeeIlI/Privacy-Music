@@ -200,7 +200,13 @@ struct PlayerCoverCarousel: View {
                 withAnimation(PM.standard) { wasPlaying = player.select(next.index) }
                 guard let wasPlaying else { return }
                 let controller = player
-                DispatchQueue.main.async { controller.load(selected: next.index, wasPlaying: wasPlaying) }
+                let generation = controller.loadGeneration
+                let choice = controller.selectionID
+                DispatchQueue.main.async {
+                    guard controller.selectionID == choice, controller.loadGeneration == generation,
+                          controller.current?.id == next.track.id else { return }
+                    controller.load(selected: next.index, wasPlaying: wasPlaying)
+                }
             }
     }
 

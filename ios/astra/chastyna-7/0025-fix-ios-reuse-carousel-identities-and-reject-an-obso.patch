@@ -1,0 +1,48 @@
+From 3b8079d0374741379445e90a19e17cbe454a2a51 Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 20:50:04 +0200
+Subject: [PATCH 25/63] fix(ios): reuse carousel identities and reject an
+ obsolete swipe destination
+
+The cover view scanned the queue on every drag tick and could select a replaced slot. Key its ids by queue generation and check the captured pages on release.
+---
+ ios/PrivacyMusic/UI/PlayerCoverCarousel.swift | 15 ++++++++++++++-
+ 1 file changed, 14 insertions(+), 1 deletion(-)
+
+diff --git a/ios/PrivacyMusic/UI/PlayerCoverCarousel.swift b/ios/PrivacyMusic/UI/PlayerCoverCarousel.swift
+index 2375a5d..8b18a9d 100644
+--- a/ios/PrivacyMusic/UI/PlayerCoverCarousel.swift
++++ b/ios/PrivacyMusic/UI/PlayerCoverCarousel.swift
+@@ -124,11 +124,21 @@ struct PlayerCoverCarousel: View {
+         let track: Track
+     }
+ 
++    private final class IdCache {
++        var generation: UInt64?
++        var ids: [String] = []
++    }
++    @State private var cache = IdCache()
++
+     private var pages: [Page] {
+         if closed, let track = player.current {
+             return [Page(id: track.id, index: player.index, step: 0, track: track)]
+         }
+-        let ids = PhoneQueueIDs.stable(player.queue.map(\.id))
++        if cache.generation != player.queueGeneration {
++            cache.ids = PhoneQueueIDs.stable(player.queue.map(\.id))
++            cache.generation = player.queueGeneration
++        }
++        let ids = cache.ids
+         let window = CoverWindow.indices(current: player.index, count: player.queue.count, wraps: player.wraps, closed: closed)
+         guard let current = window.firstIndex(of: player.index) else { return [] }
+         return window.enumerated().map {
+@@ -182,6 +192,9 @@ struct PlayerCoverCarousel: View {
+                 let ahead = value.predictedEndTranslation.width
+                 guard abs(ahead) > width / 2,
+                       let next = pages.first(where: { $0.step == (ahead < 0 ? 1 : -1) }) else { return }
++                guard let origin = pages.first(where: { $0.step == 0 }),
++                      player.index == origin.index, player.current?.id == origin.track.id,
++                      player.queue.indices.contains(next.index), player.queue[next.index].id == next.track.id else { return }
+                 // Loading waits one turn: in the animation's own frame it made the swipe stick.
+                 var wasPlaying: Bool?
+                 withAnimation(PM.standard) { wasPlaying = player.select(next.index) }

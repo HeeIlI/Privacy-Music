@@ -1,0 +1,46 @@
+From 593b832e4938921757adbdb2e8f0b2c2316dca5f Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 20:50:36 +0200
+Subject: [PATCH 28/63] fix(ios): keep compact sheet detents stable after first
+ measurement
+
+Geometry changes from incoming content kept resizing the presentation. Freeze the first useful size per text size and horizontal space and allow scrolling.
+---
+ ios/PrivacyMusic/UI/PhoneCompactSheet.swift | 14 +++++++++++---
+ 1 file changed, 11 insertions(+), 3 deletions(-)
+
+diff --git a/ios/PrivacyMusic/UI/PhoneCompactSheet.swift b/ios/PrivacyMusic/UI/PhoneCompactSheet.swift
+index 9622f96..bab04c7 100644
+--- a/ios/PrivacyMusic/UI/PhoneCompactSheet.swift
++++ b/ios/PrivacyMusic/UI/PhoneCompactSheet.swift
+@@ -9,7 +9,12 @@ struct PhoneCompactSheet<Content: View>: View {
+     var leading: AnyView? = nil
+     @ViewBuilder let content: () -> Content
+     @Environment(\.dismiss) private var dismiss
+-    @State private var height: CGFloat = 220
++    @Environment(\.dynamicTypeSize) private var typeSize
++    private struct Fit: Equatable {
++        let size: CGSize
++        let type: DynamicTypeSize
++    }
++    @State private var measured: Fit?
+ 
+     var body: some View {
+         ScrollView {
+@@ -34,11 +39,14 @@ struct PhoneCompactSheet<Content: View>: View {
+                 content()
+             }
+             .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 16)
+-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
++            .onGeometryChange(for: Fit.self) { Fit(size: $0.size, type: typeSize) } action: { fit in
++                guard fit.size.height > 0, fit.size.width > 0 else { return }
++                if measured?.type != fit.type || measured?.size.width != fit.size.width { measured = fit }
++            }
+         }
+         .scrollBounceBehavior(.basedOnSize)
+         // Never more than most of the screen: past that the content scrolls.
+-        .presentationDetents([.height(min(height, UIScreen.main.bounds.height * 0.6))])
++        .presentationDetents([.height(min(measured?.size.height ?? 220, UIScreen.main.bounds.height * 0.6))])
+         .presentationDragIndicator(.visible)
+         .modifier(CompactSheetBacking())
+     }

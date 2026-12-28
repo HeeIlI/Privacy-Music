@@ -1,0 +1,44 @@
+From b66747ac29be3c9d1f974702f720fbc32c613717 Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 21:00:13 +0200
+Subject: [PATCH 45/63] fix(ios): exclude audio session waits from network
+ stall recovery
+
+The streaming monitor mistook an unavailable audio session for a stalled network. Refresh its baseline while activation is pending without spending retries.
+---
+ ios/PrivacyMusic/Player/PlayerController.swift  | 5 +++++
+ ios/PrivacyMusicTests/PlaybackTimingTests.swift | 7 +++++++
+ 2 files changed, 12 insertions(+)
+
+diff --git a/ios/PrivacyMusic/Player/PlayerController.swift b/ios/PrivacyMusic/Player/PlayerController.swift
+index 223c69c..12627df 100644
+--- a/ios/PrivacyMusic/Player/PlayerController.swift
++++ b/ios/PrivacyMusic/Player/PlayerController.swift
+@@ -780,6 +780,11 @@ final class PlayerController: ObservableObject {
+                 do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
+                 guard !Task.isCancelled, let self, self.isPlaying, let track = self.current else { return }
+                 let seconds = self.player.currentItem?.currentTime().seconds ?? self.position
++                if self.waitingForSession || self.session.activating {
++                    self.timing.reset(now: ProcessInfo.processInfo.systemUptime,
++                                      position: seconds.isFinite ? seconds : self.position)
++                    continue
++                }
+                 let action = self.timing.check(now: ProcessInfo.processInfo.systemUptime, position: seconds,
+                                                resolving: self.resolving, retried: self.recovery.exhausted)
+                 switch action {
+diff --git a/ios/PrivacyMusicTests/PlaybackTimingTests.swift b/ios/PrivacyMusicTests/PlaybackTimingTests.swift
+index 5b9a052..126ee90 100644
+--- a/ios/PrivacyMusicTests/PlaybackTimingTests.swift
++++ b/ios/PrivacyMusicTests/PlaybackTimingTests.swift
+@@ -22,4 +22,11 @@ final class PlaybackTimingTests: XCTestCase {
+         XCTAssertEqual(probe.check(now: 66, position: 0, resolving: true, retried: false), .buffer)
+         XCTAssertEqual(probe.check(now: 81, position: 0, resolving: true, retried: false), .fail)
+     }
++
++    func testSessionWaitRestartsNetworkDeadline() {
++        var timing = PlaybackTiming()
++        for t in 0...60 { timing.reset(now: Double(t), position: 0) }
++        XCTAssertEqual(timing.check(now: 61, position: 0, resolving: false, retried: false), .play)
++        XCTAssertEqual(timing.check(now: 76, position: 0, resolving: false, retried: false), .retry)
++    }
+ }

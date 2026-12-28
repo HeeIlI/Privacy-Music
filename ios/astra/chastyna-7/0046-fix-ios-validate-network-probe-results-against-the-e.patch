@@ -1,0 +1,89 @@
+From 3fafe543a65f8cfea75d0e3a4d4b135045a3c21d Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 21:01:10 +0200
+Subject: [PATCH 46/63] fix(ios): validate network probe results against the
+ exact cached entry
+
+A suspended URL check could return or evict a newer value. Compare response identity and network epoch on both paths and invalidate standby conditionally.
+---
+ ios/PrivacyMusic/Music/StreamResolver.swift   | 26 ++++++++++++++++---
+ .../Player/PlayerController.swift             |  5 ++--
+ 2 files changed, 24 insertions(+), 7 deletions(-)
+
+diff --git a/ios/PrivacyMusic/Music/StreamResolver.swift b/ios/PrivacyMusic/Music/StreamResolver.swift
+index f73640d..4d3a01e 100644
+--- a/ios/PrivacyMusic/Music/StreamResolver.swift
++++ b/ios/PrivacyMusic/Music/StreamResolver.swift
+@@ -45,6 +45,7 @@ actor StreamResolver {
+     }
+ 
+     struct Resolved {
++        let identity = UUID()
+         let url: URL
+         let expires: Date
+         let duration: Double?
+@@ -159,10 +160,15 @@ actor StreamResolver {
+         let quality = requested ?? StreamQuality.playback(expensive: PhoneResources.shared.expensiveNetwork)
+         let key = YTMusic.language + ":" + YTMusic.region + ":" + quality + ":" + videoId
+         try Task.checkCancellation()
+-        if let hit = cache[key], hit.expires > Date().addingTimeInterval(120) {
++        while let hit = cache[key], hit.expires > Date().addingTimeInterval(120) {
+             if issued[key, default: 0] == epoch { return hit }
+             let now = epoch
+-            if await stillGood(hit.url) {
++            let valid = await stillGood(hit.url)
++            try Task.checkCancellation()
++            guard !PhonePolicy.offline else { throw URLError(.notConnectedToInternet) }
++            guard epoch == now, cache[key]?.identity == hit.identity,
++                  issued[key] != now else { continue }
++            if valid {
+                 issued[key] = now
+                 Diag.count("addresses.revalidated")
+                 return hit
+@@ -181,7 +187,7 @@ actor StreamResolver {
+             }
+             if wait > 0 { try await Task.sleep(nanoseconds: UInt64(wait * 1e9)) }
+             try Task.checkCancellation()
+-            if let hit = cache[key], hit.expires > Date().addingTimeInterval(120) { return hit }
++            if let hit = cache[key], issued[key] == epoch, hit.expires > Date().addingTimeInterval(120) { return hit }
+         }
+         let ordered = order(avoiding: avoiding)
+         // A client with a recent window goes last for background lookups too: a TV request sitting out its 5 s was
+@@ -261,7 +267,19 @@ actor StreamResolver {
+ 
+     /// Song addresses belong to the network they were issued on. After a move they are kept, and each is checked
+     /// with a two-byte request when it is next needed.
+-    func networkMoved() { epoch += 1 }
++    @discardableResult func networkMoved() -> Int { epoch += 1; return epoch }
++
++    func invalidateStandby(_ id: String, url: URL, network: Int) async -> Bool {
++        guard network == epoch else { return false }
++        let keys = cache.filter { $0.key.hasSuffix(":" + id) && $0.value.url == url }.mapValues(\.identity)
++        let valid = await stillGood(url)
++        guard !valid, !Task.isCancelled, network == epoch else { return false }
++        for (key, identity) in keys {
++            guard cache[key]?.identity == identity, issued[key] != epoch else { return false }
++        }
++        for key in keys.keys { cache[key] = nil; issued[key] = nil }
++        return true
++    }
+ 
+     func stillGood(_ url: URL) async -> Bool {
+         var request = URLRequest(url: url, timeoutInterval: 1)
+diff --git a/ios/PrivacyMusic/Player/PlayerController.swift b/ios/PrivacyMusic/Player/PlayerController.swift
+index 12627df..6d2c23e 100644
+--- a/ios/PrivacyMusic/Player/PlayerController.swift
++++ b/ios/PrivacyMusic/Player/PlayerController.swift
+@@ -1976,10 +1976,9 @@ final class PlayerController: ObservableObject {
+     func networkChanged() {
+         Task { [weak self] in
+             NetPace.shared.networkMoved()
+-            await StreamResolver.shared.networkMoved()
++            let network = await StreamResolver.shared.networkMoved()
+             if let entry = self?.standby, !entry.url.isFileURL,
+-               !(await StreamResolver.shared.stillGood(entry.url)) {
+-                await StreamResolver.shared.forget(entry.id)
++               await StreamResolver.shared.invalidateStandby(entry.id, url: entry.url, network: network) {
+                 if let self, self.standby?.url == entry.url { self.cancelStitch(); self.standby = nil }
+             }
+             guard let self, self.isPlaying, self.started, !self.resolving else { return }

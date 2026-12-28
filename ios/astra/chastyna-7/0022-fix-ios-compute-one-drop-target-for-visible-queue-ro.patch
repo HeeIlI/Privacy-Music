@@ -1,0 +1,145 @@
+From 094ca448faf8ef3c486a1af8127314eb5c756f67 Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 20:48:49 +0200
+Subject: [PATCH 22/63] fix(ios): compute one drop target for visible queue
+ rows per update
+
+Rows filtered the same geometry separately and rebuilt a full zip on each drag. Share the target, reuse ordered ids and validate the drag revision on landing.
+---
+ ios/PrivacyMusic/UI/PhonePlayerPanels.swift   |  4 ++-
+ ios/PrivacyMusic/UI/PhoneQueueReorder.swift   | 29 ++++++++++++-------
+ ios/PrivacyMusicTests/QueueReorderTests.swift |  5 ++++
+ 3 files changed, 27 insertions(+), 11 deletions(-)
+
+diff --git a/ios/PrivacyMusic/UI/PhonePlayerPanels.swift b/ios/PrivacyMusic/UI/PhonePlayerPanels.swift
+index a8fa212..84b3aa4 100644
+--- a/ios/PrivacyMusic/UI/PhonePlayerPanels.swift
++++ b/ios/PrivacyMusic/UI/PhonePlayerPanels.swift
+@@ -36,6 +36,7 @@ struct PhonePlayerQueue: View {
+         var generation: UInt64?
+         var rows: [Row] = []
+         var ids: [String] = []
++        var ordered: [(String, Int)] = []
+         var items: [Item] = []
+         var shown: Int?
+         var mix = false
+@@ -47,6 +48,7 @@ struct PhonePlayerQueue: View {
+             let tracks = player.queue
+             let ids = PhoneQueueIDs.stable(tracks.map(\.id))
+             snapshot.ids = ids
++            snapshot.ordered = Array(zip(ids, tracks.indices))
+             snapshot.rows = tracks.indices.map { Row(id: ids[$0], index: $0, track: tracks[$0]) }
+             snapshot.generation = player.queueGeneration
+             snapshot.shown = nil
+@@ -132,7 +134,7 @@ struct PhonePlayerQueue: View {
+         let current = rows.indices.contains(player.index) ? rows[player.index].id : ""
+         return ZStack {
+             if editing {
+-                PhoneQueueReorderList(ids: snapshot.ids, autoplayTitle: autoplayTitle,
++                PhoneQueueReorderList(ids: snapshot.ids, ordered: snapshot.ordered, autoplayTitle: autoplayTitle,
+                                       top: listRows.rows.min(), seen: editRows)
+                     .transition(.phoneFade)
+             } else {
+diff --git a/ios/PrivacyMusic/UI/PhoneQueueReorder.swift b/ios/PrivacyMusic/UI/PhoneQueueReorder.swift
+index 0d28b88..74b527c 100644
+--- a/ios/PrivacyMusic/UI/PhoneQueueReorder.swift
++++ b/ios/PrivacyMusic/UI/PhoneQueueReorder.swift
+@@ -5,12 +5,17 @@ enum QueueReorder {
+     /// The position the song would take with its centre at `centre`. `mids` are the resting centres of the
+     /// rows that are built, by queue position.
+     static func target(source: Int, centre: CGFloat, mids: [Int: CGFloat], movable: Range<Int>) -> Int {
+-        let others = mids.filter { movable.contains($0.key) && $0.key != source }
++        var first: Int?
++        var above: Int?
++        for (row, mid) in mids where movable.contains(row) && row != source {
++            first = min(first ?? row, row)
++            if mid < centre { above = max(above ?? row, row) }
++        }
+         func withoutSource(_ row: Int) -> Int { row < source ? row : row - 1 }
+         var place = source
+-        if let above = others.filter({ $0.value < centre }).keys.max() {
++        if let above {
+             place = withoutSource(above) + 1
+-        } else if let first = others.keys.min() {
++        } else if let first {
+             place = withoutSource(first)
+         }
+         return min(max(place, movable.lowerBound), max(movable.lowerBound, movable.upperBound - 1))
+@@ -44,6 +49,7 @@ private struct QueueRowFrames: PreferenceKey {
+ struct PhoneQueueReorderList: View {
+     @EnvironmentObject private var player: PlayerController
+     let ids: [String]
++    let ordered: [(String, Int)]
+     let autoplayTitle: String
+     /// The row to open at, so that entering this mode does not jump.
+     let top: Int?
+@@ -52,6 +58,7 @@ struct PhoneQueueReorderList: View {
+ 
+     private struct Drag: Equatable {
+         let id: String
++        let generation: UInt64
+         let source: Int
+         let startMid: CGFloat
+         let height: CGFloat
+@@ -79,12 +86,13 @@ struct PhoneQueueReorderList: View {
+     }
+ 
+     var body: some View {
+-        GeometryReader { viewport in
++        let destination = target
++        return GeometryReader { viewport in
+             ScrollViewReader { proxy in
+                 ScrollView {
+                     LazyVStack(spacing: spacing) {
+-                        ForEach(Array(zip(ids, player.queue.indices)), id: \.0) { id, index in
+-                            element(id: id, index: index)
++                        ForEach(ordered, id: \.0) { id, index in
++                            element(id: id, index: index, target: destination)
+                         }
+                     }
+                     .padding(.horizontal, PD.playerMargin)
+@@ -122,9 +130,8 @@ struct PhoneQueueReorderList: View {
+         .onDisappear { cancel() }
+     }
+ 
+-    @ViewBuilder private func element(id: String, index: Int) -> some View {
++    @ViewBuilder private func element(id: String, index: Int, target: Int?) -> some View {
+         let step = (drag?.height ?? 0) + spacing
+-        let target = self.target
+         if index == player.index + 1 {
+             heading(T("Далі · {0}", player.queue.count - index))
+         }
+@@ -210,7 +217,7 @@ struct PhoneQueueReorderList: View {
+                     let y = value.startLocation.y
+                     guard let hit = frames.first(where: { movable.contains($0.key) && y >= $0.value.minY - 6 && y <= $0.value.maxY + 6 }),
+                           ids.indices.contains(hit.key) else { return }
+-                    drag = Drag(id: ids[hit.key], source: hit.key, startMid: hit.value.midY, height: hit.value.height,
++                    drag = Drag(id: ids[hit.key], generation: player.queueGeneration, source: hit.key, startMid: hit.value.midY, height: hit.value.height,
+                                 centre: hit.value.midY)
+                     withAnimation(PM.quick) { drag?.lifted = true }
+                 }
+@@ -233,7 +240,9 @@ struct PhoneQueueReorderList: View {
+             drag?.centre = mid
+             drag?.lifted = false
+         } completion: {
+-            guard drag?.id == held.id else { return }
++            guard drag?.landing != nil else { return }
++            guard drag?.id == held.id, drag?.generation == held.generation else { return }
++            guard player.queueGeneration == held.generation, held.source > player.index else { cancel(); return }
+             // The rows are already standing where the new order puts them.
+             var still = Transaction()
+             still.disablesAnimations = true
+diff --git a/ios/PrivacyMusicTests/QueueReorderTests.swift b/ios/PrivacyMusicTests/QueueReorderTests.swift
+index eef62fc..4044ff0 100644
+--- a/ios/PrivacyMusicTests/QueueReorderTests.swift
++++ b/ios/PrivacyMusicTests/QueueReorderTests.swift
+@@ -39,4 +39,9 @@ final class QueueReorderTests: XCTestCase {
+         XCTAssertEqual(QueueReorder.boundary(5, source: 6, target: 5), 5)
+         XCTAssertEqual(QueueReorder.boundary(5, source: 6, target: 4), 6)
+     }
++
++    func testSparseWindowExcludesPastAndSource() {
++        XCTAssertEqual(QueueReorder.target(source: 700, centre: 150,
++            mids: [1: 10, 699: 70, 700: 140, 701: 180], movable: 699..<1100), 700)
++    }
+ }

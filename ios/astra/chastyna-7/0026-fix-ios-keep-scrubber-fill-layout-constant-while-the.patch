@@ -1,0 +1,32 @@
+From 2d3969f10837cbb5072db5c09a4a221fbc6301ce Mon Sep 17 00:00:00 2001
+From: Astra <noreply@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 20:50:07 +0200
+Subject: [PATCH 26/63] fix(ios): keep scrubber fill layout constant while the
+ clock advances
+
+Changing widths forced repeated layout inside the bar. Draw both fills at full width and scale from the leading edge.
+---
+ ios/PrivacyMusic/UI/PhonePlayerTimeline.swift | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/ios/PrivacyMusic/UI/PhonePlayerTimeline.swift b/ios/PrivacyMusic/UI/PhonePlayerTimeline.swift
+index b48e7ca..fa1fc96 100644
+--- a/ios/PrivacyMusic/UI/PhonePlayerTimeline.swift
++++ b/ios/PrivacyMusic/UI/PhonePlayerTimeline.swift
+@@ -42,13 +42,13 @@ struct PhonePlayerTimeline: View {
+         VStack(spacing: 6) { // optical: the times belong to the bar
+             GeometryReader { proxy in
+                 let width = max(1, proxy.size.width)
+-                let x = width * CGFloat(position / max(duration, 0.001))
++                let fraction = CGFloat(position / max(duration, 0.001))
+                 let held = drag != nil
+                 ZStack(alignment: .leading) {
+                     track
+                     Rectangle().fill(.primary.opacity(0.32))
+-                        .frame(width: width * CGFloat(min(1, clock.buffered / max(duration, 0.001))))
+-                    Rectangle().fill(.primary).frame(width: x)
++                        .scaleEffect(x: CGFloat(min(1, max(0, clock.buffered / max(duration, 0.001)))), y: 1, anchor: .leading)
++                    Rectangle().fill(.primary).scaleEffect(x: fraction, y: 1, anchor: .leading)
+                 }
+                 .frame(width: width, height: held && !reduceMotion ? 14 : 6)
+                 .clipShape(Capsule())

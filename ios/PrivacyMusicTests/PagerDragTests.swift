@@ -30,4 +30,12 @@ final class PagerDragTests: XCTestCase {
         XCTAssertNil(PagerDrag.unfinished(-0.3, count: 3))
         XCTAssertNil(PagerDrag.unfinished(2.3, count: 3))
     }
+
+    func testTapAtIntermediatePageStillHasADestinationUntilFingerTakeover() {
+        XCTAssertEqual(PagerDrag.unfinished(1, count: 3, target: 2), 2)
+        XCTAssertEqual(PagerDrag.unfinished(1.996, count: 3, target: 2), 2)
+        XCTAssertNil(PagerDrag.unfinished(1.999, count: 3, target: 2))
+        XCTAssertNil(PagerDrag.unfinished(1, count: 3, target: nil))
+        XCTAssertEqual(PagerDrag.unfinished(1, count: 3, target: 0), 0)
+    }
 }

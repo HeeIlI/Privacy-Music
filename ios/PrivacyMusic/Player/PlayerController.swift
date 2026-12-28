@@ -10,9 +10,11 @@ import SwiftUI // IndexSet-based move/remove used by the queue list
 @MainActor @Observable final class NowPlayingMark {
     static let shared = NowPlayingMark()
     var videoID: String?
+    var trackID: String?
     var isPlaying = false
 
-    func set(videoID: String?, isPlaying: Bool) {
+    func set(videoID: String?, isPlaying: Bool, trackID: String? = nil) {
+        if self.trackID != trackID { self.trackID = trackID }
         if self.videoID != videoID { self.videoID = videoID }
         if self.isPlaying != isPlaying { self.isPlaying = isPlaying }
     }
@@ -39,7 +41,21 @@ final class PlayerController: ObservableObject {
     }
 
     private(set) var queueGeneration: UInt64 = 0
-    @Published private(set) var queue: [Track] = [] { didSet { queueGeneration &+= 1; queueDirty = true; syncMark() } }
+    private var queueMembership: Set<String>?
+    var queuedVideoIDs: Set<String> {
+        if let queueMembership { return queueMembership }
+        let ids = Set(queue.lazy.compactMap(\.videoId))
+        queueMembership = ids
+        return ids
+    }
+    @Published private(set) var queue: [Track] = [] {
+        didSet {
+            queueMembership = nil
+            queueGeneration &+= 1
+            queueDirty = true
+            syncMark()
+        }
+    }
     @Published private(set) var index = 0 { didSet { syncMark() } }
     /// True while the user wants playback (playing or waiting for data).
     @Published private(set) var isPlaying = false { didSet { syncMark() } }
@@ -271,8 +287,6 @@ final class PlayerController: ObservableObject {
     private var startExtensions = 0
     /// A call holds the audio session: the tapped song waits for it instead of showing an error.
     private var waitingForSession = false
-    /// A call stopped a song that was playing. Any other pause takes this back.
-    private var resumeAfterCall = false
     /// Since when, for which load: asking again stops after ten minutes, the end of the call still starts it.
     private var heldSince: (load: UUID, date: Date)?
     private var seekToken = UUID()
@@ -507,7 +521,7 @@ final class PlayerController: ObservableObject {
     }
 
     private func syncMark() {
-        NowPlayingMark.shared.set(videoID: current?.videoId, isPlaying: isPlaying)
+        NowPlayingMark.shared.set(videoID: current?.videoId, isPlaying: isPlaying, trackID: current?.id)
     }
 
     // MARK: Audio session
@@ -554,9 +568,8 @@ final class PlayerController: ObservableObject {
         sessionObservers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
             guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
             if AVAudioSession.InterruptionType(rawValue: raw) == .ended {
-                let may = PlayerController.mayResume(note.userInfo)
-                // A song tapped during the call starts; one the call stopped goes on if iOS says it may.
-                Task { @MainActor in self?.interruptionEnded(mayResume: may) }
+                // Only an explicit request made while the session was unavailable can still be waiting.
+                Task { @MainActor in self?.sessionFreed() }
                 return
             }
             guard AVAudioSession.InterruptionType(rawValue: raw) == .began else { return }
@@ -565,7 +578,6 @@ final class PlayerController: ObservableObject {
             guard PlayerController.shouldPause(forInterruption: note.userInfo) else { return }
             Task { @MainActor in
                 guard let self else { return }
-                if self.isPlaying { self.resumeAfterCall = true }
                 self.pause(reason: "interruption")
             }
         })
@@ -587,13 +599,6 @@ final class PlayerController: ObservableObject {
     nonisolated static func mayResume(_ info: [AnyHashable: Any]?) -> Bool {
         guard let raw = info?[AVAudioSessionInterruptionOptionKey] as? UInt else { return false }
         return AVAudioSession.InterruptionOptions(rawValue: raw).contains(.shouldResume)
-    }
-
-    private func interruptionEnded(mayResume: Bool) {
-        sessionFreed()
-        let was = resumeAfterCall
-        resumeAfterCall = false
-        if was, mayResume { resume() }
     }
 
     /// F30: "the app was suspended" arrives late and says nothing about the song now starting.
@@ -869,7 +874,7 @@ final class PlayerController: ObservableObject {
 
     /// The call is over (the interruption ended): a song the person tapped during it starts now.
     private func sessionFreed() {
-        guard waitingForSession else { return }
+        guard waitingForSession, isPlaying else { return }
         waitingForSession = false
         startIfReady()
     }
@@ -1133,6 +1138,7 @@ final class PlayerController: ObservableObject {
         let marked = Diag.now()
         defer { Diag.mark("load", since: marked) }
         cancelCollection()
+        selectionID = nil
         loadGeneration = UUID()
         noteFetchedNext()
         askedWhole = false
@@ -3675,8 +3681,6 @@ final class PlayerController: ObservableObject {
     }
 
     func play(_ tracks: [Track], startAt start: Int, from playlist: String? = nil) {
-        // A song chosen during a call is its own order to play: nothing is left to go on with afterwards.
-        resumeAfterCall = false
         guard tracks.indices.contains(start) else { return }
         radioRequest = UUID()
         restrictedSkips = 0
@@ -3851,6 +3855,10 @@ final class PlayerController: ObservableObject {
         cancelCollection()
         guard current != nil, !isPlaying else { return }
         MixModels.prewarmIfIdle(playing: true)
+        if selectionID != nil {
+            loadCurrent(autoplay: true, by: "resume")
+            return
+        }
         if player.currentItem == nil || player.currentItem?.status == .failed || failure != nil {
             loadCurrent(autoplay: true, startAt: position, by: "resume")
             return
@@ -3891,7 +3899,6 @@ final class PlayerController: ObservableObject {
         cancelSeam(resume: false)
         started = false
         waitingForSession = false
-        if reason != "interruption" { resumeAfterCall = false }
         cancelRadio()
         stopFade(keepCurve: true)
         cancelTransition()
@@ -3965,6 +3972,8 @@ final class PlayerController: ObservableObject {
         load(selected: i, wasPlaying: wasPlaying)
     }
 
+    private(set) var selectionID: UUID?
+
     /// The first half of `show`: the song changes on screen, nothing is loaded yet. Says whether music was playing.
     func select(_ i: Int) -> Bool? {
         cancelCollection()
@@ -3974,6 +3983,8 @@ final class PlayerController: ObservableObject {
         #endif
         let wasPlaying = isPlaying
         if wasPlaying { quietNow() }
+        loadGeneration = UUID()
+        selectionID = loadGeneration
         index = i
         return wasPlaying
     }
@@ -3991,7 +4002,7 @@ final class PlayerController: ObservableObject {
     /// The second half: loads the selected song, unless another one was picked meanwhile.
     func load(selected i: Int, wasPlaying: Bool) {
         guard index == i else { return }
-        loadCurrent(autoplay: wasPlaying)
+        loadCurrent(autoplay: wasPlaying && isPlaying)
         if isPlaying { resolveAhead() }
     }
 
@@ -4220,6 +4231,7 @@ final class PlayerController: ObservableObject {
         setSleepTimer(0)
         loadToken = nil
         cancelCollection()
+        selectionID = nil
         loadGeneration = UUID()
         pendingSeek = nil
         waitingForEQ = false

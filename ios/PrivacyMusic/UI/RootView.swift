@@ -1,13 +1,12 @@
 import SwiftUI
 
 struct RootView: View {
-    @EnvironmentObject private var player: PlayerController
+    let player: PlayerController
 
     var body: some View { RootContent(player: player) }
 }
 
-/// Not an observer of the player: it publishes its position four times a second, and the tabs were evaluated
-/// again each time. Only whether there is a song matters here.
+/// The tabs observe only song presence through hasSongChanges.
 private struct RootContent: View {
     private enum Tab: Hashable { case home, search, library, settings }
     let player: PlayerController
@@ -94,7 +93,7 @@ private struct RootContent: View {
         .modifier(PlaybackFailureAlert(enabled: !showNowPlaying, lift: miniLift))
         .accessibilityHidden(phone && showNowPlaying)
         // Under the player the tabs' snow stops; the player has its own.
-        .environment(\.snowSeen, !(phone && showNowPlaying))
+        .environment(\.snowSeen, !(phone && transition.mounted))
         // Keep the real tab bar in place. A close can expose it on the very first frame.
         .onReceive(player.hasSongChanges) { present in
             hasSong = present
