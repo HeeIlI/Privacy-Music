@@ -186,8 +186,9 @@ jobs:
           echo "Simulator width: $(( ${PIXELS:-0} / 3 )) pt (${PIXELS:-unknown} px at 3x)" | tee -a build/logs/simulator.txt
           rm -f build/logs/size.png
           if [ "${{ matrix.part }}" != unit ]; then exit 0; fi
-          # The host app's threads every half minute: a unit test that hangs is named by the main thread's stack.
-          ( while true; do
+          # The host app's threads every half minute, after 20 minutes: a hung test is named by the main thread's stack,
+          # and a sample (2 s with the threads stopped) does not break a timing test of a normal run.
+          ( sleep 1200; while true; do
               sleep 30
               PID=$(pgrep -x PrivacyMusic | head -1) || true
               if [ -n "$PID" ]; then sample "$PID" 2 -file "build/logs/sample-$(date +%H%M%S).txt" >/dev/null 2>&1 || true; fi

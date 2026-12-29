@@ -19,7 +19,16 @@ import XCTest
 
     private let steps = Counter()
 
+    /// The check's own queue: an analysis left by an earlier test may still hold it, and the check waits for it.
+    private func freeGate() async {
+        let began = Date()
+        await ModelGate.shared.enter()
+        await ModelGate.shared.leave()
+        print("WARMUP gate free after \(Date().timeIntervalSince(began)) s")
+    }
+
     private func replaced(_ test: () async throws -> Void) async throws {
+        await freeGate()
         let needed = MixModels.warmNeeded, allowed = MixModels.warmAllowed, work = MixModels.warmWork
         defer {
             MixModels.prewarmIfIdle(playing: true)
@@ -64,16 +73,44 @@ import XCTest
     func testMusicStopsARunningWarmUp() async throws {
         let ready = UserDefaults.standard.string(forKey: MixModels.readyKey)
         try await replaced {
+            let began = expectation(description: "the check works")
+            let ended = expectation(description: "the check stopped")
+            began.assertForOverFulfill = false
+            let counter = self.steps
+            MixModels.warmWork = { token in
+                while token.goOn {
+                    counter.add()
+                    began.fulfill()
+                    Thread.sleep(forTimeInterval: 0.01)
+                }
+                ended.fulfill()
+                return nil
+            }
             MixModels.prewarmIfIdle(playing: false, delay: 0)
-            try await waitUntil { steps.value > 0 }
-            XCTAssertGreaterThan(steps.value, 0)
+            // The work runs at background priority: a busy runner may start it late.
+            await fulfillment(of: [began], timeout: 120)
             MixModels.prewarmIfIdle(playing: true)
-            try await waitUntil { !MixModels.warming }
-            XCTAssertFalse(MixModels.warming)
+            await fulfillment(of: [ended], timeout: 120)
             let stopped = steps.value
             try await pause(0.1)
             XCTAssertEqual(steps.value, stopped)
             XCTAssertEqual(UserDefaults.standard.string(forKey: MixModels.readyKey), ready)
+        }
+    }
+
+    func testMusicStopsAWarmUpThatWaitsForItsTurn() async throws {
+        try await replaced {
+            await ModelGate.shared.enter()
+            MixModels.prewarmIfIdle(playing: false, delay: 0)
+            try await waitUntil { MixModels.warming }
+            let waiting = MixModels.warming
+            MixModels.prewarmIfIdle(playing: true)
+            await ModelGate.shared.leave()
+            XCTAssertTrue(waiting)
+            await freeGate()
+            try await waitUntil { !MixModels.warming }
+            XCTAssertFalse(MixModels.warming)
+            XCTAssertEqual(steps.value, 0)
         }
     }
 
@@ -85,7 +122,8 @@ import XCTest
             }
             XCTAssertEqual(MixModels.warmStarts, 1)
             MixModels.prewarmIfIdle(playing: true)
-            try await waitUntil { !MixModels.warming }
+            // Its turn comes and goes before the next test starts.
+            await freeGate()
         }
     }
 }
