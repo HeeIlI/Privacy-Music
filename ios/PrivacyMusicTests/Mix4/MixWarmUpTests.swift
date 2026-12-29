@@ -27,6 +27,13 @@ import XCTest
         print("WARMUP gate free after \(Date().timeIntervalSince(began)) s")
     }
 
+    /// The check is over when nothing is marked as running. It runs at background priority, so a busy runner may not
+    /// give it a turn for many seconds (run 407: its queue was free and it had still not left after 5 s).
+    private func waitUntilOver() async throws {
+        for _ in 0..<12_000 where MixModels.warming { try await pause(0.01) }
+        XCTAssertFalse(MixModels.warming)
+    }
+
     private func replaced(_ test: () async throws -> Void) async throws {
         await freeGate()
         let needed = MixModels.warmNeeded, allowed = MixModels.warmAllowed, work = MixModels.warmWork
@@ -91,6 +98,7 @@ import XCTest
             await fulfillment(of: [began], timeout: 120)
             MixModels.prewarmIfIdle(playing: true)
             await fulfillment(of: [ended], timeout: 120)
+            try await waitUntilOver()
             let stopped = steps.value
             try await pause(0.1)
             XCTAssertEqual(steps.value, stopped)
@@ -98,7 +106,7 @@ import XCTest
         }
     }
 
-    func testMusicStopsAWarmUpThatWaitsForItsTurn() async throws {
+    func testMusicStopsAWarmUpThatHasNotBegunItsWork() async throws {
         try await replaced {
             await ModelGate.shared.enter()
             MixModels.prewarmIfIdle(playing: false, delay: 0)
@@ -107,9 +115,7 @@ import XCTest
             MixModels.prewarmIfIdle(playing: true)
             await ModelGate.shared.leave()
             XCTAssertTrue(waiting)
-            await freeGate()
-            try await waitUntil { !MixModels.warming }
-            XCTAssertFalse(MixModels.warming)
+            try await waitUntilOver()
             XCTAssertEqual(steps.value, 0)
         }
     }
@@ -122,8 +128,8 @@ import XCTest
             }
             XCTAssertEqual(MixModels.warmStarts, 1)
             MixModels.prewarmIfIdle(playing: true)
-            // Its turn comes and goes before the next test starts.
-            await freeGate()
+            // Over before the next test starts.
+            try await waitUntilOver()
         }
     }
 }

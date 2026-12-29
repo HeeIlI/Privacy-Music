@@ -79,7 +79,7 @@ jobs:
     # lack of capacity ("The job was not acquired by Runner of type hosted").
     runs-on: ${{ github.repository_owner == 'CEOofFameIndustry' && 'macos-26' || 'macos-26-intel' }}
     # The Intel runner needs 36 to 47 minutes for the unit tests and the IPA (installing XcodeGen alone can take 7).
-    timeout-minutes: ${{ inputs.live && 165 || 100 }}
+    timeout-minutes: ${{ inputs.live && 165 || matrix.part == 'unit' && 140 || 100 }}
     defaults:
       run:
         working-directory: ios
@@ -150,7 +150,7 @@ jobs:
       - name: Unit tests (simulator)
         if: matrix.part != 'ipa'
         # Below the job's limit: a step that is cut still lets "Upload logs" run and name the test that hung.
-        timeout-minutes: 85
+        timeout-minutes: 120
         run: |
           set -euo pipefail
           # The owner's phone is 393×852 points: a simulator of that size is taken, or made, before any other iPhone.
@@ -203,7 +203,7 @@ jobs:
             -skip-testing:PrivacyMusicUITests \
             -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 900 \
-            -maximum-test-execution-time-allowance 1200 \
+            -maximum-test-execution-time-allowance 1800 \
             SWIFT_OPTIMIZATION_LEVEL=-O \
             -resultBundlePath build/logs/tests.xcresult \
             CODE_SIGNING_ALLOWED=NO \
