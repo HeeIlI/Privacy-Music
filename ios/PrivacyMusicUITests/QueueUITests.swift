@@ -38,7 +38,9 @@ final class QueueUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Подобається"].firstMatch.exists)
         Thread.sleep(forTimeInterval: 0.8)
         shoot(frame + "-menu")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.06)).tap()
+        // Beside the menu and under the status bar: a tap on the status bar does not always reach the app.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["У плейлист"].firstMatch.waitForNonExistence(timeout: 5))
         Thread.sleep(forTimeInterval: 1)
         app.buttons["Змінити порядок"].firstMatch.tap()
         XCTAssertTrue(app.images["queue.handle.1"].firstMatch.waitForExistence(timeout: 5))

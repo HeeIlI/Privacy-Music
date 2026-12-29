@@ -90,7 +90,9 @@ final class MixChoiceFitTests: XCTestCase {
         XCTAssertEqual(MixEdit.volume(cut.0, style: cut.1.style), .hardCut)
         XCTAssertNotEqual(cut.1.a, base.a)
         XCTAssertEqual(MixEdit.volume(chosen(.overlap, .volume).0, style: .soft), .overlap)
-        XCTAssertEqual(MixEdit.volume(chosen(.overlap, .volume).0, style: .cut), .overlap)
+        // A cut gets an overlap drawn for it, so the choice is made with the pair's own style.
+        let onCut = MixEdit.choosing(.overlap, .volume, in: MixOverride(), style: .cut)
+        XCTAssertEqual(MixEdit.volume(onCut, style: .cut), .overlap)
         let swap = chosen(.bassSwap, .bass)
         XCTAssertEqual(MixEdit.bass(swap.1, swap.0), .swap)
         let kept = chosen(.bassKept, .bass)

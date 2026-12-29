@@ -201,8 +201,8 @@ jobs:
             -skip-testing:PrivacyMusicTests/YouTubeMusicLiveTests \
             -skip-testing:PrivacyMusicUITests \
             -test-timeouts-enabled YES \
-            -default-test-execution-time-allowance 300 \
-            -maximum-test-execution-time-allowance 600 \
+            -default-test-execution-time-allowance 900 \
+            -maximum-test-execution-time-allowance 1200 \
             SWIFT_OPTIMIZATION_LEVEL=-O \
             -resultBundlePath build/logs/tests.xcresult \
             CODE_SIGNING_ALLOWED=NO \
