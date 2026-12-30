@@ -107,7 +107,7 @@ struct MixFactsColumn: View {
                        length: duration.map { formatTime($0) })
             }
             .monospacedDigit().lineLimit(1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: facts)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.25).speed(PM.rate), value: facts)
             .onAppear { read() }
             .onReceive(MixFacts.shared.changed) { changed in
                 if changed == key { read() }

@@ -53,7 +53,7 @@ struct BondMomentView: View {
         }
         withAnimation(PM.quick) { shown = true }
         withAnimation(PM.ring) { reveal = 1 }
-        try? await Task.sleep(for: .seconds(0.9))
+        try? await Task.sleep(for: .seconds(0.9 / PM.rate)) // as long as the ring draws
         glow = 0.5
         withAnimation(PM.sheet) { glow = 0.25 }
     }

@@ -69,12 +69,16 @@ extension PhonePalette {
 /// Motion: the only curves and durations of the phone UI (J6). Appearing and disappearing is opacity only.
 enum PM {
     /// UI tests slow the motion down to photograph it half-way (`-PMSlowAnimations 0.05`, debug builds only).
-    static let rate: Double = {
+    private static let slowed: Double? = {
         #if DEBUG
         if let value = UserDefaults.standard.string(forKey: "PMSlowAnimations").flatMap(Double.init), value > 0 { return value }
         #endif
-        return 1
+        return nil
     }()
+    /// The speed of the interface's motion: every duration and spring response below is divided by it.
+    static let rate: Double = slowed ?? 1.2
+    /// Effects that repeat on their own keep their cadence: only the tests slow them.
+    private static let cadence: Double = slowed ?? 1
     static let reduced = Animation.easeOut(duration: 0.2)
     static let quick = Animation.easeOut(duration: 0.18).speed(rate)
     static let standard = Animation.smooth(duration: 0.3).speed(rate)
@@ -103,12 +107,13 @@ enum PM {
     static let headingOut = Animation.easeOut(duration: 0.15).speed(rate)
     static let headingIn = Animation.easeOut(duration: 0.18).delay(0.15).speed(rate)
 
+    static let ring = Animation.easeInOut(duration: 0.9).speed(rate)
+
     // Continuous effects keep their cadence. They are not navigation transitions.
-    static let edgeScroll = Animation.linear(duration: 0.16).speed(rate)
-    static let wobble = Animation.easeInOut(duration: 0.13).speed(rate)
-    static let ring = Animation.easeInOut(duration: 0.9)
-    static let pulse = Animation.easeInOut(duration: 0.8).speed(rate)
-    static let spin = Animation.linear(duration: 0.9).speed(rate).repeatForever(autoreverses: false)
+    static let edgeScroll = Animation.linear(duration: 0.16).speed(cadence)
+    static let wobble = Animation.easeInOut(duration: 0.13).speed(cadence)
+    static let pulse = Animation.easeInOut(duration: 0.8).speed(cadence)
+    static let spin = Animation.linear(duration: 0.9).speed(cadence).repeatForever(autoreverses: false)
     static let wind = CAMediaTimingFunction(name: .easeInEaseOut)
     /// An indicator shows only when its state outlasts this, so short waits do not blink.
     static let settle: Duration = .milliseconds(250)
