@@ -562,7 +562,7 @@ struct PhonePlayerRelated: View {
     @MainActor private func warmCovers(before: Set<String>) async {
         let urls = PhoneQueueChoices.select(songs, excluding: player.queuedVideoIDs, previous: before, hidden: taste.hiddenSongIDs)
             .prefix(6).compactMap { YTParser.resize($0.thumbnail, 120) }
-        _ = await PhoneRelatedStore.value(of: Task { for url in urls { _ = await ImageCache.shared.load(url) } }, within: 0.6)
+        _ = await PhoneRelatedStore.value(of: Task<Void, Never> { for url in urls { _ = await ImageCache.shared.load(url) } }, within: 0.6)
     }
 
     @MainActor private func replaceShown(before: Set<String>, replacing: Int) {

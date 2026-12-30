@@ -76,4 +76,23 @@ final class PhonePlayerPanelTests: XCTestCase {
         let result = PhoneQueueChoices.select(songs, excluding: ["b"], previous: ["a"], hidden: ["c"])
         XCTAssertEqual(result.map(\.id), ["d", "a"])
     }
+
+    @MainActor func testRelatedKeyIgnoresSameSeed() {
+        XCTAssertEqual(PhoneRelatedStore.key(videoID: "a", seed: "a"), PhoneRelatedStore.key(videoID: "a", seed: nil))
+        XCTAssertNotEqual(PhoneRelatedStore.key(videoID: "a", seed: "a"), PhoneRelatedStore.key(videoID: "a", seed: "b"))
+    }
+
+    func testValueWithinGivesUpLate() async {
+        let slow = Task<Int, Never> {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            return 1
+        }
+        let started = ProcessInfo.processInfo.systemUptime
+        let late = await PhoneRelatedStore.value(of: slow, within: 0.05)
+        XCTAssertNil(late)
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - started, 2, "returns at the deadline, not with the task")
+        slow.cancel()
+        let quick = await PhoneRelatedStore.value(of: Task<Int, Never> { 2 }, within: 5)
+        XCTAssertEqual(quick, 2)
+    }
 }
