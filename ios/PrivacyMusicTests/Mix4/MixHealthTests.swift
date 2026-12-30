@@ -21,7 +21,7 @@ final class MixHealthTests: XCTestCase {
     /// The check replaced by `answer`, with nothing kept from before, and everything put back after.
     private func withRunner(_ answer: @escaping () throws -> Bool, _ test: () async -> Void) async {
         let runner = MixHealth.runner, keeps = MixHealth.keepsFailures
-        let keys = [MixHealth.key, MixHealth.failedKey, MixHealth.errorsKey, "mix.health.failed.build"]
+        let keys = [MixHealth.key, MixHealth.goodKey, MixHealth.failedKey, MixHealth.errorsKey, "mix.health.failed.build"]
         func clear() {
             keys.forEach { UserDefaults.standard.removeObject(forKey: $0) }
             MixHealth.forget()
@@ -97,6 +97,12 @@ final class MixHealthTests: XCTestCase {
         XCTAssertEqual(MixModels.units("VocalsUMXHQ", stored: nil, stamp: "s"), .cpuAndNeuralEngine)
         XCTAssertEqual(MixModels.units("VocalsUMXHQ", stored: "s cpu", stamp: "s"), .cpuOnly)
         XCTAssertEqual(MixModels.units("VocalsUMXHQ", stored: "old cpu", stamp: "s"), .cpuAndNeuralEngine)
+        XCTAssertEqual(MixModels.units("VocalsUMXHQ", stored: nil, stamp: "s", warmed: false), .cpuOnly)
+        XCTAssertEqual(MixModels.vocalsChoice(processor: 3, engine: 1, processorMB: 60, engineMB: 80), " ane")
+        XCTAssertEqual(MixModels.vocalsChoice(processor: 3, engine: 1, processorMB: 60, engineMB: 130), " cpu")
+        XCTAssertTrue(MixModels.isReady(available: true, warmed: false, good: true, choice: true))
+        XCTAssertFalse(MixModels.isReady(available: true, warmed: false, good: false, choice: true))
+        XCTAssertFalse(MixModels.isReady(available: true, warmed: false, good: true, choice: false))
         XCTAssertTrue(MixModels.processorWillDo(processor: 1.5, engine: 1))
         XCTAssertFalse(MixModels.processorWillDo(processor: 1.6, engine: 1))
     }

@@ -32,6 +32,9 @@ enum MixHealth {
     /// A "no" from the numbers, kept by the models it was said about. The earlier key (`mix.health.failed.build`)
     /// was also written for a check cut short, so it is not read any more.
     static let failedKey = "mix.health.v2.failed"
+    /// A "yes", kept by the models too: a new build with the same ones does not wait to hear it again.
+    static let goodKey = "mix.health.v2.good"
+    static var goodForTheseModels: Bool { UserDefaults.standard.string(forKey: goodKey) == MixModels.modelsKey }
     /// How many times in this build the check could not be run to an answer.
     static var errorsKey: String { "mix.health.errors." + build }
     static let mostErrors = 2
@@ -55,7 +58,7 @@ enum MixHealth {
         let reached = verdict
         lock.unlock()
         if let reached { return reached }
-        return UserDefaults.standard.bool(forKey: key) ? true : failedBefore() ? false : nil
+        return UserDefaults.standard.bool(forKey: key) || goodForTheseModels ? true : failedBefore() ? false : nil
     }
 
     /// Whether the models may be used. Only reads: nothing here starts the check.
@@ -87,6 +90,7 @@ enum MixHealth {
             // The defaults are written outside the lock: a write wakes observers that may wait for the main thread.
             if result {
                 UserDefaults.standard.set(true, forKey: key)
+                UserDefaults.standard.set(MixModels.modelsKey, forKey: goodKey)
             } else if keepsFailures {
                 UserDefaults.standard.set(MixModels.modelsKey, forKey: failedKey)
             }
@@ -113,6 +117,7 @@ enum MixHealth {
     private static func run() throws -> Bool {
         try goOn()
         let loadedBeats = MixModels.beats()
+        MixModels.advance()
         try goOn()
         let loadedVocals = MixModels.vocals()
         try goOn()

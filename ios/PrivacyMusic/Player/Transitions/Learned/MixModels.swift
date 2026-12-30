@@ -7,8 +7,10 @@ enum MixModels {
     /// The GPU is left alone (it heats more for networks of this size). The beat model runs on the processor:
     /// compiling it for the Neural Engine took half a minute, and much of it ran on the processor anyway. The voice
     /// model goes to the Neural Engine unless `prewarmIfIdle` measured the processor nearly as fast.
-    static func units(_ name: String, stored: String?, stamp: String) -> MLComputeUnits {
-        guard name == "VocalsUMXHQ" else { return .cpuOnly }
+    /// `warmed`: false until this build's warm-up has been at the voice model. Until then it runs on the processor:
+    /// its first load for the Neural Engine compiles it, minutes of heat.
+    static func units(_ name: String, stored: String?, stamp: String, warmed: Bool = true) -> MLComputeUnits {
+        guard name == "VocalsUMXHQ", warmed else { return .cpuOnly }
         return stored == stamp + " cpu" ? .cpuOnly : .cpuAndNeuralEngine
     }
 
@@ -17,7 +19,16 @@ enum MixModels {
     private static func unitsKey(_ name: String) -> String { "mix.units." + name }
 
     private static func units(_ name: String) -> MLComputeUnits {
-        units(name, stored: UserDefaults.standard.string(forKey: unitsKey(name)), stamp: stamp)
+        let stored = UserDefaults.standard.string(forKey: unitsKey(name))
+        return units(name, stored: stored, stamp: stamp,
+                     warmed: stored?.hasPrefix(stamp + " ") == true || warmedThisBuild)
+    }
+
+    /// The processor unless the Neural Engine is clearly faster, or when only the engine goes over the memory the
+    /// mix may take.
+    static func vocalsChoice(processor: Double, engine: Double, processorMB: Int, engineMB: Int) -> String {
+        if engineMB > MixMemory.limit && processorMB <= MixMemory.limit { return " cpu" }
+        return processorWillDo(processor: processor, engine: engine) ? " cpu" : " ane"
     }
 
     static func unitsName(_ name: String) -> String { units(name) == .cpuOnly ? "cpu" : "ane" }
@@ -81,7 +92,16 @@ enum MixModels {
     private static var stamp: String {
         (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") + ":" + modelsKey
     }
-    static var ready: Bool { !available || UserDefaults.standard.string(forKey: readyKey) == stamp }
+    static var warmedThisBuild: Bool { UserDefaults.standard.string(forKey: readyKey) == stamp }
+    /// A new build with the same models does not wait for the charger again: a good verdict and a choice of where
+    /// the voice model runs, made by an earlier build, are enough.
+    static func isReady(available: Bool, warmed: Bool, good: Bool, choice: Bool) -> Bool {
+        !available || warmed || (good && choice)
+    }
+    static var ready: Bool {
+        isReady(available: available, warmed: warmedThisBuild, good: MixHealth.goodForTheseModels,
+                choice: UserDefaults.standard.string(forKey: unitsKey("VocalsUMXHQ"))?.contains(":" + modelsKey + " ") == true)
+    }
 
     // MARK: - The warm-up
 
@@ -194,17 +214,20 @@ enum MixModels {
     private static func chooseVocalsUnits(_ token: WarmToken) {
         #if !targetEnvironment(simulator)
         let name = "VocalsUMXHQ"
-        guard let processor = bench(name, .cpuOnly, token),
-              let engine = bench(name, .cpuAndNeuralEngine, token) else { return }
-        let choice = processorWillDo(processor: processor, engine: engine) ? " cpu" : " ane"
+        guard let processor = bench(name, .cpuOnly, token) else { return }
+        advance()
+        guard let engine = bench(name, .cpuAndNeuralEngine, token) else { return }
+        advance()
+        let choice = vocalsChoice(processor: processor.run, engine: engine.run, processorMB: processor.mb,
+                                  engineMB: engine.mb)
         UserDefaults.standard.set(stamp + choice, forKey: unitsKey(name))
         #endif
     }
 
     /// Seconds one piece takes once the model has run; nil: it could not be loaded or did not answer.
-    private static func bench(_ name: String, _ units: MLComputeUnits, _ token: WarmToken) -> Double? {
+    private static func bench(_ name: String, _ units: MLComputeUnits, _ token: WarmToken) -> (run: Double, mb: Int)? {
         guard token.goOn, let url = url(name) else { return nil }
-        return autoreleasepool { () -> Double? in
+        return autoreleasepool { () -> (run: Double, mb: Int)? in
             do {
                 let before = Diag.footprintMB()
                 var began = Date()
@@ -217,10 +240,11 @@ enum MixModels {
                 began = Date()
                 _ = try VocalSplitter.estimate(spectra.magnitudes, model: model)
                 let run = Date().timeIntervalSince(began)
+                let mb = Diag.footprintMB() - before
                 Diag.log("mixBench", ["model": name, "units": units == .cpuOnly ? "cpu" : "ane",
                                       "loadMs": "\(Int(load * 1000))", "runMs": "\(Int(run * 1000))",
-                                      "footprintMB": "\(Diag.footprintMB() - before)"])
-                return run
+                                      "footprintMB": "\(mb)"])
+                return (run, mb)
             } catch {
                 Diag.log("mixBench", ["model": name, "error": "\(type(of: error))"])
                 return nil
