@@ -31,11 +31,15 @@ final class HomeFeed: ObservableObject {
     private var computedAt: Date?
     /// How many times the person asked for other quick picks.
     private(set) var pickRound = 0
+    /// What the quick picks showed lately, so that they do not keep coming back.
+    private var memory = PicksMemory()
+    private var lastNoted: [String] = []
 
     /// Six hours: Home does not hit the network on every launch.
     static let lifetime: TimeInterval = 6 * 3600
-    /// The quick picks stay where they are for half an hour.
-    static let picksLifetime: TimeInterval = 30 * 60
+    /// The quick picks stay where they are for an hour and a half: with what was shown remembered, ranking
+    /// again means another set.
+    static let picksLifetime: TimeInterval = 90 * 60
 
     func load(profile: String) {
         guard profile != self.profile || mixes.isEmpty else { return }
@@ -43,6 +47,8 @@ final class HomeFeed: ObservableObject {
         clear()
         if switched { inputs = Inputs(); pickRound = 0; held = false }
         self.profile = profile
+        memory = PicksMemory.load(profile: profile)
+        if switched { lastNoted = [] }
         let saved = HomeSnapshot.loadWithDate(profile: profile)
         mixes = saved?.mixes ?? []
         savedAt = saved?.date
@@ -83,6 +89,17 @@ final class HomeFeed: ObservableObject {
         self.inputs = inputs
         pickRound += 1
         rank()
+    }
+
+    /// The quick picks the person actually saw. Never ranks: what is on screen stays.
+    func noteShown(_ songs: [Song]) {
+        let ids = songs.map(\.id)
+        guard !ids.isEmpty, ids != lastNoted else { return }
+        lastNoted = ids
+        let aliases = TasteEngine.aliases(songs: songs + inputs.liked, seeds: inputs.artists)
+        memory.note(ids, artists: songs.compactMap { TasteEngine.key(of: $0, aliases: aliases) },
+                    at: Int64(Date().timeIntervalSince1970 * 1000))
+        memory.save(profile: profile)
     }
 
     /// Keeps the latest listening data without moving anything on screen. Ranks only while there are no picks.
@@ -137,15 +154,18 @@ final class HomeFeed: ObservableObject {
         ranking += 1
         deferred = nil
         let inputs = self.inputs, mixes = self.mixes, round = inputs.rotation + pickRound, now = Date()
+        let memory = self.memory
+        // Offline only what is downloaded can play.
+        let playable: Set<String>? = PhonePolicy.offline ? Downloads.shared.songIDs : nil
         guard !picks.isEmpty else {
-            show(Self.ranked(inputs, mixes: mixes, round: round, now: now))
+            show(Self.ranked(inputs, mixes: mixes, round: round, now: now, memory: memory, playable: playable))
             return
         }
         computedAt = now // asked for: `recompute` must not ask again meanwhile
         let run = ranking
         Task {
             let result = await Task.detached(priority: .userInitiated) {
-                Self.ranked(inputs, mixes: mixes, round: round, now: now)
+                Self.ranked(inputs, mixes: mixes, round: round, now: now, memory: memory, playable: playable)
             }.value
             guard run == ranking else { return }
             show(result)
@@ -159,8 +179,9 @@ final class HomeFeed: ObservableObject {
         computedAt = picks.isEmpty ? nil : Date()
     }
 
-    nonisolated static func ranked(_ inputs: Inputs, mixes: [TasteMix], round: Int,
-                                   now: Date) -> (picks: [Song], discoveries: [Song]) {
+    nonisolated static func ranked(_ inputs: Inputs, mixes: [TasteMix], round: Int, now: Date,
+                                   memory: PicksMemory = PicksMemory(),
+                                   playable: Set<String>? = nil) -> (picks: [Song], discoveries: [Song]) {
         Diag.timed("calc.home") {
             let filter = RussianFilter.shared
             let blocked = inputs.hidden
@@ -169,9 +190,12 @@ final class HomeFeed: ObservableObject {
             let pool = PickPool(near: filter.allowed(mixes.flatMap(\.songs)),
                                 discoveries: filter.allowed(mixes.flatMap(\.discoveries)),
                                 extra: filter.allowed(inputs.pins + inputs.liked + Array(inputs.songs.values)))
-            let picks = TasteEngine.quickPicks(pool, signals: signals, now: now,
-                                               day: Int(now.timeIntervalSince1970 / 86_400), round: round,
-                                               limit: max(40, mixes.count * 3))
+            // A four-hour slot: the set may differ later the same day. Filtered again, as the familiar songs come
+            // from the listening log, not from the filtered pool.
+            let picks = filter.allowed(TasteEngine.quickPicks(pool, signals: signals, now: now,
+                                                              day: Int(now.timeIntervalSince1970 / 14_400), round: round,
+                                                              limit: max(40, mixes.count * 3), memory: memory,
+                                                              playable: playable))
             let heard = Set(inputs.history.map(\.id) + inputs.liked.map(\.id) + inputs.pins.map(\.id))
             let discoveries = TasteMix.weave(mixes.map { filter.allowed($0.discoveries) },
                                              excluding: blocked.union(heard), limit: 12)
