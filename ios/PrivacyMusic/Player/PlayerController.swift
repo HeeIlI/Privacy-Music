@@ -2742,7 +2742,7 @@ final class PlayerController: ObservableObject {
         let forced: MixStyle? = MixSettings.styles && !MixSettings.engine4 ? nil : .soft
         // The spinner stands only while the songs are read, not through the wait for the thirtieth second.
         mixPending = mixWatchers > 0
-        mixTask = Task { [weak self] in
+        mixTask = Task(priority: .utility) { [weak self] in
             // A cancelled task leaves the flag to whoever cancelled it.
             defer { if !Task.isCancelled { self?.mixPending = false } }
             if let lastSound {
@@ -3519,7 +3519,10 @@ final class PlayerController: ObservableObject {
         guard let next, let id, earlyMap?.id != id, position >= 30, isPlaying, !isBuffering, pendingSeek == nil,
               MixSettings.working, MixModels.ready, MixHealth.healthy(), MixPreparationBudget(.now).canAnalyse,
               let file = OfflineAudio.file(id) ?? next.fileURL else { return }
-        earlyMap = (id, Task { _ = await MixAnalysisQueue.shared.map(for: id, file: file, urgent: true) })
+        // Low all the way: who waits for a task lends it their priority.
+        earlyMap = (id, Task(priority: .utility) {
+            _ = await MixAnalysisQueue.shared.map(for: id, file: file, urgent: true)
+        })
     }
 
     /// The next song of the record, when this one is near enough its end that the join needs it on the phone.

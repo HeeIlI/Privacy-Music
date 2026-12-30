@@ -75,7 +75,7 @@ actor MixAnalysisQueue {
             _ = await previous?.value
             // The phone may have warmed up while the song before was being read.
             guard Self.cool(urgent), !Task.isCancelled else { return nil }
-            let began = Date()
+            let began = Date(), heat = ProcessInfo.processInfo.thermalState.rawValue
             await ModelGate.shared.enter()
             let analysed: TrackMap? = !Task.isCancelled && Self.cool(urgent)
                 ? await MixMemory.track(.analysis) { await read(file) } : nil
@@ -86,7 +86,8 @@ actor MixAnalysisQueue {
             store.save(map, for: key)
             await MixFacts.shared.forget(key)
             let spent = Int(Date().timeIntervalSince(began) * 1000)
-            Diag.log("mixMap", ["tag": Diag.tag(key), "ms": "\(spent)", "src": map.source])
+            Diag.log("mixMap", ["tag": Diag.tag(key), "ms": "\(spent)", "src": map.source, "thermalWas": "\(heat)",
+                                "thermal": "\(ProcessInfo.processInfo.thermalState.rawValue)"])
             return map
         }
         last = task
