@@ -434,6 +434,8 @@ final class PlayerController: ObservableObject {
     }
     private var waitingForEQ = false
     private var started = false
+    /// How the song that is now loading came in; "" once it has started, or was paused or moved.
+    private var lastLoadBy = ""
     private var radioTask: Task<Void, Never>?
     /// A song's radio is asked for only after the song has stayed this long: one tapped past asks nothing.
     var radioWait = 2.0
@@ -693,9 +695,40 @@ final class PlayerController: ObservableObject {
         started = true
         // A song that came in by a mix or a join is already sounding on its own clock: playing it again would set
         // that clock anew, and it would no longer meet the sound it was timed against.
-        if player.timeControlStatus != .playing { player.playImmediately(atRate: startRate) }
+        if Self.kickNeeded(by: lastLoadBy, rate: player.rate, status: player.timeControlStatus) {
+            step("kick", "status=\(player.timeControlStatus.rawValue)")
+            player.playImmediately(atRate: startRate)
+        }
+        lastLoadBy = ""
         monitorProgress()
         prepareNext()
+    }
+
+    /// Whether a song that is ready has to be told to play. One that came in by a mix or a join has its clock
+    /// already, even in the moment the player says it is waiting; so has any player whose rate is set.
+    nonisolated static func kickNeeded(by: String, rate: Float, status: AVPlayer.TimeControlStatus) -> Bool {
+        if by == "mix" || by == "mix4" || by == "gapless" { return false }
+        return rate == 0 && status != .playing
+    }
+
+    /// For «Діагностика», at a mix or a join: how far the coming song's clock fell behind the host clock over the
+    /// 250 ms in which it took over the queue. More than 15 ms is a break that can be heard.
+    private func measureJoint(_ incoming: AVPlayer?, by: String) {
+        guard let incoming, let item = incoming.currentItem else { return }
+        let clock = CMClockGetHostTimeClock()
+        let began = CMClockGetTime(clock)
+        let from = item.currentTime().seconds
+        let rate = Double(incoming.rate)
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard let self, self.isPlaying, self.pendingSeek == nil, self.player === incoming,
+                  incoming.currentItem === item else { return }
+            let elapsed = CMTimeGetSeconds(CMTimeSubtract(CMClockGetTime(clock), began))
+            let lag = (from + elapsed * rate - item.currentTime().seconds) * 1000
+            guard lag.isFinite else { return }
+            Diag.log("joint", ["tag": Diag.tag(self.current?.videoId), "by": by, "lagMs": "\(Int(lag.rounded()))",
+                               "rate": String(format: "%.3f", rate)])
+        }
     }
 
     // MARK: Observing AVPlayer
@@ -1169,6 +1202,9 @@ final class PlayerController: ObservableObject {
         replaced = player.currentItem == nil ? "none" : player.timeControlStatus == .paused ? "paused" : "playing"
         let teardown = Diag.now()
         player.pause()
+        // Left off after a mix or a join: put back while this player is silent, never while one is sounding.
+        player.automaticallyWaitsToMinimizeStalling = true
+        lastLoadBy = by
         if integrated { Equalizer.shared.bind(nil, song: nil) }
         Diag.mark("teardown", since: teardown)
         cancelRadio()
@@ -1486,7 +1522,10 @@ final class PlayerController: ObservableObject {
             if let timeObserver { player.removeTimeObserver(timeObserver) }
             player.replaceCurrentItem(with: nil)
             player = standby
-            player.cancelPendingPrerolls()
+            step("promote", "status=\(player.timeControlStatus.rawValue),rate=\(player.rate),"
+                + "waits=\(player.automaticallyWaitsToMinimizeStalling)")
+            // Not on a player that is already sounding.
+            if player.rate == 0 { player.cancelPendingPrerolls() }
             player.allowsExternalPlayback = true
             player.isMuted = false
             item = buffered
@@ -1498,6 +1537,7 @@ final class PlayerController: ObservableObject {
         }
         let promoted = player.currentItem === item
         step("attach", promoted ? "ready" : "new")
+        if !promoted { lastLoadBy = "" } // a new item is not sounding yet, however its song was reached
         if trace?.source == "-" { trace?.source = promoted ? "ready" : url.isFileURL ? "file" : "stream" }
         attachedAt = promoted ? nil : CACurrentMediaTime()
         if !url.isFileURL { Diag.count("net.avplayer") }
@@ -1774,6 +1814,7 @@ final class PlayerController: ObservableObject {
         }
         resolving = false
         started = false // startIfReady plays again once the new item is ready (and the seek done)
+        lastLoadBy = ""
         attach(next.file, track: track, autoplay: isPlaying, startAt: position)
         player.automaticallyWaitsToMinimizeStalling = false
         Diag.log("seam", ["tag": Diag.tag(track.videoId), "to": next.whole ? "whole" : "longer", "kind": "swap",
@@ -2403,9 +2444,9 @@ final class PlayerController: ObservableObject {
             }
             self.stitching = false
             self.stitchTask = nil
+            self.measureJoint(self.standby?.player, by: "gapless")
             self.index += 1
             self.loadCurrent(autoplay: true, by: "gapless")
-            self.player.automaticallyWaitsToMinimizeStalling = true
         }
     }
 
@@ -2675,6 +2716,7 @@ final class PlayerController: ObservableObject {
             }
             let before = behind()
             self.stitching = false
+            self.measureJoint(waiting, by: "mix4")
             self.handingOver = true
             self.index += 1
             self.loadCurrent(autoplay: true, by: "mix4")
@@ -2714,8 +2756,6 @@ final class PlayerController: ObservableObject {
         if let bridgeFile { try? FileManager.default.removeItem(at: bridgeFile) }
         bridgeFile = nil
         bridgeSounding = false
-        // Off only while the parts are timed against each other; also when the bridge is cut short.
-        player.automaticallyWaitsToMinimizeStalling = true
         bridgeTaps?.leaving.mix.arm(nil)
         bridgeTaps?.coming.mix.arm(nil)
         bridgeTaps = nil
@@ -2908,10 +2948,10 @@ final class PlayerController: ObservableObject {
         mixWatch = nil
         armedMix = nil
         armedRate = 1
+        measureJoint(standby?.player, by: "mix")
         let (old, leaving) = promote(by: "mix")
         // The start of the promoted song must not put it back to its own tempo in one step.
         startRate = Float(rate)
-        player.automaticallyWaitsToMinimizeStalling = true
         applyVolume(old, 1, track: leaving)
         mixedIn = coming
         fade = Task { [weak self] in
@@ -3969,6 +4009,9 @@ final class PlayerController: ObservableObject {
         startWatch = nil
         if resolving { loadToken = nil; resolving = false }
         player.pause()
+        // A prefix keeps it off: its joins are timed on the host clock.
+        if instant == nil { player.automaticallyWaitsToMinimizeStalling = true }
+        lastLoadBy = ""
         if let seconds = player.currentItem?.currentTime().seconds, seconds.isFinite, pendingSeek == nil {
             position = max(0, seconds)
         }
@@ -4107,6 +4150,7 @@ final class PlayerController: ObservableObject {
                 pendingSeek = nil
                 seekToken = UUID()
                 started = false
+                lastLoadBy = ""
                 player.pause()
                 cancelTransition()
                 instant?.ranOut = true
@@ -4138,6 +4182,7 @@ final class PlayerController: ObservableObject {
         let generation = loadGeneration
         let token = UUID()
         started = false
+        lastLoadBy = ""
         player.pause()
         cancelTransition()
         // A song that came in by a mix still carries its fade-in: scrubbing back must not play it silent.
