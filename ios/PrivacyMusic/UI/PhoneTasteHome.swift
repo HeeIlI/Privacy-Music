@@ -501,6 +501,7 @@ struct PhoneTasteHome: View {
             PhoneSectionHeader(title: T("Швидкий вибір")) {
                 Button {
                     // No animation: old and new titles were drawn over each other while they crossed.
+                    feed.noteShown(Array(tracks.prefix(16)))
                     feed.refreshPicks(inputs)
                     reload()
                 } label: {
@@ -535,6 +536,9 @@ struct PhoneTasteHome: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { picksHeight = max(picksHeight, $0) }
             .frame(minHeight: picksHeight, alignment: .top)
         }
+        .onAppear { feed.noteShown(Array(tracks.prefix(4))) }
+        // The picks may arrive after the section has appeared.
+        .onChange(of: tracks.prefix(4).map(\.id)) { _, _ in feed.noteShown(Array(tracks.prefix(4))) }
         .onChange(of: type) { _, _ in picksHeight = 0 }
         .coversAhead(Array(tracks.prefix(16)))
     }
@@ -570,6 +574,18 @@ struct PhoneTasteHome: View {
             .contentShape(Rectangle())
     }
 
+    /// A mix is asked for after the song: while it still plays from the start of its file, mixes wait (at most
+    /// 30 s, so that a stuck flag cannot keep Home empty). All are still fetched: a saved set replaces the old one
+    /// whole, so leaving some out would shrink it.
+    nonisolated private static func fetchAfterMusic(_ artist: TasteArtist) async -> TasteMix {
+        let started = ProcessInfo.processInfo.systemUptime
+        while MediaFirst.busy, !Task.isCancelled, ProcessInfo.processInfo.systemUptime - started < 30 {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+        await MediaFirst.wait()
+        return await TasteMix.fetch(artist)
+    }
+
     private func fetch(_ request: Request) async {
         guard loaded != request else { return }
         let artists = request.artists
@@ -591,12 +607,12 @@ struct PhoneTasteHome: View {
         await withTaskGroup(of: TasteMix.self) { tasks in
             var pending = selection.makeIterator()
             for _ in 0..<(PhonePolicy.energySaving ? 1 : 2) {
-                if let artist = pending.next() { tasks.addTask { await TasteMix.fetch(artist) } }
+                if let artist = pending.next() { tasks.addTask { await Self.fetchAfterMusic(artist) } }
             }
             for await mix in tasks {
                 guard !Task.isCancelled, !PhonePolicy.deferExtras, artists == taste.artists else { tasks.cancelAll(); return }
                 fetched.append(mix)
-                if let artist = pending.next() { tasks.addTask { await TasteMix.fetch(artist) } }
+                if let artist = pending.next() { tasks.addTask { await Self.fetchAfterMusic(artist) } }
             }
         }
         guard !Task.isCancelled, request.profile == taste.profileID, artists == taste.artists else { return }

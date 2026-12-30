@@ -157,17 +157,17 @@ enum TasteEngine {
         var tie: UInt64
     }
 
-    /// The quick picks: what is heard now, unheard songs near the heaviest artists and new ones, in shares that
-    /// move towards "now" once there is enough history. At most 2 per artist, no artist twice in the first 8, the
-    /// same for the same (day, round).
+    /// The quick picks: loved songs that have rested, unheard songs near the heaviest artists and new ones. At most
+    /// 2 per artist, no artist twice in the first 8, what was shown lately (`memory`) comes back less, and the same
+    /// arguments give the same list. `day` is a time slot; `playable` limits the list (offline: the downloads).
     static func quickPicks(_ pool: PickPool, signals s: TasteSignals, now: Date = Date(), day: Int, round: Int,
-                           limit: Int) -> [Song] {
+                           limit: Int, memory: PicksMemory = PicksMemory(), playable: Set<String>? = nil) -> [Song] {
         guard limit > 0 else { return [] }
         let aliases = TasteEngine.aliases(of: s)
         let weights = TasteEngine.weights(s, now: now)
         let listens = TasteEngine.listens(s)
         let nowMs = Int64(now.timeIntervalSince1970 * 1000)
-        let justPlayed = Set(s.plays.filter { nowMs - $0.at < 6 * 3_600_000 }.map(\.song))
+        let justPlayed = Set(s.plays.filter { nowMs - $0.at < 24 * 3_600_000 }.map(\.song))
         let lately = Set(s.plays.filter { nowMs - $0.at < 3 * 86_400_000 }.map(\.song))
         var skips: [String: Int] = [:]
         for listen in listens where !listen.counts && age(listen.at, now: now) <= 30 { skips[listen.song.id, default: 0] += 1 }
@@ -177,13 +177,36 @@ enum TasteEngine {
 
         func usable(_ song: Song) -> Bool {
             !song.isVideo && !song.id.isEmpty && !song.id.hasPrefix("local:") && !seen.contains(song.id)
+                && (playable.map { $0.contains(song.id) } ?? true)
+        }
+        // An artist with two or more songs marked «Не цікавить» is shown less (only songs known here count).
+        var hiddenByArtist: [String: Int] = [:]
+        for id in s.hidden {
+            if let song = s.songs[id], let name = key(of: song, aliases: aliases) { hiddenByArtist[name, default: 0] += 1 }
+        }
+        func factor(_ song: Song) -> Double {
+            var result = 1.0
+            if lately.contains(song.id) { result *= 0.3 }
+            if let at = memory.shown[song.id] {
+                let ago = nowMs - at
+                if ago < 86_400_000 { result *= 0.2 } else if ago < 3 * 86_400_000 { result *= 0.5 }
+            }
+            let name = key(of: song, aliases: aliases) ?? song.id
+            if memory.lastArtists.contains(name) { result *= 0.7 }
+            if hiddenByArtist[name, default: 0] >= 2 { result *= 0.3 }
+            // A stable shake of 0.6...1.4, mixed once more so that similar ids do not move together.
+            var hash = tie(song.id, day: day, round: round)
+            hash ^= hash >> 33
+            hash &*= 0xff51_afd7_ed55_8ccd
+            hash ^= hash >> 33
+            return result * (0.6 + 0.8 * Double(hash >> 11) / Double(1 << 53))
         }
         func bucket(_ songs: [Song], score: (Song) -> Double) -> [Scored] {
             var own = Set<String>()
             return songs.filter { usable($0) && own.insert($0.id).inserted }.compactMap { song -> Scored? in
                 let value = score(song)
                 guard value > 0 else { return nil }
-                return Scored(song: song, score: value * (lately.contains(song.id) ? 0.3 : 1),
+                return Scored(song: song, score: value * factor(song),
                               tie: tie(song.id, day: day, round: round))
             }.sorted { a, b in
                 if a.score != b.score { return a.score > b.score }
@@ -191,21 +214,34 @@ enum TasteEngine {
             }
         }
 
-        // What is heard now: finished or partly heard in the last 30 days, fresher counting more.
-        var recentScore: [String: Double] = [:]
-        var recentSongs: [Song] = []
-        for listen in listens where listen.counts && age(listen.at, now: now) <= 30 {
-            if recentScore[listen.song.id] == nil { recentSongs.append(listen.song) }
-            recentScore[listen.song.id, default: 0] += listen.value * decay(age(listen.at, now: now), halfLife: 7)
-        }
         let weight: (Song) -> Double = { key(of: $0, aliases: aliases).flatMap { weights[$0] } ?? 0 }
+        // What is familiar: loved over the last 60 days, resting a while after it was heard (the last day is
+        // left out altogether).
+        var loveScore: [String: Double] = [:]
+        var loveSongs: [Song] = []
+        var lastPlay: [String: Int64] = [:]
+        for listen in listens where age(listen.at, now: now) <= 60 {
+            lastPlay[listen.song.id] = max(lastPlay[listen.song.id] ?? 0, listen.at)
+            guard listen.counts else { continue }
+            if loveScore[listen.song.id] == nil { loveSongs.append(listen.song) }
+            loveScore[listen.song.id, default: 0] += listen.value * decay(age(listen.at, now: now), halfLife: 21)
+        }
+        for song in s.liked where loveScore[song.id] == nil {
+            loveSongs.append(song)
+            loveScore[song.id] = 0.8
+        }
+        func rested(_ id: String) -> Double {
+            guard let at = lastPlay[id] else { return 1 }
+            let days = age(at, now: now)
+            return days < 3 ? 0.3 : days < 7 ? 0.7 : 1
+        }
         var buckets = [
-            bucket(recentSongs) { recentScore[$0.id] ?? 0 },
+            bucket(loveSongs) { (loveScore[$0.id] ?? 0) * rested($0.id) },
             bucket(pool.near.filter { !heardSongs.contains($0.id) }, score: weight),
             bucket(pool.discoveries.filter { !heardSongs.contains($0.id) && weight($0) == 0 }) { _ in 1 }
         ]
         let heard = heardCount(listens, now: now)
-        let shares = heard < 10 ? [0.2, 0.5, 0.3] : [0.5, 0.35, 0.15]
+        let shares = heard < 10 ? [0.2, 0.5, 0.3] : [0.35, 0.40, 0.25]
         var rest = bucket(pool.extra) { max(weight($0), 0.01) }
 
         var chosen = Set<String>()
