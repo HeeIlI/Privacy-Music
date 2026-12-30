@@ -179,7 +179,7 @@ enum MixPlanner4 {
                     && window.allSatisfy { a.musicLowTail[tail[$0].k] >= a.bodyLevel - 10 }
                 let sung = voices.filter { $0 > sing }.count
                 let wordsB = only != .mashupMusic && loud && b.voiceBleed <= bleedLimit
-                    && clear(a, at: tail[i - 8].k)
+                    && quietBefore(a, tail[i - 8].k)
                 let wordsA = only != .mashupWords && sung >= 6 && a.voiceBleed <= bleedLimit
                 guard wordsA || wordsB else { continue }
                 let aFrom = tail[i - 8].start, aTo = tail[i].start
@@ -304,6 +304,11 @@ enum MixPlanner4 {
         return MixPlan4(style: .soft, aStart: aEnd - 6, aEnd: aEnd, bEntry: p.head[entry], gainDb: p.gain, bar: p.bar,
                         barB: p.barB, mapOut: [], mapIn: [], voiceA: 0, voiceB: 0, score: 0, diff: p.diff,
                         reason: reason, bFrom: p.head[entry], bDrop: p.head[entry])
+    }
+
+    /// A's voice fades out over the bar before the window: that bar must be quiet, or the end of a line is cut.
+    private static func quietBefore(_ a: TrackMap, _ k: Int) -> Bool {
+        k > 0 && k <= a.voiceTail.count && a.voiceTail[k - 1] <= sing
     }
 
     /// Whether a window may start on bar `k` of `voiceTail` without falling into a sung line: A is quiet in that

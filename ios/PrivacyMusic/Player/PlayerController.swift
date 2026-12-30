@@ -2587,6 +2587,7 @@ final class PlayerController: ObservableObject {
                 listen(to: mine, and: theirs, item: item, next: next, nextID: nextID, lastSound: lastSound)
             } else if let theirs {
                 mixTask?.cancel()
+                mixPending = false
                 mixTask = Task { [weak self] in
                     await self?.enterAtFirstSound(theirs, item: item, next: next, nextID: nextID,
                                                   lastSound: lastSound)

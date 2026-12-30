@@ -153,8 +153,8 @@ final class MixPlanner4Tests: XCTestCase {
         let gap = count - 20
         sung.voiceTail[gap] = -40
         let plan = try XCTUnwrap(MixPlanner4.plan(a: sung, b: dropping(), voice: .bOnA))
-        let allowed = [sung.bars[sung.tailFirstBar + gap].start, sung.bars[sung.tailFirstBar + gap + 1].start]
-        XCTAssertTrue(allowed.contains(plan.aStart), "\(plan.aStart)")
+        // Right after the quiet bar, where A's voice leaves.
+        XCTAssertEqual(plan.aStart, sung.bars[sung.tailFirstBar + gap + 1].start, accuracy: 0.001)
     }
 
     func testTheComingSongIsNotEnteredNearItsEnd() {
