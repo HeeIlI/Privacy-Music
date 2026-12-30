@@ -48,6 +48,7 @@ enum InstantFetch {
     static func head(_ source: StreamResolver.Resolved, id: String) async throws -> Head {
         let started = ProcessInfo.processInfo.systemUptime
         sweep()
+        NetPace.shared.startSong()
         let audio = audioRate(source.bitrate)
         let wanted = headBytes(indexEnd: source.indexEnd, bitrate: source.bitrate,
                                seconds: InstantPolicy.headSeconds(rate: NetPace.shared.rate, audio: audio))
@@ -91,7 +92,7 @@ enum InstantFetch {
         await Task.detached(priority: .utility) { AheadCache.trim(to: keep, keeping: [id]) }.value
         let width = ColdFetch.parallel(energySaving: energySaving)
         let headRate = Double(head.data.count) / max(0.05, Double(head.ms) / 1000)
-        try await withThrowingTaskGroup(of: (Int, Data, Int).self, returning: Void.self) { group in
+        try await withThrowingTaskGroup(of: (Int, Data, Int, Bool).self, returning: Void.self) { group in
             var parts = 0
             let here = await store.contiguous // more than the head when an earlier address was refused part way
             var offset = max(head.data.count, here) // the first byte not asked for yet
@@ -114,6 +115,7 @@ enum InstantFetch {
                 while running < (whole.isEmpty ? 2 : width), !whole.isEmpty || offset < total {
                     let range: ClosedRange<Int>
                     let sharing: Int
+                    let inOne = !whole.isEmpty
                     if whole.isEmpty {
                         // Two parts on the way share the link: each is sized for its half, or the first lands after the
                         // prefix ends.
@@ -129,17 +131,20 @@ enum InstantFetch {
                     group.addTask {
                         let asked = ProcessInfo.processInfo.systemUptime
                         let data = try await piece(url, range, total: total, pace: pace, sharing: sharing)
-                        return (range.lowerBound, data, Int((ProcessInfo.processInfo.systemUptime - asked) * 1000))
+                        return (range.lowerBound, data, Int((ProcessInfo.processInfo.systemUptime - asked) * 1000), inOne)
                     }
                 }
                 guard let landed = try await group.next() else { break }
-                let (at, data, ms) = landed
+                let (at, data, ms, inOne) = landed
+                let inFlight = running // with this one
                 running -= 1
                 try await store.write(data, at: at)
-                if parts < 8 {
+                if parts < 12 {
                     parts += 1
                     Diag.log("instant", ["tag": Diag.tag(id), "step": "part", "kb": "\(data.count / 1024)", "ms": "\(ms)",
-                                         "left": String(format: "%.1f", left)])
+                                         "left": String(format: "%.1f", left),
+                                         "rate": "\(Int((NetPace.shared.rate ?? 0) / 1024))",
+                                         "inflight": "\(inFlight)", "whole": "\(inOne)"])
                 }
             }
         }

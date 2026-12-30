@@ -7,6 +7,7 @@ final class NetPace: @unchecked Sendable {
     private let lock = NSLock()
     private var samples: [Double] = []
     private var rtts: [Double] = []
+    private var low: Double?
 
     /// One media transfer: `bytes` in `seconds` from request to last byte. `sharing`: requests that ran side by
     /// side with it, itself included, so that the estimate is the link's speed and not one request's part of it.
@@ -14,6 +15,7 @@ final class NetPace: @unchecked Sendable {
         guard bytes >= 16_384, seconds > 0.02 else { return }
         lock.lock(); defer { lock.unlock() }
         samples.append(Double(bytes) * Double(max(1, sharing)) / seconds)
+        low = min(low ?? .infinity, samples[samples.count - 1])
         if samples.count > 8 { samples.removeFirst() }
     }
 
@@ -33,6 +35,9 @@ final class NetPace: @unchecked Sendable {
         return min(middle, (samples[samples.count - 1] + samples[samples.count - 2]) / 2)
     }
     var rtt: Double { lock.lock(); defer { lock.unlock() }; return Self.median(rtts) ?? 0.12 }
+    /// The smallest measurement since the last tapped song began to load, for the report.
+    var lowest: Double? { lock.lock(); defer { lock.unlock() }; return low }
+    func startSong() { lock.lock(); low = nil; lock.unlock() }
     func networkMoved() { lock.lock(); samples = []; rtts = []; lock.unlock() }
 
     nonisolated static func median(_ values: [Double]) -> Double? {

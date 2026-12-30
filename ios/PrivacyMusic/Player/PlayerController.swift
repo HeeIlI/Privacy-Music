@@ -1949,7 +1949,9 @@ final class PlayerController: ObservableObject {
     /// The new file stays pending: it takes the prefix's place at its end, or after a pause.
     private func seamFailed(generation: UUID) {
         guard loadGeneration == generation, onPrefix else { return }
-        Diag.log("seam", ["tag": Diag.tag(current?.videoId), "result": "failed"])
+        let now = player.currentItem?.currentTime().seconds ?? position
+        Diag.log("seam", ["tag": Diag.tag(current?.videoId), "result": "failed",
+                          "left": String(format: "%.1f", (instant?.playable ?? now) - now)])
         cancelSeam()
     }
 
@@ -2006,7 +2008,9 @@ final class PlayerController: ObservableObject {
         state.rescue?.cancel()
         let waited = state.waited + (state.ranOutAt.map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0)
         Diag.log("instant", ["step": "done", "stalls": "\(state.stalls)", "waited": "\(Int(waited * 1000))",
-                             "seams": "\(state.swaps)", "rate": "\(Int((NetPace.shared.rate ?? 0) / 1024))"])
+                             "seams": "\(state.swaps)", "rate": "\(Int((NetPace.shared.rate ?? 0) / 1024))",
+                             "minRate": "\(Int((NetPace.shared.lowest ?? 0) / 1024))",
+                             "net": PhoneResources.shared.routeName])
         instantWatch?.cancel()
         instantWatch = nil
         instantAsk?.cancel()
