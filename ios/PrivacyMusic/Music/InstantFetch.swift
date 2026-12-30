@@ -113,7 +113,9 @@ enum InstantFetch {
                     let range: ClosedRange<Int>
                     let sharing: Int
                     if whole.isEmpty {
-                        let size = InstantPolicy.step(rate: rate, left: left, rtt: rtt)
+                        // Two parts on the way share the link: each is sized for its half, or the first lands after the
+                        // prefix ends.
+                        let size = InstantPolicy.step(rate: rate / 2, left: left, rtt: rtt)
                         range = offset...(min(total, offset + size) - 1)
                         offset = range.upperBound + 1
                         sharing = running > 0 || offset < total ? 2 : 1
