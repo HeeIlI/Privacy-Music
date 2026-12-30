@@ -286,6 +286,10 @@ final class PlayerController: ObservableObject {
     /// Where the true audio ends (the item stops there), and where digital silence at the end of a file starts.
     private var hardEnd = CMTime.invalid
     private var tailEnd: Double?
+    /// Where this song gives way to the next one.
+    private var joinLength: Double {
+        min(tailEnd ?? duration, TransitionPlan.soundEnd(container: length.container, shown: duration))
+    }
     /// How many times the safety net had to move on from a song that kept running past its end.
     private(set) var overruns = 0
     private var streaming = false
@@ -867,7 +871,7 @@ final class PlayerController: ObservableObject {
               recoveryTask == nil, !onPrefix, let track = current, let item = player.currentItem,
               item.status == .readyToPlay else { return soundGuard.rest() }
         let time = item.currentTime().seconds
-        let end = tailEnd ?? duration
+        let end = joinLength
         guard time.isFinite else { return soundGuard.rest() }
         if stitching {
             // A joint whose second player never started: the leaving song goes on at full volume.
@@ -2547,7 +2551,7 @@ final class PlayerController: ObservableObject {
             return
         }
         let next = queue[index + 1]
-        let length = tailEnd ?? duration
+        let length = joinLength
         let sameAlbum = albumJoin(current, next)
         guard let nextID = next.videoId, let standby, standby.id == nextID,
               standby.player.currentItem?.status == .readyToPlay, standby.player.status == .readyToPlay else {
@@ -2637,6 +2641,9 @@ final class PlayerController: ObservableObject {
         Diag.log("transition", ["tag": Diag.tag(nextID), "kind": "stitch",
                                 "lateMs": "\(Int(((fired - (length - TransitionPlan.lead)) * 1000).rounded()))",
                                 "pastMs": "\(max(0, Int(((fired - length) * 1000).rounded())))"])
+        Diag.log("joint", ["tag": Diag.tag(nextID), "shownS": String(format: "%.3f", duration),
+                           "realS": String(format: "%.3f", length),
+                           "diffMs": "\(Int(((duration - length) * 1000).rounded()))"])
         step("stitch.fire", String(format: "pos=%.2f,len=%.2f", item.currentTime().seconds, length))
         waiting.automaticallyWaitsToMinimizeStalling = false
         waiting.isMuted = false
@@ -2878,7 +2885,7 @@ final class PlayerController: ObservableObject {
             b.mix.arm(BridgeTiming.coming(bTo: bridge.bTo))
             bridgeTaps = (a, b)
         }
-        watchBridge(item, bridge: bridge, length: tailEnd ?? duration, generation: generation)
+        watchBridge(item, bridge: bridge, length: joinLength, generation: generation)
         bridgeTask = Task { [weak self] in
             for _ in 0..<30 where heard.status != .readyToPlay || heard.currentItem?.status != .readyToPlay {
                 do { try await Task.sleep(nanoseconds: 50_000_000) } catch { return }
@@ -2995,7 +3002,7 @@ final class PlayerController: ObservableObject {
     /// where A's sound ends. Never a stitch, never the ordinary end.
     private func fallbackOverlap(_ item: AVPlayerItem, next: Track, nextID: String) {
         step("overlap.fallback")
-        let length = tailEnd ?? duration
+        let length = joinLength
         let seconds = min(MixSettings.fallbackSeconds, max(1.5, length - position - 0.3))
         guard length.isFinite, length - position >= seconds, transitionPoint == nil, let standby, standby.id == nextID,
               standby.player.currentItem?.status == .readyToPlay else {
@@ -3041,7 +3048,7 @@ final class PlayerController: ObservableObject {
 
     /// The song still plays from its first part, which reaches the end: the buffered next one may overlap it.
     private func overlapOffPrefix() {
-        let length = tailEnd ?? duration
+        let length = joinLength
         guard MixSettings.working, isPlaying, !externalRoute, repeatMode != .one, !sleepAfterSong,
               index + 1 < queue.count, let item = player.currentItem, let current,
               let nextID = queue[index + 1].videoId, !albumJoin(current, queue[index + 1]),
@@ -3098,7 +3105,7 @@ final class PlayerController: ObservableObject {
         if plan.bRate != 1 { coming.audioTimePitchAlgorithm = .spectral }
         if plan.aRate != 1 { item.audioTimePitchAlgorithm = .spectral }
         armedRate = plan.aRate
-        watchMix(item, plan: plan, length: tailEnd ?? duration, generation: generation)
+        watchMix(item, plan: plan, length: joinLength, generation: generation)
         stitchTask = Task { [weak self] in
             // Rewound and prerolled again, so that no sound prepared before the curve was armed is heard.
             _ = await waiting.seek(to: CMTime(seconds: plan.bEntry, preferredTimescale: 48000),
@@ -3514,7 +3521,7 @@ final class PlayerController: ObservableObject {
         guard let nextID = next.videoId, let standby, standby.id == nextID,
               MixSettings.eligible(sameAlbum: albumJoin(current, next), externalRoute: externalRoute,
                                    repeatOne: repeatMode == .one, canMix: PhonePolicy.canMix,
-                                   length: tailEnd ?? duration, position: position),
+                                   length: joinLength, position: position),
               let mine = mixFile(current, asset: item.asset),
               let theirs = mixFile(next, asset: standby.player.currentItem?.asset) else {
             step("mix.skip", "source")
@@ -3749,7 +3756,7 @@ final class PlayerController: ObservableObject {
         let next = queue[index + 1]
         guard let nextID = next.videoId,
               !albumJoin(current, next) else { return }
-        let length = tailEnd ?? duration
+        let length = joinLength
         guard length > seconds + 5, position < length - seconds else { return }
         let point = NSValue(time: CMTime(seconds: length - seconds, preferredTimescale: 600))
         transitionPoint = player.addBoundaryTimeObserver(forTimes: [point], queue: .main) { [weak self] in
