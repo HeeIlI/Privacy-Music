@@ -263,7 +263,27 @@ struct MixSheet: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
             PhoneDivider()
+            if MixModels.available && MixHealth.known != false && !MixHealth.gaveUp {
+                prepareRow
+                PhoneDivider()
+            }
             gaplessRow
+        }
+    }
+
+    /// The models' warm-up, by hand: no charger needed, but not beside music. Looked at once a second.
+    private var prepareRow: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            let state = MixPrepState.of(ready: MixModels.ready && MixHealth.known == true, warming: MixModels.warming,
+                                        playing: player.isPlaying, thermal: ProcessInfo.processInfo.thermalState,
+                                        lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+                                        progress: MixModels.progress())
+            Button { MixModels.startNow() } label: {
+                PhoneRow(T("Підготувати мікс"), value: state.text)
+            }
+            .buttonStyle(PhoneRowStyle())
+            .disabled(state != .idle)
+            .accessibilityIdentifier("mix.prepare")
         }
     }
 

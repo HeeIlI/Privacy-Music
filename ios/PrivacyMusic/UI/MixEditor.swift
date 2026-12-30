@@ -1092,7 +1092,7 @@ struct MixEditor: View {
         guard let bridge else {
             if !healthy {
                 note = MixHealth.refusal == .modelsWaiting
-                    ? T("Мікс підготується на зарядці, коли музика не грає")
+                    ? T("Мікс ще не готовий")
                     : T("Моделі міксу не працюють на цьому iPhone")
                 return nil
             }

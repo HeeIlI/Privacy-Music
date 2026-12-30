@@ -138,6 +138,22 @@ import XCTest
         XCTAssertNil(why(charging: false, asked: true))
     }
 
+    func testWhatThePrepareRowSays() {
+        func state(ready: Bool = false, warming: Bool = false, playing: Bool = false,
+                   thermal: ProcessInfo.ThermalState = .nominal, lowPower: Bool = false) -> MixPrepState {
+            MixPrepState.of(ready: ready, warming: warming, playing: playing, thermal: thermal, lowPower: lowPower,
+                            progress: (50, 80))
+        }
+        XCTAssertEqual(state(), .idle)
+        XCTAssertNil(state().text)
+        XCTAssertEqual(state(ready: true, playing: true), .ready)
+        XCTAssertEqual(state(warming: true), .preparing(percent: 50, left: 80))
+        XCTAssertEqual(state(playing: true), .playing)
+        XCTAssertEqual(state(lowPower: true), .lowPower)
+        XCTAssertEqual(state(thermal: .fair), .idle)
+        XCTAssertEqual(state(thermal: .serious), .hot)
+    }
+
     func testOnlyOneWarmUpAtATime() async throws {
         try await replaced {
             for _ in 0..<10 {

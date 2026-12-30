@@ -55,6 +55,36 @@ enum MixStatus: Equatable {
     }
 }
 
+/// What the «Підготувати мікс» row says on its right.
+enum MixPrepState: Equatable {
+    case ready
+    case preparing(percent: Int, left: Int?)
+    case playing, hot, lowPower
+    case idle                           // a tap starts the warm-up
+
+    static func of(ready: Bool, warming: Bool, playing: Bool, thermal: ProcessInfo.ThermalState, lowPower: Bool,
+                   progress: (percent: Int, left: Int?)) -> MixPrepState {
+        if warming { return .preparing(percent: progress.percent, left: progress.left) }
+        if ready { return .ready }
+        if playing { return .playing }
+        if lowPower { return .lowPower }
+        return thermal == .nominal || thermal == .fair ? .idle : .hot
+    }
+
+    var text: String? {
+        switch self {
+        case .ready: return T("Готово")
+        case .preparing(let percent, let left):
+            let time = left.map { " · " + String(format: "%d:%02d", $0 / 60, $0 % 60) } ?? ""
+            return T("Готуюсь {0} %", percent) + time
+        case .playing: return T("Коли музика стоїть")
+        case .hot: return T("Телефон гарячий")
+        case .lowPower: return T("Енергозбереження")
+        case .idle: return nil
+        }
+    }
+}
+
 extension MixStatus {
     /// The status line under the pair; nil = the panel shows nothing there.
     var line: String? {
@@ -73,7 +103,7 @@ extension MixStatus {
         switch self {
         case .plain(.noMashup): return T("Для мешапу ця пара не підійшла")
         case .plain(.modelsOff): return T("Моделі міксу не працюють на цьому iPhone")
-        case .plain(.modelsWaiting): return T("Мікс підготується на зарядці, коли музика не грає")
+        case .plain(.modelsWaiting): return T("Мікс ще не готовий")
         case .plain(.notSaved): return T("Пісні ще немає на телефоні — буде плавний перехід")
         case .blocked(.hot): return T("Мікс повернеться, коли телефон охолоне")
         default: return nil

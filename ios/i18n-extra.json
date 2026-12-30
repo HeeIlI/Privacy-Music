@@ -9119,5 +9119,65 @@
   "Додати до": {"de":"Hinzufügen zu","en":"Add to","es":"Añadir a","fr":"Ajouter à","it":"Aggiungi a","ja":"追加先","pl":"Dodaj do","pt":"Adicionar a","tr":"Şuraya ekle","zh":"添加到"},
   "Додати до «{0}»": {"de":"Zu „{0}“ hinzufügen","en":"Add to “{0}”","es":"Añadir a «{0}»","fr":"Ajouter à « {0} »","it":"Aggiungi a «{0}»","ja":"「{0}」に追加","pl":"Dodaj do „{0}”","pt":"Adicionar a “{0}”","tr":"“{0}” listesine ekle","zh":"添加到“{0}”"},
   "Додано в «{0}»": {"de":"Zu „{0}“ hinzugefügt","en":"Added to “{0}”","es":"Añadida a «{0}»","fr":"Ajouté à « {0} »","it":"Aggiunto a «{0}»","ja":"「{0}」に追加しました","pl":"Dodano do „{0}”","pt":"Adicionada a “{0}”","tr":"“{0}” listesine eklendi","zh":"已添加到“{0}”"},
-  "Прибрано з «{0}»": {"de":"Aus „{0}“ entfernt","en":"Removed from “{0}”","es":"Quitada de «{0}»","fr":"Retiré de « {0} »","it":"Rimosso da «{0}»","ja":"「{0}」から削除しました","pl":"Usunięto z „{0}”","pt":"Removida de “{0}”","tr":"“{0}” listesinden kaldırıldı","zh":"已从“{0}”移除"}
+  "Прибрано з «{0}»": {"de":"Aus „{0}“ entfernt","en":"Removed from “{0}”","es":"Quitada de «{0}»","fr":"Retiré de « {0} »","it":"Rimosso da «{0}»","ja":"「{0}」から削除しました","pl":"Usunięto z „{0}”","pt":"Removida de “{0}”","tr":"“{0}” listesinden kaldırıldı","zh":"已从“{0}”移除"},
+  "Підготувати мікс": {
+    "de": "Mix vorbereiten",
+    "en": "Prepare the mix",
+    "es": "Preparar la mezcla",
+    "fr": "Préparer le mix",
+    "it": "Prepara il mix",
+    "ja": "ミックスを準備",
+    "pl": "Przygotuj miks",
+    "pt": "Preparar o mix",
+    "tr": "Miksi hazırla",
+    "zh": "准备混音"
+  },
+  "Готуюсь {0} %": {
+    "de": "Wird vorbereitet {0} %",
+    "en": "Preparing {0}%",
+    "es": "Preparando {0} %",
+    "fr": "Préparation {0} %",
+    "it": "Preparazione {0}%",
+    "ja": "準備中 {0}%",
+    "pl": "Przygotowanie {0}%",
+    "pt": "Preparando {0}%",
+    "tr": "Hazırlanıyor %{0}",
+    "zh": "准备中 {0}%"
+  },
+  "Коли музика стоїть": {
+    "de": "Wenn Musik pausiert",
+    "en": "When music is paused",
+    "es": "Con la música en pausa",
+    "fr": "Musique en pause",
+    "it": "Con musica in pausa",
+    "ja": "音楽停止中に",
+    "pl": "Gdy muzyka stoi",
+    "pt": "Com a música parada",
+    "tr": "Müzik durunca",
+    "zh": "音乐暂停时"
+  },
+  "Телефон гарячий": {
+    "de": "Telefon ist warm",
+    "en": "Phone is warm",
+    "es": "Teléfono caliente",
+    "fr": "Téléphone chaud",
+    "it": "Telefono caldo",
+    "ja": "端末が熱い",
+    "pl": "Telefon gorący",
+    "pt": "Telefone quente",
+    "tr": "Telefon sıcak",
+    "zh": "手机发热"
+  },
+  "Мікс ще не готовий": {
+    "de": "Mix noch nicht bereit",
+    "en": "The mix isn't ready yet",
+    "es": "La mezcla aún no está lista",
+    "fr": "Le mix n'est pas prêt",
+    "it": "Il mix non è pronto",
+    "ja": "ミックスは未準備です",
+    "pl": "Miks jeszcze niegotowy",
+    "pt": "O mix ainda não está pronto",
+    "tr": "Miks henüz hazır değil",
+    "zh": "混音尚未准备好"
+  }
 }
