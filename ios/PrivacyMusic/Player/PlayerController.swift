@@ -441,6 +441,32 @@ final class PlayerController: ObservableObject {
     private var lastLoadBy = ""
     /// When the last mix or join was, on the host clock.
     private var joinedAt = 0.0
+    /// The watch for silences in the middle of a song: the item whose tap is counting, and since when.
+    private weak var dropoutItem: AVPlayerItem?
+    private var dropoutAt = 0.0
+    private var dropoutSeek = UUID()
+
+    nonisolated static func shouldReportDropout(gapMs: Double) -> Bool { gapMs > 100 }
+
+    /// Every 30 s of steady playing: was there a hole in the sound? Without the equalizer's tap nothing is counted.
+    private func watchDropouts() {
+        let now = CACurrentMediaTime()
+        guard isPlaying, !seaming, pendingSeek == nil, now - joinedAt >= 5, now - dropoutAt >= 30,
+              let item = player.currentItem, let tap = Equalizer.shared.tap(for: item) else { return }
+        if dropoutItem === item, dropoutSeek == seekToken { // a seek is not a hole
+            let heard = tap.mix.gapReport()
+            if Self.shouldReportDropout(gapMs: heard.gapMs) {
+                Diag.log("dropout", ["tag": Diag.tag(current?.videoId), "gapMs": "\(Int(heard.gapMs.rounded()))",
+                                     "silentMs": "\(Int(heard.silentMs.rounded()))", "at": "\(Int(position))",
+                                     "onPrefix": "\(onPrefix)", "net": PhoneResources.shared.unmetered ? "wifi" : "cell",
+                                     "thermal": "\(ProcessInfo.processInfo.thermalState.rawValue)"])
+            }
+        }
+        tap.mix.watchGap()
+        dropoutItem = item
+        dropoutSeek = seekToken
+        dropoutAt = now
+    }
     private var radioTask: Task<Void, Never>?
     /// A song's radio is asked for only after the song has stayed this long: one tapped past asks nothing.
     var radioWait = 2.0
@@ -1178,6 +1204,7 @@ final class PlayerController: ObservableObject {
             return
         }
         if isPlaying, Date().timeIntervalSince(lastSaved) > 15 { saveState() }
+        watchDropouts()
         if let range = player.currentItem?.loadedTimeRanges.last?.timeRangeValue {
             // A prefix item is all loaded: the bar shows what of the song has really arrived.
             let end = onPrefix && instant != nil ? max(instant?.loaded ?? 0, instant?.playable ?? 0) : range.end.seconds
@@ -1968,6 +1995,7 @@ final class PlayerController: ObservableObject {
                 let elapsed = CMTimeGetSeconds(CMTimeSubtract(CMClockGetTime(clock), host))
                 let diff = (item.currentTime().seconds - target.seconds - elapsed) * 1000
                 if diff.isFinite, stop.isFinite {
+                    self.measureJoint(incoming, by: "seam")
                     let jump = Self.seamJump(diff: diff, stop: stop)
                     Diag.log("seam", ["tag": Diag.tag(track.videoId), "to": next.whole ? "whole" : "longer",
                                       "at": String(format: "%.2f", target.seconds), "diff": "\(Int(diff.rounded()))",
@@ -4038,6 +4066,7 @@ final class PlayerController: ObservableObject {
 
     /// The reason goes into the diagnostics report, so that an unexpected pause can be explained.
     func pause(reason: String) {
+        dropoutItem = nil
         cancelCollection()
         alternativeTask?.cancel()
         alternativeTask = nil

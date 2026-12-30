@@ -55,4 +55,9 @@ final class InstantFetchTests: XCTestCase {
         XCTAssertEqual(InstantFetch.loadedSeconds(bytes: 34 * 1024, header: 1_300, audio: 16_250), 2.06, accuracy: 0.1)
         XCTAssertEqual(InstantFetch.loadedSeconds(bytes: 100, header: 1_300, audio: 16_250), 0)
     }
+
+    func testOnlyALongHoleIsReported() {
+        XCTAssertFalse(PlayerController.shouldReportDropout(gapMs: 60))
+        XCTAssertTrue(PlayerController.shouldReportDropout(gapMs: 220))
+    }
 }
