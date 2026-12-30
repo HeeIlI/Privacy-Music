@@ -501,6 +501,7 @@ struct PhoneTasteHome: View {
             PhoneSectionHeader(title: T("Швидкий вибір")) {
                 Button {
                     // No animation: old and new titles were drawn over each other while they crossed.
+                    feed.noteShown(Array(tracks.prefix(16)))
                     feed.refreshPicks(inputs)
                     reload()
                 } label: {
@@ -535,6 +536,7 @@ struct PhoneTasteHome: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { picksHeight = max(picksHeight, $0) }
             .frame(minHeight: picksHeight, alignment: .top)
         }
+        .onAppear { feed.noteShown(Array(tracks.prefix(4))) }
         .onChange(of: type) { _, _ in picksHeight = 0 }
         .coversAhead(Array(tracks.prefix(16)))
     }
