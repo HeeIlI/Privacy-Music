@@ -714,8 +714,8 @@ final class PlayerController: ObservableObject {
         return rate == 0 && status != .playing
     }
 
-    /// For «Діагностика», at a mix or a join: how far the coming song's clock fell behind the host clock over the
-    /// 250 ms in which it took over the queue. More than 15 ms is a break that can be heard.
+    /// For «Діагностика», at a mix or a join: how far the coming song's clock is behind the host clock 250, 500
+    /// and 1000 ms after it took over the queue. More than 15 ms is a break that can be heard.
     private func measureJoint(_ incoming: AVPlayer?, by: String) {
         guard let incoming, let item = incoming.currentItem else { return }
         joinedAt = CACurrentMediaTime()
@@ -724,14 +724,18 @@ final class PlayerController: ObservableObject {
         let from = item.currentTime().seconds
         let rate = Double(incoming.rate)
         Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 250_000_000)
-            guard let self, self.isPlaying, self.pendingSeek == nil, self.player === incoming,
-                  incoming.currentItem === item else { return }
-            let elapsed = CMTimeGetSeconds(CMTimeSubtract(CMClockGetTime(clock), began))
-            let lag = (from + elapsed * rate - item.currentTime().seconds) * 1000
-            guard lag.isFinite else { return }
-            Diag.log("joint", ["tag": Diag.tag(self.current?.videoId), "by": by, "lagMs": "\(Int(lag.rounded()))",
-                               "rate": String(format: "%.3f", rate)])
+            var waited = 0
+            for at in [250, 500, 1000] {
+                try? await Task.sleep(nanoseconds: UInt64(at - waited) * 1_000_000)
+                waited = at
+                guard let self, self.isPlaying, self.pendingSeek == nil, self.player === incoming,
+                      incoming.currentItem === item else { return }
+                let elapsed = CMTimeGetSeconds(CMTimeSubtract(CMClockGetTime(clock), began))
+                let lag = (from + elapsed * rate - item.currentTime().seconds) * 1000
+                guard lag.isFinite else { return }
+                Diag.log("joint", ["tag": Diag.tag(self.current?.videoId), "by": by, "atMs": "\(at)",
+                                   "lagMs": "\(Int(lag.rounded()))", "rate": String(format: "%.3f", rate)])
+            }
         }
     }
 
