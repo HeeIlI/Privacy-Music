@@ -354,6 +354,10 @@ struct PhoneSettings: View {
             }))
             PhoneDivider()
             PhoneToggleRow(title: T("Колір плеєра від обкладинки"), isOn: palette.$ambient)
+                // The colours come at once, not with the next song.
+                .onChange(of: palette.ambient) { _, on in
+                    if on { CoverLight.shared.follow(PlayerController.shared?.current) }
+                }
         }
         .phoneGlass(radius: PD.panelRadius, minTint: 0.4)
     }
