@@ -50,4 +50,9 @@ final class InstantFetchTests: XCTestCase {
         XCTAssertEqual(contiguous, 150)
         await store.close()
     }
+
+    func testLoadedSecondsCountsOnlySound() {
+        XCTAssertEqual(InstantFetch.loadedSeconds(bytes: 34 * 1024, header: 1_300, audio: 16_250), 2.06, accuracy: 0.1)
+        XCTAssertEqual(InstantFetch.loadedSeconds(bytes: 100, header: 1_300, audio: 16_250), 0)
+    }
 }

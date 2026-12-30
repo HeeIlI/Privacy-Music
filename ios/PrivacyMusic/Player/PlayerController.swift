@@ -212,6 +212,9 @@ final class PlayerController: ObservableObject {
         var swaps = 0
         /// Bytes of sound per second of this file.
         var audio = 16_250.0
+        /// Bytes of header and index, and the seconds of sound that have arrived: what the buffered bar shows.
+        var header = 0
+        var loaded = 0.0
         /// Stops at the end of a prefix, their length in all, and when the current one began (for the report).
         var stalls = 0
         var waited = 0.0
@@ -1176,7 +1179,8 @@ final class PlayerController: ObservableObject {
         }
         if isPlaying, Date().timeIntervalSince(lastSaved) > 15 { saveState() }
         if let range = player.currentItem?.loadedTimeRanges.last?.timeRangeValue {
-            let end = range.end.seconds
+            // A prefix item is all loaded: the bar shows what of the song has really arrived.
+            let end = onPrefix && instant != nil ? max(instant?.loaded ?? 0, instant?.playable ?? 0) : range.end.seconds
             if end.isFinite, abs(end - clock.buffered) > 1 { clock.buffered = end }
         }
     }
@@ -1431,6 +1435,7 @@ final class PlayerController: ObservableObject {
                             self.instant = InstantState(id: track.id, dir: head.dir, playable: head.seconds, tappedAt: tappedAt,
                                                         audio: head.audio)
                             self.instant?.client = StreamResolver.issuer(of: source.url)
+                            self.instant?.header = head.data.count - Int(head.seconds * head.audio)
                             MediaFirst.playing(prefixWithAhead: head.seconds)
                             self.trace?.source = "instant"
                             self.attach(head.file, track: track, autoplay: self.isPlaying, startAt: self.position)
@@ -1718,6 +1723,11 @@ final class PlayerController: ObservableObject {
     private func instantEvent(_ event: InstantFetch.Event, generation: UUID) {
         guard loadGeneration == generation, instant != nil else { return }
         switch event {
+        case let .progress(bytes):
+            if let state = instant {
+                instant?.loaded = InstantFetch.loadedSeconds(bytes: bytes, header: state.header, audio: state.audio)
+            }
+            return
         case let .longer(file, seconds):
             Diag.log("instant", ["tag": Diag.tag(current?.videoId), "step": "longer", "seconds": String(format: "%.1f", seconds)])
             if instant?.pending?.whole != true { instant?.pending = InstantPending(file: file, seconds: seconds, whole: false) }

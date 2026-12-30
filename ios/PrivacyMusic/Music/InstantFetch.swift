@@ -5,7 +5,7 @@ import Foundation
 enum InstantFetch {
     /// `audio`: bytes of sound per second of this file.
     struct Head: Sendable { let file: URL; let dir: URL; let seconds: Double; let data: Data; let total: Int; let ms: Int; let cached: Bool; let audio: Double }
-    enum Event: Sendable { case longer(file: URL, seconds: Double), whole(file: URL, bytes: Int, ms: Int) }
+    enum Event: Sendable { case progress(bytes: Int), longer(file: URL, seconds: Double), whole(file: URL, bytes: Int, ms: Int) }
     struct Unusable: Error {}
 
     /// The code switch of the whole instant start (head and seam): off, a tapped song goes the old way.
@@ -14,6 +14,11 @@ enum InstantFetch {
     /// The whole file as the seam plays it, in the load's folder (see `wholeCopy`).
     static let fullName = "full.m4a"
     static var folder: URL { AheadCache.directory.appendingPathComponent("Instant", isDirectory: true) }
+
+    /// Seconds of sound in the first `bytes` of a file whose header and index take `header`.
+    nonisolated static func loadedSeconds(bytes: Int, header: Int, audio: Double) -> Double {
+        audio > 0 ? Double(max(0, bytes - header)) / audio : 0
+    }
 
     nonisolated static func audioRate(_ bitrate: Int?) -> Double { Double(bitrate ?? 130_000) / 8 }
 
@@ -141,6 +146,7 @@ enum InstantFetch {
                 let inFlight = running // with this one
                 running -= 1
                 try await store.write(data, at: at)
+                emit(.progress(bytes: await store.contiguous))
                 if parts < 12 {
                     parts += 1
                     Diag.log("instant", ["tag": Diag.tag(id), "step": "part", "kb": "\(data.count / 1024)", "ms": "\(ms)",
