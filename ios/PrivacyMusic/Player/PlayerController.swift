@@ -3480,17 +3480,19 @@ final class PlayerController: ObservableObject {
     private func comingAlbum() -> String? {
         guard TransitionPlan.albumQueue(), repeatMode != .one, !sleepAfterSong, index + 1 < queue.count,
               let current, position >= 30, (tailEnd ?? duration) - position <= 150,
-              albumJoin(current, queue[index + 1]), !AudioVersions.shared.maySwap(queue[index + 1]),
-              let id = queue[index + 1].videoId, OfflineAudio.file(id) == nil else { return nil }
+              albumJoin(current, queue[index + 1]),
+              // The id that will play: a clip row's album audio has its own.
+              let id = AudioVersions.shared.prepared(queue[index + 1]), OfflineAudio.file(id) == nil else { return nil }
         return id
     }
 
     /// The coming song of a pair that will be mixed or joined, when this one is near enough its end to fetch it
     /// whole over mobile data too.
     private func comingWhole() -> String? {
-        guard index + 1 < queue.count, let current, let id = queue[index + 1].videoId,
-              id == comingAlbum() || MixSettings.active && !albumJoin(current, queue[index + 1]),
-              OfflineAudio.file(id) == nil, !AudioVersions.shared.maySwap(queue[index + 1]),
+        guard index + 1 < queue.count, let current else { return nil }
+        let next = queue[index + 1]
+        let mixed = MixSettings.active && !albumJoin(current, next) && !AudioVersions.shared.maySwap(next)
+        guard let id = comingAlbum() ?? (mixed ? next.videoId : nil), OfflineAudio.file(id) == nil,
               MixSource.mayFetchNext(allowed: MixSettings.nextOnMobile, state: .now,
                                      canBuffer: PhonePolicy.canBufferAhead, heard: position,
                                      left: (tailEnd ?? duration) - position) else { return nil }
