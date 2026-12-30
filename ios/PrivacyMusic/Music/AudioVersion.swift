@@ -98,31 +98,195 @@ extension Track {
     var artistNames: [String] { artists?.map(\.name) ?? artist.map { [$0] } ?? [] }
 }
 
-/// Remembers which audio id stands for a clip id, so the question is asked once.
+/// Finds which audio id stands for a clip id. Pairs are kept on disk; «no pair» is asked again after half an hour.
 @MainActor
 final class AudioVersions {
-    static let shared = AudioVersions()
-    private var known: [String: String] = [:]
+    /// Where a pair may be found. Replaced in tests: nothing there goes to the network.
+    struct Sources {
+        /// The album's page rows and the same list as YouTube Music plays it.
+        var album: @MainActor (_ albumID: String) async throws -> (rows: [Song], audio: [Song])
+        var queue: @MainActor (_ videoId: String) async throws -> [Song]
+        var search: @MainActor (_ query: String) async throws -> [Song]
 
-    func known(_ videoId: String) -> String? { known[videoId] }
+        static let live = Sources(album: { albumID in
+            let page = try await YTMusic.shared.browse(albumID)
+            guard let playlist = page.header?.playlistId else { return ([], []) }
+            return (page.songs, try await YTMusic.shared.playlistSongs(playlist))
+        }, queue: { videoId in
+            try await YTMusic.shared.queue(videoId: videoId, playlistId: "RDAMVM" + videoId).songs
+        }, search: { query in
+            try await YTMusic.shared.search(query).flatMap(\.items).compactMap(\.song)
+        })
+    }
+
+    struct Found: Equatable {
+        /// The id to play: the pair's, or the song's own when there is none.
+        var id: String
+        /// saved | album | queue | search | none
+        var source: String
+        var why: String? = nil
+        var seen = 0
+        var albumLength: Double? = nil
+        /// Every source was asked and answered, or a pair was found.
+        var settled = true
+        /// «No pair» from memory, not asked now.
+        var remembered = false
+    }
+
+    private struct Pair: Codable { var clip: String; var audio: String }
+
+    static let shared = AudioVersions(file: Storage.root.appendingPathComponent("audio-pairs.json"))
+    static let limit = 3000
+    static let forget: TimeInterval = 30 * 60
+
+    private let sources: Sources
+    private let file: URL
+    private let now: () -> Date
+    private var pairs: [String: String] = [:]
+    private var order: [String] = []
+    private var loaded = false
+    private var none: [String: Date] = [:]
+    private var albums: [String: (at: Date, rows: [Song], audio: [Song])] = [:]
+    private var saving: Task<Void, Never>?
+
+    init(file: URL, sources: Sources = .live, now: @escaping () -> Date = Date.init) {
+        self.file = file
+        self.sources = sources
+        self.now = now
+    }
+
+    /// The saved pair of this clip.
+    func known(_ videoId: String) -> String? {
+        load()
+        return pairs[videoId]
+    }
+
+    /// Asked lately and there is none.
+    func hasNone(_ videoId: String) -> Bool {
+        guard let at = none[videoId] else { return false }
+        return now().timeIntervalSince(at) < Self.forget
+    }
 
     /// True while this song is, or may turn out to be, played from another address than its own. A song known to
     /// have no audio pair is prepared ahead like any other.
     func maySwap(_ track: Track) -> Bool {
         guard track.needsAudioVersion, let videoId = track.videoId else { return false }
-        return known[videoId] != videoId
+        return !hasNone(videoId)
     }
 
+    func remember(clip: String, audio: String) {
+        guard clip != audio else { return }
+        load()
+        none[clip] = nil
+        if pairs[clip] == audio { return }
+        if pairs[clip] == nil { order.append(clip) }
+        pairs[clip] = audio
+        while order.count > Self.limit { pairs[order.removeFirst()] = nil }
+        scheduleSave()
+    }
+
+    /// The id to play this song from; nil when the question could not be answered.
     func id(for track: Track) async -> String? {
+        guard let found = await find(for: track), found.settled else { return nil }
+        return found.id
+    }
+
+    /// The album, then the song's own queue, then a search: the first that has a fitting recording.
+    /// `fresh`: a remembered «no pair» is asked again.
+    func find(for track: Track, fresh: Bool = false) async -> Found? {
         guard let videoId = track.videoId else { return nil }
-        if let found = known[videoId] { return found }
-        guard let queue = try? await YTMusic.shared.queue(videoId: videoId, playlistId: "RDAMVM" + videoId).songs
-        else { return nil }
-        // "No pair" is remembered too (guests often get none), so it is asked once, not before every play.
-        let audio = AudioVersion.best(title: track.title, artists: track.artistNames, albumLength: nil,
-                                      in: Array(queue.prefix(1))).song?.id ?? videoId
-        known[videoId] = audio
-        ClipCovers.shared.learn(track, from: Array(queue.prefix(1)))
-        return audio
+        if let audio = known(videoId) { return Found(id: audio, source: "saved") }
+        // Read before any request: a queue that is learnt may put the clip's own length under its id.
+        let listed = LengthBook.shared.get(videoId)
+        var length = listed?.origin == .catalogue ? listed?.seconds : track.duration
+        if !fresh, hasNone(videoId) {
+            return Found(id: videoId, source: "none", albumLength: length, remembered: true)
+        }
+        let artists = track.artistNames
+        var seen = 0, why: AudioVersion.Reject?, failed = false
+        func take(_ list: [Song], position: Int? = nil) -> Song? {
+            let best = AudioVersion.best(title: track.title, artists: artists, albumLength: length,
+                                         in: list, position: position)
+            seen += best.seen
+            why = why ?? best.why
+            return best.song
+        }
+        func found(_ song: Song, _ source: String) -> Found {
+            remember(clip: videoId, audio: song.id)
+            ClipCovers.shared.learn(track, from: [song])
+            return Found(id: song.id, source: source, seen: seen, albumLength: length)
+        }
+        // The queue is asked together with the album: a clip without a pair must not wait for one after another.
+        async let queueAnswer = queueSongs(videoId)
+        if let albumID = track.albumID {
+            if let album = await album(albumID) {
+                let position = album.rows.firstIndex { $0.id == videoId }
+                    ?? album.rows.firstIndex { AudioVersion.key($0.title) == AudioVersion.key(track.title) }
+                // The album's own row says how long the recording is, whatever list the song was tapped in.
+                if let position, let seconds = album.rows[position].duration { length = Double(seconds) }
+                for row in album.rows where row.id != videoId && AudioVersion.isClip(row.videoType) {
+                    let index = album.rows.firstIndex { $0.id == row.id }
+                    if let audio = AudioVersion.pick(for: row, in: album.audio, position: index) {
+                        remember(clip: row.id, audio: audio.id)
+                    }
+                }
+                if let song = take(album.audio, position: position) { return found(song, "album") }
+            } else {
+                failed = true
+            }
+        }
+        if let queue = await queueAnswer {
+            ClipCovers.shared.learn(track, from: Array(queue.prefix(1)))
+            if let song = take(queue) { return found(song, "queue") }
+        } else {
+            failed = true
+        }
+        if Task.isCancelled { return Found(id: videoId, source: "none", settled: false) }
+        let query = ([track.title] + artists.prefix(1)).joined(separator: " ")
+        if let results = try? await sources.search(query) {
+            if let song = take(results) { return found(song, "search") }
+        } else {
+            failed = true
+        }
+        let settled = !failed && !Task.isCancelled
+        if settled { none[videoId] = now() }
+        return Found(id: videoId, source: "none", why: why?.rawValue, seen: seen, albumLength: length, settled: settled)
+    }
+
+    private func queueSongs(_ videoId: String) async -> [Song]? { try? await sources.queue(videoId) }
+
+    /// One request for a whole album.
+    private func album(_ albumID: String) async -> (rows: [Song], audio: [Song])? {
+        if let kept = albums[albumID], now().timeIntervalSince(kept.at) < Self.forget { return (kept.rows, kept.audio) }
+        guard let answer = try? await sources.album(albumID) else { return nil }
+        if albums.count >= 20 { albums.removeAll() }
+        albums[albumID] = (now(), answer.rows, answer.audio)
+        return answer
+    }
+
+    private func load() {
+        guard !loaded else { return }
+        loaded = true
+        let saved = ((try? Storage.read([Pair].self, from: file)) ?? nil) ?? []
+        for pair in saved where pairs[pair.clip] == nil {
+            pairs[pair.clip] = pair.audio
+            order.append(pair.clip)
+        }
+    }
+
+    private func scheduleSave() {
+        saving?.cancel()
+        saving = Task(priority: .utility) { [weak self] in
+            do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { return }
+            self?.flush()
+        }
+    }
+
+    /// Writes now.
+    func flush() {
+        let list = order.compactMap { clip in pairs[clip].map { Pair(clip: clip, audio: $0) } }
+        guard let data = try? JSONEncoder().encode(list) else { return }
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? Storage.write(data, to: file)
     }
 }
