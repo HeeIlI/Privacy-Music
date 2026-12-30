@@ -95,6 +95,7 @@ enum ColdFetch {
         }
         try Task.checkCancellation()
         try handle.close()
+        guard Mp4Check.passes(tmp, total: total, id: id, lane: "cold") else { throw URLError(.cannotDecodeContentData) }
         try? fm.removeItem(at: file)
         try fm.moveItem(at: tmp, to: file)
         finished = true

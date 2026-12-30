@@ -150,11 +150,15 @@ enum InstantFetch {
         }
         try Task.checkCancellation()
         await store.close()
-        try? FileManager.default.removeItem(at: target)
-        try FileManager.default.moveItem(at: store.file, to: target)
-        OfflineAudio.mark(target, recording: id)
+        // A file that fails the check still plays out, from a place the cache does not read.
+        let sound = Mp4Check.passes(store.file, total: total, id: id, lane: "instant")
+        let kept = sound ? target : FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString + ".m4a")
+        try? FileManager.default.removeItem(at: kept)
+        try FileManager.default.moveItem(at: store.file, to: kept)
+        if sound { OfflineAudio.mark(kept, recording: id) }
         Diag.count("bytes.cold", total)
-        emit(.whole(file: target, bytes: total, ms: Int((ProcessInfo.processInfo.systemUptime - started) * 1000)))
+        emit(.whole(file: kept, bytes: total, ms: Int((ProcessInfo.processInfo.systemUptime - started) * 1000)))
     }
 
     /// A part is asked again (0.5, 1.5 s, and unhurried also 4 and 8 s: a tunnel, a lift) before the load gives up;
