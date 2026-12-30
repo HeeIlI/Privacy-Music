@@ -183,7 +183,6 @@ enum InstantFetch {
         do { try Data(made.bytes).write(to: copy) } catch { return nil }
         return copy
     }
-    }
 
     /// A part is asked again (0.5, 1.5 s, and unhurried also 4 and 8 s: a tunnel, a lift) before the load gives up;
     /// a refused address is not asked again.
