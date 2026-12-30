@@ -56,6 +56,19 @@ final class InstantPolicyTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(old.stalls, 1)
     }
 
+    func testADropShowsAfterTwoTransfersAndOneQuickOneDoesNot() throws {
+        let pace = NetPace()
+        func note(_ bytes: Int, times: Int) { for _ in 0..<times { pace.note(bytes: bytes, seconds: 1) } }
+        note(2_000_000, times: 6)
+        note(300_000, times: 2)
+        XCTAssertEqual(try XCTUnwrap(pace.rate), 300_000, accuracy: 1)
+        pace.networkMoved()
+        XCTAssertNil(pace.rate)
+        note(300_000, times: 6)
+        note(2_000_000, times: 2)
+        XCTAssertEqual(try XCTUnwrap(pace.rate), 300_000, accuracy: 1)
+    }
+
     func testMedianOfTheLastTransfers() {
         XCTAssertNil(NetPace.median([]))
         XCTAssertEqual(NetPace.median([3, 1, 2]), 2)

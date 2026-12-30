@@ -1,6 +1,6 @@
 import Foundation
 
-/// How fast audio bytes arrive on the current network: the median of the last transfers (bytes per second),
+/// How fast audio bytes arrive on the current network, from the last transfers (bytes per second),
 /// forgotten when the network moves. Read before a tap (head size) and during a load (part sizes).
 final class NetPace: @unchecked Sendable {
     static let shared = NetPace()
@@ -24,7 +24,14 @@ final class NetPace: @unchecked Sendable {
         if rtts.count > 8 { rtts.removeFirst() }
     }
 
-    var rate: Double? { lock.lock(); defer { lock.unlock() }; return Self.median(samples) }
+    /// Down fast, up slowly: a link that dropped shows after two transfers, one quick one does not swell the parts.
+    var rate: Double? { lock.lock(); defer { lock.unlock() }; return Self.estimate(samples) }
+
+    nonisolated static func estimate(_ samples: [Double]) -> Double? {
+        guard let middle = median(samples) else { return nil }
+        guard samples.count >= 2 else { return middle }
+        return min(middle, (samples[samples.count - 1] + samples[samples.count - 2]) / 2)
+    }
     var rtt: Double { lock.lock(); defer { lock.unlock() }; return Self.median(rtts) ?? 0.12 }
     func networkMoved() { lock.lock(); samples = []; rtts = []; lock.unlock() }
 
