@@ -22,7 +22,8 @@ final class AlbumRendererLiveTests: XCTestCase {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let renderer = AlbumRenderer(first: try await reader(in: folder, seconds: 1.5), from: 0, processor: nil)
-        XCTAssertTrue(renderer.append(try await reader(in: folder, seconds: 1.5)))
+        let second = try await reader(in: folder, seconds: 1.5)
+        XCTAssertTrue(renderer.append(second))
         var advances: [Int] = [], ends = 0, failures: [String] = []
         renderer.onAdvance = { advances.append($0) }
         renderer.onEnd = { ends += 1 }
