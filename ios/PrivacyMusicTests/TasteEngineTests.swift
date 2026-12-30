@@ -25,8 +25,98 @@ final class TasteEngineTests: XCTestCase {
         artists.flatMap { name in (0..<6).map { song("\(prefix)-\(name)-\($0)", name) } }
     }
 
-    private func picks(_ pool: PickPool, _ s: TasteSignals, round: Int = 0, limit: Int = 20) -> [Song] {
-        TasteEngine.quickPicks(pool, signals: s, now: now, day: 100, round: round, limit: limit)
+    private func picks(_ pool: PickPool, _ s: TasteSignals, round: Int = 0, limit: Int = 20, day: Int = 100,
+                       memory: PicksMemory = PicksMemory(), playable: Set<String>? = nil) -> [Song] {
+        TasteEngine.quickPicks(pool, signals: s, now: now, day: day, round: round, limit: limit,
+                               memory: memory, playable: playable)
+    }
+
+    /// A month of listening: 150 plays of 60 songs by 12 artists, mixes with unheard songs of six of them and
+    /// of six others.
+    private func history() -> (pool: PickPool, signals: TasteSignals, heard: Set<String>) {
+        let songs = (0..<60).map { song("heard-\($0)", "Mine \($0 % 12)") }
+        let plays = (0..<150).map { play(songs[$0 % 60].id, daysAgo: 1.5 + Double($0 % 28)) }
+        func shelf(_ prefix: String, _ names: [String], _ count: Int) -> [Song] {
+            names.flatMap { name in (0..<count).map { song("\($0)\(prefix)\(name)", name) } }
+        }
+        let pool = PickPool(near: shelf("near", (0..<6).map { "Mine \($0)" }, 30),
+                            discoveries: shelf("new", (0..<6).map { "Other \($0)" }, 20))
+        return (pool, signals(seeds: [], plays: plays, songs: songs), Set(songs.map(\.id)))
+    }
+
+    private func noted(_ memory: PicksMemory, _ songs: [Song]) -> PicksMemory {
+        var next = memory
+        next.note(songs.map(\.id), artists: songs.compactMap { TasteEngine.key(of: $0) },
+                  at: Int64(now.timeIntervalSince1970 * 1000))
+        return next
+    }
+
+    func testTwoRefreshesInARowGiveDifferentSets() {
+        let h = history()
+        let a = picks(h.pool, h.signals, round: 0, limit: 16)
+        let first = noted(PicksMemory(), a)
+        let b = picks(h.pool, h.signals, round: 1, limit: 16, memory: first)
+        let c = picks(h.pool, h.signals, round: 2, limit: 16, memory: noted(first, b))
+        let sets = [a, b, c].map { Set($0.map(\.id)) }
+        XCTAssertLessThanOrEqual(sets[0].intersection(sets[1]).count, 6)
+        XCTAssertLessThanOrEqual(sets[1].intersection(sets[2]).count, 6)
+        XCTAssertLessThanOrEqual(sets[0].intersection(sets[2]).count, 6)
+    }
+
+    func testSameInputsGiveTheSameSet() {
+        let h = history()
+        XCTAssertEqual(picks(h.pool, h.signals).map(\.id), picks(h.pool, h.signals).map(\.id))
+    }
+
+    func testJustHeardIsLeftOut() {
+        let songs = [song("two", "Alpha"), song("twenty", "Beta"), song("older", "Gamma"), song("rested", "Delta")]
+        let s = signals(seeds: [], plays: [play("two", daysAgo: 2.0 / 24), play("twenty", daysAgo: 20.0 / 24),
+                                           play("older", daysAgo: 2), play("rested", daysAgo: 10)], songs: songs)
+        let fresh = (0..<12).flatMap { n in (0..<2).map { song("\($0)fresh\(n)", "Fresh \(n)") } }
+        let ids = picks(PickPool(discoveries: fresh), s).map(\.id)
+        XCTAssertFalse(ids.contains("two") || ids.contains("twenty"))
+        XCTAssertLessThan(ids.firstIndex(of: "rested") ?? .max, ids.firstIndex(of: "older") ?? .max,
+                          "what was heard two days ago comes after what has rested")
+    }
+
+    func testFamiliarAndNewAreMixed() {
+        let h = history()
+        let ids = picks(h.pool, h.signals, limit: 16).map(\.id)
+        XCTAssertGreaterThanOrEqual(ids.filter { h.heard.contains($0) }.count, 4)
+        XCTAssertGreaterThanOrEqual(ids.filter { !h.heard.contains($0) }.count, 4)
+    }
+
+    func testArtistsVary() {
+        let h = history()
+        let names = picks(h.pool, h.signals, limit: 16).map { $0.artists.first?.name ?? "" }
+        XCTAssertEqual(Set(names.prefix(8)).count, 8)
+        XCTAssertLessThanOrEqual(Dictionary(grouping: names, by: { $0 }).values.map(\.count).max() ?? 0, 2)
+    }
+
+    func testNotInterestedWeakensTheArtist() {
+        let near = ["X", "Y"].flatMap { name in (0..<6).map { song("\($0)-\(name)", name) } }
+        let others = (0..<12).flatMap { n in (0..<2).map { song("\($0)other\(n)", "Other \(n)") } }
+        let hidden = [song("h1", "X"), song("h2", "X")]
+        var s = signals(seeds: ["X", "Y"], songs: hidden)
+        s.hidden = ["h1", "h2"]
+        let ids = picks(PickPool(near: near + hidden, discoveries: others), s).prefix(8).map(\.id)
+        XCTAssertGreaterThanOrEqual(ids.filter { $0.hasSuffix("-Y") }.count, ids.filter { $0.hasSuffix("-X") }.count)
+        XCTAssertFalse(ids.contains("h1") || ids.contains("h2"))
+    }
+
+    func testOfflineOnlyDownloaded() {
+        let h = history()
+        let downloaded: Set<String> = ["heard-1", "heard-2", "heard-3", "0nearMine 0", "0newOther 0"]
+        let ids = picks(h.pool, h.signals, playable: downloaded).map(\.id)
+        XCTAssertFalse(ids.isEmpty)
+        XCTAssertTrue(Set(ids).isSubset(of: downloaded))
+    }
+
+    func testAnotherSlotLaterInTheDayDiffers() {
+        let h = history()
+        let a = picks(h.pool, h.signals, limit: 16)
+        let b = picks(h.pool, h.signals, limit: 16, day: 101, memory: noted(PicksMemory(), a))
+        XCTAssertLessThanOrEqual(Set(a.map(\.id)).intersection(b.map(\.id)).count, 8)
     }
 
     func testWithoutPlaysTheChosenArtistsLead() {
