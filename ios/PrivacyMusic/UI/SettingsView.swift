@@ -434,45 +434,23 @@ struct LyricsOptions: View {
 
     var body: some View {
         PhonePage(title: T("Тексти пісень")) {
-            PhoneCard {
-                PhoneToggleRow(title: T("Синхронізовані тексти (LRCLIB)"),
-                               subtitle: T("Назва й виконавець ідуть на lrclib.net"),
-                               isOn: $lrclib,
-                               tip: InfoTip(title: T("Синхронізовані тексти (LRCLIB)"),
-                                            text: T("Відкрита спільна база текстів із часовими мітками.") + "\n\n"
-                                                + T("Вимкнено: тексти лише з YouTube Music. Увімкнено: назва й виконавець надсилаються на lrclib.net"),
-                                            privacy: T("Назва, виконавець, тривалість пісні та IP-адреса.")))
+            PhoneCard(title: T("Звідки текст")) {
+                PhoneToggleRow(title: T("Тексти з LRCLIB"), subtitle: T("Назва пісні йде на lrclib.net"), isOn: $lrclib)
                 PhoneDivider()
-                PhoneToggleRow(title: T("Текст слово в слово (Better Lyrics, NetEase)"),
-                               isOn: $wordLyrics,
-                               tip: InfoTip(title: T("Текст слово в слово (Better Lyrics, NetEase)"),
-                                            text: T("Час кожного слова, як в Apple Music. Увімкнено: назва, виконавець, альбом і тривалість пісні надсилаються на api.betterlyrics.org і music.163.com"),
-                                            privacy: T("Назва, виконавець, альбом, тривалість пісні та IP-адреса.")))
+                PhoneToggleRow(title: T("Слово в слово"), subtitle: T("Назва йде в Better Lyrics, NetEase"), isOn: $wordLyrics)
             }
-            PhoneCard {
-                PhoneToggleRow(title: T("Відкривати текст автоматично"),
-                               isOn: $automatic,
-                               tip: InfoTip(title: T("Відкривати текст автоматично"),
-                                            text: T("Плеєр відкривається з текстом, якщо він є")))
-            }
-            PhoneCard {
+            PhoneCard(title: T("Як показувати")) {
+                PhoneToggleRow(title: T("Відкривати автоматично"), subtitle: T("Плеєр одразу з текстом"), isOn: $automatic)
+                PhoneDivider()
                 PhoneToggleRow(title: T("Поступове підсвічування"), isOn: $progressive)
                 PhoneDivider()
-                PhoneToggleRow(title: T("Оцінювати час без міток"), isOn: $estimated)
+                PhoneToggleRow(title: T("Вгадувати час рядків"), subtitle: T("Коли в тексті немає міток"), isOn: $estimated)
             }
-            PhoneCard {
-                PhoneToggleRow(title: T("Слова за співом (на iPhone)"),
-                               isOn: $wordAlign,
-                               tip: InfoTip(title: T("Слова за співом (на iPhone)"),
-                                            text: T("iPhone сам знаходить, коли звучить кожне слово. Без інтернету, лише для пісень, які повністю збережені на телефоні, один раз на пісню і лише коли телефон не теплий.")))
-            }
-            if #available(iOS 18.0, *) {
-                PhoneCard {
-                    PhoneRow(T("Переклад тексту")) {
-                        InfoTip(title: T("Переклад тексту"),
-                                text: T("Переклад робить iPhone. Перший раз iOS може завантажити мовний пакет від Apple."))
-                        Toggle(T("Переклад тексту"), isOn: $translate).labelsHidden().tint(palette.switchTint)
-                    }
+            PhoneCard(title: T("На iPhone")) {
+                PhoneToggleRow(title: T("Слова за співом"), subtitle: T("Для збережених пісень, офлайн"), isOn: $wordAlign)
+                if #available(iOS 18.0, *) {
+                    PhoneDivider()
+                    PhoneToggleRow(title: T("Переклад тексту"), subtitle: T("Перекладає сам iPhone"), isOn: $translate)
                 }
             }
         }
