@@ -60,4 +60,15 @@ final class InstantFetchTests: XCTestCase {
         XCTAssertFalse(PlayerController.shouldReportDropout(gapMs: 60))
         XCTAssertTrue(PlayerController.shouldReportDropout(gapMs: 220))
     }
+
+    func testTheFirstReasonAgainstAnInstantStartIsNamed() {
+        func why(retry: Bool = false, saver: Bool = false, off: Bool = false) -> String {
+            PlayerController.instantSkipReason(noLength: false, retry: retry, position: 0, paused: false, airplay: false,
+                                               saver: saver, lowData: false, off: off, cacheLimit: false)
+        }
+        XCTAssertEqual(why(retry: true, saver: true), "retry")
+        XCTAssertEqual(why(saver: true, off: true), "saver")
+        XCTAssertEqual(why(off: true), "off")
+        XCTAssertEqual(why(), "noCacheFile")
+    }
 }

@@ -1433,6 +1433,9 @@ final class PlayerController: ObservableObject {
                     self.length.truth = LengthBook.shared.trusted(playID)
                     self.applyLength()
                     // The first seconds at once, the rest while they play. Anything wrong: the paths below.
+                    if dependencies == nil, self.length.truth == nil || !self.instantAllowed(playID, retry: retry) {
+                        Diag.log("instant", ["tag": Diag.tag(videoId), "step": "skip", "why": self.instantSkip(retry: retry)])
+                    }
                     if self.length.truth != nil, self.instantAllowed(playID, retry: retry) {
                         self.startup?.event("Instant head")
                         var reason = ""
@@ -1470,7 +1473,7 @@ final class PlayerController: ObservableObject {
                             self.followInstant(source.url, id: playID, head: head)
                             return
                         } catch {
-                            reason = error is InstantFetch.Unusable ? "format"
+                            reason = error is InstantFetch.Unusable ? "format" : error is ColdFetch.TooLarge ? "tooLarge"
                                 : (error as? Net.HTTPError).map { "http\($0.code)" } ?? "\(StreamResolver.kind(of: error))"
                         }
                         guard self.loadToken == token else { self.staleResultsIgnored += 1; return }
@@ -1678,6 +1681,28 @@ final class PlayerController: ObservableObject {
     /// The code switch and the person's own («Миттєвий старт»). Off: everything goes as before the instant start.
     static var instantOn: Bool {
         InstantFetch.enabled && UserDefaults.standard.object(forKey: "phone.instant") as? Bool != false
+    }
+
+    /// The first thing that keeps a tapped song from starting from its head, for the report.
+    nonisolated static func instantSkipReason(noLength: Bool, retry: Bool, position: Double, paused: Bool, airplay: Bool,
+                                              saver: Bool, lowData: Bool, off: Bool, cacheLimit: Bool) -> String {
+        if noLength { return "noLength" }
+        if retry { return "retry" }
+        if position != 0 { return "position" }
+        if paused { return "paused" }
+        if airplay { return "airplay" }
+        if saver { return "saver" }
+        if lowData { return "lowData" }
+        if off { return "off" }
+        return cacheLimit ? "cacheLimit" : "noCacheFile"
+    }
+
+    private func instantSkip(retry: Bool) -> String {
+        Self.instantSkipReason(noLength: length.truth == nil, retry: retry, position: position, paused: !isPlaying,
+                               airplay: externalRoute, saver: StreamQuality.saving,
+                               lowData: PhoneResources.shared.constrainedNetwork,
+                               off: !Self.instantOn || UserDefaults.standard.object(forKey: "phone.coldFetch") as? Bool == false,
+                               cacheLimit: AheadCache.limit < ColdFetch.maxBytes + 20_000_000)
     }
 
     private func instantAllowed(_ id: String, retry: Bool) -> Bool {
