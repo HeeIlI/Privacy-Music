@@ -438,11 +438,16 @@ struct PhonePlayerRelated: View {
     private var loading: Bool { activeLoad != nil }
     @State private var failed = false
     @State private var retry = 0
+    /// Counted up at a swap: the list goes to its top without motion.
+    @State private var toTop = 0
+    /// The list as it was, kept on screen while «Оновити» is asking.
+    @State private var frozen: [Song]?
 
     var body: some View {
         let _ = Diag.count("related.body")
-        let choices: [Song] = songs.isEmpty ? [] : PhoneQueueChoices.select(
-            songs, excluding: player.queuedVideoIDs, previous: previous, hidden: taste.hiddenSongIDs)
+        let source = frozen ?? songs
+        let choices: [Song] = source.isEmpty ? [] : PhoneQueueChoices.select(
+            source, excluding: player.queuedVideoIDs, previous: previous, hidden: taste.hiddenSongIDs)
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
@@ -485,14 +490,23 @@ struct PhonePlayerRelated: View {
                         }
                     }
                     .animation(PM.standard, value: failed)
-                    .animation(PM.standard, value: loading)
                 }
-                .onChange(of: refresh + retry) { _, _ in proxy.scrollTo("top", anchor: .top) }
+                .onChange(of: toTop) { _, _ in
+                    var still = Transaction()
+                    still.disablesAnimations = true
+                    withTransaction(still) { proxy.scrollTo("top", anchor: .top) }
+                }
+                // While «Оновити» asks, the old list stands still, only dimmed.
+                .opacity(loading && loaded != nil ? 0.5 : 1)
+                .animation(PM.quick, value: loading && loaded != nil)
                 .mask { PhoneFadedEdges(top: 8) }
             }
         }
         .onChange(of: shown) { _, visible in
-            if !visible { activeLoad = nil }
+            if !visible {
+                activeLoad = nil
+                frozen = nil
+            }
         }
         .task(id: shown ? refresh + retry : nil) {
             guard let request = PhoneQueueChoices.request(shown: shown, refresh: refresh + retry, loaded: loaded)
@@ -506,16 +520,28 @@ struct PhonePlayerRelated: View {
         let request = UUID()
         activeLoad = request
         failed = false
-        defer { if activeLoad == request { activeLoad = nil } }
+        defer {
+            if activeLoad == request {
+                activeLoad = nil
+                frozen = nil
+            }
+        }
         // A press of «Оновити» (or «Оновити» on the empty list) after a list was shown asks for new songs.
         let refreshing = loaded != nil
         let before = Set(songs.map(\.id))
         let hidden = Set(taste.hidden.map(\.id))
+        if refreshing { frozen = frozen ?? songs }
         if refreshing, let key, let token = continuation {
             // Further songs of the same radio: one request, and they are songs not yet shown.
             let ok = await store.more(key, token: token)
             guard activeLoad == request else { return }
-            if ok { replaceShown(before: before, replacing: replacing) } else if !Task.isCancelled { failed = true }
+            guard ok else {
+                if !Task.isCancelled { failed = true }
+                return
+            }
+            await warmCovers(before: before)
+            guard activeLoad == request else { return }
+            replaceShown(before: before, replacing: replacing)
             return
         }
         guard await store.first(videoID: id, seed: player.seedID, hidden: hidden, force: refreshing) != nil else {
@@ -523,12 +549,31 @@ struct PhonePlayerRelated: View {
             return
         }
         guard activeLoad == request else { return }
-        if refreshing { replaceShown(before: before, replacing: replacing) } else { loaded = replacing }
+        guard refreshing else {
+            loaded = replacing
+            return
+        }
+        await warmCovers(before: before)
+        guard activeLoad == request else { return }
+        replaceShown(before: before, replacing: replacing)
+    }
+
+    /// The first pictures of the new list, so its rows do not arrive gray. Never holds the swap for long.
+    @MainActor private func warmCovers(before: Set<String>) async {
+        let urls = PhoneQueueChoices.select(songs, excluding: player.queuedVideoIDs, previous: before, hidden: taste.hiddenSongIDs)
+            .prefix(6).compactMap { YTParser.resize($0.thumbnail, 120) }
+        _ = await PhoneRelatedStore.value(of: Task { for url in urls { _ = await ImageCache.shared.load(url) } }, within: 0.6)
     }
 
     @MainActor private func replaceShown(before: Set<String>, replacing: Int) {
-        previous = before
-        loaded = replacing
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) {
+            previous = before
+            loaded = replacing
+            frozen = nil
+            toTop += 1
+        }
     }
 
     @MainActor private func more(_ token: String) async {
