@@ -106,7 +106,9 @@ enum InstantFetch {
                 // Far behind the playhead (a seek past what is here): small parts would only be slower.
                 if whole.isEmpty, offset < total,
                    left < -1 || InstantPolicy.takeAll(remaining: total - offset, rate: rate, left: left, rtt: rtt) {
-                    whole = ColdFetch.ranges(total: total, after: offset)
+                    // With little ahead the parts are small: the bytes without a gap then grow as it goes, not at the end.
+                    whole = ColdFetch.ranges(total: total, after: offset,
+                                             part: left < 20 ? 256 * 1024 : ColdFetch.partSize)
                     offset = total
                 }
                 while running < (whole.isEmpty ? 2 : width), !whole.isEmpty || offset < total {

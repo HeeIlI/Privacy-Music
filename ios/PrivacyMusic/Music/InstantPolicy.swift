@@ -32,9 +32,10 @@ enum InstantPolicy {
         max(4, 2 * (rtt + Double(step(rate: rate, left: 6, rtt: rtt)) / max(1, rate)))
     }
 
-    /// The rest of the file in one go, at full width: it lands before what is ahead runs out.
+    /// The rest of the file in one go, at full width: it lands before what is ahead runs out, with 30 % to spare
+    /// for a link that wavers.
     nonisolated static func takeAll(remaining: Int, rate: Double, left: Double, rtt: Double) -> Bool {
-        rtt + Double(remaining) / max(1, rate) <= left - seamNeed
+        rtt + Double(remaining) / max(1, 0.7 * rate) <= left - seamNeed
     }
 
     /// A model of one load on a steady link (the plan's `adaptive`): seconds from the tap to the first sound, stops

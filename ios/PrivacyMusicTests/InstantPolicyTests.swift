@@ -25,6 +25,8 @@ final class InstantPolicyTests: XCTestCase {
     func testTheRestGoesAtOnceOnlyWhenItLandsInTime() {
         XCTAssertTrue(InstantPolicy.takeAll(remaining: 1_000_000, rate: 1_000_000, left: 30, rtt: 0.12))
         XCTAssertFalse(InstantPolicy.takeAll(remaining: 4_000_000, rate: 100_000, left: 6, rtt: 0.12))
+        // It would land just in time at the measured speed, with nothing to spare.
+        XCTAssertFalse(InstantPolicy.takeAll(remaining: 3_000_000, rate: 500_000, left: 7, rtt: 0.12))
     }
 
     func testNoStopsOnTheModelledLinks() {
@@ -33,7 +35,8 @@ final class InstantPolicyTests: XCTestCase {
             let run = InstantPolicy.simulate(rate: link(row.kbps), total: 4_000_000, audio: audio, rtt: 0.12)
             XCTAssertEqual(run.stalls, 0, "\(row.kbps)")
             XCTAssertEqual(run.start, row.start, accuracy: 0.05, "\(row.kbps)")
-            XCTAssertLessThanOrEqual(run.seams, 5, "\(row.kbps)")
+            // The slowest link takes one more part before the rest goes in one (the 30 % to spare).
+            XCTAssertLessThanOrEqual(run.seams, 6, "\(row.kbps)")
         }
     }
 
