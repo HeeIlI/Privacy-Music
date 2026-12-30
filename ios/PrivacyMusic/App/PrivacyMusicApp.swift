@@ -31,6 +31,7 @@ struct PrivacyMusicApp: App {
         // Before the player: it decides about the audio tap as soon as it has a song.
         MixSettings.switchOldOff()
         MixSettings.moveOnlineDefault()
+        MixNightJob.register()
         #if PM_DIAGNOSTICS
         // First: everything after it belongs to this build.
         Diag.log("launch", ["build": DiagSummary.build])
@@ -178,6 +179,7 @@ struct PrivacyMusicApp: App {
             DiagSession.phaseChanged(active: phase == .active, background: phase == .background,
                                      playing: player.isPlaying)
             #endif
+            if phase == .background { MixNightJob.schedule() }
             let jobs = phaseWork.jobs(for: phase)
             if jobs.contains(.refresh) {
                 SnowSettings.applySeason()
