@@ -495,27 +495,7 @@ struct HomeView: View {
             LazyVStack(alignment: .leading, spacing: palette.dense ? 20 : 28) {
                 // No pull to refresh: the system's spinner stayed frozen over the tiles (IMG_1052). ↻ on the picks does it.
                 PhoneTasteHome(scrolling: scrollingHome, refresh: 0, openSearch: openSearch, openLibrary: openLibrary,
-                               reload: { Task { await load(force: true) } })
-
-                if !editing.active, !HomeSection.hidden(hiddenSections).contains(HomeSection.youtube),
-                   !shelves.isEmpty || loading || error != nil {
-                    VStack(alignment: .leading, spacing: 16) {
-                        PhoneSectionHeader(title: T("Добірки YouTube Music")) {
-                            Button(showMore ? T("Сховати") : T("Показати")) {
-                                withAnimation(PM.standard) { showMore.toggle() }
-                            }
-                            .font(.subheadline.weight(.semibold))
-                            .buttonStyle(.pmText)
-                        }
-                        if showMore { ForEach(visibleShelves) { ShelfView(shelf: $0) } }
-                        if loading && shelves.isEmpty {
-                            PhoneLoading().transition(.phoneFade)
-                        } else if let error {
-                            LoadError(message: error) { Task { await load() } }.transition(.phoneFade)
-                        }
-                    }
-                    .animation(PM.standard, value: loading)
-                }
+                               reload: { Task { await load(force: true) } }, mixes: youtubeSection)
             }
             .padding(.top, 4).padding(.bottom)
         }
@@ -539,6 +519,44 @@ struct HomeView: View {
                     .accessibilityAddTraits(.isHeader)
             }
         }
+    }
+
+    private var youtubeSection: AnyView? {
+        guard !editing.active, !HomeSection.hidden(hiddenSections).contains(HomeSection.youtube),
+              !shelves.isEmpty || loading || error != nil else { return nil }
+        return AnyView(
+            VStack(alignment: .leading, spacing: 16) {
+                PhoneSectionHeader(title: T("Добірки YouTube Music")) {
+                    if showMore {
+                        Button(T("Сховати")) { withAnimation(PM.standard) { showMore = false } }
+                            .font(.subheadline.weight(.semibold))
+                            .buttonStyle(.pmText)
+                    }
+                }
+                if showMore {
+                    ForEach(visibleShelves) { ShelfView(shelf: $0) }
+                    if loading && shelves.isEmpty {
+                        PhoneLoading().transition(.phoneFade)
+                    } else if let error {
+                        LoadError(message: error) { Task { await load() } }.transition(.phoneFade)
+                    }
+                } else if let error, shelves.isEmpty {
+                    LoadError(message: error) { Task { await load() } }.transition(.phoneFade)
+                } else {
+                    HomeMixesTeaser(covers: teaserCovers, show: { withAnimation(PM.standard) { showMore = true } })
+                        .transition(.phoneFade)
+                }
+            }
+            .animation(PM.standard, value: loading)
+        )
+    }
+
+    /// What the blurred tiles may be made from: the saved shelves first, then what was liked.
+    private var teaserCovers: [String] {
+        var seen = Set<String>()
+        let shelf = visibleShelves.flatMap(\.items).prefix(8).compactMap { $0.thumbnail }
+        let own = MusicLibrary.shared.liked.prefix(8).compactMap { $0.thumbnail }
+        return (shelf + own).filter { seen.insert($0).inserted }
     }
 
     private var visibleShelves: [Shelf] {
