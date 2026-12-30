@@ -689,6 +689,11 @@ struct PhonePlayer: View {
         }
         if reduceMotion { flight += 1; flying = false; withAnimation(PM.reduced) { panel = next }; return }
         let toSmall = next != nil
+        if panel != nil, next != nil, panel != next {
+            DiagHitch.shared.watch("panelSwitch")
+            Diag.log("panel", ["to": "\(next.map { "\($0)" } ?? "none")",
+                               "snow": UserDefaults.standard.bool(forKey: SnowSettings.enabledKey) ? "1" : "0"])
+        }
         // Between two panels nothing flies.
         guard (panel == nil) == toSmall else { withAnimation(PM.sheet) { panel = next }; return }
         // A second tap in mid-air turns the cover round from where it is.

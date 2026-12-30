@@ -256,6 +256,7 @@ struct PhonePlayerQueue: View {
     }
 
     var body: some View {
+        let _ = Diag.count("queue.body")
         list
         .overlay(alignment: .bottom) {
             VStack(spacing: PD.tight) {
@@ -436,6 +437,7 @@ struct PhonePlayerRelated: View {
     @State private var retry = 0
 
     var body: some View {
+        let _ = Diag.count("related.body")
         let choices: [Song] = songs.isEmpty ? [] : PhoneQueueChoices.select(
             songs, excluding: player.queuedVideoIDs, previous: previous, hidden: taste.hiddenSongIDs)
         VStack(spacing: 0) {
