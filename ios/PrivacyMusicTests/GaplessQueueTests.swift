@@ -80,6 +80,8 @@ final class GaplessQueueTests: XCTestCase {
     func test0Offline() async throws {
         let files = try await files()
         try await offline("offline meta=1", files.a, files.b)
+        // The control: how much the encoder adds when nothing is cut.
+        try await offline("offline meta=0 cut=0", files.bareA, files.bareB)
         let cutA = try await guess(files.bareA), cutB = try await guess(files.bareB)
         try await offline("offline meta=0 cut=1", files.bareA, files.bareB,
                           trimA: Trim(end: cutA.end), trimB: Trim(start: cutB.start))
@@ -418,6 +420,8 @@ final class GaplessQueueTests: XCTestCase {
         clock.rate = 0
         let failed = audio.status == .failed ? "1" : "0"
         print("GAPLESS path=\(name) buffers=\(all.count) brokenStamps=\(broken) samePCM=\(same ? 1 : 0) played=\(String(format: "%.2f", last))/\(String(format: "%.2f", wanted)) stalls=\(stalls) failed=\(failed) error=\(audio.error?.localizedDescription ?? "-")")
+        XCTAssertNotEqual(audio.status, .failed, name)
+        XCTAssertNil(audio.error, name)
         audio.flush()
     }
 }
