@@ -109,6 +109,10 @@ enum MixModels {
     final class WarmToken: @unchecked Sendable {
         private let lock = NSLock()
         private var order: String?
+        /// A warm-up the person asked for may go on on a slightly warm phone.
+        private let fairOK: Bool
+
+        init(fairOK: Bool = false) { self.fairOK = fairOK }
 
         /// The first reason given stays.
         func stop(_ why: String) {
@@ -121,10 +125,64 @@ enum MixModels {
             lock.lock()
             let given = order
             lock.unlock()
-            return given ?? (MixModels.cool ? nil : "heat")
+            return given ?? (MixModels.heatReason(ProcessInfo.processInfo.thermalState,
+                                                  lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+                                                  fairOK: fairOK))
         }
 
         var goOn: Bool { why == nil }
+    }
+
+    /// "lowPower", "heat", or nil when warm-up work may run.
+    static func heatReason(_ thermal: ProcessInfo.ThermalState, lowPower: Bool, fairOK: Bool) -> String? {
+        if lowPower { return "lowPower" }
+        return thermal == .nominal || (fairOK && thermal == .fair) ? nil : "heat"
+    }
+
+    /// Why the warm-up may not start now; nil: it may. `asked`: by the button, which needs no charger. `night`:
+    /// the background job, which runs off screen.
+    static func waitReason(playing: Bool, charging: Bool, thermal: ProcessInfo.ThermalState, lowPower: Bool,
+                           background: Bool, asked: Bool = false, night: Bool = false) -> String? {
+        if playing { return "playing" }
+        if background && !night { return "background" }
+        if let heat = heatReason(thermal, lowPower: lowPower, fairOK: asked) { return heat }
+        return charging || asked ? nil : "notCharging"
+    }
+
+    @MainActor private static func waitReasonNow(asked: Bool = false, night: Bool = false) -> String? {
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        let battery = UIDevice.current.batteryState
+        return waitReason(playing: PlayerController.shared?.isPlaying == true,
+                          charging: battery == .charging || battery == .full,
+                          thermal: ProcessInfo.processInfo.thermalState,
+                          lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+                          background: UIApplication.shared.applicationState == .background,
+                          asked: asked, night: night)
+    }
+
+    /// Why the last needed warm-up did not start, for the report.
+    @MainActor private(set) static var lastWait = ""
+    @MainActor private static var waitLogged = Date.distantPast
+    @MainActor private static func noteWait(_ why: String) {
+        lastWait = why
+        guard Date().timeIntervalSince(waitLogged) >= 600 else { return }
+        waitLogged = Date()
+        Diag.log("mixModel", ["name": "prewarm", "step": "wait", "why": why])
+    }
+
+    /// Steps of a warm-up: the voice model timed on the processor and on the engine, the beat model loaded, the check.
+    static let steps = 4
+    nonisolated(unsafe) private static var done = 0
+    nonisolated(unsafe) private static var startedAt = Date()
+    static func advance() {
+        warmLock.lock(); defer { warmLock.unlock() }
+        done = min(steps - 1, done + 1)
+    }
+    /// Percent done, and the seconds left once a step is there to judge by.
+    static func progress(now: Date = Date()) -> (percent: Int, left: Int?) {
+        warmLock.lock(); defer { warmLock.unlock() }
+        let left = done > 0 ? Int(now.timeIntervalSince(startedAt) / Double(done) * Double(steps - done)) : nil
+        return (done * 100 / steps, left)
     }
 
     static var cool: Bool {
@@ -143,13 +201,19 @@ enum MixModels {
     private static func setRunning(_ token: WarmToken?) {
         warmLock.lock(); defer { warmLock.unlock() }
         running = token
+        if token != nil {
+            done = 0
+            startedAt = Date()
+        }
     }
 
     @MainActor private static var idleWait: Task<Void, Never>?
     /// How many warm-ups were begun; for tests.
     @MainActor static var warmStarts = 0
     /// Whether there is anything to warm up for. Tests replace these three.
-    @MainActor static var warmNeeded: @MainActor () -> Bool = { MixSettings.on && !ready && !MixHealth.gaveUp }
+    @MainActor static var warmNeeded: @MainActor () -> Bool = {
+        MixSettings.on && available && !warmedThisBuild && !MixHealth.gaveUp && MixHealth.known != false
+    }
     /// Only with the app open, on the charger and cool.
     @MainActor static var warmAllowed: @MainActor () -> Bool = {
         UIDevice.current.isBatteryMonitoringEnabled = true
@@ -168,9 +232,14 @@ enum MixModels {
     /// Call with false at every pause: the warm-up starts only if nothing plays for `delay` seconds after it.
     /// With true (music starts) a waiting one is dropped and a running one told to stop.
     @MainActor static func prewarmIfIdle(playing: Bool, delay: Double = idleDelay) {
+        let waited = idleWait != nil
         idleWait?.cancel()
         idleWait = nil
-        guard !playing else { return stopWarm("music") }
+        guard !playing else {
+            // A pause shorter than the wait is told apart from music that never paused.
+            if !warming && warmNeeded() { noteWait(waited ? "recent" : "playing") }
+            return stopWarm("music")
+        }
         guard warmNeeded() else { return }
         idleWait = Task { @MainActor in
             do { try await Task.sleep(nanoseconds: UInt64(delay * 1e9)) } catch { return }
@@ -187,8 +256,33 @@ enum MixModels {
 
     @MainActor private static func startWarm() {
         // Asked again here: playback may have started by a way that dropped no wait.
-        guard !warming, warmNeeded(), warmAllowed(), PlayerController.shared?.isPlaying != true else { return }
-        let token = WarmToken()
+        guard !warming, warmNeeded() else { return }
+        guard warmAllowed(), PlayerController.shared?.isPlaying != true else {
+            if let why = waitReasonNow() { noteWait(why) }
+            return
+        }
+        run(WarmToken())
+    }
+
+    /// From the button: no charger needed, but not beside music and not on a hot phone.
+    @MainActor static func startNow() {
+        guard !warming, available, !warmedThisBuild else { return }
+        if let why = waitReasonNow(asked: true) { return noteWait(why) }
+        run(WarmToken(fairOK: true))
+    }
+
+    /// The night job. `finished` is told whether the warm-up got to its end.
+    @MainActor static func startNight(_ finished: @escaping @Sendable (Bool) -> Void) {
+        guard !warming, warmNeeded() else { return finished(false) }
+        if let why = waitReasonNow(night: true) {
+            noteWait(why)
+            return finished(false)
+        }
+        run(WarmToken(), finished)
+    }
+
+    @MainActor private static func run(_ token: WarmToken, _ finished: (@Sendable (Bool) -> Void)? = nil) {
+        lastWait = ""
         setRunning(token)
         warmStarts += 1
         let work = warmWork
@@ -196,7 +290,7 @@ enum MixModels {
             await ModelGate.shared.enter()
             let began = Date()
             Diag.log("mixModel", ["name": "prewarm", "step": "start"])
-            let verdict = token.goOn ? work(token) : nil
+            let verdict = await MixMemory.track(.warm) { token.goOn ? work(token) : nil }
             unload()
             let why = token.why
             // Without an answer the models stay unused, and the next chance tries once more.
@@ -207,6 +301,7 @@ enum MixModels {
             if let why { fields["why"] = why }
             Diag.log("mixModel", fields)
             setRunning(nil)
+            finished?(verdict != nil && why == nil)
         }
     }
 

@@ -120,6 +120,24 @@ import XCTest
         }
     }
 
+    func testWhyTheWarmUpWaits() {
+        func why(playing: Bool = false, charging: Bool = true, thermal: ProcessInfo.ThermalState = .nominal,
+                 lowPower: Bool = false, background: Bool = false, asked: Bool = false, night: Bool = false) -> String? {
+            MixModels.waitReason(playing: playing, charging: charging, thermal: thermal, lowPower: lowPower,
+                                 background: background, asked: asked, night: night)
+        }
+        XCTAssertNil(why())
+        XCTAssertEqual(why(playing: true, asked: true), "playing")
+        XCTAssertEqual(why(background: true), "background")
+        XCTAssertNil(why(background: true, night: true))
+        XCTAssertEqual(why(lowPower: true, asked: true), "lowPower")
+        XCTAssertEqual(why(thermal: .fair), "heat")
+        XCTAssertNil(why(thermal: .fair, asked: true))
+        XCTAssertEqual(why(thermal: .serious, asked: true), "heat")
+        XCTAssertEqual(why(charging: false), "notCharging")
+        XCTAssertNil(why(charging: false, asked: true))
+    }
+
     func testOnlyOneWarmUpAtATime() async throws {
         try await replaced {
             for _ in 0..<10 {

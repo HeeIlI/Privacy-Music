@@ -261,10 +261,12 @@ final class DiagSystem: NSObject, MXMetricManagerSubscriber {
                     "phone.classicTabs", Customize.backgroundKey, "phone.themeID"] {
             lines.append("\(key)=\(defaults.object(forKey: key).map { "\($0)" } ?? "default")")
         }
-        lines.append("mixMem analysis=+\(MixMemory.saved(.analysis).map { "\($0)" } ?? "-") bridge=+\(MixMemory.saved(.bridge).map { "\($0)" } ?? "-") editor=+\(MixMemory.saved(.editor).map { "\($0)" } ?? "-")")
+        lines.append("mixMem analysis=+\(MixMemory.saved(.analysis).map { "\($0)" } ?? "-") bridge=+\(MixMemory.saved(.bridge).map { "\($0)" } ?? "-") warm=+\(MixMemory.saved(.warm).map { "\($0)" } ?? "-") editor=+\(MixMemory.saved(.editor).map { "\($0)" } ?? "-")")
         let battery = UIDevice.current.batteryState
         lines.append("charging=\(battery == .charging || battery == .full)")
-        lines.append("warm=\(MixModels.warming ? "on" : MixModels.available && MixModels.ready ? "done" : "off")")
+        let wait = MixModels.lastWait.isEmpty ? "" : "(\(MixModels.lastWait))"
+        lines.append("warm=\(MixModels.warming ? "on" : MixModels.available && MixModels.ready ? "done" : "off\(wait)")")
+        lines.append("models ready=\(MixModels.available && MixModels.ready ? MixModels.modelsKey : "no")")
         lines.append("plays=\(MusicLibrary.shared.plays.count) liked=\(MusicLibrary.shared.liked.count) downloads=\(Downloads.shared.songs.count)")
         // Counts by reason only: no titles, no names, not even whether an exception exists.
         let counts = RussianFilter.shared.counts
