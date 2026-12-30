@@ -232,7 +232,13 @@ jobs:
                           -skip-testing:$U/LayoutAuditTests -skip-testing:$U/ContextMenuTests)
                   for test in $REST2; do SELECT+=("-skip-testing:$U/$test"); done ;;
             rest2) SELECT=(); for test in $REST2; do SELECT+=("-only-testing:$U/$test"); done ;;
-            only) SELECT=(); for test in $ONLY; do SELECT+=("-only-testing:$U/$test"); done ;;
+            # Probe branch only: a unit test may be named with its target, and runs with the address sanitizer.
+            only) SELECT=(); for test in $ONLY; do
+                    case "$test" in
+                      PrivacyMusicTests/*) SELECT+=("-only-testing:$test" -enableAddressSanitizer YES) ;;
+                      *) SELECT+=("-only-testing:$U/$test") ;;
+                    esac
+                  done ;;
           esac
           # Where the app's threads are, taken every half minute: a test that finds it not answering is explained
           # by the main thread's stack (ios-logs, sample-*.txt).
