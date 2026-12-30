@@ -471,7 +471,19 @@ final class SoundTraceFixture {
                 .map { String(format: "%.2f~%.2f", $0.0 - from, $0.1 - from) }
             return "s\(number)=" + shown.joined(separator: ",")
         }.joined(separator: " ")
-        let head = String(format: "gap=%.3f oldAfter=%.3f ok=%@ songs=%d blocks=%d mix=%d window=%.2f repeat=%d", gap, old,
+        // The coming song alone around the moment the queue moves to it: a hole in it is heard as a stumble even
+        // where the old song covers it, so `gap` does not see it.
+        let loads = ["load(mix)", "load(mix4)", "load(gapless)", "load(next)"]
+        var coming = Double.nan
+        var kicks = -1
+        if let moved = SoundTrace.shared.marks().first(where: { loads.contains($0.name) })?.host {
+            if order.count >= 2, let own = spans[order[1]], let begins = own.map({ $0.0 }).min() {
+                coming = SoundTrace.longestSilence(own, from: max(moved - 1, begins), to: moved + 1)
+            }
+            kicks = SoundTrace.shared.marks()
+                .filter { $0.name.hasPrefix("kick") && $0.host >= moved && $0.host <= moved + 1 }.count
+        }
+        let head = String(format: "bgap=%.3f kick=%d ", coming, kicks) + String(format: "gap=%.3f oldAfter=%.3f ok=%@ songs=%d blocks=%d mix=%d window=%.2f repeat=%d", gap, old,
                           ok ? "YES" : "NO", order.count, SoundTrace.shared.snapshot().count, MixSettings.on ? 1 : 0,
                           to - from, player.repeatMode.rawValue)
         let speed = String(format: "rateA=%.3f", Self.rate(first, before: changed ?? to))
