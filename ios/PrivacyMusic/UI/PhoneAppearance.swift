@@ -228,6 +228,7 @@ extension View {
                     .listSectionSpacing(PD.section)
                     .scrollEdgeEffectStyle(.soft, for: .all)
                     .toolbarBackground(.hidden, for: .navigationBar)
+                    .modifier(PhoneHeaderBlur())
             } else if #available(iOS 26.0, *) {
                 // No material under the bar: it was a greyer slab with a hard edge. Rows fade into the theme, as on Home.
                 scrollContentBackground(.hidden).background { PhoneBackdrop() }
@@ -240,6 +241,44 @@ extension View {
                     .toolbarBackground(.visible, for: .navigationBar)
             }
         } else { self }
+    }
+}
+
+/// The blur under a tab's title and its buttons: one material, at full strength under the whole bar, then fading out
+/// (IMG_1264). The system's soft edge was too weak there; it is switched off, so that only one live blur is drawn.
+@available(iOS 26.0, *)
+private struct PhoneHeaderBlur: ViewModifier {
+    /// How far below the bar the blur takes to disappear.
+    private static let fade: CGFloat = 28
+    /// Home's edit mode has its own bar with its own backing.
+    @ObservedObject private var editing = HomeEditRequest.shared
+    @State private var scrolled = false
+
+    func body(content: Content) -> some View {
+        content
+            .scrollEdgeEffectHidden(true, for: .top)
+            // At rest nothing lies under the bar, and a material there would read as a band of its own.
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 4 } action: { _, now in
+                scrolled = now
+            }
+            .overlay(alignment: .top) {
+                GeometryReader { page in
+                    let bar = page.safeAreaInsets.top
+                    Rectangle().fill(.ultraThinMaterial)
+                        .mask {
+                            VStack(spacing: 0) {
+                                Color.black.frame(height: bar)
+                                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                            }
+                        }
+                        .frame(height: bar + Self.fade)
+                        .offset(y: -bar)
+                }
+                .opacity(scrolled && !editing.active ? 1 : 0)
+                .animation(PM.quick, value: scrolled)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
     }
 }
 
