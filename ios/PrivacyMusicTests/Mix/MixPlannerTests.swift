@@ -111,6 +111,17 @@ final class MixPlannerTests: XCTestCase {
         XCTAssertEqual(plan.bRate, 1)
     }
 
+    func testNoCutWithoutBeingChosen() throws {
+        // Far tempos, and no room for an overlap: with echo used twice running, a cut used to win.
+        let full = map(parts: [(.intro, 8, false), (.body, 8, true), (.chorus, 16, true)])
+        let pairs = [(map(bpm: 100), map(bpm: 140)), (full, map())]
+        for (a, b) in pairs {
+            let plan = try XCTUnwrap(MixPlanner.plan(a: a, b: b, recent: [.echo, .echo]))
+            XCTAssertNotEqual(plan.style, .cut)
+        }
+        XCTAssertEqual(try XCTUnwrap(MixPlanner.plan(a: map(), b: map(), style: .cut)).style, .cut)
+    }
+
     func testLastChorusStaysWhole() throws {
         let a = map(parts: [(.intro, 8, false), (.body, 8, true), (.chorus, 16, true)])
         let plan = try XCTUnwrap(MixPlanner.plan(a: a, b: map()))

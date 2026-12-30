@@ -149,11 +149,9 @@ enum MixPlanner {
         var candidates: [MixStyle]
         if rhythmic && difference <= 0.06 { candidates = [.beatMix, .rise, .echo] }
         else if rhythmic { candidates = [.beatMix, .echo] }
-        else if difference > 0.10 { candidates = [.echo, .filterDown, .cut, .soft] }
+        else if difference > 0.10 { candidates = [.echo, .filterDown, .soft] }
         else { candidates = [.echo, .filterDown, .soft] }
-        if unsureOfOne {
-            candidates = rhythmic ? [.beatMix, .echo, .filterDown] : candidates.filter { $0 != .cut }
-        }
+        if unsureOfOne && rhythmic { candidates = [.beatMix, .echo, .filterDown] }
 
         // P1: the length in bars.
         let outroBars = a.sections.filter { $0.kind == .outro }.reduce(0) { $0 + $1.barCount }
@@ -175,10 +173,8 @@ enum MixPlanner {
             bars /= 2
         }
         let overlaps = bars >= 2
-        if !overlaps { candidates = unsureOfOne ? [.echo] : [.echo, .cut] }
-
-        // B's first bar at full strength, for a cut.
-        if b.bars[entryBar].energy < median { candidates.removeAll { $0 == .cut } }
+        // Never an instant switch on its own: a cut is only the editor's choice.
+        if !overlaps { candidates = [.echo] }
         func score(_ style: MixStyle) -> Double {
             var value: Double
             switch style {
