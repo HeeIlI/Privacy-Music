@@ -191,6 +191,8 @@ final class Downloads: ObservableObject {
             for (k, v) in StreamResolver.mediaHeaders(for: url) { r.setValue(v, forHTTPHeaderField: k) }
             r.setValue("bytes=\(offset)-\(offset + chunk - 1)", forHTTPHeaderField: "Range")
             if let validator { r.setValue(validator, forHTTPHeaderField: "If-Range") }
+            // The song that is starting has the link first.
+            await MediaFirst.wait()
             let (data, http) = try await Net.response(r, for: .media)
             try Task.checkCancellation()
             let length = http.value(forHTTPHeaderField: "Content-Length")
