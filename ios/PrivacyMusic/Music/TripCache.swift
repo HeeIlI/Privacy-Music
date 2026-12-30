@@ -66,9 +66,25 @@ final class TripCache: ObservableObject {
         return files.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
     }
 
+    nonisolated static func temporary(for file: URL) -> URL {
+        file.appendingPathExtension(UUID().uuidString + ".part")
+    }
+
+    /// Half files of a fetch the system killed the app in the middle of.
+    private nonisolated static func dropAbandoned(in directory: URL) {
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        for file in files where file.pathExtension == "part" {
+            let date = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            if (date ?? .distantPast) < Date().addingTimeInterval(-10 * 60) { try? FileManager.default.removeItem(at: file) }
+        }
+    }
+
     nonisolated static func fetch(_ url: URL, to file: URL, directory: URL = TripCache.directory,
                                   cap: Int = TripCache.limit) async throws {
-        let tmp = file.appendingPathExtension("part")
+        dropAbandoned(in: directory)
+        // A name of its own: two fetches of one song must not write into, or delete, each other's file.
+        let tmp = temporary(for: file)
         let room = min(40_000_000, cap - bytes(directory))
         guard room > 0 else { throw CocoaError(.fileWriteOutOfSpace) }
         try Data().write(to: tmp, options: .completeFileProtectionUntilFirstUserAuthentication)
@@ -100,6 +116,9 @@ final class TripCache: ObservableObject {
         } while offset < total
         try Task.checkCancellation()
         try handle.close()
+        let id = file.deletingPathExtension().lastPathComponent
+        guard Mp4Check.passes(tmp, total: total, id: id, lane: "trip") else { throw URLError(.cannotDecodeContentData) }
         try FileManager.default.moveItem(at: tmp, to: file)
+        OfflineAudio.mark(file, recording: file.deletingPathExtension().lastPathComponent)
     }
 }

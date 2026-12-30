@@ -1165,7 +1165,10 @@ struct BrowsePageView: View {
         for i in shown.shelves.indices where shown.shelves[i].style == .list {
             let rows = shown.shelves[i].items.compactMap(\.song)
             guard rows.count == shown.shelves[i].items.count else { continue }
-            shown.shelves[i].items = AudioVersion.replace(rows, with: queue).map(Item.song)
+            // Only an album page lists the recording's own length; a playlist lists the clip's.
+            let swapped = AudioVersion.replace(rows, with: queue, checkLength: header.kind == .album)
+            for (row, audio) in zip(rows, swapped) { AudioVersions.shared.remember(clip: row.id, audio: audio.id) }
+            shown.shelves[i].items = swapped.map(Item.song)
         }
         page = shown
     }

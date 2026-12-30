@@ -166,10 +166,72 @@ final class Downloads: ObservableObject {
         pending.removeAll { progress[$0.id] == nil }
     }
 
+    /// Puts a checked file in the place of a downloaded one. The old file stays unless the new one is whole.
+    nonisolated static func swapIn(_ new: URL, for old: URL, total: Int, recording: String) -> Bool {
+        guard Mp4Check.passes(new, total: total, id: recording, lane: "download") else { return false }
+        OfflineAudio.mark(new, recording: recording)
+        do { _ = try FileManager.default.replaceItemAt(old, withItemAt: new) } catch { return false }
+        OfflineAudio.mark(old, recording: recording) // replaceItemAt may keep the old file's attributes
+        return true
+    }
+
+    /// Whose audio an album song is downloaded from: the album's recording where there is one.
+    private func recordingID(for song: Song) async -> String {
+        guard song.track.needsAudioVersion else { return song.id }
+        return await AudioVersions.shared.id(for: song.track) ?? song.id
+    }
+
+    private var replacingClips = false
+
+    /// Album songs downloaded before as their music video get the album's audio, one at a time. Once per install;
+    /// a failure leaves the old file and is tried again on another launch.
+    func replaceClipStandIns() {
+        let done = "phone.clipDownloadsV1"
+        guard !replacingClips, writable, !PhonePolicy.offline, allowedNetwork,
+              !UserDefaults.standard.bool(forKey: done) else { return }
+        let rows = songs.filter { song in
+            song.track.needsAudioVersion && (Self.localFile(song.id).map { OfflineAudio.recording(of: $0) == nil } ?? false)
+        }
+        replacingClips = true
+        Task(priority: .utility) {
+            var complete = true
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("clips", isDirectory: true)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            for song in rows {
+                guard !PhonePolicy.offline, allowedNetwork,
+                      WorkBudget.allowed(.bulk, .now, started: true) else { complete = false; break }
+                guard let pair = await AudioVersions.shared.id(for: song.track) else { complete = false; continue }
+                guard pair != song.id, let old = Self.localFile(song.id) else { continue }
+                let new = folder.appendingPathComponent(pair + ".m4a")
+                try? FileManager.default.removeItem(at: new)
+                var swapped = false
+                if let source = try? await StreamResolver.shared.stream(for: pair, remember: false, lane: .bulk,
+                        quality: StreamQuality.download(expensive: PhoneResources.shared.expensiveNetwork)),
+                   (try? await TripCache.fetch(source.url, to: new, directory: folder)) != nil,
+                   let size = try? new.resourceValues(forKeys: [.fileSizeKey]).fileSize {
+                    LengthBook.shared.note(pair, source.duration, .stated) // length-ok: YouTube states it
+                    // Not removed meanwhile: a deleted download must not come back.
+                    if isDownloaded(song.id) {
+                        swapped = await Task.detached(priority: .utility) {
+                            Self.swapIn(new, for: old, total: size, recording: pair)
+                        }.value
+                    }
+                    if swapped { LengthBook.shared.note(song.id, source.duration, .stated) } // length-ok: YouTube states it
+                }
+                if !swapped { complete = false }
+                try? FileManager.default.removeItem(at: new)
+                Diag.log("download", ["tag": Diag.tag(song.id), "action": swapped ? "replaced" : "kept"])
+            }
+            if complete { UserDefaults.standard.set(true, forKey: done) }
+            replacingClips = false
+            applyLengths()
+        }
+    }
+
     /// One attempt from the start: a new address may be of another size, so the `.part` file starts empty.
-    private func fetchBytes(_ song: Song, avoiding: String?,
+    private func fetchBytes(_ song: Song, from id: String, avoiding: String?,
                         used: inout URL?) async throws -> (StreamResolver.Resolved, URL, Int) {
-        let source = try await StreamResolver.shared.stream(for: song.id, remember: false, lane: .bulk,
+        let source = try await StreamResolver.shared.stream(for: id, remember: false, lane: .bulk,
                                                             avoiding: avoiding,
                                                             quality: StreamQuality.download(expensive: PhoneResources.shared.expensiveNetwork))
         let url = source.url
@@ -214,6 +276,14 @@ final class Downloads: ObservableObject {
         closed = true
         try Task.checkCancellation()
         guard let size = total, size == offset else { throw URLError(.badServerResponse) }
+        LengthBook.shared.note(id, source.duration, .stated) // length-ok: YouTube states it
+        let sound = await Task.detached(priority: .utility) {
+            Mp4Check.passes(tmp, total: size, id: id, lane: "download")
+        }.value
+        guard sound else {
+            try? FileManager.default.removeItem(at: tmp)
+            throw URLError(.cannotDecodeContentData)
+        }
         return (source, tmp, size)
     }
 
@@ -224,16 +294,17 @@ final class Downloads: ObservableObject {
             try Task.checkCancellation()
             // A long run of kept-offline songs goes gently.
             if automatic.contains(song.id) { try await Task.sleep(nanoseconds: 3_000_000_000) }
+            let id = await recordingID(for: song)
             let result: (StreamResolver.Resolved, URL, Int)
             do {
-                result = try await fetchBytes(song, avoiding: nil, used: &used)
+                result = try await fetchBytes(song, from: id, avoiding: nil, used: &used)
             } catch where StreamResolver.isForbidden(error) && !Task.isCancelled {
                 // A refused address: one fresh one, from the other client.
                 Diag.count("download.refresh403")
                 refreshed = true
-                await StreamResolver.shared.forget(song.id)
+                await StreamResolver.shared.forget(id)
                 let refused = used.flatMap { StreamResolver.issuer(of: $0) }
-                result = try await fetchBytes(song, avoiding: refused, used: &used)
+                result = try await fetchBytes(song, from: id, avoiding: refused, used: &used)
             }
             let (source, tmp, _) = result
             LengthBook.shared.note(song.id, source.duration, .stated) // length-ok: YouTube states it
@@ -256,6 +327,7 @@ final class Downloads: ObservableObject {
                 try? persist(previous)
                 throw error
             }
+            OfflineAudio.mark(destination, recording: id)
             breaker.succeeded()
             progress[song.id] = nil
             if let thumb = song.thumbnail { _ = await ImageCache.shared.load(YTParser.resize(thumb, 544) ?? thumb) }
@@ -398,6 +470,7 @@ final class Downloads: ObservableObject {
 
     /// Downloads what the playlists kept offline miss. Called on launch, on library changes and on a new network.
     func syncOffline(_ music: MusicLibrary) {
+        replaceClipStandIns()
         let ids = offlinePlaylists
         guard !ids.isEmpty, writable, !PhonePolicy.offline, allowedNetwork else { return }
         let known = Set(songs.map(\.id)).union(progress.keys).union(excluded).union(failedSongs.map(\.id))

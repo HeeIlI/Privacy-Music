@@ -71,4 +71,100 @@ final class AudioVersionTests: XCTestCase {
         let old = #"{"id":"a","title":"t","artists":[],"isVideo":false}"#
         XCTAssertNil(try JSONDecoder().decode(Song.self, from: Data(old.utf8)).videoType)
     }
+
+    func testLooseKeyIgnoresTheArtistInFrontAndVideoBrackets() {
+        XCTAssertEqual(AudioVersion.looseKey("The Weeknd - Big Sleep (Official Music Video)", artists: ["The Weeknd"]),
+                       AudioVersion.looseKey("Big Sleep", artists: ["The Weeknd"]))
+    }
+
+    private func audio(_ id: String, _ title: String = "Big Sleep", artist: String = "The Weeknd", seconds: Int = 225) -> Song {
+        Song(id: id, title: title, artists: [NameRef(name: artist)], duration: seconds, videoType: atv)
+    }
+
+    func testAnotherArtistLengthOrVideoIsTurnedDown() {
+        func reject(_ song: Song) -> AudioVersion.Reject? {
+            AudioVersion.reject(song, title: "Big Sleep", artists: ["The Weeknd"], albumLength: 226)
+        }
+        XCTAssertEqual(reject(audio("a", artist: "Somebody")), .artist)
+        XCTAssertEqual(reject(audio("a", seconds: 252)), .length)
+        XCTAssertNil(reject(audio("a")))
+        var clip = audio("a")
+        clip.videoType = omv
+        XCTAssertEqual(reject(clip), .notAudio)
+        let best = AudioVersion.best(title: "Big Sleep", artists: ["The Weeknd"], albumLength: 226,
+                                     in: [audio("x", "Other"), audio("y")])
+        XCTAssertEqual(best.song?.id, "y")
+        XCTAssertEqual(best.seen, 2)
+    }
+
+    @MainActor
+    private func versions(album: [Song] = [], queue: [Song] = [], search: [Song] = [],
+                          now: @escaping () -> Date = Date.init, file: URL? = nil) -> AudioVersions {
+        let sources = AudioVersions.Sources(album: { _ in ([], album) }, queue: { _ in queue }, search: { _ in search })
+        let url = file ?? FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        return AudioVersions(file: url, sources: sources, now: now)
+    }
+
+    private func clipTrack(_ id: String) -> Track {
+        Song(id: id, title: "Big Sleep", artists: [NameRef(name: "The Weeknd")],
+             album: NameRef(name: "Album", id: "MPRE1"), duration: 226, videoType: omv).track
+    }
+
+    @MainActor
+    func testSearchIsAskedWhenAlbumAndQueueHaveNoPairAndThePairIsSaved() async {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let first = versions(search: [audio("sound")], file: file)
+        let found = await first.find(for: clipTrack("clipSearch"))
+        XCTAssertEqual(found?.source, "search")
+        XCTAssertEqual(found?.id, "sound")
+        first.flush()
+        XCTAssertEqual(versions(file: file).known("clipSearch"), "sound")
+    }
+
+    @MainActor
+    func testNoPairIsAskedAgainAfterHalfAnHour() async {
+        var time = Date(timeIntervalSince1970: 1_000_000)
+        let book = versions(now: { time })
+        let track = clipTrack("clipNone")
+        let first = await book.find(for: track)
+        XCTAssertEqual(first?.source, "none")
+        XCTAssertEqual(first?.remembered, false)
+        XCTAssertFalse(book.maySwap(track))
+        let second = await book.find(for: track)
+        XCTAssertEqual(second?.remembered, true)
+        time += 31 * 60
+        XCTAssertTrue(book.maySwap(track))
+        let third = await book.find(for: track)
+        XCTAssertEqual(third?.remembered, false)
+    }
+
+    @MainActor
+    func testARememberedPairSettlesTheSong() {
+        let book = versions()
+        let track = clipTrack("clipKnown")
+        XCTAssertNil(book.prepared(track))
+        book.remember(clip: "clipKnown", audio: "sound")
+        XCTAssertEqual(book.prepared(track), "sound")
+        XCTAssertNil(AudioVersions.preparedID(track: track, known: nil))
+        XCTAssertEqual(AudioVersions.preparedID(track: track, known: "clipKnown"), "clipKnown")
+    }
+
+    func testOnlyAnUnmarkedOrOwnRecordingIsAClipStandIn() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+        try Data([1, 2, 3]).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        XCTAssertTrue(OfflineAudio.isClipStandIn(file: file, videoId: "clip"))
+        OfflineAudio.mark(file, recording: "clip")
+        XCTAssertTrue(OfflineAudio.isClipStandIn(file: file, videoId: "clip"))
+        OfflineAudio.mark(file, recording: "sound")
+        XCTAssertEqual(OfflineAudio.recording(of: file), "sound")
+        XCTAssertFalse(OfflineAudio.isClipStandIn(file: file, videoId: "clip"))
+    }
+
+    func testAStatedLengthFarFromTheAlbumsIsAWrongRecording() {
+        XCTAssertTrue(PlayerController.wrongRecording(stated: 252, listed: 226))
+        XCTAssertFalse(PlayerController.wrongRecording(stated: 225, listed: 226))
+        XCTAssertFalse(PlayerController.wrongRecording(stated: nil, listed: 226))
+    }
 }

@@ -277,6 +277,12 @@ final class PlayerController: ObservableObject {
     private var length = PlayerLength(isYouTube: false)
     /// The id whose audio plays (a clip's album audio differs from the id in the queue).
     private var playingID: String?
+    /// Album songs that last played as their clip: their length and edges are not the album's.
+    private var clipStandIns: Set<String> = []
+
+    nonisolated static func wrongRecording(stated: Double?, listed: Double?) -> Bool {
+        AudioVersion.lengthMatches(stated, listed) == false
+    }
     /// Where the true audio ends (the item stops there), and where digital silence at the end of a file starts.
     private var hardEnd = CMTime.invalid
     private var tailEnd: Double?
@@ -1341,10 +1347,29 @@ final class PlayerController: ObservableObject {
             attach(file, track: track, autoplay: autoplay, startAt: startAt)
             return
         }
-        if dependencies == nil, let videoId = track.videoId, let file = OfflineAudio.file(videoId) {
+        // An album clip whose audio is saved plays that, whatever is saved under the clip's own id.
+        if dependencies == nil, track.needsAudioVersion, let videoId = track.videoId,
+           let pair = AudioVersions.shared.known(videoId), let file = OfflineAudio.file(pair) {
             if file.path.hasPrefix(AheadCache.directory.path) { AheadCache.touch(file) }
+            clipStandIns.remove(videoId)
+            playingID = pair
+            length.truth = LengthBook.shared.trusted(pair)
+            applyLength()
             attach(file, track: track, autoplay: autoplay, startAt: startAt)
             return
+        }
+        // A saved clip under an album song: played only when there turns out to be no audio for it.
+        var savedClip: URL?
+        if dependencies == nil, let videoId = track.videoId, let file = OfflineAudio.file(videoId) {
+            if autoplay, !PhonePolicy.offline, track.needsAudioVersion, !AudioVersions.shared.hasNone(videoId),
+               !UserDefaults.standard.bool(forKey: "phone.official"),
+               OfflineAudio.isClipStandIn(file: file, videoId: videoId) {
+                savedClip = file
+            } else {
+                if file.path.hasPrefix(AheadCache.directory.path) { AheadCache.touch(file) }
+                attach(file, track: track, autoplay: autoplay, startAt: startAt)
+                return
+            }
         }
         if let videoId = track.videoId {
             // A YouTube Music song: find its audio address first (a few seconds; the next one is prepared ahead).
@@ -1371,27 +1396,59 @@ final class PlayerController: ObservableObject {
             let token = UUID()
             loadToken = token
             let tappedAt = autoplay ? ProcessInfo.processInfo.systemUptime : nil
-            loadTask = Task { [weak self, dependencies] in
+            loadTask = Task { [weak self, dependencies, savedClip] in
                 do {
                     try Task.checkCancellation()
                     if retry && fresh { await StreamResolver.shared.forget(videoId) }
                     // An album row that is a music video plays the album's audio; the queue keeps its own id.
                     var playID = videoId
+                    var albumLength: Double?
                     // While the pair is looked up, the clip's own address is fetched too: guests usually get no
                     // pair, and the tap must not wait for two requests one after the other.
                     var early: Task<StreamResolver.Resolved, Error>?
                     if track.needsAudioVersion {
-                        if dependencies == nil, AudioVersions.shared.known(videoId) == nil {
+                        if dependencies == nil, savedClip == nil, AudioVersions.shared.known(videoId) == nil {
                             early = Task { try await StreamResolver.shared.stream(for: videoId, urgent: true, avoiding: avoiding) }
                         }
-                        let audio: String?
-                        if let dependencies { audio = await dependencies.audioVersion?(track) }
-                        else { audio = await AudioVersions.shared.id(for: track) }
+                        var found: AudioVersions.Found?
+                        if let dependencies {
+                            playID = await dependencies.audioVersion?(track) ?? videoId
+                        } else {
+                            found = await AudioVersions.shared.find(for: track)
+                            // «No pair» from memory is asked once more when the song is really wanted.
+                            if found?.remembered == true, AudioVersions.shared.noneIsOld(videoId), savedClip == nil,
+                               !Task.isCancelled {
+                                found = await AudioVersions.shared.find(for: track, fresh: true)
+                            }
+                            playID = found?.id ?? videoId
+                            albumLength = found?.albumLength
+                        }
                         if Task.isCancelled { early?.cancel() }
                         try Task.checkCancellation()
-                        playID = audio ?? videoId
                         Diag.log("version", ["tag": Diag.tag(videoId), "type": track.videoType ?? "unknown",
-                                             "action": playID == videoId ? "noPair" : "replaced"])
+                                             "play": playID == videoId ? "-" : Diag.tag(playID),
+                                             "action": playID == videoId ? "noPair" : "replaced",
+                                             "src": found?.source ?? "-", "why": found?.why ?? "-",
+                                             "seen": "\(found?.seen ?? 0)",
+                                             "listed": "\(Int(albumLength ?? 0))"])
+                    }
+                    let standIn = playID == videoId && track.needsAudioVersion
+                    if let self, self.loadToken == token {
+                        if standIn { self.clipStandIns.insert(videoId) } else { self.clipStandIns.remove(videoId) }
+                    }
+                    if let savedClip {
+                        if playID == videoId {
+                            guard let self else { return }
+                            guard self.loadToken == token else { self.staleResultsIgnored += 1; return }
+                            self.playSavedClip(savedClip, track: track)
+                            return
+                        }
+                        // The pair is known: the cached clip goes. A download is replaced by Downloads itself.
+                        if savedClip.path.hasPrefix(AheadCache.directory.path)
+                            || savedClip.path.hasPrefix(TripCache.directory.path) {
+                            try? FileManager.default.removeItem(at: savedClip)
+                            Diag.log("clipcache", ["tag": Diag.tag(videoId), "action": "dropped"])
+                        }
                     }
                     // The album audio of a clip may be saved already (ColdFetch keeps it under its own id).
                     if dependencies == nil, playID != videoId, let saved = OfflineAudio.file(playID) {
@@ -1428,8 +1485,16 @@ final class PlayerController: ObservableObject {
                         if self.integrated { MusicLibrary.shared.fillArtist(id: videoId, name: artist) }
                     }
                     self.playingID = playID
+                    if track.needsAudioVersion {
+                        let wrong = Self.wrongRecording(stated: source.duration, listed: albumLength) // length-ok: diagnostics
+                        Diag.log("recording", ["tag": Diag.tag(videoId), "play": Diag.tag(playID),
+                                               "stated": "\(Int(source.duration ?? 0))", // length-ok: diagnostics
+                                               "listed": "\(Int(albumLength ?? 0))",
+                                               "wrong": "\(wrong)", "standIn": "\(standIn)"])
+                    }
                     LengthBook.shared.note(playID, source.duration, .stated) // length-ok: YouTube states it
-                    if playID != videoId, LengthBook.shared.trusted(videoId) == nil {
+                    // The row's number is what plays for it: the pair's length, or the stand-in clip's own.
+                    if playID != videoId, LengthBook.shared.trusted(videoId) == nil || track.needsAudioVersion {
                         LengthBook.shared.note(videoId, source.duration, .stated) // length-ok: YouTube states it
                     }
                     self.length.truth = LengthBook.shared.trusted(playID)
@@ -1520,6 +1585,10 @@ final class PlayerController: ObservableObject {
                     if StreamResolver.kind(of: error) == .cancelled {
                         if !retry, self.isPlaying { self.loadCurrent(autoplay: true, startAt: self.position, retry: true) }
                         else { self.pause(reason: "resolveCancelled") }
+                        return
+                    }
+                    if let savedClip, FileManager.default.fileExists(atPath: savedClip.path) {
+                        self.playSavedClip(savedClip, track: track)
                         return
                     }
                     let login = (error as? StreamResolver.Failure)?.needsLogin == true
@@ -3208,16 +3277,19 @@ final class PlayerController: ObservableObject {
         // A known address saves ~0.7 s on the tap (diagnostics 23.12: 1693 vs 2415 ms). While music plays, only on
         // Wi-Fi: on mobile data the radio is not woken again for every list that appears.
         guard !isPlaying || PhoneResources.shared.unmetered else { return }
-        let ids = songs.filter { !$0.isVideo }.prefix(4)
-            .compactMap { $0.track.videoId }
-            .filter { OfflineAudio.file($0) == nil }
-        guard !ids.isEmpty else { return }
+        let tracks = songs.filter { !$0.isVideo }.prefix(4).map(\.track)
+            .filter { track in track.videoId.map { OfflineAudio.file($0) == nil } ?? false }
+        guard !tracks.isEmpty else { return }
         visibleTask?.cancel()
         visibleTask = Task(priority: .utility) {
             if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
-            for (rank, id) in ids.enumerated() {
+            for (rank, track) in tracks.enumerated() {
                 guard !Task.isCancelled, WorkBudget.allowed(.ahead, .now),
                       await StreamResolver.shared.preparationAllowed() else { return }
+                // An album clip: ask for its audio first, or the tap waits for that answer.
+                var answer = AudioVersions.shared.prepared(track)
+                if answer == nil { answer = await AudioVersions.shared.id(for: track) }
+                guard !Task.isCancelled, let id = answer, OfflineAudio.file(id) == nil else { continue }
                 guard let source = try? await StreamResolver.shared.stream(for: id) else { continue }
                 if heads, rank < (PhoneResources.shared.unmetered ? 3 : 1), Self.headsAllowed {
                     await HeadCache.shared.prefetch(id, source: source)
@@ -3237,11 +3309,38 @@ final class PlayerController: ObservableObject {
         for step in 1...max(1, count) {
             var i = index + step
             if i >= queue.count { guard wraps else { break }; i -= queue.count }
-            guard queue.indices.contains(i), let id = queue[i].videoId, !ids.contains(id),
-                  !AudioVersions.shared.maySwap(queue[i]), OfflineAudio.file(id) == nil else { continue }
+            guard queue.indices.contains(i), let id = AudioVersions.shared.prepared(queue[i]), !ids.contains(id),
+                  OfflineAudio.file(id) == nil else { continue }
             ids.append(id)
         }
         return ids
+    }
+
+    private var pairsTask: Task<Void, Never>?
+
+    /// The pairs of the next album clips, found while this song plays: they are then prepared like any song.
+    private func findPairsAhead() {
+        guard dependencies == nil, PhonePolicy.canResolveAhead, !externalRoute, !queue.isEmpty else { return }
+        var coming: [Track] = []
+        for step in 1...queue.count where coming.count < 3 {
+            var i = index + step
+            if i >= queue.count { guard wraps else { break }; i -= queue.count }
+            guard queue.indices.contains(i), queue[i].needsAudioVersion,
+                  AudioVersions.shared.prepared(queue[i]) == nil else { continue }
+            coming.append(queue[i])
+        }
+        guard !coming.isEmpty else { return }
+        pairsTask?.cancel()
+        pairsTask = Task(priority: .utility) { [weak self] in
+            var found = false
+            for track in coming {
+                guard !Task.isCancelled, await StreamResolver.shared.preparationAllowed() else { return }
+                if await AudioVersions.shared.id(for: track) != nil { found = true }
+            }
+            guard found, !Task.isCancelled, let self, self.isPlaying, !self.onPrefix else { return }
+            self.resolveAhead()
+            self.prefetchAhead()
+        }
     }
 
     private func resolveAhead() {
@@ -3282,6 +3381,7 @@ final class PlayerController: ObservableObject {
         askJoinsAgain()
         guard isPlaying, started, !resolving, repeatMode != .one else { clearPreloading(); return }
         resolveAhead()
+        findPairsAhead()
         if let dependencies {
             if index + 1 < queue.count, let id = queue[index + 1].videoId, dependencies.downloadedFile(id) == nil {
                 dependencies.prefetch(id)
@@ -3429,8 +3529,11 @@ final class PlayerController: ObservableObject {
     /// Album neighbours (by the album's own order) join without a gap; other songs of one album are an ordinary
     /// pair, and so is a pair whose order is not known yet: an overlap is safer than a stitch with silence in it.
     private func albumJoin(_ a: Track, _ b: Track) -> Bool {
-        TransitionPlan.gapless && (AlbumBook.shared.neighbours(a, b) ?? false)
+        // A clip in place of the album's audio has its own edges: no stitch next to it.
+        TransitionPlan.gapless && !playsClip(a) && !playsClip(b) && (AlbumBook.shared.neighbours(a, b) ?? false)
     }
+
+    private func playsClip(_ track: Track) -> Bool { track.videoId.map(clipStandIns.contains) ?? false }
 
     private var askedAlbums: Set<String> = []
     /// The end is near and the coming song has not arrived: `awaitBuffer` owns the plan meanwhile.
@@ -3658,6 +3761,13 @@ final class PlayerController: ObservableObject {
                 }
             }
         }
+    }
+
+    private func playSavedClip(_ file: URL, track: Track) {
+        resolving = false
+        streaming = false
+        if file.path.hasPrefix(AheadCache.directory.path) { AheadCache.touch(file) }
+        attach(file, track: track, autoplay: isPlaying, startAt: position)
     }
 
     private func lengthOfCurrent() -> PlayerLength {

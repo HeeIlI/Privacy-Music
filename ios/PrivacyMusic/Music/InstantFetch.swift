@@ -159,12 +159,17 @@ enum InstantFetch {
         }
         try Task.checkCancellation()
         await store.close()
-        try? FileManager.default.removeItem(at: target)
-        try FileManager.default.moveItem(at: store.file, to: target)
+        // A file that fails the check still plays out, from a place the cache does not read.
+        let sound = Mp4Check.passes(store.file, total: total, id: id, lane: "instant")
+        let kept = sound ? target : FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString + ".m4a")
+        try? FileManager.default.removeItem(at: kept)
+        try FileManager.default.moveItem(at: store.file, to: kept)
+        if sound { OfflineAudio.mark(kept, recording: id) }
         Diag.count("bytes.cold", total)
-        let full = wholeCopy(of: target, total: total, in: head.dir)
+        let full = sound ? wholeCopy(of: kept, total: total, in: head.dir) : nil
         Diag.log("instant", ["tag": Diag.tag(id), "step": "full", "ok": "\(full != nil)"])
-        emit(.whole(file: full ?? target, bytes: total, ms: Int((ProcessInfo.processInfo.systemUptime - started) * 1000)))
+        emit(.whole(file: full ?? kept, bytes: total, ms: Int((ProcessInfo.processInfo.systemUptime - started) * 1000)))
     }
 
     /// The whole file made the way the prefixes are (Mp4Prefix renames its `sidx` index). The seam to the file as
@@ -177,6 +182,7 @@ enum InstantFetch {
         let copy = dir.appendingPathComponent(fullName)
         do { try Data(made.bytes).write(to: copy) } catch { return nil }
         return copy
+    }
     }
 
     /// A part is asked again (0.5, 1.5 s, and unhurried also 4 and 8 s: a tunnel, a lift) before the load gives up;
