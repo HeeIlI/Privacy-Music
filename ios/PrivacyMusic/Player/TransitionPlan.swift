@@ -31,6 +31,14 @@ enum TransitionPlan {
     }
 
     /// The host-clock time at which the current song ends.
+    /// Where a song's sound really ends, for a transition. YouTube's audio files say twice their length, and the
+    /// stated length is whole seconds: joined at the stated one, up to a second of silence goes in between.
+    static func soundEnd(container: Double?, shown: Double) -> Double {
+        guard let container, container > 0, shown > 0 else { return shown }
+        let real = (1.98...2.02).contains(container / shown) ? container / 2 : container
+        return min(shown, real)
+    }
+
     static func stitchHostTime(nowHost: CMTime, position: Double, length: Double) -> CMTime {
         CMTimeAdd(nowHost, CMTime(seconds: max(0, length - position), preferredTimescale: 1_000_000_000))
     }
