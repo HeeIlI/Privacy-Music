@@ -31,7 +31,7 @@ final class HomeEditUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
     }
 
-    /// The button at the end of Home: the mode opens with the page's top, so the tiles are in view.
+    /// The icon in the first section's title row: the mode opens with the page's top, so the tiles are in view.
     private func enter() {
         app.tab(0).tap()
         let button = app.buttons["Змінити Головну"].firstMatch
@@ -181,6 +181,18 @@ final class HomeEditUITests: XCTestCase {
     }
 
     /// The long press on a tile offers the mode first; the tabs hold still inside it.
+    /// The way into the mode stands in the first section's title row, in view without scrolling.
+    func testEntryIconIsInTheFirstTitle() {
+        launch("UICTContentSizeCategoryXL")
+        let entry = app.buttons["Змінити Головну"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        XCTAssertTrue(entry.isHittable)
+        snapshot("HM-entry")
+        entry.tap()
+        XCTAssertTrue(element("home.edit.done").waitForExistence(timeout: 5))
+        element("home.edit.done").tap()
+    }
+
     func testFromATileMenu() {
         launch()
         let tile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Вподобані"))

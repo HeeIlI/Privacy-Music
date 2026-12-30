@@ -55,7 +55,7 @@ struct PhoneTasteHome: View {
     let openLibrary: () -> Void
     /// ↻ also asks for fresh YouTube Music shelves, which pulling down used to do.
     var reload: () -> Void = {}
-    /// The YouTube Music section: the last of the sections, above «Змінити Головну».
+    /// The YouTube Music section: the last of the sections.
     var mixes: AnyView? = nil
 
     var body: some View {
@@ -82,7 +82,14 @@ struct PhoneTasteHome: View {
                 })
             } else {
                 // Order and visibility: Settings → Customization.
-                ForEach(HomeSection.visible(order: sectionOrder, hidden: hiddenSections), id: \.self) { section in
+                let shown = HomeSection.visible(order: sectionOrder, hidden: hiddenSections)
+                let entry = shown.first {
+                    titled($0, picks: picks, choices: choices, repeats: repeatSongs, blocked: blocked,
+                           discoveries: discoveries, related: related, recent: displayRecent, liked: displayLiked)
+                }
+                ForEach(shown, id: \.self) { section in
+                    Group {
+                    // What has a title here is repeated in `titled`: change both.
                     switch section {
                     case .quick: quickAccess
                     case .pins:
@@ -111,16 +118,18 @@ struct PhoneTasteHome: View {
                         HomeTrackShelf(title: T("Нещодавно додані"),
                                        tracks: Array(library.tracks.reversed().lazy.filter { !filter.blocks($0) }.prefix(8)))
                     }
+                    }
+                    .environment(\.sectionEditEntry, section == entry ? { openEdit() } : nil)
                 }
                 if let mixes { mixes }
-                Button {
-                    edit.toTop = true
-                    beginEdit()
-                } label: {
-                    Label(T("Змінити Головну"), systemImage: "pencil").font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: PD.hit)
+                // Only when no section has a title (e.g. only the tiles): a quiet line.
+                if entry == nil {
+                    Button { openEdit() } label: {
+                        Label(T("Змінити Головну"), systemImage: "square.grid.2x2").font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: PD.hit)
+                    }
+                    .foregroundStyle(.secondary)
                 }
-                .foregroundStyle(palette.tint)
             }
         }
         // A long press on an empty spot, as on the iPhone's home screen.
@@ -263,6 +272,42 @@ struct PhoneTasteHome: View {
         }
     }
 
+    private func openEdit() {
+        edit.toTop = true
+        beginEdit()
+    }
+
+    /// Whether the section draws a title now, the conditions of the switch in `body`.
+    private func titled(_ section: HomeSection, picks: [Song], choices: [TasteMix], repeats: [Song],
+                        blocked: Set<String>, discoveries: [Song], related: [TasteArtist],
+                        recent: [Song], liked: [Song]) -> Bool {
+        switch section {
+        case .quick: return false
+        case .pins: return !taste.pins.isEmpty
+        case .mixes:
+            guard !picks.isEmpty else { return false }
+            let parts = featuredParts(choices, picks: picks, repeats: repeats, blocked: blocked)
+            return !parts.others.isEmpty || parts.showRepeats
+        case .picks: return picks.count > 1
+        case .discoveries: return !discoveries.isEmpty
+        case .related: return !related.isEmpty
+        case .recent: return !recent.isEmpty
+        case .liked: return !liked.isEmpty
+        case .added: return library.tracks.contains { !filter.blocks($0) }
+        }
+    }
+
+    /// The mixes besides «For you», and whether «Often played» has its own card.
+    private func featuredParts(_ choices: [TasteMix], picks: [Song], repeats: [Song],
+                               blocked: Set<String>) -> (others: [TasteMix], showRepeats: Bool) {
+        let others = choices.compactMap { choice -> TasteMix? in
+            let songs = filter.allowed(choice.songs).filter { !blocked.contains($0.id) }
+            guard !songs.isEmpty, songs != picks else { return nil }
+            return TasteMix(artist: choice.artist, songs: songs, related: [])
+        }
+        return (others, repeats.count > 1 && repeats != picks)
+    }
+
     private var editButton: some View {
         Button { beginEdit() } label: { Label(T("Змінити Головну"), systemImage: "pencil") }
     }
@@ -290,12 +335,8 @@ struct PhoneTasteHome: View {
     }
 
     @ViewBuilder private func featured(_ choices: [TasteMix], picks: [Song], repeats: [Song], blocked: Set<String>) -> some View {
-        let otherMixes = choices.compactMap { choice -> TasteMix? in
-            let songs = filter.allowed(choice.songs).filter { !blocked.contains($0.id) }
-            guard !songs.isEmpty, songs != picks else { return nil }
-            return TasteMix(artist: choice.artist, songs: songs, related: [])
-        }
-        let showRepeats = repeats.count > 1 && repeats != picks
+        let parts = featuredParts(choices, picks: picks, repeats: repeats, blocked: blocked)
+        let otherMixes = parts.others, showRepeats = parts.showRepeats
         if otherMixes.isEmpty && !showRepeats {
             if feed.freshReady {
                 HStack { Spacer(minLength: 0); updateButton }.padding(.horizontal, PD.margin).transition(.phoneFade)

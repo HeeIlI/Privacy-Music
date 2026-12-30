@@ -117,16 +117,38 @@ extension View {
     }
 }
 
+private struct SectionEditEntryKey: EnvironmentKey { static let defaultValue: (() -> Void)? = nil }
+
+extension EnvironmentValues {
+    /// Set on Home's first titled section only: its header then carries the way into Home's edit mode.
+    var sectionEditEntry: (() -> Void)? {
+        get { self[SectionEditEntryKey.self] }
+        set { self[SectionEditEntryKey.self] = newValue }
+    }
+}
+
 /// One title style, one left edge for every section of a tab (F20).
 struct PhoneSectionHeader<Trailing: View>: View {
     let title: String
     @ViewBuilder var trailing: () -> Trailing
+    @Environment(\.sectionEditEntry) private var editEntry
 
     var body: some View {
         HStack(spacing: PD.tight) {
             Text(title).font(PT.section).lineLimit(2).minimumScaleFactor(0.85).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
             trailing()
+            if let editEntry {
+                Button(action: editEntry) {
+                    Image(systemName: "square.grid.2x2").font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: PD.hit, height: PD.hit).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                // The glyph, not the touch area, stands on the page's margin.
+                .padding(.trailing, -12)
+                .accessibilityLabel(T("Змінити Головну"))
+            }
         }
         .padding(.horizontal, PD.margin)
     }
