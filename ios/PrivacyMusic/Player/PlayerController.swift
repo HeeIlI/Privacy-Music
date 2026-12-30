@@ -1200,6 +1200,11 @@ final class PlayerController: ObservableObject {
             }
         }
         askOrderAgain(left: (tailEnd ?? duration) - seconds)
+        // A song still on its first part this late cannot be joined: the report says so.
+        if onPrefix, duration > 0, duration - seconds <= 30, index + 1 < queue.count, let current,
+           albumJoin(current, queue[index + 1]) {
+            noteJoin(current, queue[index + 1], path: "plain", ready: false, left: duration - seconds)
+        }
         if onPrefix, let playable = instant?.playable {
             instantPace?.setPosition(seconds)
             MediaFirst.playing(prefixWithAhead: playable - seconds)
@@ -3444,12 +3449,12 @@ final class PlayerController: ObservableObject {
         } else {
             why = albumJoin(a, b) ? "sameAlbumUnknownOrder" : "unknownAlbum"
         }
-        let key = [a.videoId ?? "", id, path, why, "\(ready)"].joined(separator: "|")
+        let key = [a.videoId ?? "", id, path, why, "\(ready)", "\(onPrefix)"].joined(separator: "|")
         guard notedJoin != key else { return }
         notedJoin = key
         var fields = ["tag": Diag.tag(id), "nb": order.map { $0 ? "1" : "0" } ?? "nil", "path": path, "why": why,
                       "src": OfflineAudio.file(id) == nil ? "stream" : "file", "standby": ready ? "ready" : "no",
-                      "left": String(format: "%.1f", left)]
+                      "left": String(format: "%.1f", left), "prefix": onPrefix ? "1" : "0"]
         if let title = Diag.title(a.title)["title"] { fields["from"] = title }
         fields.merge(Diag.title(b.title)) { old, _ in old }
         Diag.log("albumJoin", fields)
