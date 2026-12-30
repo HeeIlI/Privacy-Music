@@ -12,7 +12,7 @@ final class TransitionKickTests: XCTestCase {
         for by in ["mix", "mix4", "gapless"] {
             XCTAssertFalse(kick(by, 1, .waitingToPlayAtSpecifiedRate), by)
             XCTAssertFalse(kick(by, 1, .playing), by)
-            XCTAssertFalse(kick(by, 0, .paused), by)
+            XCTAssertTrue(kick(by, 0, .paused), by) // never got going
         }
     }
 

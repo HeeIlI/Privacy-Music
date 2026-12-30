@@ -436,6 +436,8 @@ final class PlayerController: ObservableObject {
     private var started = false
     /// How the song that is now loading came in; "" once it has started, or was paused or moved.
     private var lastLoadBy = ""
+    /// When the last mix or join was, on the host clock.
+    private var joinedAt = 0.0
     private var radioTask: Task<Void, Never>?
     /// A song's radio is asked for only after the song has stayed this long: one tapped past asks nothing.
     var radioWait = 2.0
@@ -707,7 +709,8 @@ final class PlayerController: ObservableObject {
     /// Whether a song that is ready has to be told to play. One that came in by a mix or a join has its clock
     /// already, even in the moment the player says it is waiting; so has any player whose rate is set.
     nonisolated static func kickNeeded(by: String, rate: Float, status: AVPlayer.TimeControlStatus) -> Bool {
-        if by == "mix" || by == "mix4" || by == "gapless" { return false }
+        // Unless it never got going (the start set for a host time was not taken): a standing clock has nothing to lose.
+        if by == "mix" || by == "mix4" || by == "gapless" { return rate == 0 }
         return rate == 0 && status != .playing
     }
 
@@ -715,6 +718,7 @@ final class PlayerController: ObservableObject {
     /// 250 ms in which it took over the queue. More than 15 ms is a break that can be heard.
     private func measureJoint(_ incoming: AVPlayer?, by: String) {
         guard let incoming, let item = incoming.currentItem else { return }
+        joinedAt = CACurrentMediaTime()
         let clock = CMClockGetHostTimeClock()
         let began = CMClockGetTime(clock)
         let from = item.currentTime().seconds
@@ -729,6 +733,15 @@ final class PlayerController: ObservableObject {
             Diag.log("joint", ["tag": Diag.tag(self.current?.videoId), "by": by, "lagMs": "\(Int(lag.rounded()))",
                                "rate": String(format: "%.3f", rate)])
         }
+    }
+
+    /// A streamed song that came in by a mix or a join still has waiting off. If it stops well after the switch,
+    /// that is a slow network: from here on it is to wait for its buffer like any stream.
+    private func waitAgainIfStalled() {
+        guard instant == nil, isPlaying, started, pendingSeek == nil, !player.automaticallyWaitsToMinimizeStalling,
+              player.timeControlStatus != .playing, CACurrentMediaTime() - joinedAt > 2,
+              (player.currentItem?.asset as? AVURLAsset)?.url.isFileURL == false else { return }
+        player.automaticallyWaitsToMinimizeStalling = true
     }
 
     // MARK: Observing AVPlayer
@@ -765,6 +778,7 @@ final class PlayerController: ObservableObject {
             let playing = observed.timeControlStatus == .playing
             Task { @MainActor in
                 self?.step(playing ? "playing" : "notPlaying")
+                self?.waitAgainIfStalled()
                 self?.refreshClock()
             }
         }
