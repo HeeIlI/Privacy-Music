@@ -2584,7 +2584,13 @@ final class PlayerController: ObservableObject {
                         next: next, nextID: nextID)
             // With both songs on the phone their maps say where and how.
             if let mine, let theirs {
-                listen(to: mine, and: theirs, item: item, next: next, nextID: nextID)
+                listen(to: mine, and: theirs, item: item, next: next, nextID: nextID, lastSound: lastSound)
+            } else if let theirs {
+                mixTask?.cancel()
+                mixTask = Task { [weak self] in
+                    await self?.enterAtFirstSound(theirs, item: item, next: next, nextID: nextID,
+                                                  lastSound: lastSound)
+                }
             }
             return
         }
@@ -2705,7 +2711,20 @@ final class PlayerController: ObservableObject {
         return track.videoId.flatMap { OfflineAudio.file($0) } ?? track.fileURL
     }
 
-    private func listen(to mine: URL, and theirs: URL, item: AVPlayerItem, next: Track, nextID: String) {
+    /// The plain overlap, planned again so that the coming song starts where its sound does.
+    private func enterAtFirstSound(_ theirs: URL, item: AVPlayerItem, next: Track, nextID: String,
+                                   lastSound: Double) async {
+        let read = Task.detached(priority: .userInitiated) { QuietTail.firstSound(theirs) }
+        guard let entry = await read.value, entry >= 0.05, !Task.isCancelled, player.currentItem === item,
+              transitionPoint != nil, !stitching else { return }
+        let plan = MixPlanner.fallback(lastSound: lastSound, bEntry: entry)
+        // A start already passed would overlap a second time.
+        guard plan.aStart - MixSettings.lead > position + 0.1 else { return }
+        scheduleMix(plan, item: item, next: next, nextID: nextID)
+    }
+
+    private func listen(to mine: URL, and theirs: URL, item: AVPlayerItem, next: Track, nextID: String,
+                        lastSound: Double? = nil) {
         guard MixPreparationBudget(.now).canAnalyse else { return }
         step("mix.listen")
         listenedPair = nextID
@@ -2722,6 +2741,9 @@ final class PlayerController: ObservableObject {
         mixTask = Task { [weak self] in
             // A cancelled task leaves the flag to whoever cancelled it.
             defer { if !Task.isCancelled { self?.mixPending = false } }
+            if let lastSound {
+                await self?.enterAtFirstSound(theirs, item: item, next: next, nextID: nextID, lastSound: lastSound)
+            }
             // A song skipped early is never read: the analysis waits for the thirtieth second. Maps already saved
             // cost nothing and are used at once.
             var saved = await MixAnalysisQueue.shared.knows(nextID)
@@ -3137,7 +3159,8 @@ final class PlayerController: ObservableObject {
             if plan.aRate != 1 { self.player.rate = Float(plan.aRate) }
             let fields = ["tag": Diag.tag(nextID), "kind": plan.style.rawValue, "bars": "\(plan.bars)",
                           "conf": "\(plan.confidence)", "rateB": "\(plan.bRate)",
-                          "gain": "\(plan.bGainDb)", "why": plan.reason]
+                          "gain": "\(plan.bGainDb)", "why": plan.reason,
+                          "bEntry": String(format: "%.2f", plan.bEntry)]
             Diag.log("transition", fields.merging(plan.parts) { first, _ in first })
             self.recentMixes = Array((self.recentMixes + [plan.style]).suffix(2))
             // The title and cover change one bar before A is gone, "on one" of the new song.

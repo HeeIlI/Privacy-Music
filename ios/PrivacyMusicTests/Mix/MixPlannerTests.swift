@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import PrivacyMusic
 
@@ -109,6 +110,24 @@ final class MixPlannerTests: XCTestCase {
         XCTAssertNotEqual(plan.style, .beatMix)
         XCTAssertNotEqual(plan.style, .rise)
         XCTAssertEqual(plan.bRate, 1)
+    }
+
+    func testTheFirstSoundOfAFile() throws {
+        for (silence, expected) in [(1.2, 1.2), (0.0, 0.0), (6.0, 4.0)] {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).wav")
+            defer { try? FileManager.default.removeItem(at: url) }
+            let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1))
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44100 * 20))
+            buffer.frameLength = buffer.frameCapacity
+            let samples = try XCTUnwrap(buffer.floatChannelData)[0]
+            for i in 0..<Int(buffer.frameLength) {
+                samples[i] = Double(i) < silence * 44100 ? 0 : 0.2 * Float(sin(Double(i) * 0.06))
+            }
+            try AVAudioFile(forWriting: url, settings: format.settings).write(from: buffer)
+            XCTAssertEqual(try XCTUnwrap(QuietTail.firstSound(url)), expected, accuracy: 0.02)
+        }
+        let plan = MixPlanner.fallback(lastSound: 100, bEntry: 1.2)
+        XCTAssertEqual(plan.bEntry, 1.2)
     }
 
     func testNoCutWithoutBeingChosen() throws {

@@ -99,6 +99,14 @@ enum QuietTail {
 }
 
 extension QuietTail {
+    /// Where a file's sound starts, in 10 ms steps from its head, at about -50 dB; never later than `within`.
+    /// nil: unreadable.
+    static func firstSound(_ url: URL, within: Double = 4, threshold: Double = 0.003) -> Double? {
+        guard let head = envelope(url, tail: false) else { return nil }
+        let first = head.firstIndex { $0 >= threshold } ?? head.count
+        return min(within, Double(first) / 100)
+    }
+
     static func envelope(_ url: URL, tail: Bool) -> [Double]? {
         guard url.isFileURL, let file = try? AVAudioFile(forReading: url) else { return nil }
         let format = file.processingFormat
