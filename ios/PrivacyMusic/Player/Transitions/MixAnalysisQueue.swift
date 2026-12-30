@@ -107,12 +107,19 @@ actor MixAnalysisQueue {
         // A phone whose models answer wrongly keeps the old analysis.
         // A very long file keeps it too (`learnedLongest`).
         let header = await AudioPCM.headerSeconds(file)
+        let began = Date()
         let learned = MixModels.ready && learns(header) && MixHealth.healthy()
             ? await LearnedBeats.analyse(file) : nil
+        let beatsMs = Int(Date().timeIntervalSince(began) * 1000)
         guard !Task.isCancelled,
               let features = await AudioFeatures.read(file, listening: learned == nil),
               let map = TrackAnalyzer.map(features, learned: learned) else { return nil }
         guard map.source == "model" else { return map }
+        let split = Date()
+        defer {
+            Diag.log("mixMap", ["src": "learned", "ms": "\(Int(Date().timeIntervalSince(began) * 1000))",
+                                "beatsMs": "\(beatsMs)", "stemsMs": "\(Int(Date().timeIntervalSince(split) * 1000))"])
+        }
         let windows = TrackAnalyzer.voiceWindows(map)
         var parts: [TrackAnalyzer.VoicePart] = []
         for (i, window) in windows.enumerated() {

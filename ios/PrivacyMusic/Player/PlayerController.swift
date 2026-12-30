@@ -350,6 +350,8 @@ final class PlayerController: ObservableObject {
     private var mixedIn: EqualizerAudioTap?
     /// The coming song of the pair last read by the mixer.
     private var listenedPair: String?
+    /// The coming song's map, asked for as soon as the song is known (M4).
+    private var earlyMap: (id: String, task: Task<Void, Never>)?
     /// The leaving song's tempo while a mix is being started, and the current song's after one.
     private var armedRate = 1.0
     private var startRate: Float = 1
@@ -1200,6 +1202,7 @@ final class PlayerController: ObservableObject {
             }
         }
         askOrderAgain(left: (tailEnd ?? duration) - seconds)
+        analyseAhead()
         // A song still on its first part this late cannot be joined: the report says so.
         if onPrefix, duration > 0, duration - seconds <= 30, index + 1 < queue.count, let current,
            albumJoin(current, queue[index + 1]) {
@@ -2756,6 +2759,7 @@ final class PlayerController: ObservableObject {
             }
             guard !Task.isCancelled else { return }
             self?.mixPending = true
+            let began = Date(), heard = self?.position ?? 0
             // The coming song first: its entry is needed whatever the leaving one turns out to be.
             let tag = Diag.tag(nextID)
             guard let b = await MixAnalysisQueue.shared.map(for: nextID, file: theirs, urgent: true),
@@ -2780,7 +2784,9 @@ final class PlayerController: ObservableObject {
                   self.player.currentItem === item, self.index + 1 < self.queue.count,
                   self.queue[self.index + 1] == next else { return }
             guard self.position < plan.aStart - MixSettings.lead - 0.2 else {
-                self.noteWhy(.analysisLate, tag: tag)
+                self.noteWhy(.analysisLate, tag: tag,
+                             extra: ["needMs": "\(Int(Date().timeIntervalSince(began) * 1000))",
+                                     "hadMs": "\(Int(max(0, plan.aStart - MixSettings.lead - heard) * 1000))"])
                 return
             }
             self.scheduleMix(plan, item: item, next: next, nextID: nextID)
@@ -3499,6 +3505,21 @@ final class PlayerController: ObservableObject {
         AheadCache.shared.prefetch(ids, mix: Set(mix), reserve: ahead == .reserve,
                                    settle: mix.isEmpty && comingAlbum() == nil ? ahead.settleSeconds : 5,
                                    nextWhole: whole)
+    }
+
+    /// The learned analysis of the coming song takes a while: begun once the playing one is thirty seconds in, not
+    /// near its end.
+    private func analyseAhead() {
+        let next = index + 1 < queue.count ? queue[index + 1] : nil
+        let id = next?.videoId
+        if let early = earlyMap, early.id != id, early.id != current?.videoId {
+            early.task.cancel()
+            earlyMap = nil
+        }
+        guard let next, let id, earlyMap?.id != id, position >= 30, isPlaying, !isBuffering, pendingSeek == nil,
+              MixSettings.working, MixModels.ready, MixHealth.healthy(), MixPreparationBudget(.now).canAnalyse,
+              let file = OfflineAudio.file(id) ?? next.fileURL else { return }
+        earlyMap = (id, Task { _ = await MixAnalysisQueue.shared.map(for: id, file: file, urgent: true) })
     }
 
     /// The next song of the record, when this one is near enough its end that the join needs it on the phone.
