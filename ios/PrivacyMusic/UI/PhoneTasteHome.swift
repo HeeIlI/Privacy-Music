@@ -283,7 +283,7 @@ struct PhoneTasteHome: View {
                         recent: [Song], liked: [Song]) -> Bool {
         switch section {
         case .quick: return false
-        case .pins: return !taste.pins.isEmpty
+        case .pins: return !filter.allowed(taste.pins).isEmpty
         case .mixes:
             guard !picks.isEmpty else { return false }
             let parts = featuredParts(choices, picks: picks, repeats: repeats, blocked: blocked)
