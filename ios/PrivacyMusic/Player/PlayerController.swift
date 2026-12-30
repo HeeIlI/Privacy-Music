@@ -2071,6 +2071,16 @@ final class PlayerController: ObservableObject {
     }
 
     /// The whole file plays (or the song is left): the prefix files go.
+    /// The folder whose whole-file copy the player is on after the last seam: it goes with the next load.
+    private var keptInstantDir: URL?
+
+    private func dropInstantFolder(_ dir: URL) {
+        Task.detached(priority: .utility) { // the players have let go of the files by then
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            try? FileManager.default.removeItem(at: dir)
+        }
+    }
+
     private func finishInstant() {
         guard let state = instant else { return }
         instant = nil
@@ -2086,15 +2096,20 @@ final class PlayerController: ObservableObject {
         instantAsk = nil
         MediaFirst.done()
         player.automaticallyWaitsToMinimizeStalling = true
-        let dir = state.dir
-        Task.detached(priority: .utility) { // the players have let go of the prefix files by then
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
-            try? FileManager.default.removeItem(at: dir)
+        let full = state.dir.appendingPathComponent(InstantFetch.fullName)
+        if state.whole, FileManager.default.fileExists(atPath: full.path) {
+            keptInstantDir = state.dir
+        } else {
+            dropInstantFolder(state.dir)
         }
     }
 
     private func endInstant() {
         cancelSeam()
+        if let dir = keptInstantDir {
+            keptInstantDir = nil
+            dropInstantFolder(dir)
+        }
         instantTask?.cancel()
         instantTask = nil
         instantPace = nil

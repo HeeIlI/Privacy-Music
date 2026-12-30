@@ -164,4 +164,72 @@ final class InstantSeamTests: XCTestCase {
         XCTAssertEqual(first.rate, 0)
         XCTAssertEqual(second.rate, 1)
     }
+
+    /// The copy the seam plays in place of the whole file: every sample, no `sidx` index.
+    func testWholeCopyKeepsTheSongAndDropsTheIndex() throws {
+        let url = try XCTUnwrap(Bundle(for: InstantSeamTests.self)
+            .url(forResource: "fmp4-sidx-40s", withExtension: "m4a", subdirectory: "Fixtures"))
+        let total = try Data(contentsOf: url).count
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let copy = try XCTUnwrap(InstantFetch.wholeCopy(of: url, total: total, in: dir))
+        let bytes = try Data(contentsOf: copy)
+        XCTAssertNil(bytes.range(of: Data("sidx".utf8)))
+        XCTAssertEqual(try XCTUnwrap(Mp4Prefix.make([UInt8](bytes))).seconds, 40.02, accuracy: 0.05)
+        XCTAssertNil(InstantFetch.wholeCopy(of: url, total: total + 1_000_000, in: dir), "a partly read file is not used")
+    }
+
+    /// The hole of build 1408: prefix → whole file. The join to the copy has to be on time. The file with its index
+    /// is measured too and only printed: the phone was ~220 ms late on it, a simulator may not show that.
+    @MainActor
+    func testSeamToTheWholeCopyIsOnTime() async throws {
+        let url = try XCTUnwrap(Bundle(for: InstantSeamTests.self)
+            .url(forResource: "fmp4-sidx-40s", withExtension: "m4a", subdirectory: "Fixtures"))
+        let all = [UInt8](try Data(contentsOf: url))
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let head = dir.appendingPathComponent("head.m4a")
+        try Data(try XCTUnwrap(Mp4Prefix.make(Array(all.prefix(120_000)))).bytes).write(to: head)
+        let copy = try XCTUnwrap(InstantFetch.wholeCopy(of: url, total: all.count, in: dir))
+        let indexed = try await lateness(from: head, to: url)
+        let renamed = try await lateness(from: head, to: copy)
+        print("SEAMTEST sidx=\(indexed) free=\(renamed)")
+        XCTAssertEqual(renamed, 0, accuracy: 20)
+    }
+
+    /// Milliseconds the second player is late (negative) or early after a join at 2.3 s.
+    @MainActor
+    private func lateness(from head: URL, to next: URL) async throws -> Double {
+        let first = AVPlayer(url: head)
+        let second = AVPlayer(url: next)
+        for player in [first, second] {
+            player.automaticallyWaitsToMinimizeStalling = false
+            player.isMuted = true
+        }
+        defer { first.pause(); second.pause() }
+        for _ in 0..<250 where first.status != .readyToPlay || second.status != .readyToPlay
+            || first.currentItem?.status != .readyToPlay || second.currentItem?.status != .readyToPlay {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        PlayerController.stop(try XCTUnwrap(first.currentItem), atEndOfPrefix: 2.38)
+        first.playImmediately(atRate: 1)
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        guard let playing = first.currentItem, let timebase = playing.timebase, playing.currentTime().seconds > 0.3 else {
+            throw XCTSkip("no audio clock on this simulator")
+        }
+        let target = try XCTUnwrap(PlayerController.seamTarget(now: playing.currentTime(),
+                                                              end: playing.forwardPlaybackEndTime, nextEnd: nil))
+        let sought = await second.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+        let rolled = await second.preroll(atRate: 1)
+        XCTAssertTrue(sought && rolled)
+        let clock = CMClockGetHostTimeClock()
+        let host = CMSyncConvertTime(target, from: timebase, to: clock)
+        let lead = CMTimeGetSeconds(CMTimeSubtract(host, CMClockGetTime(clock)))
+        PlayerController.handOver(to: second, at: target, host: host)
+        try await Task.sleep(nanoseconds: UInt64((max(0, lead) + 0.25) * 1_000_000_000))
+        let elapsed = CMTimeGetSeconds(CMTimeSubtract(CMClockGetTime(clock), host))
+        return (second.currentTime().seconds - target.seconds - elapsed) * 1000
+    }
 }

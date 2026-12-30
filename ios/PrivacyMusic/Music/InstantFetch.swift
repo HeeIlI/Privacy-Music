@@ -11,6 +11,8 @@ enum InstantFetch {
     /// The code switch of the whole instant start (head and seam): off, a tapped song goes the old way.
     static let enabled = true
     static let maxBytes = 12_000_000
+    /// The whole file as the seam plays it, in the load's folder (see `wholeCopy`).
+    static let fullName = "full.m4a"
     static var folder: URL { AheadCache.directory.appendingPathComponent("Instant", isDirectory: true) }
 
     nonisolated static func audioRate(_ bitrate: Int?) -> Double { Double(bitrate ?? 130_000) / 8 }
@@ -153,7 +155,21 @@ enum InstantFetch {
         try? FileManager.default.removeItem(at: target)
         try FileManager.default.moveItem(at: store.file, to: target)
         Diag.count("bytes.cold", total)
-        emit(.whole(file: target, bytes: total, ms: Int((ProcessInfo.processInfo.systemUptime - started) * 1000)))
+        let full = wholeCopy(of: target, total: total, in: head.dir)
+        Diag.log("instant", ["tag": Diag.tag(id), "step": "full", "ok": "\(full != nil)"])
+        emit(.whole(file: full ?? target, bytes: total, ms: Int((ProcessInfo.processInfo.systemUptime - started) * 1000)))
+    }
+
+    /// The whole file made the way the prefixes are (Mp4Prefix renames its `sidx` index). The seam to the file as
+    /// YouTube sends it, with the index, started the second player ~0.22 s late on the phone (diagnostics 1408), a
+    /// hole in the middle of the song; seams to a longer prefix were exact. The original goes to the cache untouched.
+    /// nil: not all of the file came through the parser, so the original is played.
+    static func wholeCopy(of file: URL, total: Int, in dir: URL) -> URL? {
+        guard let data = try? Data(contentsOf: file), let made = Mp4Prefix.make([UInt8](data)),
+              made.bytes.count >= total - 64 * 1024 else { return nil } // only a trailing index may be left out
+        let copy = dir.appendingPathComponent(fullName)
+        do { try Data(made.bytes).write(to: copy) } catch { return nil }
+        return copy
     }
 
     /// A part is asked again (0.5, 1.5 s, and unhurried also 4 and 8 s: a tunnel, a lift) before the load gives up;
