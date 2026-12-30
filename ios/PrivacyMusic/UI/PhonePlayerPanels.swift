@@ -442,12 +442,15 @@ struct PhonePlayerRelated: View {
     @State private var toTop = 0
     /// The list as it was, kept on screen while «Оновити» is asking.
     @State private var frozen: [Song]?
+    /// Songs just added with «+»: they stay a moment with a tick, then fold away (the queue already has them).
+    @State private var justAdded = Set<String>()
+    @State private var addedNotice: String?
 
     var body: some View {
         let _ = Diag.count("related.body")
         let source = frozen ?? songs
         let choices: [Song] = source.isEmpty ? [] : PhoneQueueChoices.select(
-            source, excluding: player.queuedVideoIDs, previous: previous, hidden: taste.hiddenSongIDs)
+            source, excluding: player.queuedVideoIDs.subtracting(justAdded), previous: previous, hidden: taste.hiddenSongIDs)
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
@@ -460,9 +463,13 @@ struct PhonePlayerRelated: View {
                                     player.playNext(song.track)
                                     player.jump(to: player.index + 1)
                                 } label: { SongRow(song: song, showsDuration: false, art: 48, artRadius: PD.rowArtRadius) }
-                                Button { player.enqueue(song.track) } label: {
-                                    Image(systemName: "plus.circle").font(.title3).frame(width: 44, height: 44)
-                                }.accessibilityLabel(T("Додати в чергу") + " · " + song.title)
+                                Button { add(song) } label: {
+                                    Image(systemName: justAdded.contains(song.id) ? "checkmark.circle.fill" : "plus.circle")
+                                        .contentTransition(.symbolEffect(.replace))
+                                        .font(.title3).frame(width: 44, height: 44)
+                                }
+                                .disabled(justAdded.contains(song.id))
+                                .accessibilityLabel(T("Додати в чергу") + " · " + song.title)
                                 if let seconds = LengthBook.shared.seconds(for: song) {
                                     Text(formatTime(seconds)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
                                         .fixedSize().padding(.leading, PD.tight)
@@ -502,6 +509,7 @@ struct PhonePlayerRelated: View {
                 .mask { PhoneFadedEdges(top: 8) }
             }
         }
+        .phoneToast($addedNotice, symbol: "checkmark.circle")
         .onChange(of: shown) { _, visible in
             if !visible {
                 activeLoad = nil
@@ -512,6 +520,24 @@ struct PhonePlayerRelated: View {
             guard let request = PhoneQueueChoices.request(shown: shown, refresh: refresh + retry, loaded: loaded)
             else { return }
             await load(replacing: request)
+        }
+    }
+
+    @MainActor private func add(_ song: Song) {
+        guard !justAdded.contains(song.id) else { return }
+        withAnimation(PM.quick) { _ = justAdded.insert(song.id) }
+        player.enqueue(song.track)
+        guard player.queuedVideoIDs.contains(song.id) else {
+            // Not added: the row stays as it was.
+            withAnimation(PM.quick) { _ = justAdded.remove(song.id) }
+            addedNotice = T("Не вдалося додати в чергу")
+            return
+        }
+        addedNotice = T("Додано в кінець черги")
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            // The row folds away quietly; the rows under it close the gap.
+            withAnimation(PM.standard) { _ = justAdded.remove(song.id) }
         }
     }
 
