@@ -330,7 +330,7 @@ struct PlaybackOptions: View {
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var music: MusicLibrary
     @AppStorage("phone.heartTarget") private var heartTarget = ""
-    @State private var namingPlaylist = false
+    @State private var newHeartList = false
     @AppStorage("phone.instant") private var instant = true
     @AppStorage("phone.queueEnd") private var queueEnd = "similar"
     @AppStorage("phone.trimTail") private var trimTail = true
@@ -343,49 +343,51 @@ struct PlaybackOptions: View {
     @AppStorage(SleepFade.key) private var sleepFade = true
     var palette = PhonePalette()
 
-    /// A switch with its «і».
-    private func explained(_ title: String, _ text: String, _ isOn: Binding<Bool>) -> some View {
-        PhoneRow(title) {
-            InfoTip(title: title, text: text)
-            Toggle(title, isOn: isOn).labelsHidden().tint(palette.switchTint)
-        }
-    }
+    private static let newList = "+new"
 
     var body: some View {
         PhonePage(title: T("Відтворення")) {
             PhoneCard(title: T("Переходи")) {
                 PhoneRow(T("Плавний перехід"), value: duration == 0 ? T("Вимкнено") : T("{0} с", duration.formatted()))
-                Slider(value: $duration, in: 0...12, step: 0.5)
-                    .tint(palette.tint)
-                    .padding(.horizontal, 16).padding(.bottom, PD.gap)
-                    .accessibilityLabel(T("Плавний перехід"))
+                VStack(spacing: 6) { // optical: track and its marks
+                    Slider(value: $duration, in: 0...12, step: 0.5)
+                        .tint(palette.tint)
+                        .accessibilityLabel(T("Плавний перехід"))
+                    HStack {
+                        Text(verbatim: "0")
+                        Spacer()
+                        Text(T("{0} с", 6))
+                        Spacer()
+                        Text(T("{0} с", 12))
+                    }
+                    .font(.caption).foregroundStyle(palette.secondaryText).accessibilityHidden(true)
+                }
+                .padding(.horizontal, 16).padding(.bottom, PD.gap)
                 PhoneDivider()
-                PhoneToggleRow(title: T("Без пауз в альбомах"), isOn: $gapless,
-                               tip: InfoTip(title: T("Без пауз в альбомах"),
-                                            text: T("Пісні одного альбому йдуть без плавного переходу")))
+                PhoneToggleRow(title: T("Без пауз в альбомах"), subtitle: T("Альбом звучить як один запис"), isOn: $gapless)
                 PhoneDivider()
-                PhoneToggleRow(title: T("Скорочувати тишу в кінці файлів"), isOn: $trimTail)
+                PhoneToggleRow(title: T("Обрізати тишу в кінці"), isOn: $trimTail)
             }
             PhoneCard(title: T("Черга")) {
-                PhoneChoiceLine(title: T("Коли черга закінчилась"), selection: $queueEnd,
+                PhoneChoiceLine(title: T("Коли скінчиться"), selection: $queueEnd,
                                 options: [PhoneOption("similar", T("Схожі пісні")), PhoneOption("restart", T("Почати спочатку")),
                                           PhoneOption("stop", T("Зупинитись"))])
                 PhoneDivider()
-                explained(T("Менше повторів у перемішуванні"),
-                          T("Виконавець не повторюється в чотирьох піснях поспіль, а щойно прослухане грає пізніше."), $spread)
+                PhoneToggleRow(title: T("Розумне перемішування"), subtitle: T("Виконавці не йдуть підряд"), isOn: $spread)
                 PhoneDivider()
-                explained(T("Продовжувати з того місця"),
-                          T("Після перезапуску черга й місце в пісні чекають на паузі."), $resume)
-                PhoneDivider()
+                PhoneToggleRow(title: T("Відновлювати чергу"), subtitle: T("З тієї ж секунди, на паузі"), isOn: $resume)
+            }
+            PhoneCard(title: T("Сердечко")) {
                 // A playlist that no longer exists shows as "Liked songs", which is what the heart does then.
-                PhoneChoiceLine(title: T("Сердечко зберігає в"), selection: Binding(
-                    get: { music.heartPlaylist(heartTarget)?.id ?? "" }, set: { heartTarget = $0 }),
-                                options: [PhoneOption("", T("Вподобані"))] + music.playlists.map { PhoneOption($0.id, $0.name) })
-                PhoneDivider()
-                Button { namingPlaylist = true } label: { PhoneRow(T("Новий плейлист"), chevron: true) }
-                    .buttonStyle(PhoneRowStyle())
-                PhoneDivider()
-                PhoneChoiceLine(title: T("Таймер сну"), selection: Binding(
+                // The last item makes a new playlist and points the heart at it.
+                PhoneChoiceLine(title: T("Плейлист"), selection: Binding(
+                    get: { music.heartPlaylist(heartTarget)?.id ?? "" },
+                    set: { if $0 == Self.newList { newHeartList = true } else { heartTarget = $0 } }),
+                                options: [PhoneOption("", T("Вподобані"))] + music.playlists.map { PhoneOption($0.id, $0.name) }
+                                    + [PhoneOption(Self.newList, T("Новий плейлист"))])
+            }
+            PhoneCard(title: T("Таймер сну")) {
+                PhoneChoiceLine(title: T("Зупинити через"), selection: Binding(
                     get: { player.sleepAfterSong ? -1 : player.sleepMinutes },
                     set: { if $0 < 0 { player.stopAfterSong() } else { player.setSleepTimer($0) } }),
                                 options: [PhoneOption(0, T("Вимкнено"))] + [15, 30, 45, 60, 90].map { PhoneOption($0, T("{0} хв", $0)) }
@@ -393,25 +395,17 @@ struct PlaybackOptions: View {
                                 text: player.sleepAfterSong ? T("До кінця пісні")
                                     : (player.sleepMinutes > 0 ? T("{0} хв", player.sleepMinutes) : nil))
                 PhoneDivider()
-                explained(T("Плавно стишувати в кінці"),
-                          T("Перед паузою за таймером гучність поступово спадає."), $sleepFade)
+                PhoneToggleRow(title: T("Плавно згасати"), subtitle: T("Музика стихає, а не обривається"), isOn: $sleepFade)
             }
             PhoneCard(title: T("Заряд і трафік")) {
-                PhoneToggleRow(title: T("Миттєвий старт"), isOn: $instant,
-                               tip: InfoTip(title: T("Миттєвий старт"),
-                                            text: T("Пісня грає з перших секунд, а решта докачується під час гри. Якщо чутно клацання, вимкніть.")))
+                PhoneToggleRow(title: T("Миттєвий старт"), subtitle: T("Грає за мить, решту докачує"), isOn: $instant)
                     .disabled(official)
                 PhoneDivider()
-                PhoneToggleRow(title: T("Енергозбереження"), isOn: $eco,
-                               tip: InfoTip(title: T("Енергозбереження"), text: T("Без підготовки пісень і важких ефектів")))
+                PhoneToggleRow(title: T("Енергозбереження"), subtitle: T("Без підготовки й ефектів"), isOn: $eco)
             }
             PhoneCard {
                 // Stays visible: data leaves the phone.
-                PhoneToggleRow(title: T("Плеєр YouTube для онлайн-пісень"), subtitle: T("YouTube бачить, що ви дивитесь."),
-                               isOn: $official,
-                               tip: InfoTip(title: T("Плеєр YouTube"),
-                                            text: T("Пісня грає у вікні самого YouTube, а не в плеєрі застосунку."),
-                                            privacy: T("Те саме, що вбудований плеєр на будь-якому сайті. Він може звертатися й до інших серверів Google.")))
+                PhoneToggleRow(title: T("Плеєр YouTube"), subtitle: T("YouTube бачить, що ви слухаєте"), isOn: $official)
             }
         }
         .onChange(of: official) { _, _ in player.clearPreloading() }
@@ -420,7 +414,7 @@ struct PlaybackOptions: View {
         .onChange(of: queueEnd) { _, value in
             player.setQueueEnd(PlayerController.QueueEnd(rawValue: value) ?? .similar)
         }
-        .sheet(isPresented: $namingPlaylist) {
+        .sheet(isPresented: $newHeartList) {
             NameSheet(title: T("Новий плейлист"), confirm: T("Створити")) { name, _ in
                 heartTarget = music.createPlaylist(name).id
             }.phoneSheet()
