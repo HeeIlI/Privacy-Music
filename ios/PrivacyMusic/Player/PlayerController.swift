@@ -1185,13 +1185,17 @@ final class PlayerController: ObservableObject {
         position = seconds
         // Near the end the coming song of a mix is fetched whole: once a song.
         if !askedWhole, !onPrefix, dependencies == nil, isPlaying, duration > 0, seconds >= 30,
-           (tailEnd ?? duration) - seconds <= 150,
-           !MixSettings.active || MixSource.mayFetchNext(allowed: MixSettings.nextOnMobile, state: .now,
-                                                         canBuffer: PhonePolicy.canBufferAhead, heard: seconds,
-                                                         left: (tailEnd ?? duration) - seconds) {
-            askedWhole = true
-            if MixSettings.active { prefetchAhead() }
+           (tailEnd ?? duration) - seconds <= 150 {
+            let album = comingAlbum() != nil
+            if !(MixSettings.active || album) || album && PhoneResources.shared.unmetered
+                || MixSource.mayFetchNext(allowed: MixSettings.nextOnMobile, state: .now,
+                                          canBuffer: PhonePolicy.canBufferAhead, heard: seconds,
+                                          left: (tailEnd ?? duration) - seconds) {
+                askedWhole = true
+                if MixSettings.active || album { prefetchAhead() }
+            }
         }
+        askOrderAgain(left: (tailEnd ?? duration) - seconds)
         if onPrefix, let playable = instant?.playable {
             instantPace?.setPosition(seconds)
             MediaFirst.playing(prefixWithAhead: playable - seconds)
@@ -1261,6 +1265,7 @@ final class PlayerController: ObservableObject {
         loadGeneration = UUID()
         noteFetchedNext()
         askedWhole = false
+        askedOrderAgain = false
         startRate = 1
         rateTask?.cancel()
         started = false
@@ -3448,17 +3453,30 @@ final class PlayerController: ObservableObject {
             mix = MixSource.wanted(current: current, next: queue[index + 1]) { OfflineAudio.file($0) != nil }
             ids = mix + ids.filter { !mix.contains($0) }
         }
+        // Over Wi‑Fi the record's next song needs no permission of its own.
+        if let album = comingAlbum(), !ids.contains(album) { ids.insert(album, at: 0) }
         let whole = comingWhole()
         if let whole, !ids.contains(whole) { ids.insert(whole, at: 0) }
         AheadCache.shared.prefetch(ids, mix: Set(mix), reserve: ahead == .reserve,
-                                   settle: mix.isEmpty ? ahead.settleSeconds : 5, nextWhole: whole)
+                                   settle: mix.isEmpty && comingAlbum() == nil ? ahead.settleSeconds : 5,
+                                   nextWhole: whole)
     }
 
-    /// The coming song of a pair that will be mixed, when this one is near enough its end to fetch it whole.
+    /// The next song of the record, when this one is near enough its end that the join needs it on the phone.
+    private func comingAlbum() -> String? {
+        guard TransitionPlan.albumQueue(), repeatMode != .one, !sleepAfterSong, index + 1 < queue.count,
+              let current, position >= 30, (tailEnd ?? duration) - position <= 150,
+              albumJoin(current, queue[index + 1]), !AudioVersions.shared.maySwap(queue[index + 1]),
+              let id = queue[index + 1].videoId, OfflineAudio.file(id) == nil else { return nil }
+        return id
+    }
+
+    /// The coming song of a pair that will be mixed or joined, when this one is near enough its end to fetch it
+    /// whole over mobile data too.
     private func comingWhole() -> String? {
-        guard MixSettings.active, index + 1 < queue.count, let current,
-              let id = queue[index + 1].videoId, OfflineAudio.file(id) == nil,
-              !AudioVersions.shared.maySwap(queue[index + 1]), !albumJoin(current, queue[index + 1]),
+        guard index + 1 < queue.count, let current, let id = queue[index + 1].videoId,
+              id == comingAlbum() || MixSettings.active && !albumJoin(current, queue[index + 1]),
+              OfflineAudio.file(id) == nil, !AudioVersions.shared.maySwap(queue[index + 1]),
               MixSource.mayFetchNext(allowed: MixSettings.nextOnMobile, state: .now,
                                      canBuffer: PhonePolicy.canBufferAhead, heard: position,
                                      left: (tailEnd ?? duration) - position) else { return nil }
@@ -3615,6 +3633,14 @@ final class PlayerController: ObservableObject {
             guard learned, self.loadGeneration == generation, self.isPlaying, self.started, !self.stitching else { return }
             self.prepareNext(keepingPlan: true)
         }
+    }
+
+    private func askOrderAgain(left: Double) {
+        guard !askedOrderAgain, isPlaying, duration > 0, left <= 60, index + 1 < queue.count,
+              let album = AlbumBook.shared.unreadAlbum(queue[index], queue[index + 1]) else { return }
+        askedOrderAgain = true
+        askedOrders.remove(album)
+        learnAlbums()
     }
 
     /// Undoes a scheduled stitch: the waiting player is stopped and rewound.
