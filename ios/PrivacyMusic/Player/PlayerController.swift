@@ -3564,10 +3564,12 @@ final class PlayerController: ObservableObject {
     }
 
     /// Album neighbours (by the album's own order) join without a gap; other songs of one album are an ordinary
-    /// pair, and so is a pair whose order is not known yet: an overlap is safer than a stitch with silence in it.
+    /// pair. Until the order is read, two songs of one album that follow each other in the queue are taken for
+    /// neighbours: an overlap would smear a record that runs on.
     private func albumJoin(_ a: Track, _ b: Track) -> Bool {
         // A clip in place of the album's audio has its own edges: no stitch next to it.
-        TransitionPlan.gapless && !playsClip(a) && !playsClip(b) && (AlbumBook.shared.neighbours(a, b) ?? false)
+        TransitionPlan.gapless && !playsClip(a) && !playsClip(b)
+            && AlbumBook.shared.joins(a, b, unknownOrder: TransitionPlan.albumQueue())
     }
 
     private func playsClip(_ track: Track) -> Bool { track.videoId.map(clipStandIns.contains) ?? false }
@@ -3580,14 +3582,18 @@ final class PlayerController: ObservableObject {
     /// The coming song fetched early: asked while `from` played, over network `net`.
     private var fetchedNext: (from: String?, id: String, net: String)?
     private var askedOrders: Set<String> = []
+    /// An order still unread a minute before the end is asked for once more.
+    private var askedOrderAgain = false
 
     /// A pair from a list that names no album: YouTube is asked once, then the transition is planned again.
     private func learnAlbums() {
         guard !PhonePolicy.offline, index + 1 < queue.count else { return }
         let generation = loadGeneration
+        // Two songs of one album with its order unread are wanted at once: the order decides how they join.
+        let urgent = AlbumBook.shared.unreadAlbum(queue[index], queue[index + 1]) != nil
         Task { [weak self] in
             // A song tapped past needs no albums: ask only for one that stays.
-            try? await Task.sleep(for: .seconds(2))
+            if !urgent { try? await Task.sleep(for: .seconds(2)) }
             guard let self, self.loadGeneration == generation, self.index + 1 < self.queue.count else { return }
             let pair = [self.queue[self.index], self.queue[self.index + 1]]
             let ids = pair.filter { AlbumBook.shared.keys(for: $0).isEmpty }
@@ -3603,7 +3609,7 @@ final class PlayerController: ObservableObject {
             // Two songs of one album: its page says whether they are neighbours. `browse` records the order.
             if self.loadGeneration == generation, let album = AlbumBook.shared.unreadAlbum(pair[0], pair[1]),
                self.askedOrders.insert(album).inserted, (try? await YTMusic.shared.browse(album)) != nil,
-               self.index + 1 < self.queue.count, self.albumJoin(self.queue[self.index], self.queue[self.index + 1]) {
+               self.index + 1 < self.queue.count {
                 learned = true
             }
             guard learned, self.loadGeneration == generation, self.isPlaying, self.started, !self.stitching else { return }
