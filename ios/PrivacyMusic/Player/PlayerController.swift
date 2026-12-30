@@ -1100,7 +1100,7 @@ final class PlayerController: ObservableObject {
             if isPlaying {
                 let left = playable - seconds
                 if instant?.waitingForSeamWindow == true, left < InstantPolicy.seamPrepare { advanceInstant() }
-                else if left < InstantPolicy.seamAt { askLonger() }
+                else if left < InstantPolicy.seamPrepare + 1 { askLonger(left: left) }
             }
         }
         if sleepAfterSong, duration > 0, SleepFade.enabled {
@@ -1736,9 +1736,17 @@ final class PlayerController: ObservableObject {
         if joining { seamInstant(to: next) } else { swapInstant(to: next) }
     }
 
+    /// Bytes of sound a longer prefix has to reach to be worth asking for, with `left` seconds still to play of the
+    /// one that is playing: nil, not yet; 0, any longer one. A seam takes `seamPrepare` to get ready, so it is asked
+    /// early, but then only for a good step, to keep the seams few.
+    nonisolated static func longerWanted(left: Double, playable: Double, audio: Double) -> Int? {
+        guard left < InstantPolicy.seamPrepare + 1 else { return nil }
+        return left < InstantPolicy.seamAt ? 0 : Int((playable + 6) * audio)
+    }
+
     /// A longer prefix from what is on disk by now, at most one ask in 0.4 s. While the song waits at the end of a
-    /// prefix, a longer one that was still too short is asked again.
-    private func askLonger() {
+    /// prefix, a longer one that was still too short is asked again. `left`: seconds still to play of the prefix.
+    private func askLonger(left: Double = 0) {
         guard let state = instant, !state.whole, let store = state.store, seamTask == nil,
               state.pending == nil || (state.ranOut && state.pending?.whole != true) else { return }
         let now = ProcessInfo.processInfo.systemUptime
@@ -1748,7 +1756,8 @@ final class PlayerController: ObservableObject {
         // While the song waits, a prefix short of what it resumes with is not even written.
         let wanted = state.ranOut
             ? position + InstantPolicy.resumeAhead(rate: NetPace.shared.rate ?? state.audio, rtt: NetPace.shared.rtt) : 0
-        let reaching = Int(wanted * state.audio)
+        guard let worth = Self.longerWanted(left: left, playable: state.playable, audio: state.audio) else { return }
+        let reaching = max(worth, Int(wanted * state.audio))
         Task { [weak self] in
             guard let made = try? await store.longest(reaching: reaching) else { return }
             self?.instantEvent(.longer(file: made.file, seconds: made.seconds), generation: generation)
@@ -1940,7 +1949,9 @@ final class PlayerController: ObservableObject {
     /// The new file stays pending: it takes the prefix's place at its end, or after a pause.
     private func seamFailed(generation: UUID) {
         guard loadGeneration == generation, onPrefix else { return }
-        Diag.log("seam", ["tag": Diag.tag(current?.videoId), "result": "failed"])
+        let now = player.currentItem?.currentTime().seconds ?? position
+        Diag.log("seam", ["tag": Diag.tag(current?.videoId), "result": "failed",
+                          "left": String(format: "%.1f", (instant?.playable ?? now) - now)])
         cancelSeam()
     }
 
@@ -1997,7 +2008,9 @@ final class PlayerController: ObservableObject {
         state.rescue?.cancel()
         let waited = state.waited + (state.ranOutAt.map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0)
         Diag.log("instant", ["step": "done", "stalls": "\(state.stalls)", "waited": "\(Int(waited * 1000))",
-                             "seams": "\(state.swaps)", "rate": "\(Int((NetPace.shared.rate ?? 0) / 1024))"])
+                             "seams": "\(state.swaps)", "rate": "\(Int((NetPace.shared.rate ?? 0) / 1024))",
+                             "minRate": "\(Int((NetPace.shared.lowest ?? 0) / 1024))",
+                             "net": PhoneResources.shared.routeName])
         instantWatch?.cancel()
         instantWatch = nil
         instantAsk?.cancel()

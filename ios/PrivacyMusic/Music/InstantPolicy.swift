@@ -32,15 +32,18 @@ enum InstantPolicy {
         max(4, 2 * (rtt + Double(step(rate: rate, left: 6, rtt: rtt)) / max(1, rate)))
     }
 
-    /// The rest of the file in one go, at full width: it lands before what is ahead runs out.
+    /// The rest of the file in one go, at full width: it lands before what is ahead runs out, with 30 % to spare
+    /// for a link that wavers.
     nonisolated static func takeAll(remaining: Int, rate: Double, left: Double, rtt: Double) -> Bool {
-        rtt + Double(remaining) / max(1, rate) <= left - seamNeed
+        rtt + Double(remaining) / max(1, 0.7 * rate) <= left - seamNeed
     }
 
-    /// A model of one load on a steady link (the plan's `adaptive`), one request at a time: seconds from the tap
-    /// to the first sound, stops while playing, and parts after the start.
-    nonisolated static func simulate(rate: Double, total: Int, audio: Double, rtt: Double,
-                                     index: Int = 1312) -> (start: Double, stalls: Int, seams: Int) {
+    /// A model of one load on a steady link (the plan's `adaptive`): seconds from the tap to the first sound, stops
+    /// while playing, and parts after the start. `inFlight` parts are asked together, share the link and land
+    /// together. `fullRate`: each is sized as if it were alone (the old mistake, for a test).
+    nonisolated static func simulate(rate: Double, total: Int, audio: Double, rtt: Double, index: Int = 1312,
+                                     inFlight: Int = 1,
+                                     fullRate: Bool = false) -> (start: Double, stalls: Int, seams: Int) {
         func landed(_ from: Double, _ bytes: Int) -> Double { from + rtt + Double(bytes) / rate }
         let seconds = headSeconds(rate: rate, audio: audio)
         let head = index + Int(seconds * audio)
@@ -58,8 +61,9 @@ enum InstantPolicy {
         while have < total {
             let left = playable - position
             let remaining = total - have
-            let size = landed(net, remaining) <= clock + left - seamNeed
-                ? remaining : min(remaining, step(rate: rate, left: left, rtt: rtt))
+            let each = step(rate: fullRate ? rate : rate / Double(inFlight), left: left, rtt: rtt)
+            let size = takeAll(remaining: remaining, rate: rate, left: clock + left - net, rtt: rtt)
+                ? remaining : min(remaining, inFlight * each)
             let arrives = landed(net, size)
             if arrives > clock + left - seamNeed {
                 stalls += 1

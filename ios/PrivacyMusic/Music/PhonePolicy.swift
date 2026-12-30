@@ -55,6 +55,8 @@ final class PhoneResources: @unchecked Sendable {
     var constrainedNetwork: Bool { lock.withLock { constrained } }
     /// Mobile data or a hotspot.
     var expensiveNetwork: Bool { lock.withLock { expensive } }
+    /// "wifi", "cellular", "wiredEthernet" or "other"; empty without a network.
+    var routeName: String { lock.withLock { route } }
     /// Some interface carries traffic. False only without a network.
     var online: Bool { lock.withLock { !route.isEmpty } }
     /// Wi‑Fi or wired, not Low Data Mode and not a mobile hotspot: whole songs may be saved ahead.
