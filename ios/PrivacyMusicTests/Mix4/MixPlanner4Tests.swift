@@ -157,6 +157,18 @@ final class MixPlanner4Tests: XCTestCase {
         XCTAssertTrue(allowed.contains(plan.aStart), "\(plan.aStart)")
     }
 
+    func testTheComingSongIsNotEnteredNearItsEnd() {
+        let table: [(duration: Double, entry: Double, onlyDrop: Bool, late: Bool)] = [
+            (200, 79, false, false), (200, 81, false, true), (200, 81, true, true),
+            (100, 41, false, true), (100, 41, true, false),
+        ]
+        var map = Mix4Maps.make()
+        for row in table {
+            map.duration = row.duration
+            XCTAssertEqual(map.entersTooLate(row.entry, onlyDrop: row.onlyDrop), row.late, "\(row)")
+        }
+    }
+
     func testNoWordsOverAStop() throws {
         var a = Mix4Maps.make(bpm: 120)
         a.musicLowTail = a.musicLowTail.map { _ in -40 }

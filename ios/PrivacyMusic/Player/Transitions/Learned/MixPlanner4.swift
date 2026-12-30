@@ -156,6 +156,8 @@ enum MixPlanner4 {
             }
             chorus = !drops.isEmpty
         }
+        let alone = drops.count == 1
+        drops.removeAll { b.entersTooLate(b.bars[$0.j].start, onlyDrop: alone) }
         guard !drops.isEmpty else { return nil }
         // A's bars of its last 88 s that end at least two seconds before its end.
         var tail: [(start: Double, k: Int)] = []
@@ -231,7 +233,7 @@ enum MixPlanner4 {
         var best: (score: Double, i: Int, j: Int, voiceA: Double, voiceB: Double)?
         for i in 8..<p.tail.count {
             let window = Array(p.va[(i - 8)..<i])
-            for j in 0..<max(0, min(p.head.count - 9, 16)) where p.loud[j] {
+            for j in 0..<max(0, min(p.head.count - 9, 16)) where p.loud[j] && !p.b.entersTooLate(p.head[j]) {
                 let coming = p.vb[j..<(j + 8)]
                 let late = share(window[4...])
                 let voiceB = share(coming)
@@ -267,7 +269,7 @@ enum MixPlanner4 {
         for i in 4..<p.tail.count where clear(p.a, at: p.tailBars[i - 4]) {
             let window = p.va[(i - 4)..<i]
             let ends = i < p.va.count ? p.va[i] <= sing : true
-            for j in 0..<max(0, min(p.head.count - 5, 16)) where p.loud[j] {
+            for j in 0..<max(0, min(p.head.count - 5, 16)) where p.loud[j] && !p.b.entersTooLate(p.head[j]) {
                 let coming = p.vb[j..<(j + 4)]
                 var score = 2 * share(window) - 3 * share(coming) + (ends ? 0.7 : 0)
                 score += 0.5 * Double(i - 4) / Double(max(1, p.tail.count - 4))
@@ -297,7 +299,7 @@ enum MixPlanner4 {
         for (bar, end) in zip(a.bars, ends) where bar.start >= a.lastSound - 60 && bar.energy >= a.bodyLevel - 4 {
             aEnd = min(a.lastSound, end)
         }
-        let entry = p.loud.firstIndex(of: true) ?? 0
+        let entry = p.loud.indices.first { p.loud[$0] && !p.b.entersTooLate(p.head[$0]) } ?? 0
         guard aEnd > 6 else { return nil }
         return MixPlan4(style: .soft, aStart: aEnd - 6, aEnd: aEnd, bEntry: p.head[entry], gainDb: p.gain, bar: p.bar,
                         barB: p.barB, mapOut: [], mapIn: [], voiceA: 0, voiceB: 0, score: 0, diff: p.diff,
@@ -338,6 +340,14 @@ enum MixPlanner4 {
         let rate = over / under
         let apart = (0..<count).map { abs(into[$0] - meanIn - rate * (out[$0] - meanOut)) / rate }.sorted()
         return apart[count / 2] <= 0.012 && apart[count - 1] <= 0.045
+    }
+}
+
+extension TrackMap {
+    /// Entered past four tenths of itself, a song is nearly over when it starts. The one drop of a song under two
+    /// minutes is still allowed.
+    func entersTooLate(_ time: Double, onlyDrop: Bool = false) -> Bool {
+        time > 0.4 * duration && !(onlyDrop && duration < 120)
     }
 }
 

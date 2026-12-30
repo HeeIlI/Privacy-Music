@@ -231,6 +231,7 @@ enum MixPlanner {
             entering = voice - bars
         }
         let bEntry = b.bars[entering].start
+        if b.entersTooLate(bEntry) { return safe() }
         let overlapping = style != .echo && style != .cut
         let gain = max(-9, min(2, a.loudness - b.loudness))
         let swap = bars >= 2 ? downbeat(bars - bars / 2, otherwise: aStart + Double(bars / 2) * barLength) : nil
