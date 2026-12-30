@@ -537,6 +537,8 @@ struct PhoneTasteHome: View {
             .frame(minHeight: picksHeight, alignment: .top)
         }
         .onAppear { feed.noteShown(Array(tracks.prefix(4))) }
+        // The picks may arrive after the section has appeared.
+        .onChange(of: tracks.prefix(4).map(\.id)) { _, _ in feed.noteShown(Array(tracks.prefix(4))) }
         .onChange(of: type) { _, _ in picksHeight = 0 }
         .coversAhead(Array(tracks.prefix(16)))
     }
