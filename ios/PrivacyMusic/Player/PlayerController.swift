@@ -612,7 +612,10 @@ final class PlayerController: ObservableObject {
         })
         sessionObservers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
             // The audio server started over: the session is no longer ours to assume.
-            Task { @MainActor in self?.session.reset() }
+            Task { @MainActor in
+                self?.session.reset()
+                self?.leaveAlbum("reset")
+            }
         })
         sessionObservers.append(center.addObserver(forName: Downloads.removed, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.dropRemovedFiles() }
@@ -842,7 +845,7 @@ final class PlayerController: ObservableObject {
     }
 
     private func refreshClock() {
-        if seaming { return }
+        if seaming || albumRun != nil { return }
         let waiting = isPlaying && (resolving || pendingSeek != nil || player.timeControlStatus != .playing)
         if isPlaying && !waiting { startup?.playing() }
         guard waiting != isBuffering else { return }
@@ -1176,7 +1179,7 @@ final class PlayerController: ObservableObject {
     }
 
     private func tick(_ seconds: Double) {
-        guard pendingSeek == nil, seconds.isFinite, !resolving else { return }
+        guard pendingSeek == nil, seconds.isFinite, !resolving, albumRun == nil else { return }
         if seconds > position && player.timeControlStatus == .playing {
             // Small buffer for a fast start, then a larger one: fewer radio wake-ups and fewer stalls.
             if let item = player.currentItem, item.preferredForwardBufferDuration < 30 { item.preferredForwardBufferDuration = 30 }
@@ -1268,6 +1271,7 @@ final class PlayerController: ObservableObject {
         ignoredEnd?.cancel()
         ignoredEnd = nil
         step("load", by)
+        endAlbum()
         // A song picked by hand ends the mix that was being heard; a mix moving the queue on does not.
         if by != "mix" && by != "mix4" { endMixing() }
         let marked = Diag.now()
@@ -1346,6 +1350,7 @@ final class PlayerController: ObservableObject {
         // Lock screen and Dynamic Island name the new song at once, not after its address is found.
         publishState()
         if autoplay { holdAwake() }
+        if enterAlbum(startAt: startAt) { return }
         if integrated, autoplay, !retry, startAt == 0, !PhonePolicy.offline, PlaybackDiagnostics.shared.enabled {
             startup = .shared
             startup?.begin()
@@ -2320,6 +2325,10 @@ final class PlayerController: ObservableObject {
 
     /// AirPlay switched on in the middle of a joint: two players cannot both go there.
     private func dropJointOnExternalRoute() {
+        if albumRun != nil {
+            if !albumRouteOK { leaveAlbum("route") }
+            return
+        }
         guard externalRoute, stitching || outgoing != nil || transitionPoint != nil else { return }
         stopFade()
         cancelTransition()
@@ -3422,6 +3431,8 @@ final class PlayerController: ObservableObject {
     private func prepareNext(keepingPlan: Bool = false) {
         // A mix under way runs for many seconds; queue changes are checked again before it hands over.
         guard !(stitching && (armedMix != nil || bridgePlayer != nil)) else { return }
+        // A run has its own next song; nothing is prepared on the two players meanwhile.
+        if let run = albumRun { return syncAlbum(run) }
         if keepingPlan, !onPrefix, MixSettings.active, mixNext != nil || mixPending, transitionPoint != nil, index + 1 < queue.count,
            let current, let id = queue[index + 1].videoId, listenedPair == id, standby?.id == id,
            !albumJoin(current, queue[index + 1]) {
@@ -3713,6 +3724,206 @@ final class PlayerController: ObservableObject {
         learnAlbums()
     }
 
+    // MARK: Albums on one clock (FIX-ios-073-gapless, path C)
+
+    private var albumRun: AlbumRun?
+    /// The song whose next load goes the ordinary way.
+    private var albumSkipped: String?
+    /// The song a pause let a run go on.
+    private var albumPaused: String?
+
+    private var albumRouteOK: Bool {
+        AlbumMode.routeOK(AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portType))
+    }
+
+    private func albumFile(_ track: Track) -> (id: String, url: URL)? {
+        guard let id = AudioVersions.shared.prepared(track), let url = OfflineAudio.file(id) else { return nil }
+        return (id, url)
+    }
+
+    /// The length to the millisecond, for a file that does not say what the encoder added to it.
+    private func albumStated(_ id: String) -> Double? {
+        LengthBook.shared.trusted(id).flatMap { $0.origin == .stated ? $0.seconds : nil }
+    }
+
+    /// The song after the sounding one, when a run may go on into it.
+    private func albumNext() -> (track: Track, file: (id: String, url: URL))? {
+        guard repeatMode != .one, !sleepAfterSong, index + 1 < queue.count, let current else { return nil }
+        let next = queue[index + 1]
+        guard albumJoin(current, next), let file = albumFile(next) else { return nil }
+        return (next, file)
+    }
+
+    /// Takes the song from the two players, from `startAt`, when the record goes on into the next one and both
+    /// files are here. false: it goes the ordinary way.
+    private func enterAlbum(startAt: Double) -> Bool {
+        let skipped = albumSkipped
+        albumSkipped = nil
+        albumPaused = nil
+        guard dependencies == nil, integrated, TransitionPlan.albumQueue(), !AlbumMode.off(), albumRouteOK,
+              let track = current, track.id != skipped, albumNext() != nil, let file = albumFile(track) else { return false }
+        if file.url.path.hasPrefix(AheadCache.directory.path) { AheadCache.touch(file.url) }
+        let run = AlbumRun(song: track.id)
+        albumRun = run
+        player.replaceCurrentItem(with: nil)
+        playingID = file.id
+        length.truth = LengthBook.shared.trusted(file.id)
+        applyLength()
+        _ = Equalizer.shared.bind(nil, song: track.videoId ?? track.id)
+        let stated = albumStated(file.id)
+        run.loading = Task { [weak self] in
+            let reader = try? await AlbumReader(url: file.url, stated: stated, from: startAt)
+            guard !Task.isCancelled, let self, self.albumRun === run else { return }
+            guard let reader, self.startAlbum(run, reader, from: startAt) else {
+                return self.leaveAlbum("open", failed: true)
+            }
+        }
+        publishState()
+        return true
+    }
+
+    private func startAlbum(_ run: AlbumRun, _ reader: AlbumReader, from: Double) -> Bool {
+        guard (try? AVAudioSession.sharedInstance().setActive(true)) != nil else { return false }
+        let renderer = AlbumRenderer(first: reader, from: from,
+                                     processor: Equalizer.shared.albumProcessor(rate: reader.rate))
+        renderer.volume = sleepScale
+        renderer.onTime = { [weak self, weak run] time in
+            MainActor.assumeIsolated { if let run { self?.albumTime(time, run) } }
+        }
+        renderer.onAdvance = { [weak self, weak run] song in
+            MainActor.assumeIsolated { if let run { self?.albumAdvanced(song, run) } }
+        }
+        renderer.onEnd = { [weak self, weak run] in
+            MainActor.assumeIsolated { if let run { self?.albumEnded(run) } }
+        }
+        renderer.onFail = { [weak self, weak run] why in
+            MainActor.assumeIsolated {
+                guard let self, let run, self.albumRun === run else { return }
+                self.leaveAlbum(why, failed: true)
+            }
+        }
+        run.renderer = renderer
+        renderer.start()
+        started = true
+        resolving = false
+        isBuffering = false
+        letSleep()
+        publishState()
+        Diag.log("album", ["enter": "start", "tag": Diag.tag(current?.videoId), "at": "\(Int(from))"])
+        appendAlbum(run)
+        return true
+    }
+
+    /// Twice a second while a run sounds: what `tick` does for the two players.
+    private func albumTime(_ time: Double, _ run: AlbumRun) {
+        guard albumRun === run, isPlaying, time.isFinite, run.sounding == current?.id else { return }
+        if time > position {
+            noteSound(time)
+            followListen()
+            short.add(time - position)
+            countListening(delta: time - position)
+        }
+        position = time
+        if sleepAfterSong, duration > 0, SleepFade.enabled {
+            setSleepScale(SleepFade.scale(remaining: duration - time, window: SleepFade.song))
+        }
+        if Date().timeIntervalSince(lastSaved) > 15 { saveState() }
+        if !askedWhole, time >= 30, duration > 0, duration - time <= 150 {
+            askedWhole = true
+            prefetchAhead()
+        }
+        // The next file may have arrived since.
+        appendAlbum(run)
+    }
+
+    /// Puts the following song on the run's timeline: one ahead, no more.
+    private func appendAlbum(_ run: AlbumRun) {
+        guard albumRun === run, let renderer = run.renderer, !run.appending, run.sounding == current?.id,
+              run.songs.count == renderer.index + 1, let next = albumNext(), run.refused != next.track.id else { return }
+        run.appending = true
+        let stated = albumStated(next.file.id)
+        Task { [weak self] in
+            let reader = try? await AlbumReader(url: next.file.url, stated: stated)
+            run.appending = false
+            guard let self, self.albumRun === run, run.songs.count == renderer.index + 1,
+                  self.albumNext()?.track.id == next.track.id else { return }
+            guard let reader, renderer.append(reader) else {
+                run.refused = next.track.id
+                return
+            }
+            run.songs.append(next.track.id)
+        }
+    }
+
+    /// The queue or a setting changed under a run.
+    private func syncAlbum(_ run: AlbumRun) {
+        guard let renderer = run.renderer else { return }
+        let i = renderer.index
+        if run.songs.count > i + 1, albumNext()?.track.id != run.songs[i + 1] {
+            // Its sound is already on the timeline: only a new run takes it back.
+            return leaveAlbum("queue")
+        }
+        extendIfNeeded()
+        appendAlbum(run)
+    }
+
+    /// The next song of the run has begun to sound: the player's state follows, the sound is left alone.
+    private func albumAdvanced(_ song: Int, _ run: AlbumRun) {
+        guard albumRun === run else { return }
+        guard song < run.songs.count, index + 1 < queue.count, queue[index + 1].id == run.songs[song],
+              let file = albumFile(queue[index + 1]) else { return leaveAlbum("queue") }
+        AlbumMode.noteSuccess()
+        finishListening()
+        index += 1
+        position = 0
+        loadGeneration = UUID()
+        lastLoadBy = "gapless"
+        askedWhole = false
+        askedOrderAgain = false
+        playingID = file.id
+        length = lengthOfCurrent()
+        length.truth = LengthBook.shared.trusted(file.id)
+        applyLength()
+        Diag.log("song", ["by": "gapless", "src": "ready", "result": "ok", "tag": Diag.tag(current?.videoId)])
+        followListen()
+        _ = Equalizer.shared.bind(nil, song: current?.videoId ?? current?.id)
+        saveState()
+        extendIfNeeded()
+        resolveAhead()
+        appendAlbum(run)
+    }
+
+    private func albumEnded(_ run: AlbumRun) {
+        guard albumRun === run, isPlaying, run.sounding == current?.id else { return }
+        AlbumMode.noteSuccess()
+        endAlbum()
+        songEnded()
+    }
+
+    private func endAlbum() {
+        guard let run = albumRun else { return }
+        albumRun = nil
+        run.loading?.cancel()
+        guard let renderer = run.renderer else { return }
+        renderer.onTime = nil
+        renderer.onAdvance = nil
+        renderer.onEnd = nil
+        renderer.onFail = nil
+        renderer.stop()
+    }
+
+    /// Back to the two players, at the same place.
+    private func leaveAlbum(_ why: String, failed: Bool = false) {
+        guard let run = albumRun else { return }
+        let at = run.renderer?.position ?? position
+        Diag.log("album", ["leave": why])
+        if failed { AlbumMode.noteFailure() }
+        albumSkipped = current?.id
+        endAlbum()
+        position = at
+        loadCurrent(autoplay: isPlaying, startAt: at, retry: true, fresh: false, by: "album")
+    }
+
     /// Undoes a scheduled stitch: the waiting player is stopped and rewound.
     private func cancelStitch() {
         stitchTask?.cancel()
@@ -3789,6 +4000,7 @@ final class PlayerController: ObservableObject {
     private func setSleepScale(_ scale: Float) {
         guard scale != sleepScale else { return }
         sleepScale = scale
+        albumRun?.renderer?.volume = scale
         bridgePlayer?.volume = scale
         // A rising crossfade picks the new share up at its next step. (`fade` itself stays set after it ends.)
         if fadeIn == nil { applyVolume(player, 1, track: current) }
@@ -4116,6 +4328,11 @@ final class PlayerController: ObservableObject {
 
     func finishedCurrent(_ id: ObjectIdentifier, generation: UUID) {
         guard generation == loadGeneration, loadedItemID == id, isPlaying, started, pendingSeek == nil else { return }
+        songEnded()
+    }
+
+    /// The song has played to its end: what comes next.
+    private func songEnded() {
         if sleepAfterSong {
             sleepAfterSong = false
             if repeatMode != .one, hasNext { index = index + 1 < queue.count ? index + 1 : 0 }
@@ -4331,7 +4548,10 @@ final class PlayerController: ObservableObject {
             return
         }
         if player.currentItem == nil || player.currentItem?.status == .failed || failure != nil {
-            loadCurrent(autoplay: true, startAt: position, by: "resume")
+            // A paused run goes on in the same listen.
+            let held = albumPaused != nil && albumPaused == current?.id && failure == nil
+            albumPaused = nil
+            loadCurrent(autoplay: true, startAt: position, retry: held, fresh: !held, by: "resume")
             return
         }
         if unheard { beginTrace("resume") }
@@ -4353,6 +4573,11 @@ final class PlayerController: ObservableObject {
     /// The reason goes into the diagnostics report, so that an unexpected pause can be explained.
     func pause(reason: String) {
         dropoutItem = nil
+        if let run = albumRun {
+            position = run.renderer?.position ?? position
+            albumPaused = current?.id
+            endAlbum()
+        }
         cancelCollection()
         alternativeTask?.cancel()
         alternativeTask = nil
@@ -4477,6 +4702,7 @@ final class PlayerController: ObservableObject {
     private func quietNow() {
         if seamTask != nil { cancelSeam() }
         let old = player
+        albumRun?.renderer?.pause()
         cancelTransition()
         stopFade()
         old.volume = 0
@@ -4524,6 +4750,13 @@ final class PlayerController: ObservableObject {
         startup = nil
         stopFade()
         let target = max(0, duration > 0 ? min(seconds, duration) : seconds)
+        if albumRun != nil {
+            // A new run from that place; at the very end there is nothing left for one to play.
+            if duration > 0, target >= duration - 0.5 { albumSkipped = current?.id }
+            position = target
+            loadCurrent(autoplay: isPlaying, startAt: target, retry: true, fresh: false, by: "album")
+            return
+        }
         if let state = instant, !state.whole {
             if target > state.playable - 0.3 {
                 // Beyond the part that is here: wait for the next file at that place.
@@ -4724,6 +4957,7 @@ final class PlayerController: ObservableObject {
         waitingForEQ = false
         officialTrack = nil
         seekToken = UUID()
+        endAlbum()
         player.replaceCurrentItem(with: nil)
         queueSource = nil
         queueSourceIDs = []
@@ -4922,6 +5156,7 @@ final class PlayerController: ObservableObject {
     /// Called when a track is deleted from the library.
     func forget(_ track: Track) {
         if current?.id == track.id {
+            endAlbum()
             player.pause()
             player.replaceCurrentItem(with: nil)
         }
@@ -4957,7 +5192,8 @@ final class PlayerController: ObservableObject {
         let marked = Diag.now()
         defer { Diag.mark("publish", since: marked) }
         guard integrated else { return }
-        let advancing = isPlaying && !isBuffering && pendingSeek == nil && player.timeControlStatus == .playing
+        let sounding = albumRun.map { $0.renderer != nil } ?? (player.timeControlStatus == .playing)
+        let advancing = isPlaying && !isBuffering && pendingSeek == nil && sounding
         nowPlaying.update(track: current, isPlaying: advancing, position: position, duration: duration,
                           index: index, count: queue.count, hasNext: canAdvance)
         if UIDevice.current.userInterfaceIdiom != .phone {
