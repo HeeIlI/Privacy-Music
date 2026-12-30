@@ -40,6 +40,12 @@ final class InstantPolicyTests: XCTestCase {
         }
     }
 
+    func testALongerPrefixIsAskedWhileASeamStillFits() {
+        XCTAssertNil(PlayerController.longerWanted(left: 6, playable: 8, audio: audio))
+        XCTAssertEqual(PlayerController.longerWanted(left: 4, playable: 8, audio: audio), Int(14 * audio))
+        XCTAssertEqual(PlayerController.longerWanted(left: 2, playable: 8, audio: audio), 0)
+    }
+
     func testTwoPartsOnTheWayShareTheLink() {
         for kbps in [500.0, 800, 1_000, 1_500, 2_000, 3_000, 5_000] {
             let run = InstantPolicy.simulate(rate: link(kbps), total: 4_000_000, audio: audio, rtt: 0.12, inFlight: 2)
