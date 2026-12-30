@@ -37,6 +37,8 @@ final class AlbumRun {
     var renderer: AlbumRenderer?
     var loading: Task<Void, Never>?
     var appending = false
+    /// The renderer gave up.
+    var failed: String?
     /// A following song this run cannot take: not asked for again.
     var refused: String?
 

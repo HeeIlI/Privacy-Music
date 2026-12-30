@@ -2638,6 +2638,7 @@ final class PlayerController: ObservableObject {
             return
         }
         noteJoin(current, next, path: "stitch", ready: true, left: length - position)
+        prepareAlbumEntry(next)
         step("stitch.planned", String(format: "len=%.2f,pos=%.2f", length, position))
         let point = NSValue(time: CMTime(seconds: length - TransitionPlan.lead, preferredTimescale: 600))
         transitionPoint = player.addBoundaryTimeObserver(forTimes: [point], queue: .main) { [weak self] in
@@ -2656,6 +2657,7 @@ final class PlayerController: ObservableObject {
             return
         }
         let album = current.map { albumJoin($0, next) } ?? false
+        if album, enterAlbumAtSeam(item, next: next, length: length) { return }
         cancelTransition()
         let waiting = standby.player
         let now = CMClockGetTime(CMClockGetHostTimeClock())
@@ -3784,6 +3786,19 @@ final class PlayerController: ObservableObject {
 
     private func startAlbum(_ run: AlbumRun, _ reader: AlbumReader, from: Double) -> Bool {
         guard (try? AVAudioSession.sharedInstance().setActive(true)) != nil else { return false }
+        let renderer = albumRenderer(run, reader, from: from)
+        renderer.start()
+        started = true
+        resolving = false
+        isBuffering = false
+        letSleep()
+        publishState()
+        Diag.log("album", ["enter": "start", "tag": Diag.tag(current?.videoId), "at": "\(Int(from))"])
+        appendAlbum(run)
+        return true
+    }
+
+    private func albumRenderer(_ run: AlbumRun, _ reader: AlbumReader, from: Double) -> AlbumRenderer {
         let renderer = AlbumRenderer(first: reader, from: from,
                                      processor: Equalizer.shared.albumProcessor(rate: reader.rate))
         renderer.volume = sleepScale
@@ -3798,20 +3813,14 @@ final class PlayerController: ObservableObject {
         }
         renderer.onFail = { [weak self, weak run] why in
             MainActor.assumeIsolated {
-                guard let self, let run, self.albumRun === run else { return }
-                self.leaveAlbum(why, failed: true)
+                guard let self, let run else { return }
+                // Before it has taken over, it is only marked: the two players are still sounding.
+                run.failed = why
+                if self.albumRun === run { self.leaveAlbum(why, failed: true) }
             }
         }
         run.renderer = renderer
-        renderer.start()
-        started = true
-        resolving = false
-        isBuffering = false
-        letSleep()
-        publishState()
-        Diag.log("album", ["enter": "start", "tag": Diag.tag(current?.videoId), "at": "\(Int(from))"])
-        appendAlbum(run)
-        return true
+        return renderer
     }
 
     /// Twice a second while a run sounds: what `tick` does for the two players.
@@ -3872,6 +3881,11 @@ final class PlayerController: ObservableObject {
         guard albumRun === run else { return }
         guard song < run.songs.count, index + 1 < queue.count, queue[index + 1].id == run.songs[song],
               let file = albumFile(queue[index + 1]) else { return leaveAlbum("queue") }
+        followAlbum(run, file.id)
+    }
+
+    /// The queue moves on to the song the renderer has begun; `id`: the one whose audio it is.
+    private func followAlbum(_ run: AlbumRun, _ id: String) {
         AlbumMode.noteSuccess()
         finishListening()
         index += 1
@@ -3880,9 +3894,9 @@ final class PlayerController: ObservableObject {
         lastLoadBy = "gapless"
         askedWhole = false
         askedOrderAgain = false
-        playingID = file.id
+        playingID = id
         length = lengthOfCurrent()
-        length.truth = LengthBook.shared.trusted(file.id)
+        length.truth = LengthBook.shared.trusted(id)
         applyLength()
         Diag.log("song", ["by": "gapless", "src": "ready", "result": "ok", "tag": Diag.tag(current?.videoId)])
         followListen()
@@ -3891,6 +3905,88 @@ final class PlayerController: ObservableObject {
         extendIfNeeded()
         resolveAhead()
         appendAlbum(run)
+    }
+
+    // The first joint: the leaving song is on AVPlayer, the coming one starts on the renderer at the host time the
+    // leaving one stops.
+
+    /// The coming song's file, opened while the leaving one still plays.
+    private var albumReady: (id: String, reader: AlbumReader)?
+    /// A renderer set to start, not yet the player's song.
+    private var albumComing: AlbumRun?
+
+    private func prepareAlbumEntry(_ next: Track) {
+        albumReady = nil
+        guard dependencies == nil, integrated, TransitionPlan.albumQueue(), !AlbumMode.off(), albumRouteOK,
+              let current, albumJoin(current, next), let file = albumFile(next) else { return }
+        let stated = albumStated(file.id)
+        Task { [weak self] in
+            guard let reader = try? await AlbumReader(url: file.url, stated: stated) else { return }
+            self?.albumReady = (next.id, reader)
+        }
+    }
+
+    /// false: the two players join the songs as before.
+    private func enterAlbumAtSeam(_ item: AVPlayerItem, next: Track, length: Double) -> Bool {
+        guard let ready = albumReady, ready.id == next.id, !sleepAfterSong, albumRouteOK, !AlbumMode.off() else { return false }
+        albumReady = nil
+        cancelTransition()
+        let run = AlbumRun(song: next.id)
+        let renderer = albumRenderer(run, ready.reader, from: 0)
+        let now = CMClockGetTime(CMClockGetHostTimeClock())
+        let fired = item.currentTime().seconds
+        let host = TransitionPlan.stitchHostTime(nowHost: now, position: fired, length: length)
+        renderer.start(at: host)
+        albumComing = run
+        stitching = true
+        Diag.log("joint", ["tag": Diag.tag(next.videoId), "by": "album", "path": "enter",
+                           "lateMs": "\(max(0, Int(((fired - length) * 1000).rounded())))"])
+        let generation = loadGeneration
+        let wait = max(0, CMTimeGetSeconds(CMTimeSubtract(host, now))) + 0.02
+        stitchTask = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: UInt64(wait * 1e9)) } catch { return }
+            guard let self, self.stitching, self.albumComing === run else { return }
+            guard self.loadGeneration == generation, run.failed == nil, self.index + 1 < self.queue.count,
+                  self.queue[self.index + 1] == next, let file = self.albumFile(next) else {
+                if run.failed != nil { AlbumMode.noteFailure() }
+                self.cancelStitch()
+                // The leaving song's end was ignored while this was pending.
+                if self.loadGeneration == generation { self.finishedCurrent() }
+                return
+            }
+            self.takeOverAlbum(run, file.id)
+        }
+        return true
+    }
+
+    /// The leaving song has ended: the two players are let go and the run is the player.
+    private func takeOverAlbum(_ run: AlbumRun, _ id: String) {
+        albumComing = nil
+        stitching = false
+        stitchTask = nil
+        albumRun = run
+        cancelTransition()
+        monitor?.cancel()
+        soundWatch?.cancel()
+        startWatch?.cancel()
+        startWatch = nil
+        statusObservation = nil
+        for observer in itemObservers { NotificationCenter.default.removeObserver(observer) }
+        itemObservers = []
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        standby = nil
+        streaming = false
+        hardEnd = .invalid
+        tailEnd = nil
+        followAlbum(run, id)
+    }
+
+    private func dropComingAlbum() {
+        guard let run = albumComing else { return }
+        albumComing = nil
+        run.renderer?.onFail = nil
+        run.renderer?.stop()
     }
 
     private func albumEnded(_ run: AlbumRun) {
@@ -3931,6 +4027,7 @@ final class PlayerController: ObservableObject {
         joint = nil
         mixWatch?.cancel()
         mixWatch = nil
+        dropComingAlbum()
         guard stitching else { return }
         stitching = false
         endMixing()
@@ -4001,6 +4098,7 @@ final class PlayerController: ObservableObject {
         guard scale != sleepScale else { return }
         sleepScale = scale
         albumRun?.renderer?.volume = scale
+        albumComing?.renderer?.volume = scale
         bridgePlayer?.volume = scale
         // A rising crossfade picks the new share up at its next step. (`fade` itself stays set after it ends.)
         if fadeIn == nil { applyVolume(player, 1, track: current) }
