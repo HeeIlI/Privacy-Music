@@ -445,10 +445,22 @@ struct PhonePlayerRelated: View {
     /// Songs just added with «+»: they stay a moment with a tick, then fold away (the queue already has them).
     @State private var justAdded = Set<String>()
     @State private var addedNotice: String?
+    /// The key whose list is on screen: after a song change it stays until the new song's list is ready.
+    @State private var shownKey: String?
+    /// The key whose list has been taken (the answer for this song has come).
+    @State private var loadedKey: String?
+    private var source: [Song] {
+        guard let key else { return [] }
+        if let frozen { return frozen }
+        if let page = store.pages[key] { return page.songs }
+        if let shownKey, let page = store.pages[shownKey] { return page.songs } // the previous song's list
+        return []
+    }
+    /// An older list stands while a new one is asked for: it is dimmed a little.
+    private var showingOld: Bool { frozen != nil || (stored == nil && !source.isEmpty) }
 
     var body: some View {
         let _ = Diag.count("related.body")
-        let source = frozen ?? songs
         let choices: [Song] = source.isEmpty ? [] : PhoneQueueChoices.select(
             source, excluding: player.queuedVideoIDs.subtracting(justAdded), previous: previous, hidden: taste.hiddenSongIDs)
         VStack(spacing: 0) {
@@ -481,19 +493,24 @@ struct PhonePlayerRelated: View {
                                 if loaded != refresh + retry { retry += 1 } else { failed = false }
                             }.frame(minHeight: 44).transition(.phoneFade)
                         } else if let token = continuation {
-                            PhoneLoading(rows: choices.isEmpty ? 6 : 2, delay: 0.4)
+                            PhoneLoading(rows: choices.isEmpty ? 6 : 2, delay: source.isEmpty ? 0 : 0.4)
                                 // Also restarts once the first page is taken: it can be on screen before that.
                                 .task(id: shown && loaded == refresh + retry ? token : nil) {
                                     guard loaded == refresh + retry else { return }
                                     await more(token)
                                 }.transition(.phoneFade)
-                        } else if loading {
-                            PhoneLoading(rows: choices.isEmpty ? 6 : 2, delay: 0.4).transition(.phoneFade)
+                        } else if loading && !showingOld {
+                            PhoneLoading(rows: choices.isEmpty ? 6 : 2, delay: source.isEmpty ? 0 : 0.4).transition(.phoneFade)
                         } else if choices.isEmpty {
-                            PhoneEmptyState(title: T("Схожих поки немає"), symbol: "music.note.list") {
-                                Button(T("Оновити")) { retry += 1 }.phoneAction()
+                            // «Nothing» only when this song's own answer came; until then the rows to come.
+                            if !loading && loadedKey == key {
+                                PhoneEmptyState(title: T("Схожих поки немає"), symbol: "music.note.list") {
+                                    Button(T("Оновити")) { retry += 1 }.phoneAction()
+                                }
+                                .transition(.phoneFade)
+                            } else {
+                                PhoneLoading(rows: 6, delay: source.isEmpty ? 0 : 0.4).transition(.phoneFade)
                             }
-                            .transition(.phoneFade)
                         }
                     }
                     .animation(PM.standard, value: failed)
@@ -503,9 +520,9 @@ struct PhonePlayerRelated: View {
                     still.disablesAnimations = true
                     withTransaction(still) { proxy.scrollTo("top", anchor: .top) }
                 }
-                // While «Оновити» asks, the old list stands still, only dimmed.
-                .opacity(loading && loaded != nil ? 0.5 : 1)
-                .animation(PM.quick, value: loading && loaded != nil)
+                // While a new list is asked for, the old one stands still, only dimmed. The animation is for the
+                // opacity alone: rows that change in the same update must not move.
+                .animation(PM.quick) { $0.opacity(showingOld ? 0.5 : 1) }
                 .mask { PhoneFadedEdges(top: 8) }
             }
         }
@@ -516,7 +533,15 @@ struct PhonePlayerRelated: View {
                 frozen = nil
             }
         }
-        .task(id: shown ? refresh + retry : nil) {
+        .task(id: shown ? (key ?? "") + "#\(refresh + retry)" : nil) {
+            if loadedKey != key { // another song
+                loaded = nil
+                loadedKey = nil
+                previous = []
+                justAdded = []
+                frozen = nil
+                failed = false
+            }
             guard let request = PhoneQueueChoices.request(shown: shown, refresh: refresh + retry, loaded: loaded)
             else { return }
             await load(replacing: request)
@@ -557,6 +582,12 @@ struct PhonePlayerRelated: View {
         let before = Set(songs.map(\.id))
         let hidden = Set(taste.hidden.map(\.id))
         if refreshing { frozen = frozen ?? songs }
+        // Another song's list is on screen meanwhile, so the new song starts first: music before lists.
+        if !refreshing, !source.isEmpty, stored == nil {
+            while !Task.isCancelled, player.isBuffering { try? await Task.sleep(nanoseconds: 300_000_000) }
+            await MediaFirst.wait()
+            guard activeLoad == request, !Task.isCancelled else { return }
+        }
         if refreshing, let key, let token = continuation {
             // Further songs of the same radio: one request, and they are songs not yet shown.
             let ok = await store.more(key, token: token)
@@ -576,7 +607,14 @@ struct PhonePlayerRelated: View {
         }
         guard activeLoad == request else { return }
         guard refreshing else {
-            loaded = replacing
+            var still = Transaction()
+            still.disablesAnimations = true
+            withTransaction(still) {
+                loaded = replacing
+                loadedKey = key
+                shownKey = key
+                toTop += 1
+            }
             return
         }
         await warmCovers(before: before)
@@ -598,6 +636,8 @@ struct PhonePlayerRelated: View {
             previous = before
             loaded = replacing
             frozen = nil
+            loadedKey = key
+            shownKey = key
             toTop += 1
         }
     }
