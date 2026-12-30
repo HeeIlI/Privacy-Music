@@ -167,6 +167,11 @@ final class AudioVersions {
         return now().timeIntervalSince(at) < Self.forget
     }
 
+    /// The «no pair» is old enough to be worth asking again on a tap.
+    func noneIsOld(_ videoId: String) -> Bool {
+        none[videoId].map { now().timeIntervalSince($0) >= 5 * 60 } ?? true
+    }
+
     /// True while this song is, or may turn out to be, played from another address than its own. A song known to
     /// have no audio pair is prepared ahead like any other.
     func maySwap(_ track: Track) -> Bool {

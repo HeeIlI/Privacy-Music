@@ -1383,7 +1383,8 @@ final class PlayerController: ObservableObject {
                         } else {
                             found = await AudioVersions.shared.find(for: track)
                             // «No pair» from memory is asked once more when the song is really wanted.
-                            if found?.remembered == true, savedClip == nil, !Task.isCancelled {
+                            if found?.remembered == true, AudioVersions.shared.noneIsOld(videoId), savedClip == nil,
+                               !Task.isCancelled {
                                 found = await AudioVersions.shared.find(for: track, fresh: true)
                             }
                             playID = found?.id ?? videoId

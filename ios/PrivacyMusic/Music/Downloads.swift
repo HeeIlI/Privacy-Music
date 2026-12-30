@@ -198,7 +198,8 @@ final class Downloads: ObservableObject {
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("clips", isDirectory: true)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             for song in rows {
-                guard !PhonePolicy.offline, allowedNetwork else { complete = false; break }
+                guard !PhonePolicy.offline, allowedNetwork,
+                      WorkBudget.allowed(.bulk, .now, started: true) else { complete = false; break }
                 guard let pair = await AudioVersions.shared.id(for: song.track) else { complete = false; continue }
                 guard pair != song.id, let old = Self.localFile(song.id) else { continue }
                 let new = folder.appendingPathComponent(pair + ".m4a")
