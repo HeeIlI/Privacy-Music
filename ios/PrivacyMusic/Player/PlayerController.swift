@@ -2074,9 +2074,9 @@ final class PlayerController: ObservableObject {
     /// The folder whose whole-file copy the player is on after the last seam: it goes with the next load.
     private var keptInstantDir: URL?
 
-    private func dropInstantFolder(_ dir: URL) {
+    private func dropInstantFolder(_ dir: URL, after seconds: UInt64 = 5) {
         Task.detached(priority: .utility) { // the players have let go of the files by then
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
             try? FileManager.default.removeItem(at: dir)
         }
     }
@@ -2108,7 +2108,7 @@ final class PlayerController: ObservableObject {
         cancelSeam()
         if let dir = keptInstantDir {
             keptInstantDir = nil
-            dropInstantFolder(dir)
+            dropInstantFolder(dir, after: 60) // in a mix the old song still sounds as the outgoing one
         }
         instantTask?.cancel()
         instantTask = nil
