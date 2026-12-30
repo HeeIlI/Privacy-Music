@@ -421,21 +421,21 @@ enum BridgeRenderer {
         return (out, silent, silent)
     }
 
-    /// B's words over A's music; on the drop a hard cut into B.
+    /// B's words over A's music; A's music falls away over the last beat and B comes in whole on the drop.
     private static func words(_ plan: MixPlan4, _ a: Stems, _ b: Stems, _ clock: Clock) -> ([Float], [Float], [Float]) {
         let n = clock.count, s = plan.aStart, e = plan.aEnd, beat = plan.bar / 4, end = clock.time(n)
         let voiceA = bands(taken(a.voice, a, from: clock.start, frames: n))
         let rest = sum(taken(a.music, a, from: clock.start, frames: n), voiceA.low)
         let split = bands(rest)
         var bed = split.high
-        // A's bass leaves in the last two bars so that the drop lands; on a chorus there is no drop to land, it stays.
+        // A's bass leaves in the last two bars so that the drop lands; on a chorus there is no drop to land, it stays
+        // and leaves with the rest.
         add(split.low, to: &bed) {
-            plan.reason == "chorus" ? ramp(clock.time($0), [e - 0.01, e], [1, 0])
-                : ramp(clock.time($0), [e - 2 * plan.bar, e - beat], [1, 0])
+            plan.reason == "chorus" ? 1 : ramp(clock.time($0), [e - 2 * plan.bar, e - beat], [1, 0])
         }
         var out = [Float](repeating: 0, count: n * 2)
-        let cut = Int(0.01 * rate), ke = clock.index(e)
-        func music(_ i: Int) -> Float { i < ke ? 1 : max(0, 1 - Float(i - ke) / Float(cut)) }
+        let ke = clock.index(e)
+        func music(_ i: Int) -> Float { i < ke ? ramp(clock.time(i), [e - beat, e], [1, 0]) : 0 }
         add(bed, to: &out, gain: music)
         let aVoice = scaled(voiceA.high) { i in i < ke ? ramp(clock.time(i), [s - beat, s], [1, 0]) : 0 }
         add(aVoice, to: &out) { _ in 1 }

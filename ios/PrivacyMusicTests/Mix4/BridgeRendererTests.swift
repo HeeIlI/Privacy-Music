@@ -153,6 +153,26 @@ final class BridgeRendererTests: XCTestCase {
         XCTAssertLessThan(step, 0.03)
     }
 
+    /// A's music does not stop in one step on the drop: it falls over the beat before it.
+    func testTheLeavingMusicFadesIntoTheDrop() throws {
+        let a = stems(voice: silence(), music: tone(1000, 0.3))
+        let b = stems(voice: silence(), music: silence())
+        for reason in ["drop", "chorus"] {
+            var mashup = plan(.mashupWords, voiceB: 1)
+            mashup.reason = reason
+            let out = try XCTUnwrap(BridgeRenderer.mix(plan: mashup, a: a, b: b))
+            let beat = mashup.bar / 4
+            let from = Int(((mashup.aEnd - beat - out.aFrom) * rate).rounded()) * 2
+            let to = Int(((mashup.aEnd - out.aFrom) * rate).rounded()) * 2
+            let bed = levels(Array(out.samples[from..<to]), 0.005)
+            XCTAssertLessThanOrEqual(try XCTUnwrap(bed.suffix(2).max()), try XCTUnwrap(bed.first) - 20, reason)
+            // A straight fall ends in ever steeper steps of dB: the last 20 ms are left out.
+            for (one, two) in zip(bed.dropLast(4), bed.dropLast(4).dropFirst()) {
+                XCTAssertLessThanOrEqual(abs(one - two), 6, reason)
+            }
+        }
+    }
+
     func testNeverTwoVoicesAtOnce() throws {
         let a = stems(voice: tone(440, 0.2), music: tone(220, 0.2))
         let sung = stems(voice: tone(660, 0.2), music: tone(330, 0.2))
