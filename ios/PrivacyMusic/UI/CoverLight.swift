@@ -92,33 +92,31 @@ enum CoverColors {
     func follow(_ track: Track?) {
         // Off: nothing is read.
         guard enabled else { return }
-        guard let next = LibraryTone.key(track), let track else {
-            // No cover: the shown colours stay, and those still on their way for the song before are dropped.
-            pending?.cancel()
-            wanted = key
-            return
-        }
+        // "" is a song without a cover: the theme's own background.
+        let next = LibraryTone.key(track) ?? ""
         guard next != wanted else { return }
         wanted = next
         pending?.cancel()
+        // Until the new cover is read, the colours of the last one stay.
         pending = Task {
             // Not at the switch of the sound: nothing is read and nothing is redrawn until it is over.
             try? await Task.sleep(for: .seconds(1.5))
             guard !Task.isCancelled else { return }
             var found = cache[next]
-            if found == nil {
+            if found == nil, !next.isEmpty, let track {
                 found = await Task.detached(priority: .utility) { await Self.read(track) }.value
             }
             guard !Task.isCancelled else { return }
-            guard let found else {
-                wanted = "" // asked again the next time
-                return
+            if let found {
+                if cache.count >= 60 { cache.removeAll() }
+                cache[next] = found
+            } else {
+                wanted = "" // a cover that did not load is asked for again the next time
             }
-            if cache.count >= 60 { cache.removeAll() }
-            cache[next] = found
+            // No cover, or it did not load: back to the plain background, not the light of another song.
             withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeInOut(duration: 1.2)) {
-                glows = found
-                key = next
+                glows = found ?? []
+                key = found == nil ? "" : next
             }
         }
     }
