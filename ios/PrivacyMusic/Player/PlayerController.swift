@@ -723,6 +723,8 @@ final class PlayerController: ObservableObject {
         let began = CMClockGetTime(clock)
         let from = item.currentTime().seconds
         let rate = Double(incoming.rate)
+        let tap = Equalizer.shared.tap(for: item)
+        tap?.mix.watchGap()
         Task { [weak self] in
             var waited = 0
             for at in [250, 500, 1000] {
@@ -736,6 +738,14 @@ final class PlayerController: ObservableObject {
                 Diag.log("joint", ["tag": Diag.tag(self.current?.videoId), "by": by, "atMs": "\(at)",
                                    "lagMs": "\(Int(lag.rounded()))", "rate": String(format: "%.3f", rate)])
             }
+            // The tap counts for two seconds. No tap, no count.
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            guard let self, let tap, self.isPlaying, self.pendingSeek == nil, self.player === incoming,
+                  incoming.currentItem === item else { return }
+            let heard = tap.mix.gapReport()
+            Diag.log("joint", ["tag": Diag.tag(self.current?.videoId), "by": by,
+                               "silentMs": "\(Int(heard.silentMs.rounded()))", "gapMs": "\(Int(heard.gapMs.rounded()))",
+                               "rewound": heard.rewound ? "1" : "0", "blocks": "\(heard.blocks)"])
         }
     }
 

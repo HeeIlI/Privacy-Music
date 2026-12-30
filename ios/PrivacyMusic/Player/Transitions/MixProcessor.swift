@@ -1,4 +1,40 @@
 import AVFoundation
+import QuartzCore
+
+/// What a song's tap saw in the two seconds after it took over the queue: real silence, not the player's marks.
+struct JointWatch: Sendable {
+    static let length = 2.0
+    /// The longest stretch of silent output where the curve meant the song to be heard.
+    private(set) var silentMs = 0.0
+    /// The longest wait by the clock between two blocks.
+    private(set) var gapMs = 0.0
+    /// The song time went backwards: the sound was prepared anew.
+    private(set) var rewound = false
+    private(set) var blocks = 0
+    private(set) var over = false
+    private var run = 0.0
+    private var began = 0.0
+    private(set) var lastWall = 0.0
+    private var lastItem = -1.0
+
+    mutating func block(peak: Float, seconds: Double, wall: Double, itemTime: Double?, gain: Float) {
+        if blocks == 0 { began = wall } else { gapMs = max(gapMs, (wall - lastWall) * 1000) }
+        lastWall = wall
+        guard wall - began <= Self.length else { over = true; return }
+        blocks += 1
+        if let itemTime {
+            if lastItem >= 0 && itemTime < lastItem - 0.005 { rewound = true }
+            lastItem = itemTime
+        }
+        // −80 dB; under a third of its volume the planned fade, not a break, is what makes it quiet.
+        if peak < 1e-4 && gain > 0.3 {
+            run += seconds
+            silentMs = max(silentMs, run * 1000)
+        } else {
+            run = 0
+        }
+    }
+}
 
 /// Draws a transition's curves into one item's samples. Lives inside that item's audio tap, after the equalizer.
 final class MixProcessor: @unchecked Sendable {
@@ -8,10 +44,13 @@ final class MixProcessor: @unchecked Sendable {
     private var retired: MixAutomation?
     private var hasUpdate = false
     private var renderedTime = -1.0
+    private var watchAsked = false
+    private var published = JointWatch()
 
     // Used only by the audio callbacks.
     private var automation: MixAutomation?
     private var current = MixParams.neutral
+    private var watch: JointWatch?
     /// The filters' state: one block, 16 values each, taken once so that the audio thread never touches an array.
     private let states: UnsafeMutablePointer<Float>
     private var high: MixBiquad, low: MixBiquad, shelf: MixBiquad, mid: MixBiquad, top: MixBiquad
@@ -50,6 +89,22 @@ final class MixProcessor: @unchecked Sendable {
         return renderedTime
     }
 
+    /// Starts a new count of silences and waits, from the next block on.
+    func watchGap() {
+        mailbox.lock()
+        defer { mailbox.unlock() }
+        watchAsked = true
+        published = JointWatch()
+    }
+
+    /// What has been counted since `watchGap`; a wait still going on at `now` counts too.
+    func gapReport(now: Double = CACurrentMediaTime()) -> (silentMs: Double, gapMs: Double, rewound: Bool, blocks: Int) {
+        mailbox.lock()
+        defer { mailbox.unlock() }
+        let waiting = published.blocks > 0 && !published.over ? (now - published.lastWall) * 1000 : 0
+        return (published.silentMs, max(published.gapMs, waiting), published.rewound, published.blocks)
+    }
+
     /// Before the first block: the echo's memory (two seconds) is taken here, never on the audio thread.
     func prepare(rate: Double) {
         echoFrames = rate > 0 ? Int(rate * 2) : 0
@@ -72,6 +127,10 @@ final class MixProcessor: @unchecked Sendable {
                 if let automation, let itemTime, current == .neutral { current = automation.params(at: itemTime) }
             }
             if let itemTime { renderedTime = itemTime }
+            if watchAsked {
+                watchAsked = false
+                watch = JointWatch()
+            }
             mailbox.unlock()
         }
         var start = 0
@@ -86,9 +145,30 @@ final class MixProcessor: @unchecked Sendable {
             apply(buffers, from: start, count: count, rate: rate, to: target, delay: delay)
             start += count
         }
+        count(buffers, frames: frames, rate: rate, itemTime: itemTime)
         #if DEBUG
         if SoundTrace.shared.enabled, let itemTime { trace(buffers, frames: frames, rate: rate, at: itemTime) }
         #endif
+    }
+
+    /// The block as it leaves the tap, for `watchGap`. Audio thread: nothing is allocated here.
+    private func count(_ buffers: UnsafeMutableAudioBufferListPointer, frames: Int, rate: Double, itemTime: Double?) {
+        guard var counting = watch, !counting.over else { return }
+        var peak: Float = 0
+        for buffer in buffers {
+            guard let data = buffer.mData else { continue }
+            let n = min(Int(buffer.mDataByteSize) / MemoryLayout<Float>.size, frames * Int(buffer.mNumberChannels))
+            let samples = data.assumingMemoryBound(to: Float.self)
+            for i in 0..<n { peak = max(peak, abs(samples[i])) }
+        }
+        counting.block(peak: peak, seconds: Double(frames) / rate, wall: CACurrentMediaTime(), itemTime: itemTime,
+                       gain: current.gain)
+        watch = counting
+        // Missed when the main thread holds the lock: the next block says it all again.
+        if mailbox.try() {
+            if !watchAsked { published = counting }
+            mailbox.unlock()
+        }
     }
 
     #if DEBUG
