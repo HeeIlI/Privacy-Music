@@ -428,10 +428,13 @@ struct PhonePlayerRelated: View {
     let shown: Bool
     @State private var loaded: Int?
     @State private var activeLoad: UUID?
-    @State private var songs: [Song] = []
+    @ObservedObject private var store = PhoneRelatedStore.shared
+    private var key: String? { track.videoId.map { PhoneRelatedStore.key(videoID: $0, seed: player.seedID) } }
+    private var stored: PhoneRelatedStore.Page? { key.flatMap { store.pages[$0] } }
+    private var songs: [Song] { stored?.songs ?? [] }
+    private var continuation: String? { stored?.continuation }
+    /// Songs shown before the last «Оновити»: the new list puts the unseen ones first.
     @State private var previous = Set<String>()
-    @State private var continuation: String?
-    @State private var consumed = Set<String>()
     private var loading: Bool { activeLoad != nil }
     @State private var failed = false
     @State private var retry = 0
@@ -466,13 +469,14 @@ struct PhonePlayerRelated: View {
                                 if loaded != refresh + retry { retry += 1 } else { failed = false }
                             }.frame(minHeight: 44).transition(.phoneFade)
                         } else if let token = continuation {
-                            PhoneLoading(rows: choices.isEmpty ? 6 : 2)
-                                .task(id: shown ? token : nil) {
+                            PhoneLoading(rows: choices.isEmpty ? 6 : 2, delay: 0.4)
+                                // Also restarts once the first page is taken: it can be on screen before that.
+                                .task(id: shown && loaded == refresh + retry ? token : nil) {
                                     guard loaded == refresh + retry else { return }
-                                    await load(token: token)
+                                    await more(token)
                                 }.transition(.phoneFade)
                         } else if loading {
-                            PhoneLoading(rows: choices.isEmpty ? 6 : 2).transition(.phoneFade)
+                            PhoneLoading(rows: choices.isEmpty ? 6 : 2, delay: 0.4).transition(.phoneFade)
                         } else if choices.isEmpty {
                             PhoneEmptyState(title: T("Схожих поки немає"), symbol: "music.note.list") {
                                 Button(T("Оновити")) { retry += 1 }.phoneAction()
@@ -493,44 +497,48 @@ struct PhonePlayerRelated: View {
         .task(id: shown ? refresh + retry : nil) {
             guard let request = PhoneQueueChoices.request(shown: shown, refresh: refresh + retry, loaded: loaded)
             else { return }
-            await load(token: continuation, replacing: request)
+            await load(replacing: request)
         }
     }
 
-    @MainActor private func load(token: String?, replacing: Int? = nil) async {
-        guard shown, !Task.isCancelled, !PhonePolicy.offline, let id = track.videoId,
-              replacing != nil || !loading else { return }
+    @MainActor private func load(replacing: Int) async {
+        guard shown, !Task.isCancelled, !PhonePolicy.offline, let id = track.videoId else { return }
         let request = UUID()
         activeLoad = request
         failed = false
         defer { if activeLoad == request { activeLoad = nil } }
-        do {
-            let page: (songs: [Song], continuation: String?)
-            if let token {
-                page = try await YTMusic.shared.queueContinuation(token)
-            } else {
-                async let own = YTMusic.shared.queue(videoId: id, playlistId: "RDAMVM" + id)
-                // Also songs like the one the queue started with (both requests run at the same time).
-                var seeded: [Song] = []
-                if let seed = player.seedID, seed != id { seeded = (try? await YTMusic.shared.radio(seed)) ?? [] }
-                let first = try await own
-                let hidden = Set(taste.hidden.map(\.id))
-                page = (TasteMix.weave([seeded, first.songs], excluding: hidden, limit: 100), first.continuation)
-            }
-            try Task.checkCancellation()
+        // A press of «Оновити» (or «Оновити» on the empty list) after a list was shown asks for new songs.
+        let refreshing = loaded != nil
+        let before = Set(songs.map(\.id))
+        let hidden = Set(taste.hidden.map(\.id))
+        if refreshing, let key, let token = continuation {
+            // Further songs of the same radio: one request, and they are songs not yet shown.
+            let ok = await store.more(key, token: token)
             guard activeLoad == request else { return }
-            if let replacing { loaded = replacing }
-            if let token { consumed.insert(token) } else { consumed.removeAll() }
-            if replacing != nil && !page.songs.isEmpty {
-                previous = Set(songs.map(\.id))
-                songs = page.songs
-            } else {
-                songs += page.songs
-            }
-            continuation = page.songs.isEmpty ? nil : page.continuation.flatMap { consumed.contains($0) ? nil : $0 }
-        } catch {
-            if activeLoad == request, !Task.isCancelled { failed = true }
+            if ok { replaceShown(before: before, replacing: replacing) } else if !Task.isCancelled { failed = true }
+            return
         }
+        guard await store.first(videoID: id, seed: player.seedID, hidden: hidden, force: refreshing) != nil else {
+            if activeLoad == request, !Task.isCancelled { failed = true }
+            return
+        }
+        guard activeLoad == request else { return }
+        if refreshing { replaceShown(before: before, replacing: replacing) } else { loaded = replacing }
+    }
+
+    @MainActor private func replaceShown(before: Set<String>, replacing: Int) {
+        previous = before
+        loaded = replacing
+    }
+
+    @MainActor private func more(_ token: String) async {
+        guard shown, !loading, let key else { return }
+        let request = UUID()
+        activeLoad = request
+        failed = false
+        defer { if activeLoad == request { activeLoad = nil } }
+        let ok = await store.more(key, token: token)
+        if !ok, activeLoad == request, !Task.isCancelled { failed = true }
     }
 }
 
