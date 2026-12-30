@@ -275,6 +275,15 @@ struct ItemLink<Content: View>: View {
     var queue: [Song] = []
     @ViewBuilder var content: () -> Content
     private var player: PlayerController? { PlayerController.shared }
+    @Environment(\.openMusic) private var openMusic
+
+    @ViewBuilder private func link<Face: View>(_ route: MusicRoute, @ViewBuilder label: () -> Face) -> some View {
+        if let openMusic {
+            Button { openMusic(route) } label: { label() }
+        } else {
+            NavigationLink(value: route) { label() }
+        }
+    }
 
     var body: some View {
         switch item {
@@ -285,14 +294,14 @@ struct ItemLink<Content: View>: View {
             .buttonStyle(.plain)
             .phoneSongMenu(s)
         case .album(let a):
-            NavigationLink(value: MusicRoute.collection(a.browseId, item)) { content() }.buttonStyle(.plain).modifier(CardMenu(item: item))
+            link(.collection(a.browseId, item)) { content() }.buttonStyle(.plain).modifier(CardMenu(item: item))
         case .playlist(let p):
-            NavigationLink(value: MusicRoute.collection(p.browseId, item)) { content() }.buttonStyle(.plain).modifier(CardMenu(item: item))
+            link(.collection(p.browseId, item)) { content() }.buttonStyle(.plain).modifier(CardMenu(item: item))
         case .artist(let a):
             let artist = TasteArtist(name: a.name, browseID: a.browseId, thumbnail: a.thumbnail)
             let route = UIDevice.current.userInterfaceIdiom == .phone
                 ? MusicRoute.performer(artist) : MusicRoute.artist(a.browseId)
-            NavigationLink(value: route) { content().contentShape(Rectangle()) }.buttonStyle(.plain).modifier(CardMenu(item: item))
+            link(route) { content().contentShape(Rectangle()) }.buttonStyle(.plain).modifier(CardMenu(item: item))
         }
     }
 }
@@ -431,19 +440,57 @@ struct LoadError: View {
 extension View {
     /// Album, playlist and artist pages for items in this NavigationStack.
     func musicDestinations() -> some View {
-        navigationDestination(for: MusicRoute.self) { route in
-            switch route {
-            case .collection(let id, let item):
-                BrowsePageView(browseId: id, openingHeader: PageHeader(title: item.title, subtitle: item.subtitle,
-                    thumbnail: item.thumbnail, kind: item.id.hasPrefix("a:") ? .album : .playlist))
-                    .id(route).phoneSurface().phoneBack()
-            case .artist(let id):
-                BrowsePageView(browseId: id).id(route).phoneSurface().phoneBack()
-            case .performer(let artist):
-                BrowsePageView(browseId: artist.browseID ?? "", expectedArtist: artist)
-                    .id(route).phoneSurface().phoneBack()
-            }
+        navigationDestination(for: MusicRoute.self) { MusicPage(route: $0) }
+            // A sheet's own stack opens its pages by value, also when the sheet stands over a chained page.
+            .environment(\.openMusic, nil)
+    }
+}
+
+/// The album, playlist or artist page of a route.
+struct MusicPage: View {
+    let route: MusicRoute
+
+    var body: some View {
+        switch route {
+        case .collection(let id, let item):
+            BrowsePageView(browseId: id, openingHeader: PageHeader(title: item.title, subtitle: item.subtitle,
+                thumbnail: item.thumbnail, kind: item.id.hasPrefix("a:") ? .album : .playlist))
+                .id(route).phoneSurface().phoneBack()
+        case .artist(let id):
+            BrowsePageView(browseId: id).id(route).phoneSurface().phoneBack()
+        case .performer(let artist):
+            BrowsePageView(browseId: artist.browseID ?? "", expectedArtist: artist)
+                .id(route).phoneSurface().phoneBack()
         }
+    }
+}
+
+/// For a page pushed outside the stack's path (`navigationDestination(item:)`, the player's artist or album): the
+/// system keeps such a page above everything in the path, so a `NavigationLink(value:)` on it opened its page
+/// underneath, again with every tap (IMG_1266). Here the page on top pushes the next one itself, one at a time.
+struct RouteChain: ViewModifier {
+    @State private var next: MusicRoute?
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.openMusic) { if next == nil { next = $0 } }
+            .navigationDestination(item: $next) { ChainedPage(route: $0) }
+    }
+}
+
+private struct ChainedPage: View {
+    let route: MusicRoute
+    var body: some View { MusicPage(route: route).modifier(RouteChain()) }
+}
+
+private struct OpenMusicKey: EnvironmentKey {
+    static let defaultValue: ((MusicRoute) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var openMusic: ((MusicRoute) -> Void)? {
+        get { self[OpenMusicKey.self] }
+        set { self[OpenMusicKey.self] = newValue }
     }
 }
 
