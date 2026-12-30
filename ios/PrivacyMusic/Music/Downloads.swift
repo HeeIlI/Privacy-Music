@@ -256,6 +256,7 @@ final class Downloads: ObservableObject {
                 try? persist(previous)
                 throw error
             }
+            OfflineAudio.mark(destination, recording: song.id)
             breaker.succeeded()
             progress[song.id] = nil
             if let thumb = song.thumbnail { _ = await ImageCache.shared.load(YTParser.resize(thumb, 544) ?? thumb) }

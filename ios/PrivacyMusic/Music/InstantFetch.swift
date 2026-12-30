@@ -152,6 +152,7 @@ enum InstantFetch {
         await store.close()
         try? FileManager.default.removeItem(at: target)
         try FileManager.default.moveItem(at: store.file, to: target)
+        OfflineAudio.mark(target, recording: id)
         Diag.count("bytes.cold", total)
         emit(.whole(file: target, bytes: total, ms: Int((ProcessInfo.processInfo.systemUptime - started) * 1000)))
     }

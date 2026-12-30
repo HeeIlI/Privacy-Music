@@ -101,5 +101,6 @@ final class TripCache: ObservableObject {
         try Task.checkCancellation()
         try handle.close()
         try FileManager.default.moveItem(at: tmp, to: file)
+        OfflineAudio.mark(file, recording: file.deletingPathExtension().lastPathComponent)
     }
 }

@@ -149,4 +149,22 @@ final class AudioVersionTests: XCTestCase {
         XCTAssertNil(AudioVersions.preparedID(track: track, known: nil))
         XCTAssertEqual(AudioVersions.preparedID(track: track, known: "clipKnown"), "clipKnown")
     }
+
+    func testOnlyAnUnmarkedOrOwnRecordingIsAClipStandIn() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+        try Data([1, 2, 3]).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        XCTAssertTrue(OfflineAudio.isClipStandIn(file: file, videoId: "clip"))
+        OfflineAudio.mark(file, recording: "clip")
+        XCTAssertTrue(OfflineAudio.isClipStandIn(file: file, videoId: "clip"))
+        OfflineAudio.mark(file, recording: "sound")
+        XCTAssertEqual(OfflineAudio.recording(of: file), "sound")
+        XCTAssertFalse(OfflineAudio.isClipStandIn(file: file, videoId: "clip"))
+    }
+
+    func testAStatedLengthFarFromTheAlbumsIsAWrongRecording() {
+        XCTAssertTrue(PlayerController.wrongRecording(stated: 252, listed: 226))
+        XCTAssertFalse(PlayerController.wrongRecording(stated: 225, listed: 226))
+        XCTAssertFalse(PlayerController.wrongRecording(stated: nil, listed: 226))
+    }
 }

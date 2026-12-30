@@ -5,6 +5,26 @@ enum OfflineAudio {
     nonisolated static func file(_ id: String) -> URL? {
         Downloads.localFile(id) ?? TripCache.local(id) ?? AheadCache.local(id)
     }
+
+    private nonisolated static let mark = "phone.recording"
+
+    /// Says whose audio the bytes of this file are.
+    nonisolated static func mark(_ file: URL, recording id: String) {
+        let bytes = Array(id.utf8)
+        _ = setxattr(file.path, mark, bytes, bytes.count, 0, 0)
+    }
+
+    nonisolated static func recording(of file: URL) -> String? {
+        var bytes = [UInt8](repeating: 0, count: 64)
+        let count = getxattr(file.path, mark, &bytes, bytes.count, 0, 0)
+        return count > 0 ? String(decoding: bytes.prefix(count), as: UTF8.self) : nil
+    }
+
+    /// A file under a clip's id that may hold the clip's own sound: saved before files were marked, or marked so.
+    nonisolated static func isClipStandIn(file: URL, videoId: String) -> Bool {
+        let held = recording(of: file)
+        return held == nil || held == videoId
+    }
 }
 
 /// The next songs of the queue, saved whole while on Wi‑Fi (with «Із запасом» on mobile data too): they start at once, mix without the network and

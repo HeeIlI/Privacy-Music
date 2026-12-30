@@ -98,6 +98,7 @@ enum ColdFetch {
         try? fm.removeItem(at: file)
         try fm.moveItem(at: tmp, to: file)
         finished = true
+        OfflineAudio.mark(file, recording: id)
         Diag.count("bytes.cold", total)
         return Fetched(file: file, bytes: total, parts: 1 + rest.count,
                        ms: Int((ProcessInfo.processInfo.systemUptime - started) * 1000))
