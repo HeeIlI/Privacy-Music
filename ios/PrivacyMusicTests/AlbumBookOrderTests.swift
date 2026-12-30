@@ -48,6 +48,39 @@ final class AlbumBookOrderTests: XCTestCase {
         XCTAssertNil(book.neighbours(track("y1", album: named), track("y2", album: named)))
     }
 
+    func testOneAlbumJoinsUntilItsOrderSaysOtherwise() {
+        let book = AlbumBook(defaults: defaults)
+        XCTAssertTrue(book.joins(track("x1"), track("x3"), unknownOrder: true))
+        XCTAssertFalse(book.joins(track("x1"), track("x3"), unknownOrder: false))
+        book.learnOrder(albumID: "MPREb_fame", ids: ["x1", "x2", "x3"])
+        XCTAssertFalse(book.joins(track("x1"), track("x3"), unknownOrder: true))
+        XCTAssertTrue(book.joins(track("x2"), track("x3"), unknownOrder: true))
+    }
+
+    func testASingleWithTheSameTitleIsNotANeighbour() {
+        let book = AlbumBook(defaults: defaults)
+        book.learnOrder(albumID: "MPREb_fame", ids: ["x1", "x2"])
+        let single = track("s2", album: NameRef(name: "The Fame", id: "MPREb_single"))
+        XCTAssertNotEqual(book.neighbours(track("x1"), single), true)
+        XCTAssertFalse(book.joins(track("x1"), single, unknownOrder: true))
+    }
+
+    /// A list that names no album still plays the page's own id, so the book knows where it stands.
+    func testThePageIdFromAListWithoutAlbumsIsANeighbour() {
+        let book = AlbumBook(defaults: defaults)
+        var named = Song(id: "x2", title: "x2")
+        named.album = NameRef(name: "The Fame", id: "MPREb_fame")
+        book.learn([named])
+        book.learnOrder(albumID: "MPREb_fame", ids: ["x1", "x2"])
+        XCTAssertEqual(book.neighbours(track("x1"), track("x2", album: nil)), true)
+    }
+
+    func testTheSwitchIsOnUnlessSaidOtherwise() {
+        XCTAssertTrue(TransitionPlan.albumQueue(defaults))
+        defaults.set("NO", forKey: "phone.albumQueue")
+        XCTAssertFalse(TransitionPlan.albumQueue(defaults))
+    }
+
     func testTheOldestOrderGoesPastTheLimit() {
         let book = AlbumBook(defaults: defaults)
         for i in 0...AlbumBook.orderLimit { book.learnOrder(albumID: "MPRE\(i)", ids: ["a\(i)", "b\(i)"]) }

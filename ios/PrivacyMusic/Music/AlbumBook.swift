@@ -95,6 +95,12 @@ final class AlbumBook: @unchecked Sendable {
         return known ? false : nil
     }
 
+    /// Whether `b`, following `a` in the queue, runs on from it: the read order decides; before it is read,
+    /// `unknownOrder` lets two songs of one album id join.
+    func joins(_ a: Track, _ b: Track, unknownOrder: Bool) -> Bool {
+        neighbours(a, b) ?? (unknownOrder && keys(for: a).intersection(keys(for: b)).contains { $0.hasPrefix("i:") })
+    }
+
     /// The id of an album both songs belong to whose order has not been read yet.
     func unreadAlbum(_ a: Track, _ b: Track) -> String? {
         let shared = keys(for: a).intersection(keys(for: b)).filter { $0.hasPrefix("i:") }

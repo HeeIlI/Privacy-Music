@@ -17,6 +17,12 @@ enum TransitionPlan {
     /// «Без пауз в альбомах»: songs of one album join without a fade. Off, they fade like any others.
     static var gapless: Bool { UserDefaults.standard.object(forKey: "phone.gapless") as? Bool ?? true }
 
+    /// The switch that turns the album-join work off, on unless said otherwise. Launch arguments arrive as strings,
+    /// so it is read with `bool(forKey:)`.
+    static func albumQueue(_ defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: "phone.albumQueue") == nil || defaults.bool(forKey: "phone.albumQueue")
+    }
+
     static func kind(sameAlbum: Bool, fadeSeconds: Double, length: Double, nextReady: Bool, externalRoute: Bool,
                      repeatOne: Bool, gapless: Bool = true) -> TransitionKind {
         guard nextReady, !externalRoute, !repeatOne, length.isFinite, length > 1 else { return .plain }
