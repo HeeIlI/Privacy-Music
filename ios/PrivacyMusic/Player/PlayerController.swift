@@ -3442,7 +3442,7 @@ final class PlayerController: ObservableObject {
         let why: String
         if !TransitionPlan.gapless {
             why = "gaplessOff"
-        } else if !bothRecordings(a, b) {
+        } else if playsClip(a) || playsClip(b) || !bothRecordings(a, b) {
             why = "clip"
         } else if let order {
             why = order ? "order" : "notNeighbours"
@@ -3455,6 +3455,7 @@ final class PlayerController: ObservableObject {
         var fields = ["tag": Diag.tag(id), "nb": order.map { $0 ? "1" : "0" } ?? "nil", "path": path, "why": why,
                       "src": OfflineAudio.file(id) == nil ? "stream" : "file", "standby": ready ? "ready" : "no",
                       "left": String(format: "%.1f", left), "prefix": onPrefix ? "1" : "0"]
+        if why == "clip" { fields["type"] = "\(a.videoType ?? "unknown")/\(b.videoType ?? "unknown")" }
         if let title = Diag.title(a.title)["title"] { fields["from"] = title }
         fields.merge(Diag.title(b.title)) { old, _ in old }
         Diag.log("albumJoin", fields)
