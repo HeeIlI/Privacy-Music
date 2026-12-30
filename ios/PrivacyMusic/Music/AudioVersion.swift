@@ -172,6 +172,12 @@ final class AudioVersions {
         none[videoId].map { now().timeIntervalSince($0) >= 5 * 60 } ?? true
     }
 
+    /// Whether what sounds for this row is the album's own recording: a clip never meets the next song at a joint.
+    func playsRecording(_ track: Track) -> Bool {
+        guard AudioVersion.isClip(track.videoType) else { return true }
+        return track.videoId.flatMap { known($0) } != nil
+    }
+
     /// True while this song is, or may turn out to be, played from another address than its own. A song known to
     /// have no audio pair is prepared ahead like any other.
     func maySwap(_ track: Track) -> Bool {

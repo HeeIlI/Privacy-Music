@@ -3437,6 +3437,8 @@ final class PlayerController: ObservableObject {
         let why: String
         if !TransitionPlan.gapless {
             why = "gaplessOff"
+        } else if !bothRecordings(a, b) {
+            why = "clip"
         } else if let order {
             why = order ? "order" : "notNeighbours"
         } else {
@@ -3595,6 +3597,11 @@ final class PlayerController: ObservableObject {
         // A clip in place of the album's audio has its own edges: no stitch next to it.
         TransitionPlan.gapless && !playsClip(a) && !playsClip(b)
             && AlbumBook.shared.joins(a, b, unknownOrder: TransitionPlan.albumQueue())
+            && (!TransitionPlan.albumQueue() || bothRecordings(a, b))
+    }
+
+    private func bothRecordings(_ a: Track, _ b: Track) -> Bool {
+        AudioVersions.shared.playsRecording(a) && AudioVersions.shared.playsRecording(b)
     }
 
     private func playsClip(_ track: Track) -> Bool { track.videoId.map(clipStandIns.contains) ?? false }

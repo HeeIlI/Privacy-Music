@@ -75,6 +75,16 @@ final class AlbumBookOrderTests: XCTestCase {
         XCTAssertEqual(book.neighbours(track("x1"), track("x2", album: nil)), true)
     }
 
+    @MainActor
+    func testAClipIsNotTheRecording() {
+        var audio = track("x1"), clip = track("x2")
+        audio.videoType = AudioVersion.audioType
+        clip.videoType = "MUSIC_VIDEO_TYPE_OMV"
+        XCTAssertTrue(AudioVersions.shared.playsRecording(audio))
+        XCTAssertFalse(AudioVersions.shared.playsRecording(clip))
+        XCTAssertTrue(AudioVersions.shared.playsRecording(track("x3")), "a type nobody stated is not a clip")
+    }
+
     func testTheSwitchIsOnUnlessSaidOtherwise() {
         XCTAssertTrue(TransitionPlan.albumQueue(defaults))
         defaults.set("NO", forKey: "phone.albumQueue")
