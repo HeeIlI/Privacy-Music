@@ -90,8 +90,15 @@ enum CoverColors {
     private var cache: [String: [PhoneGlow]] = [:]
 
     func follow(_ track: Track?) {
-        // Off, or nothing to read: the colours stay as they are.
-        guard enabled, let track, let next = LibraryTone.key(track), next != wanted else { return }
+        // Off: nothing is read.
+        guard enabled else { return }
+        guard let next = LibraryTone.key(track), let track else {
+            // No cover: the shown colours stay, and those still on their way for the song before are dropped.
+            pending?.cancel()
+            wanted = key
+            return
+        }
+        guard next != wanted else { return }
         wanted = next
         pending?.cancel()
         pending = Task {

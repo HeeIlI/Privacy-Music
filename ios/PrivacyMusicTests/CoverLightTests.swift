@@ -62,6 +62,50 @@ final class CoverLightTests: XCTestCase {
         }
     }
 
+    /// The colours go with the song, and a song without a cover keeps the last ones.
+    @MainActor
+    func testTheLightsFollowTheSong() async throws {
+        let defaults = UserDefaults.standard
+        let before = defaults.object(forKey: "phone.ambient")
+        defaults.set(true, forKey: "phone.ambient")
+        defer { defaults.set(before, forKey: "phone.ambient") }
+        try FileManager.default.createDirectory(at: Storage.covers, withIntermediateDirectories: true)
+        var files: [URL] = []
+        defer { files.forEach { try? FileManager.default.removeItem(at: $0) } }
+        func song(_ colour: UIColor?) throws -> Track {
+            let id = "light-" + UUID().uuidString
+            if let colour {
+                let picture = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).image { context in
+                    colour.setFill()
+                    context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+                }
+                let file = Storage.covers.appendingPathComponent("\(id).jpg")
+                try XCTUnwrap(picture.jpegData(compressionQuality: 1)).write(to: file)
+                files.append(file)
+            }
+            return Track(id: id, title: id, artist: nil, album: nil, duration: 1, fileName: "\(id).m4a",
+                         hasCover: colour != nil, addedAt: Date())
+        }
+        func shows(_ track: Track) async throws {
+            for _ in 0..<100 where CoverLight.shared.key != track.id { try await Task.sleep(for: .milliseconds(100)) }
+            XCTAssertEqual(CoverLight.shared.key, track.id)
+        }
+        let red = try song(.red), blue = try song(.blue), bare = try song(nil)
+
+        CoverLight.shared.follow(red)
+        try await shows(red)
+        let first = CoverLight.shared.glows
+        CoverLight.shared.follow(blue)
+        try await shows(blue)
+        XCTAssertNotEqual(CoverLight.shared.glows, first)
+        CoverLight.shared.follow(bare)
+        // Skipped past within the wait: the colours of the song left behind do not arrive.
+        CoverLight.shared.follow(red)
+        CoverLight.shared.follow(bare)
+        try await Task.sleep(for: .seconds(2.5))
+        XCTAssertEqual(CoverLight.shared.key, blue.id)
+    }
+
     func testTheThemesAreUntouched() {
         XCTAssertEqual(PhoneTheme.all.count, 20)
     }

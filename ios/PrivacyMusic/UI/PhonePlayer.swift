@@ -124,6 +124,9 @@ struct PhonePlayer: View {
             transition?.coverReady = ready
         }
         .preferredColorScheme(palette.mode)
+        // Also from here: the mini player under the open player may not be redrawn. By the cover, so that a swapped
+        // version of the song counts too; a second call for the same cover does nothing.
+        .task(id: LibraryTone.key(player.current)) { CoverLight.shared.follow(player.current) }
         .task(id: player.current?.id) {
             guard let track = player.current else { return }
             if let small = currentPicture(track) { artworkImage = small; artworkID = track.id }
