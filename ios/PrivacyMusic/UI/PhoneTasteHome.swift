@@ -55,6 +55,8 @@ struct PhoneTasteHome: View {
     let openLibrary: () -> Void
     /// ↻ also asks for fresh YouTube Music shelves, which pulling down used to do.
     var reload: () -> Void = {}
+    /// The YouTube Music section: the last of the sections, above «Змінити Головну».
+    var mixes: AnyView? = nil
 
     var body: some View {
         let _ = Diag.mark("home")
@@ -110,6 +112,7 @@ struct PhoneTasteHome: View {
                                        tracks: Array(library.tracks.reversed().lazy.filter { !filter.blocks($0) }.prefix(8)))
                     }
                 }
+                if let mixes { mixes }
                 Button {
                     edit.toTop = true
                     beginEdit()
