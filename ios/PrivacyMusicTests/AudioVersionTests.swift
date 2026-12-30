@@ -138,4 +138,15 @@ final class AudioVersionTests: XCTestCase {
         let third = await book.find(for: track)
         XCTAssertEqual(third?.remembered, false)
     }
+
+    @MainActor
+    func testARememberedPairSettlesTheSong() {
+        let book = versions()
+        let track = clipTrack("clipKnown")
+        XCTAssertNil(book.prepared(track))
+        book.remember(clip: "clipKnown", audio: "sound")
+        XCTAssertEqual(book.prepared(track), "sound")
+        XCTAssertNil(AudioVersions.preparedID(track: track, known: nil))
+        XCTAssertEqual(AudioVersions.preparedID(track: track, known: "clipKnown"), "clipKnown")
+    }
 }

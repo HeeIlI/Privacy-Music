@@ -174,6 +174,17 @@ final class AudioVersions {
         return !hasNone(videoId)
     }
 
+    /// The id to get ready ahead of a tap or a transition: the pair, the clip itself when there is none, nil while
+    /// nobody has asked.
+    func prepared(_ track: Track) -> String? {
+        guard let videoId = track.videoId else { return nil }
+        return Self.preparedID(track: track, known: known(videoId) ?? (hasNone(videoId) ? videoId : nil))
+    }
+
+    nonisolated static func preparedID(track: Track, known: String?) -> String? {
+        track.needsAudioVersion ? known : track.videoId
+    }
+
     func remember(clip: String, audio: String) {
         guard clip != audio else { return }
         load()

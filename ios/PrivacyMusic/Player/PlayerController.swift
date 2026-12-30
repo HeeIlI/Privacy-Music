@@ -3118,16 +3118,19 @@ final class PlayerController: ObservableObject {
         // A known address saves ~0.7 s on the tap (diagnostics 23.12: 1693 vs 2415 ms). While music plays, only on
         // Wi-Fi: on mobile data the radio is not woken again for every list that appears.
         guard !isPlaying || PhoneResources.shared.unmetered else { return }
-        let ids = songs.filter { !$0.isVideo }.prefix(4)
-            .compactMap { $0.track.videoId }
-            .filter { OfflineAudio.file($0) == nil }
-        guard !ids.isEmpty else { return }
+        let tracks = songs.filter { !$0.isVideo }.prefix(4).map(\.track)
+            .filter { track in track.videoId.map { OfflineAudio.file($0) == nil } ?? false }
+        guard !tracks.isEmpty else { return }
         visibleTask?.cancel()
         visibleTask = Task(priority: .utility) {
             if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
-            for (rank, id) in ids.enumerated() {
+            for (rank, track) in tracks.enumerated() {
                 guard !Task.isCancelled, WorkBudget.allowed(.ahead, .now),
                       await StreamResolver.shared.preparationAllowed() else { return }
+                // An album clip: ask for its audio first, or the tap waits for that answer.
+                var answer = AudioVersions.shared.prepared(track)
+                if answer == nil { answer = await AudioVersions.shared.id(for: track) }
+                guard !Task.isCancelled, let id = answer, OfflineAudio.file(id) == nil else { continue }
                 guard let source = try? await StreamResolver.shared.stream(for: id) else { continue }
                 if heads, rank < (PhoneResources.shared.unmetered ? 3 : 1), Self.headsAllowed {
                     await HeadCache.shared.prefetch(id, source: source)
@@ -3147,11 +3150,38 @@ final class PlayerController: ObservableObject {
         for step in 1...max(1, count) {
             var i = index + step
             if i >= queue.count { guard wraps else { break }; i -= queue.count }
-            guard queue.indices.contains(i), let id = queue[i].videoId, !ids.contains(id),
-                  !AudioVersions.shared.maySwap(queue[i]), OfflineAudio.file(id) == nil else { continue }
+            guard queue.indices.contains(i), let id = AudioVersions.shared.prepared(queue[i]), !ids.contains(id),
+                  OfflineAudio.file(id) == nil else { continue }
             ids.append(id)
         }
         return ids
+    }
+
+    private var pairsTask: Task<Void, Never>?
+
+    /// The pairs of the next album clips, found while this song plays: they are then prepared like any song.
+    private func findPairsAhead() {
+        guard dependencies == nil, PhonePolicy.canResolveAhead, !externalRoute, !queue.isEmpty else { return }
+        var coming: [Track] = []
+        for step in 1...queue.count where coming.count < 3 {
+            var i = index + step
+            if i >= queue.count { guard wraps else { break }; i -= queue.count }
+            guard queue.indices.contains(i), queue[i].needsAudioVersion,
+                  AudioVersions.shared.prepared(queue[i]) == nil else { continue }
+            coming.append(queue[i])
+        }
+        guard !coming.isEmpty else { return }
+        pairsTask?.cancel()
+        pairsTask = Task(priority: .utility) { [weak self] in
+            var found = false
+            for track in coming {
+                guard !Task.isCancelled, await StreamResolver.shared.preparationAllowed() else { return }
+                if await AudioVersions.shared.id(for: track) != nil { found = true }
+            }
+            guard found, !Task.isCancelled, let self, self.isPlaying, !self.onPrefix else { return }
+            self.resolveAhead()
+            self.prefetchAhead()
+        }
     }
 
     private func resolveAhead() {
@@ -3192,6 +3222,7 @@ final class PlayerController: ObservableObject {
         askJoinsAgain()
         guard isPlaying, started, !resolving, repeatMode != .one else { clearPreloading(); return }
         resolveAhead()
+        findPairsAhead()
         if let dependencies {
             if index + 1 < queue.count, let id = queue[index + 1].videoId, dependencies.downloadedFile(id) == nil {
                 dependencies.prefetch(id)
