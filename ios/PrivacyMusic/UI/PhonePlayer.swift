@@ -71,6 +71,7 @@ struct PhonePlayer: View {
     var palette = PhonePalette()
     /// The mix panel: from the pill at the top, and from «•••» once that menu has closed.
     @State private var mixPanel = false
+    @StateObject private var heartPicker = HeartPicker()
     @AppStorage("phone.offline") private var offline = false
     @AppStorage(Customize.backgroundKey) private var playerBackground = "cover"
     private var remote: Bool { player.current?.isRemote == true }
@@ -108,6 +109,9 @@ struct PhonePlayer: View {
         .buttonStyle(.plain)
         .overlay(alignment: .topLeading) { flyingCover }
         .overlay(alignment: .topLeading) { openingCover }
+        .overlay { HeartPickerPanel(picker: heartPicker) }
+        .overlay(alignment: .top) { HeartToastView(picker: heartPicker) }
+        .environment(\.heartPicker, heartPicker)
         .coordinateSpace(name: "player")
         .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { origin = $0 }
         .onChange(of: touching) { _, now in
@@ -451,6 +455,7 @@ struct PhonePlayer: View {
         .contentShape(Rectangle())
         // A swipe down on the heading brings the cover back.
         .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
+            guard !heartPicker.busy else { return }
             let delta = drag.translation
             if delta.height > 40, delta.height > abs(delta.width) * 1.5 { show(nil) }
         })

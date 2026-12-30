@@ -10,6 +10,12 @@ struct PhonePlayerRating: View {
     @AppStorage("phone.heartTarget") private var heartTarget = ""
     /// Bounces the heart once when the person likes a song, not when a liked song is shown.
     @State private var liked = 0
+    @Environment(\.heartPicker) private var picker
+    @GestureState private var pressing = false
+    @State private var hold: Task<Void, Never>?
+    @State private var started = false
+    @State private var moved = false
+    @State private var heart = CGRect.zero
 
     private var target: UserPlaylist? { negative ? nil : music.heartPlaylist(heartTarget) }
     private var active: Bool {
@@ -23,29 +29,119 @@ struct PhonePlayerRating: View {
     }
 
     var body: some View {
-        Button {
-            if negative {
-                if !active && music.isLiked(song.id) { music.setLiked(song, false) }
-                taste.toggleHidden(song)
-            } else {
-                if !active && taste.isHidden(song.id) { taste.toggleHidden(song) }
-                if !active { liked += 1 }
-                if let target { music.toggle(song, in: target.id) } else { music.toggleLike(song) }
+        if negative || asRow || picker == nil {
+            Button(action: tap) { label }
+                .accessibilityLabel(title)
+                .accessibilityAddTraits(active ? .isSelected : [])
+        } else {
+            holdable
+        }
+    }
+
+    private var holdable: some View {
+        label
+            .contentShape(Rectangle())
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("player")) } action: { heart = $0 }
+            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("player"))
+                .updating($pressing) { _, state, _ in state = true }
+                .onChanged(changed)
+                .onEnded(ended))
+            .onChange(of: pressing) { _, now in if !now { cancelLater() } }
+            .onDisappear {
+                hold?.cancel()
+                if picker?.session?.song.id == song.id { picker?.close() }
             }
-        } label: {
-            let symbol = (negative ? "heart.slash" : "heart") + (active ? ".fill" : "")
-            if asRow {
-                PhoneActionRow(title: title, symbol: symbol)
-            } else {
-                Image(systemName: symbol).font(.title2.weight(.medium)).frame(width: 44, height: 44)
-                    .foregroundStyle(active && !negative ? palette.tint : Color.primary)
-                    .contentTransition(.symbolEffect(.replace))
-                    .symbolEffect(.bounce, value: liked)
-                    .animation(PM.quick, value: active)
+            .accessibilityElement()
+            .accessibilityLabel(title)
+            .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { tap() }
+            .accessibilityActions {
+                ForEach(HeartPickerModel.choices(music.playlists, liked: T("Вподобані"))) { choice in
+                    Button(HeartPickerModel.contains(choice.id, song: song.id, music: music)
+                           ? T("Прибрати з «{0}»", choice.name) : T("Додати до «{0}»", choice.name)) { commit(choice) }
+                }
+                Button(T("Усі плейлисти")) { music.addToPlaylist = MusicLibrary.Pick(songs: [song]) }
+            }
+    }
+
+    private func changed(_ value: DragGesture.Value) {
+        guard let picker else { return }
+        if !started {
+            started = true
+            moved = false
+            hold = Task { @MainActor in
+                try? await Task.sleep(for: HeartPickerModel.delay)
+                guard !Task.isCancelled, !moved else { return }
+                picker.open(song: song, choices: HeartPickerModel.choices(music.playlists, liked: T("Вподобані")), heart: heart)
             }
         }
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(active ? .isSelected : [])
+        if picker.session != nil { picker.move(to: value.location); return }
+        if hypot(value.translation.width, value.translation.height) > HeartPickerModel.slop {
+            moved = true
+            hold?.cancel()
+        }
+    }
+
+    private func ended(_ value: DragGesture.Value) {
+        hold?.cancel()
+        hold = nil
+        let wasMoved = moved
+        started = false
+        moved = false
+        guard let picker, let session = picker.session else {
+            if !wasMoved { tap() }
+            return
+        }
+        picker.move(to: value.location)
+        let row = picker.hovered
+        picker.close()
+        guard let row else { return }
+        if row < session.choices.count { commit(session.choices[row]) }
+        else { music.addToPlaylist = MusicLibrary.Pick(songs: [song]) }
+    }
+
+    /// A gesture the system took away (a call, the Control Centre) ends without `ended`.
+    private func cancelLater() {
+        Task { @MainActor in
+            await Task.yield()
+            guard started else { return }
+            hold?.cancel()
+            hold = nil
+            started = false
+            moved = false
+            picker?.close()
+        }
+    }
+
+    private func commit(_ choice: HeartChoice) {
+        if taste.isHidden(song.id), !HeartPickerModel.contains(choice.id, song: song.id, music: music) { taste.toggleHidden(song) }
+        let added = HeartPickerModel.apply(choice.id, song: song, music: music)
+        if added, choice.id == (target?.id ?? "") { liked += 1 }
+        picker?.show(added ? T("Додано в «{0}»", choice.name) : T("Прибрано з «{0}»", choice.name), song: song, choice: choice.id)
+    }
+
+    private func tap() {
+        if negative {
+            if !active && music.isLiked(song.id) { music.setLiked(song, false) }
+            taste.toggleHidden(song)
+        } else {
+            if !active && taste.isHidden(song.id) { taste.toggleHidden(song) }
+            if !active { liked += 1 }
+            if let target { music.toggle(song, in: target.id) } else { music.toggleLike(song) }
+        }
+    }
+
+    @ViewBuilder private var label: some View {
+        let symbol = (negative ? "heart.slash" : "heart") + (active ? ".fill" : "")
+        if asRow {
+            PhoneActionRow(title: title, symbol: symbol)
+        } else {
+            Image(systemName: symbol).font(.title2.weight(.medium)).frame(width: 44, height: 44)
+                .foregroundStyle(active && !negative ? palette.tint : Color.primary)
+                .contentTransition(.symbolEffect(.replace))
+                .symbolEffect(.bounce, value: liked)
+                .animation(PM.quick, value: active)
+        }
     }
 }
 
