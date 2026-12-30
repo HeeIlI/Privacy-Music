@@ -512,8 +512,9 @@ struct PhonePlayer: View {
                 }
                 // One "•••" only, in the heading (F35.9): here stands the action of the open list.
                 if panel == .related {
-                    Button { relatedRefresh += 1 } label: { Image(systemName: "arrow.clockwise") }
-                        .buttonStyle(.pmIcon).accessibilityLabel(T("Оновити"))
+                    RelatedRefreshButton(key: player.current?.videoId.map { PhoneRelatedStore.key(videoID: $0, seed: player.seedID) }) {
+                        relatedRefresh += 1
+                    }
                 } else {
                     Button { withAnimation(PM.standard) { queueEditing = true } } label: {
                         Image(systemName: "arrow.up.arrow.down")
@@ -851,5 +852,20 @@ struct PhonePlayerHeading: View {
                 .modifier(PlayerMatch(part: .title))
             Spacer(minLength: 0)
         }.frame(minHeight: PD.sheetRow)
+    }
+}
+
+/// Its own view, so that only the button follows the store, not the whole player.
+private struct RelatedRefreshButton: View {
+    @ObservedObject private var store = PhoneRelatedStore.shared
+    let key: String?
+    let action: () -> Void
+
+    var body: some View {
+        let busy = key.map { store.busy.contains($0) } ?? false
+        Button(action: action) { Image(systemName: "arrow.clockwise").opacity(busy ? 0.4 : 1) }
+            .buttonStyle(.pmIcon).accessibilityLabel(T("Оновити"))
+            .disabled(busy)
+            .animation(PM.quick, value: busy)
     }
 }
