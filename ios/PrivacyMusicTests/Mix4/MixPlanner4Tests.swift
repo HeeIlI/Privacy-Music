@@ -143,6 +143,20 @@ final class MixPlanner4Tests: XCTestCase {
         XCTAssertEqual(abs(plan.shift), 1)
     }
 
+    /// A window never starts inside a sung line.
+    func testTheWindowDoesNotCutIntoASungLine() throws {
+        let quiet = Mix4Maps.make(bpm: 120)
+        let count = quiet.voiceTail.count
+        var sung = quiet
+        sung.voiceTail = sung.voiceTail.map { _ in 0 }
+        XCTAssertNil(MixPlanner4.plan(a: sung, b: dropping(), voice: .bOnA))
+        let gap = count - 20
+        sung.voiceTail[gap] = -40
+        let plan = try XCTUnwrap(MixPlanner4.plan(a: sung, b: dropping(), voice: .bOnA))
+        let allowed = [sung.bars[sung.tailFirstBar + gap].start, sung.bars[sung.tailFirstBar + gap + 1].start]
+        XCTAssertTrue(allowed.contains(plan.aStart), "\(plan.aStart)")
+    }
+
     func testNoWordsOverAStop() throws {
         var a = Mix4Maps.make(bpm: 120)
         a.musicLowTail = a.musicLowTail.map { _ in -40 }

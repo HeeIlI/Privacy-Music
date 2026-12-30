@@ -46,6 +46,8 @@ enum MixPlanner4 {
         /// A's bars of its last 60 s and B's of its first 60 s, with their voice.
         var tail: [Double]
         var va: [Float]
+        /// Where each of `tail` stands in A's `voiceTail`.
+        var tailBars: [Int]
         var head: [Double]
         var vb: [Float]
         var loud: [Bool]
@@ -76,13 +78,14 @@ enum MixPlanner4 {
         let diff = exp(abs(log(ratio))) - 1
         let sure = min(BeatLine.steady(exit), BeatLine.steady(entry))
 
-        var tail: [Double] = [], va: [Float] = []
+        var tail: [Double] = [], va: [Float] = [], tailBars: [Int] = []
         for (k, level) in a.voiceTail.enumerated() {
             let start = a.bars[a.tailFirstBar + k].start
             guard start <= a.lastSound + 0.1 else { break }
             guard start >= a.lastSound - 60 else { continue }
             tail.append(start)
             va.append(level)
+            tailBars.append(k)
         }
         var head: [Double] = [], vb: [Float] = [], loud: [Bool] = []
         for (j, level) in b.voiceHead.enumerated() {
@@ -96,7 +99,8 @@ enum MixPlanner4 {
         guard !tail.isEmpty, !head.isEmpty else { return nil }
         var keysAgree = true
         if let leaving = a.keyOut ?? a.key, let coming = b.keyIn ?? b.key { keysAgree = Camelot.compatible(leaving, coming) }
-        let pair = Pair(a: a, b: b, tail: tail, va: va, head: head, vb: vb, loud: loud, plain: plain, ratio: ratio,
+        let pair = Pair(a: a, b: b, tail: tail, va: va, tailBars: tailBars, head: head, vb: vb, loud: loud,
+                        plain: plain, ratio: ratio,
                         diff: diff, bar: 240 / ta, barB: 240 / tb, gain: max(-9, min(4, a.loudness - b.loudness)),
                         keysAgree: keysAgree)
         // Half and double tempo are not for words: they would be sung at twice the speed.
@@ -173,6 +177,7 @@ enum MixPlanner4 {
                     && window.allSatisfy { a.musicLowTail[tail[$0].k] >= a.bodyLevel - 10 }
                 let sung = voices.filter { $0 > sing }.count
                 let wordsB = only != .mashupMusic && loud && b.voiceBleed <= bleedLimit
+                    && clear(a, at: tail[i - 8].k)
                 let wordsA = only != .mashupWords && sung >= 6 && a.voiceBleed <= bleedLimit
                 guard wordsA || wordsB else { continue }
                 let aFrom = tail[i - 8].start, aTo = tail[i].start
@@ -259,7 +264,7 @@ enum MixPlanner4 {
     private static func acapella(_ p: Pair) -> MixPlan4? {
         guard p.keysAgree, p.a.voiceBleed <= bleedLimit else { return nil }
         var best: (score: Double, i: Int, j: Int, voiceA: Double, voiceB: Double)?
-        for i in 4..<p.tail.count {
+        for i in 4..<p.tail.count where clear(p.a, at: p.tailBars[i - 4]) {
             let window = p.va[(i - 4)..<i]
             let ends = i < p.va.count ? p.va[i] <= sing : true
             for j in 0..<max(0, min(p.head.count - 5, 16)) where p.loud[j] {
@@ -297,6 +302,13 @@ enum MixPlanner4 {
         return MixPlan4(style: .soft, aStart: aEnd - 6, aEnd: aEnd, bEntry: p.head[entry], gainDb: p.gain, bar: p.bar,
                         barB: p.barB, mapOut: [], mapIn: [], voiceA: 0, voiceB: 0, score: 0, diff: p.diff,
                         reason: reason, bFrom: p.head[entry], bDrop: p.head[entry])
+    }
+
+    /// Whether a window may start on bar `k` of `voiceTail` without falling into a sung line: A is quiet in that
+    /// bar or in the one before it.
+    private static func clear(_ a: TrackMap, at k: Int) -> Bool {
+        guard a.voiceTail.indices.contains(k) else { return false }
+        return a.voiceTail[k] <= sing || (k > 0 && a.voiceTail[k - 1] <= sing)
     }
 
     private static func share(_ levels: ArraySlice<Float>) -> Double {
