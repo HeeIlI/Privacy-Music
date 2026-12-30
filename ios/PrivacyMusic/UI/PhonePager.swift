@@ -495,7 +495,7 @@ private struct CreditPush: ViewModifier {
         content
             .navigationDestination(item: Binding(get: { active ? router.credit : nil },
                                                  set: { if active { router.credit = $0 } })) { credit in
-                PlayerCreditPage(credit: credit, pushed: true).phoneSurface().phoneBack()
+                PlayerCreditPage(credit: credit, pushed: true).phoneSurface().phoneBack().modifier(RouteChain())
             }
     }
 }
