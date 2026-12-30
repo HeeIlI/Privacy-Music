@@ -2546,12 +2546,14 @@ final class PlayerController: ObservableObject {
         let sameAlbum = albumJoin(current, next)
         guard let nextID = next.videoId, let standby, standby.id == nextID,
               standby.player.currentItem?.status == .readyToPlay, standby.player.status == .readyToPlay else {
+            noteJoin(current, next, path: "plain", ready: false, left: length - position)
             step("stitch.skip", "standby")
             return
         }
         if MixSettings.active, !sleepAfterSong,
            MixSettings.eligible(sameAlbum: sameAlbum, externalRoute: externalRoute, repeatOne: repeatMode == .one,
                                 canMix: PhonePolicy.canMix, length: length, position: position) {
+            noteJoin(current, next, path: "overlap", ready: true, left: length - position)
             // A stream's stated length may end a moment after its sound does.
             let mine = mixFile(current, asset: item.asset)
             let theirs = mixFile(next, asset: standby.player.currentItem?.asset)
@@ -2582,6 +2584,7 @@ final class PlayerController: ObservableObject {
         if MixSettings.working, !externalRoute, repeatMode != .one, !sleepAfterSong,
            PlayerController.choice(albumJoin: sameAlbum, mixWorking: true, standbyReady: true, tap: false,
                                    fadeSlider: 0) == .fallbackOverlap {
+            noteJoin(current, next, path: "overlap", ready: true, left: length - position)
             fallbackOverlap(item, next: next, nextID: nextID)
             return
         }
@@ -2591,6 +2594,8 @@ final class PlayerController: ObservableObject {
                                   fadeSeconds: MixSettings.working ? 0 : UserDefaults.standard.double(forKey: "phone.transition"),
                                   length: length, nextReady: true, externalRoute: externalRoute,
                                   repeatOne: repeatMode == .one, gapless: TransitionPlan.gapless) == .stitch else {
+            noteJoin(current, next, path: MixSettings.working ? "plain" : "crossfade", ready: true,
+                     left: length - position)
             step("stitch.skip", String(format: "kind,len=%.2f,pos=%.2f", length, position))
             return
         }
@@ -2599,6 +2604,7 @@ final class PlayerController: ObservableObject {
             step("stitch.skip", "preroll")
             return
         }
+        noteJoin(current, next, path: "stitch", ready: true, left: length - position)
         step("stitch.planned", String(format: "len=%.2f,pos=%.2f", length, position))
         let point = NSValue(time: CMTime(seconds: length - TransitionPlan.lead, preferredTimescale: 600))
         transitionPoint = player.addBoundaryTimeObserver(forTimes: [point], queue: .main) { [weak self] in
@@ -2616,11 +2622,16 @@ final class PlayerController: ObservableObject {
             step("stitch.skip", "fire")
             return
         }
+        let album = current.map { albumJoin($0, next) } ?? false
         cancelTransition()
         let waiting = standby.player
         let now = CMClockGetTime(CMClockGetHostTimeClock())
-        let host = TransitionPlan.stitchHostTime(nowHost: now, position: item.currentTime().seconds, length: length)
-        Diag.log("transition", ["tag": Diag.tag(nextID), "kind": "stitch"])
+        let fired = item.currentTime().seconds
+        let host = TransitionPlan.stitchHostTime(nowHost: now, position: fired, length: length)
+        // How late the main thread ran the boundary, and how far past the end it already was.
+        Diag.log("transition", ["tag": Diag.tag(nextID), "kind": "stitch",
+                                "lateMs": "\(Int(((fired - (length - TransitionPlan.lead)) * 1000).rounded()))",
+                                "pastMs": "\(max(0, Int(((fired - length) * 1000).rounded())))"])
         step("stitch.fire", String(format: "pos=%.2f,len=%.2f", item.currentTime().seconds, length))
         waiting.automaticallyWaitsToMinimizeStalling = false
         waiting.isMuted = false
@@ -2644,7 +2655,7 @@ final class PlayerController: ObservableObject {
             }
             self.stitching = false
             self.stitchTask = nil
-            self.measureJoint(self.standby?.player, by: "gapless")
+            self.measureJoint(self.standby?.player, by: album ? "album" : "gapless")
             self.index += 1
             self.loadCurrent(autoplay: true, by: "gapless")
         }
@@ -3402,6 +3413,32 @@ final class PlayerController: ObservableObject {
         // Buffer the next song early (≈10 s of audio, ~160 KB): skips and transitions start at once.
         let delay = 8.0
         schedulePreparation(next, delay: delay, queued: true)
+    }
+
+    /// The pair last written to the diagnostics, and what was decided for it: planning runs many times a song.
+    private var notedJoin: String?
+
+    /// How an album-like pair is going to be joined, and why. Song names only if the person switched them on.
+    private func noteJoin(_ a: Track, _ b: Track, path: String, ready: Bool, left: Double) {
+        let book = AlbumBook.shared, order = book.neighbours(a, b)
+        guard book.same(a, b) || order != false, let id = b.videoId else { return }
+        let why: String
+        if !TransitionPlan.gapless {
+            why = "gaplessOff"
+        } else if let order {
+            why = order ? "order" : "notNeighbours"
+        } else {
+            why = albumJoin(a, b) ? "sameAlbumUnknownOrder" : "unknownAlbum"
+        }
+        let key = [a.videoId ?? "", id, path, why, "\(ready)"].joined(separator: "|")
+        guard notedJoin != key else { return }
+        notedJoin = key
+        var fields = ["tag": Diag.tag(id), "nb": order.map { $0 ? "1" : "0" } ?? "nil", "path": path, "why": why,
+                      "src": OfflineAudio.file(id) == nil ? "stream" : "file", "standby": ready ? "ready" : "no",
+                      "left": String(format: "%.1f", left)]
+        if let title = Diag.title(a.title)["title"] { fields["from"] = title }
+        fields.merge(Diag.title(b.title)) { old, _ in old }
+        Diag.log("albumJoin", fields)
     }
 
     private func prefetchAhead() {
