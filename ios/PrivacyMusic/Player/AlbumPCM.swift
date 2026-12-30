@@ -177,8 +177,10 @@ final class AlbumTimeline: @unchecked Sendable {
     /// false: another rate, which one stream cannot take without a pause.
     @discardableResult
     func append(_ reader: AlbumReader) -> Bool {
-        guard !ended, reader.rate == rate else { return false }
+        guard reader.rate == rate else { return false }
         readers.append(reader)
+        // One that arrives after the last was read is still in time when its sound is not due yet.
+        ended = false
         return true
     }
 

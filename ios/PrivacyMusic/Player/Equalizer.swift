@@ -136,6 +136,18 @@ final class Equalizer: ObservableObject {
     /// The tap of the next song, installed while it waits, so that it starts without waiting for the equalizer.
     private var waiting: (item: ObjectIdentifier, tap: EqualizerAudioTap, install: Task<Void, Never>)?
 
+    /// The processor of the album renderer, which has no item and no tap: it hears the sliders through this.
+    private weak var album: EqualizerAudioTap?
+
+    /// A processor for a run of the album renderer, at `rate`, with what sounds now.
+    func albumProcessor(rate: Double) -> EqualizerAudioTap {
+        let processor = EqualizerAudioTap()
+        processor.set(effectiveGains)
+        processor.prepare(.album(rate))
+        album = processor
+        return processor
+    }
+
     /// The task that puts the tap on the item, nil when it gets none.
     @discardableResult
     func prepare(_ item: AVPlayerItem, song: String) -> Task<Void, Never>? {
@@ -193,6 +205,7 @@ final class Equalizer: ObservableObject {
     private func apply() {
         let g = effectiveGains
         processor?.set(g)
+        album?.set(g)
         guard let item = boundItem else { return }
         guard Self.audible(g) || mixItems.contains(item) else {
             install?.cancel()
