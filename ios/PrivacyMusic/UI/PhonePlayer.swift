@@ -151,6 +151,19 @@ struct PhonePlayer: View {
             pendingPanel = nil
         }
         .onChange(of: player.current == nil) { _, empty in if empty { close() } }
+        // «Схожі» are asked for ahead while the queue is open, but music goes first: not while the song is not
+        // sounding yet, nor while it plays from the start of its file with the rest still coming (MediaFirst.busy).
+        // Another song or list cancels the wait.
+        .task(id: panel == .queue && canSuggest ? player.current?.videoId : nil) {
+            guard panel == .queue, canSuggest, let id = player.current?.videoId else { return }
+            try? await Task.sleep(nanoseconds: 700_000_000) // the panel's own movement
+            while !Task.isCancelled, player.isBuffering || MediaFirst.busy {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+            guard !Task.isCancelled, !PhonePolicy.offline else { return }
+            _ = await PhoneRelatedStore.shared.first(videoID: id, seed: player.seedID,
+                                                     hidden: Set(PhoneTaste.shared.hidden.map(\.id)))
+        }
         .onChange(of: canSuggest) { _, online in
             if !online && (panel == .related || pendingPanel == .related) { show(nil) }
         }
