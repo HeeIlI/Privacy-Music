@@ -96,6 +96,40 @@ final class GaplessQueueTests: XCTestCase {
                        trimA: Trim(end: cutA.end), trimB: Trim(start: cutB.start))
     }
 
+    /// The app's own reader and timeline (path C), on the same files.
+    func test2Engine() async throws {
+        let files = try await files()
+        try await engine("engine meta=1", files.a, files.b)
+        try await engine("engine meta=0", files.bareA, files.bareB)
+    }
+
+    private func engine(_ name: String, _ a: Part, _ b: Part) async throws {
+        func reader(_ part: Part) async throws -> AlbumReader {
+            // The stated length to the millisecond, as YouTube gives it.
+            let stated = (Double(part.samples) / Self.rate * 1000).rounded() / 1000
+            return try await AlbumReader(url: part.url, stated: stated)
+        }
+        let timeline = AlbumTimeline(first: try await reader(a))
+        XCTAssertTrue(timeline.append(try await reader(b)), name)
+        var heard: [Float] = []
+        var end = CMTime.zero, broken = 0
+        while let buffer = try timeline.nextBuffer() {
+            if CMSampleBufferGetPresentationTimeStamp(buffer) != end { broken += 1 }
+            end = CMTimeAdd(end, CMSampleBufferGetDuration(buffer))
+            guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
+            var samples = [Float](repeating: 0, count: CMBlockBufferGetDataLength(block) / 4)
+            samples.withUnsafeMutableBytes { bytes in
+                if let base = bytes.baseAddress {
+                    CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: bytes.count, destination: base)
+                }
+            }
+            heard += stride(from: 0, to: samples.count, by: 2).map { samples[$0] }
+        }
+        let marks = timeline.marks.map { "\($0.song):\($0.frame):\($0.trim.source):\($0.trim.skip)" }.joined(separator: ",")
+        XCTAssertEqual(broken, 0, name)
+        measure(name, heard, start: 0, extra: " brokenStamps=\(broken) marks=\(marks) wanted=\(a.samples + b.samples)")
+    }
+
     private struct Files {
         var a, b, bareA, bareB: Part
     }
