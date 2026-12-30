@@ -151,6 +151,19 @@ struct PhonePlayer: View {
             pendingPanel = nil
         }
         .onChange(of: player.current == nil) { _, empty in if empty { close() } }
+        // «Схожі» are asked for ahead while the queue is open, but music goes first: not while the song is not
+        // sounding yet, nor while it plays from the start of its file with the rest still coming (MediaFirst.busy).
+        // Another song or list cancels the wait.
+        .task(id: panel == .queue && canSuggest ? player.current?.videoId : nil) {
+            guard panel == .queue, canSuggest, let id = player.current?.videoId else { return }
+            try? await Task.sleep(nanoseconds: 700_000_000) // the panel's own movement
+            while !Task.isCancelled, player.isBuffering || MediaFirst.busy {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+            guard !Task.isCancelled, !PhonePolicy.offline else { return }
+            _ = await PhoneRelatedStore.shared.first(videoID: id, seed: player.seedID,
+                                                     hidden: Set(PhoneTaste.shared.hidden.map(\.id)))
+        }
         .onChange(of: canSuggest) { _, online in
             if !online && (panel == .related || pendingPanel == .related) { show(nil) }
         }
@@ -374,7 +387,7 @@ struct PhonePlayer: View {
                                 .modifier(PanelSide(shown: panel == .queue, offset: -24, still: reduceMotion))
                             // Suggestions ask the network, so they wait until the person opens a list.
                             if panel != nil && (canSuggest || panel == .related) {
-                                PhonePlayerRelated(track: track, refresh: relatedRefresh, shown: panel == .related).id(track.id)
+                                PhonePlayerRelated(track: track, refresh: relatedRefresh, shown: panel == .related)
                                     .padding(.horizontal, PD.playerMargin)
                                     .modifier(PanelSide(shown: panel == .related, offset: 24, still: reduceMotion))
                             }
@@ -512,8 +525,9 @@ struct PhonePlayer: View {
                 }
                 // One "•••" only, in the heading (F35.9): here stands the action of the open list.
                 if panel == .related {
-                    Button { relatedRefresh += 1 } label: { Image(systemName: "arrow.clockwise") }
-                        .buttonStyle(.pmIcon).accessibilityLabel(T("Оновити"))
+                    RelatedRefreshButton(key: player.current?.videoId.map { PhoneRelatedStore.key(videoID: $0, seed: player.seedID) }) {
+                        relatedRefresh += 1
+                    }
                 } else {
                     Button { withAnimation(PM.standard) { queueEditing = true } } label: {
                         Image(systemName: "arrow.up.arrow.down")
@@ -689,6 +703,11 @@ struct PhonePlayer: View {
         }
         if reduceMotion { flight += 1; flying = false; withAnimation(PM.reduced) { panel = next }; return }
         let toSmall = next != nil
+        if panel != nil, next != nil, panel != next {
+            DiagHitch.shared.watch("panelSwitch")
+            Diag.log("panel", ["to": "\(next.map { "\($0)" } ?? "none")",
+                               "snow": UserDefaults.standard.bool(forKey: SnowSettings.enabledKey) ? "1" : "0"])
+        }
         // Between two panels nothing flies.
         guard (panel == nil) == toSmall else { withAnimation(PM.sheet) { panel = next }; return }
         // A second tap in mid-air turns the cover round from where it is.
@@ -846,5 +865,20 @@ struct PhonePlayerHeading: View {
                 .modifier(PlayerMatch(part: .title))
             Spacer(minLength: 0)
         }.frame(minHeight: PD.sheetRow)
+    }
+}
+
+/// Its own view, so that only the button follows the store, not the whole player.
+private struct RelatedRefreshButton: View {
+    @ObservedObject private var store = PhoneRelatedStore.shared
+    let key: String?
+    let action: () -> Void
+
+    var body: some View {
+        let busy = key.map { store.busy.contains($0) } ?? false
+        Button(action: action) { Image(systemName: "arrow.clockwise").opacity(busy ? 0.4 : 1) }
+            .buttonStyle(.pmIcon).accessibilityLabel(T("Оновити"))
+            .disabled(busy)
+            .animation(PM.quick, value: busy)
     }
 }

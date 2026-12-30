@@ -256,6 +256,7 @@ struct PhonePlayerQueue: View {
     }
 
     var body: some View {
+        let _ = Diag.count("queue.body")
         list
         .overlay(alignment: .bottom) {
             VStack(spacing: PD.tight) {
@@ -427,17 +428,41 @@ struct PhonePlayerRelated: View {
     let shown: Bool
     @State private var loaded: Int?
     @State private var activeLoad: UUID?
-    @State private var songs: [Song] = []
+    @ObservedObject private var store = PhoneRelatedStore.shared
+    private var key: String? { track.videoId.map { PhoneRelatedStore.key(videoID: $0, seed: player.seedID) } }
+    private var stored: PhoneRelatedStore.Page? { key.flatMap { store.pages[$0] } }
+    private var songs: [Song] { stored?.songs ?? [] }
+    private var continuation: String? { stored?.continuation }
+    /// Songs shown before the last «Оновити»: the new list puts the unseen ones first.
     @State private var previous = Set<String>()
-    @State private var continuation: String?
-    @State private var consumed = Set<String>()
     private var loading: Bool { activeLoad != nil }
     @State private var failed = false
     @State private var retry = 0
+    /// Counted up at a swap: the list goes to its top without motion.
+    @State private var toTop = 0
+    /// The list as it was, kept on screen while «Оновити» is asking.
+    @State private var frozen: [Song]?
+    /// Songs just added with «+»: they stay a moment with a tick, then fold away (the queue already has them).
+    @State private var justAdded = Set<String>()
+    @State private var addedNotice: String?
+    /// The key whose list is on screen: after a song change it stays until the new song's list is ready.
+    @State private var shownKey: String?
+    /// The key whose list has been taken (the answer for this song has come).
+    @State private var loadedKey: String?
+    private var source: [Song] {
+        guard let key else { return [] }
+        if let frozen { return frozen }
+        if let page = store.pages[key] { return page.songs }
+        if let shownKey, let page = store.pages[shownKey] { return page.songs } // the previous song's list
+        return []
+    }
+    /// An older list stands while a new one is asked for: it is dimmed a little.
+    private var showingOld: Bool { frozen != nil || (stored == nil && !source.isEmpty) }
 
     var body: some View {
-        let choices: [Song] = songs.isEmpty ? [] : PhoneQueueChoices.select(
-            songs, excluding: player.queuedVideoIDs, previous: previous, hidden: taste.hiddenSongIDs)
+        let _ = Diag.count("related.body")
+        let choices: [Song] = source.isEmpty ? [] : PhoneQueueChoices.select(
+            source, excluding: player.queuedVideoIDs.subtracting(justAdded), previous: previous, hidden: taste.hiddenSongIDs)
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
@@ -450,9 +475,13 @@ struct PhonePlayerRelated: View {
                                     player.playNext(song.track)
                                     player.jump(to: player.index + 1)
                                 } label: { SongRow(song: song, showsDuration: false, art: 48, artRadius: PD.rowArtRadius) }
-                                Button { player.enqueue(song.track) } label: {
-                                    Image(systemName: "plus.circle").font(.title3).frame(width: 44, height: 44)
-                                }.accessibilityLabel(T("Додати в чергу") + " · " + song.title)
+                                Button { add(song) } label: {
+                                    Image(systemName: justAdded.contains(song.id) ? "checkmark.circle.fill" : "plus.circle")
+                                        .contentTransition(.symbolEffect(.replace))
+                                        .font(.title3).frame(width: 44, height: 44)
+                                }
+                                .disabled(justAdded.contains(song.id))
+                                .accessibilityLabel(T("Додати в чергу") + " · " + song.title)
                                 if let seconds = LengthBook.shared.seconds(for: song) {
                                     Text(formatTime(seconds)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
                                         .fixedSize().padding(.leading, PD.tight)
@@ -464,71 +493,163 @@ struct PhonePlayerRelated: View {
                                 if loaded != refresh + retry { retry += 1 } else { failed = false }
                             }.frame(minHeight: 44).transition(.phoneFade)
                         } else if let token = continuation {
-                            PhoneLoading(rows: choices.isEmpty ? 6 : 2)
-                                .task(id: shown ? token : nil) {
+                            PhoneLoading(rows: choices.isEmpty ? 6 : 2, delay: source.isEmpty ? 0 : 0.4)
+                                // Also restarts once the first page is taken: it can be on screen before that.
+                                .task(id: shown && loaded == refresh + retry ? token : nil) {
                                     guard loaded == refresh + retry else { return }
-                                    await load(token: token)
+                                    await more(token)
                                 }.transition(.phoneFade)
-                        } else if loading {
-                            PhoneLoading(rows: choices.isEmpty ? 6 : 2).transition(.phoneFade)
+                        } else if loading && !showingOld {
+                            PhoneLoading(rows: choices.isEmpty ? 6 : 2, delay: source.isEmpty ? 0 : 0.4).transition(.phoneFade)
                         } else if choices.isEmpty {
-                            PhoneEmptyState(title: T("Схожих поки немає"), symbol: "music.note.list") {
-                                Button(T("Оновити")) { retry += 1 }.phoneAction()
+                            // «Nothing» only when this song's own answer came; until then the rows to come.
+                            if !loading && loadedKey == key {
+                                PhoneEmptyState(title: T("Схожих поки немає"), symbol: "music.note.list") {
+                                    Button(T("Оновити")) { retry += 1 }.phoneAction()
+                                }
+                                .transition(.phoneFade)
+                            } else {
+                                PhoneLoading(rows: 6, delay: source.isEmpty ? 0 : 0.4).transition(.phoneFade)
                             }
-                            .transition(.phoneFade)
                         }
                     }
                     .animation(PM.standard, value: failed)
-                    .animation(PM.standard, value: loading)
                 }
-                .onChange(of: refresh + retry) { _, _ in proxy.scrollTo("top", anchor: .top) }
+                .onChange(of: toTop) { _, _ in
+                    var still = Transaction()
+                    still.disablesAnimations = true
+                    withTransaction(still) { proxy.scrollTo("top", anchor: .top) }
+                }
+                // While a new list is asked for, the old one stands still, only dimmed. The animation is for the
+                // opacity alone: rows that change in the same update must not move.
+                .animation(PM.quick) { $0.opacity(showingOld ? 0.5 : 1) }
                 .mask { PhoneFadedEdges(top: 8) }
             }
         }
+        .phoneToast($addedNotice, symbol: "checkmark.circle")
         .onChange(of: shown) { _, visible in
-            if !visible { activeLoad = nil }
+            if !visible {
+                activeLoad = nil
+                frozen = nil
+            }
         }
-        .task(id: shown ? refresh + retry : nil) {
+        .task(id: shown ? (key ?? "") + "#\(refresh + retry)" : nil) {
+            if loadedKey != key { // another song
+                loaded = nil
+                loadedKey = nil
+                previous = []
+                justAdded = []
+                frozen = nil
+                failed = false
+            }
             guard let request = PhoneQueueChoices.request(shown: shown, refresh: refresh + retry, loaded: loaded)
             else { return }
-            await load(token: continuation, replacing: request)
+            await load(replacing: request)
         }
     }
 
-    @MainActor private func load(token: String?, replacing: Int? = nil) async {
-        guard shown, !Task.isCancelled, !PhonePolicy.offline, let id = track.videoId,
-              replacing != nil || !loading else { return }
+    @MainActor private func add(_ song: Song) {
+        guard !justAdded.contains(song.id) else { return }
+        withAnimation(PM.quick) { _ = justAdded.insert(song.id) }
+        player.enqueue(song.track)
+        guard player.queuedVideoIDs.contains(song.id) else {
+            // Not added: the row stays as it was.
+            withAnimation(PM.quick) { _ = justAdded.remove(song.id) }
+            addedNotice = T("Не вдалося додати в чергу")
+            return
+        }
+        addedNotice = T("Додано в кінець черги")
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            // The row folds away quietly; the rows under it close the gap.
+            withAnimation(PM.standard) { _ = justAdded.remove(song.id) }
+        }
+    }
+
+    @MainActor private func load(replacing: Int) async {
+        guard shown, !Task.isCancelled, !PhonePolicy.offline, let id = track.videoId else { return }
+        let request = UUID()
+        activeLoad = request
+        failed = false
+        defer {
+            if activeLoad == request {
+                activeLoad = nil
+                frozen = nil
+            }
+        }
+        // A press of «Оновити» (or «Оновити» on the empty list) after a list was shown asks for new songs.
+        let refreshing = loaded != nil
+        let before = Set(songs.map(\.id))
+        let hidden = Set(taste.hidden.map(\.id))
+        if refreshing { frozen = frozen ?? songs }
+        // Another song's list is on screen meanwhile, so the new song starts first: music before lists.
+        if !refreshing, !source.isEmpty, stored == nil {
+            while !Task.isCancelled, player.isBuffering { try? await Task.sleep(nanoseconds: 300_000_000) }
+            await MediaFirst.wait()
+            guard activeLoad == request, !Task.isCancelled else { return }
+        }
+        if refreshing, let key, let token = continuation {
+            // Further songs of the same radio: one request, and they are songs not yet shown.
+            let ok = await store.more(key, token: token)
+            guard activeLoad == request else { return }
+            guard ok else {
+                if !Task.isCancelled { failed = true }
+                return
+            }
+            await warmCovers(before: before)
+            guard activeLoad == request else { return }
+            replaceShown(before: before, replacing: replacing)
+            return
+        }
+        guard await store.first(videoID: id, seed: player.seedID, hidden: hidden, force: refreshing) != nil else {
+            if activeLoad == request, !Task.isCancelled { failed = true }
+            return
+        }
+        guard activeLoad == request else { return }
+        guard refreshing else {
+            var still = Transaction()
+            still.disablesAnimations = true
+            withTransaction(still) {
+                loaded = replacing
+                loadedKey = key
+                shownKey = key
+                toTop += 1
+            }
+            return
+        }
+        await warmCovers(before: before)
+        guard activeLoad == request else { return }
+        replaceShown(before: before, replacing: replacing)
+    }
+
+    /// The first pictures of the new list, so its rows do not arrive gray. Never holds the swap for long.
+    @MainActor private func warmCovers(before: Set<String>) async {
+        let urls = PhoneQueueChoices.select(songs, excluding: player.queuedVideoIDs, previous: before, hidden: taste.hiddenSongIDs)
+            .prefix(6).compactMap { YTParser.resize($0.thumbnail, 120) }
+        _ = await PhoneRelatedStore.value(of: Task<Void, Never> { for url in urls { _ = await ImageCache.shared.load(url) } }, within: 0.6)
+    }
+
+    @MainActor private func replaceShown(before: Set<String>, replacing: Int) {
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) {
+            previous = before
+            loaded = replacing
+            frozen = nil
+            loadedKey = key
+            shownKey = key
+            toTop += 1
+        }
+    }
+
+    @MainActor private func more(_ token: String) async {
+        guard shown, !loading, let key else { return }
         let request = UUID()
         activeLoad = request
         failed = false
         defer { if activeLoad == request { activeLoad = nil } }
-        do {
-            let page: (songs: [Song], continuation: String?)
-            if let token {
-                page = try await YTMusic.shared.queueContinuation(token)
-            } else {
-                async let own = YTMusic.shared.queue(videoId: id, playlistId: "RDAMVM" + id)
-                // Also songs like the one the queue started with (both requests run at the same time).
-                var seeded: [Song] = []
-                if let seed = player.seedID, seed != id { seeded = (try? await YTMusic.shared.radio(seed)) ?? [] }
-                let first = try await own
-                let hidden = Set(taste.hidden.map(\.id))
-                page = (TasteMix.weave([seeded, first.songs], excluding: hidden, limit: 100), first.continuation)
-            }
-            try Task.checkCancellation()
-            guard activeLoad == request else { return }
-            if let replacing { loaded = replacing }
-            if let token { consumed.insert(token) } else { consumed.removeAll() }
-            if replacing != nil && !page.songs.isEmpty {
-                previous = Set(songs.map(\.id))
-                songs = page.songs
-            } else {
-                songs += page.songs
-            }
-            continuation = page.songs.isEmpty ? nil : page.continuation.flatMap { consumed.contains($0) ? nil : $0 }
-        } catch {
-            if activeLoad == request, !Task.isCancelled { failed = true }
-        }
+        let ok = await store.more(key, token: token)
+        if !ok, activeLoad == request, !Task.isCancelled { failed = true }
     }
 }
 
