@@ -1,27 +1,58 @@
+import Accelerate
 import AVFoundation
 import XCTest
 @testable import PrivacyMusic
 
-/// What an album joint really does on Apple's players (FIX-ios-073-gapless §8). A continuous synthesized signal is
-/// cut in two, encoded as AAC, and played across the cut. Path A is AVQueuePlayer, path C is our own decoding into
-/// AVSampleBufferAudioRenderer, "stitch" is the two players the app uses now. `meta=0` is the same files with the
-/// trimming data taken out. Each run prints one GAPLESS line; the numbers decide the engine.
+/// The core of path C for album joints (FIX-ios-073-gapless, probe 2): the files decoded, trimmed and fed on one
+/// timeline. The signal is band-limited noise from a fixed seed, which says by its own content where in it we are:
+/// each 10 ms of the result is looked for in the original, and the change of its offset across the joint is what
+/// was put in (+) or lost (-). A player's mixed output cannot be recorded here, so only what we hand over is
+/// measured; the live run only shows that the renderer plays it across the joint.
 @MainActor
 final class GaplessQueueTests: XCTestCase {
     /// The cut, deliberately not a multiple of the 1024 samples of an AAC packet.
     private static let cut = 441_337
-    private static let seconds = 20.0
-    private static let lead = 4.0
+    private static let rate = 44_100.0
+    /// The frames of one buffer of the feeder.
+    private static let chunk = 22_050
 
-    /// The signal at time `t`: a sine of continuous phase, and a quiet chirp so that every stretch is unlike the others.
-    nonisolated private static func value(_ t: Double) -> Float {
-        Float(0.4 * sin(2 * .pi * 997 * t) + 0.05 * sin(2 * .pi * (300 * t + 40 * t * t)))
-    }
+    /// 20 s of noise between 1 and 8 kHz at -12 dBFS, the same on every run.
+    nonisolated private static let original: [Float] = {
+        var seed: UInt64 = 0x5EED_0F_6A9
+        func white() -> Double {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Double(seed >> 11) / Double(1 << 53) * 2 - 1
+        }
+        struct Biquad {
+            var b0 = 0.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0, z1 = 0.0, z2 = 0.0
+            init(frequency: Double, high: Bool) {
+                let w = 2 * Double.pi * frequency / 44_100, alpha = sin(w) / 2.0.squareRoot(), c = cos(w)
+                let a0 = 1 + alpha
+                b0 = (high ? (1 + c) / 2 : (1 - c) / 2) / a0
+                b1 = (high ? -(1 + c) : 1 - c) / a0
+                b2 = b0
+                a1 = -2 * c / a0
+                a2 = (1 - alpha) / a0
+            }
+            mutating func next(_ x: Double) -> Double {
+                let y = b0 * x + z1
+                z1 = b1 * x - a1 * y + z2
+                z2 = b2 * x - a2 * y
+                return y
+            }
+        }
+        var high = Biquad(frequency: 1000, high: true), low = Biquad(frequency: 8000, high: false)
+        var samples = (0..<882_000).map { _ in low.next(high.next(white())) }
+        let level = (samples.reduce(0) { $0 + $1 * $1 } / Double(samples.count)).squareRoot()
+        let gain = pow(10, -12.0 / 20) / level
+        for i in samples.indices { samples[i] = max(-0.99, min(0.99, samples[i] * gain)) }
+        return samples.map(Float.init)
+    }()
 
     private struct Part {
         var url: URL
-        /// The rate it was encoded at, and the samples of the signal it holds.
-        var rate: Double
+        /// Where its first sample is in the original, and how many it holds.
+        var from: Int
         var samples: Int
     }
 
@@ -43,33 +74,43 @@ final class GaplessQueueTests: XCTestCase {
         try? FileManager.default.removeItem(at: directory)
     }
 
-    func testGaplessProbe() async throws {
-        let joint = Double(Self.cut) / 44_100
-        let a = try write("a", rate: 44_100, from: 0, count: Self.cut)
-        let b = try write("b", rate: 44_100, from: joint, count: Int(Self.seconds * 44_100) - Self.cut)
-        let b48 = try write("b48", rate: 48_000, from: joint, count: Int((Self.seconds - joint) * 48_000))
-        let bareA = try stripped(a), bareB = try stripped(b)
-        for part in [a, b, b48, bareA, bareB] { try await describe(part) }
+    // One test a variant: a crash in one does not hide the other.
 
-        let cutA = try await guess(bareA), cutB = try await guess(bareB)
-        try await queue("A meta=1 cut=0", a, b)
-        try await queue("A meta=0 cut=1", bareA, bareB,
-                        trimA: Trim(end: cutA.end), trimB: Trim(start: cutB.start))
-        try await queue("A meta=0 cut=0", bareA, bareB)
-        try await queue("A meta=1 cut=0 rate=44to48", a, b48)
-        try await queue("A meta=1 cut=0 eq=6", a, b, gains: [0, 0, 0, 0, 0, 6, 0, 0, 0, 0])
-        try await renderer("C meta=1", a, b)
-        try await renderer("C meta=0 cut=1", bareA, bareB,
-                           trimA: Trim(end: cutA.end), trimB: Trim(start: cutB.start))
-        try await renderer("C meta=1 rate=44to48", a, b48)
-        try await stitch("stitch meta=1", a, b)
+    /// The files decoded, trimmed and put end to end.
+    func test0Offline() async throws {
+        let files = try await files()
+        try await offline("offline meta=1", files.a, files.b)
+        let cutA = try await guess(files.bareA), cutB = try await guess(files.bareB)
+        try await offline("offline meta=0 cut=1", files.bareA, files.bareB,
+                          trimA: Trim(end: cutA.end), trimB: Trim(start: cutB.start))
+    }
+
+    /// The same as the app will feed it: buffers with their trim marks, one after another on the timeline.
+    func test1Feeder() async throws {
+        let files = try await files()
+        try await feed("C meta=1", files.a, files.b)
+        let cutA = try await guess(files.bareA), cutB = try await guess(files.bareB)
+        try await feed("C meta=0 cut=1", files.bareA, files.bareB,
+                       trimA: Trim(end: cutA.end), trimB: Trim(start: cutB.start))
+    }
+
+    private struct Files {
+        var a, b, bareA, bareB: Part
+    }
+
+    private func files() async throws -> Files {
+        let a = try write("a", from: 0, count: Self.cut)
+        let b = try write("b", from: Self.cut, count: Self.original.count - Self.cut)
+        let files = Files(a: a, b: b, bareA: try stripped(a), bareB: try stripped(b))
+        for part in [files.a, files.b, files.bareA, files.bareB] { try await describe(part) }
+        return files
     }
 
     // MARK: files
 
-    private func write(_ name: String, rate: Double, from: Double, count: Int) throws -> Part {
+    private func write(_ name: String, from: Int, count: Int) throws -> Part {
         let url = directory.appendingPathComponent("\(name).m4a")
-        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: rate,
+        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: Self.rate,
                                        AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: 128_000]
         // The file is closed, and so complete, when `file` goes out of scope.
         do {
@@ -79,13 +120,12 @@ final class GaplessQueueTests: XCTestCase {
             buffer.frameLength = AVAudioFrameCount(count)
             let channels = try XCTUnwrap(buffer.floatChannelData)
             for i in 0..<count {
-                let sample = Self.value(from + Double(i) / rate)
-                channels[0][i] = sample
-                channels[1][i] = sample
+                channels[0][i] = Self.original[from + i]
+                channels[1][i] = Self.original[from + i]
             }
             try file.write(from: buffer)
         }
-        return Part(url: url, rate: rate, samples: count)
+        return Part(url: url, from: from, samples: count)
     }
 
     /// The same packets with no edit list and no iTunSMPB: those boxes of `moov` are renamed to `free`, so that
@@ -112,7 +152,7 @@ final class GaplessQueueTests: XCTestCase {
         }
         let url = directory.appendingPathComponent("bare-" + part.url.lastPathComponent)
         try data.write(to: url)
-        return Part(url: url, rate: part.rate, samples: part.samples)
+        return Part(url: url, from: part.from, samples: part.samples)
     }
 
     private func track(_ url: URL) async throws -> (AVURLAsset, AVAssetTrack) {
@@ -146,246 +186,98 @@ final class GaplessQueueTests: XCTestCase {
     /// §7.1(c): the encoder's additions worked out from the stated length, to the millisecond YouTube gives.
     private func guess(_ part: Part) async throws -> (start: Double, end: Double) {
         let total = try await packets(part) * 1024
-        let milliseconds = (Double(part.samples) / part.rate * 1000).rounded()
-        let stated = Int((milliseconds * part.rate / 1000).rounded())
+        let milliseconds = (Double(part.samples) / Self.rate * 1000).rounded()
+        let stated = Int((milliseconds * Self.rate / 1000).rounded())
         let extra = total - stated
         let priming = extra >= 2112 ? 2112 : 1024
         print("GAPLESS guess file=\(part.url.lastPathComponent) total=\(total) extra=\(extra) priming=\(priming)")
-        guard extra >= 0, extra <= 4096 else { return (0, Double(total) / part.rate) }
-        return (Double(priming) / part.rate, Double(priming + stated) / part.rate)
+        guard extra >= 0, extra <= 4096 else { return (0, Double(total) / Self.rate) }
+        return (Double(priming) / Self.rate, Double(priming + stated) / Self.rate)
     }
 
-    // MARK: what the taps heard
+    // MARK: the measure
 
-    private final class Recorder: @unchecked Sendable {
-        struct Heard {
-            var samples: [Float] = []
-            var rate = 0.0
-            var firstTime: Double?
-            var endTime: Double?
-        }
+    private struct Window {
+        /// Where in the original the window was found, less where it was expected.
+        var offset: Int
+        var match: Float
+        var decibels: Double
+    }
 
-        private let lock = NSLock()
-        private var heard: [Int: Heard] = [:]
-        private var lastItem = 0
-        private var returns = 0
-
-        /// The block of item `index`, its first channel.
-        func block(_ index: Int) -> @Sendable (UnsafeMutableAudioBufferListPointer, Int, Double, Double?) -> Void {
-            { [self] buffers, frames, rate, time in
-                guard let first = buffers.first, let data = first.mData else { return }
-                let step = max(1, Int(first.mNumberChannels))
-                let samples = data.assumingMemoryBound(to: Float.self)
-                lock.lock()
-                defer { lock.unlock() }
-                if index < lastItem { returns += 1 }
-                lastItem = index
-                var item = heard[index] ?? Heard()
-                item.rate = rate
-                if item.firstTime == nil { item.firstTime = time }
-                if let time { item.endTime = time + Double(frames) / rate }
-                for i in 0..<frames { item.samples.append(samples[i * step]) }
-                heard[index] = item
+    /// `samples[at ..< at+441]` looked for in the original within 4096 samples of `expected`.
+    private func window(_ samples: [Float], at: Int, expected: Int) -> Window? {
+        let size = 441, reach = 4096
+        guard at >= 0, at + size <= samples.count, expected - reach >= 0,
+              expected + reach + size <= Self.original.count else { return nil }
+        var found = [Float](repeating: 0, count: 2 * reach + 1)
+        var energy: Float = 0
+        var best: Float = 0
+        var index: vDSP_Length = 0
+        samples.withUnsafeBufferPointer { samples in
+            Self.original.withUnsafeBufferPointer { original in
+                guard let wanted = samples.baseAddress, let whole = original.baseAddress else { return }
+                vDSP_conv(whole + expected - reach, 1, wanted + at, 1, &found, 1,
+                          vDSP_Length(2 * reach + 1), vDSP_Length(size))
+                vDSP_svesq(wanted + at, 1, &energy, vDSP_Length(size))
+                vDSP_maxvi(found, 1, &best, &index, vDSP_Length(found.count))
             }
         }
-
-        func item(_ index: Int) -> Heard {
-            lock.lock()
-            defer { lock.unlock() }
-            return heard[index] ?? Heard()
+        var other: Float = 0
+        Self.original.withUnsafeBufferPointer { original in
+            guard let whole = original.baseAddress else { return }
+            vDSP_svesq(whole + expected - reach + Int(index), 1, &other, vDSP_Length(size))
         }
-
-        /// Blocks of the first item that came after blocks of the second.
-        var outOfOrder: Int {
-            lock.lock()
-            defer { lock.unlock() }
-            return returns
-        }
+        let match = energy > 0 && other > 0 ? best / (energy * other).squareRoot() : 0
+        return Window(offset: Int(index) - reach, match: match,
+                      decibels: 10 * log10(max(Double(energy) / Double(size), 1e-12)))
     }
 
-    private func item(_ part: Part, index: Int, recorder: Recorder, gains: [Float]?) async -> AVPlayerItem {
-        let item = AVPlayerItem(url: part.url)
-        let tap = EqualizerAudioTap()
-        tap.set(gains)
-        tap.record = recorder.block(index)
-        await Equalizer.attach(to: item, processor: tap)
-        XCTAssertNotNil(item.audioMix, "no tap on \(part.url.lastPathComponent)")
-        return item
-    }
-
-    private func ready(_ item: AVPlayerItem) async throws {
-        for _ in 0..<500 {
-            if item.status == .readyToPlay { return }
-            try await Task.sleep(nanoseconds: 20_000_000)
-        }
-        XCTFail("not ready: \(String(describing: item.error))")
-    }
-
-    /// Where `samples` sit in the signal: the offset, near `expected`, with the least squared difference. Sample `i`
-    /// then stands for the signal at (i + offset) / rate.
-    nonisolated private static func offset(_ samples: [Float], window: Int, rate: Double, expected: Int) -> Int? {
-        let count = 4096, reach = 6000
-        guard window >= 0, window + count <= samples.count, rate > 0 else { return nil }
-        let first = expected - reach + window
-        let reference = (first..<first + 2 * reach + count).map { value(Double($0) / rate) }
-        var best = (error: Float.greatestFiniteMagnitude, offset: expected)
-        for shift in 0..<2 * reach {
-            var error: Float = 0
-            for i in 0..<count {
-                let difference = samples[window + i] - reference[shift + i]
-                error += difference * difference
-                if error >= best.error { break }
+    /// `samples[i]` should be the original's `start + i`. Inserted samples are how much later the second second after
+    /// the joint runs than the one before it; silent windows are those below -60 dB that are found nowhere.
+    private func measure(_ name: String, _ samples: [Float], start: Int, extra: String = "") {
+        let joint = Self.cut - start
+        var before: [Int] = [], after: [Int] = []
+        var silent = 0, unmatched = 0
+        for at in stride(from: joint - 44_100, to: joint + 44_100, by: 441) {
+            guard let found = window(samples, at: at, expected: start + at) else { continue }
+            if found.match < 0.5 {
+                if found.decibels < -60 { silent += 1 } else { unmatched += 1 }
+                continue
             }
-            if error < best.error { best = (error, expected - reach + shift) }
+            if at + 441 <= joint { before.append(found.offset) }
+            if at >= joint { after.append(found.offset) }
         }
-        return best.offset
+        guard before.count > 50, after.count > 50 else {
+            print("GAPLESS path=\(name) unmeasured before=\(before.count) after=\(after.count) silent=\(silent) heard=\(samples.count)\(extra)")
+            XCTFail("\(name): too little was found in the original")
+            return
+        }
+        let early = before.sorted()[before.count / 2], late = after.sorted()[after.count / 2]
+        // Later sound shows as an earlier place in the original.
+        print("GAPLESS path=\(name) inserted=\(early - late) offsetBefore=\(early) offsetAfter=\(late) silentWindows=\(silent) unmatched=\(unmatched) heard=\(samples.count)\(extra)")
     }
 
-    nonisolated private static func decibels(_ samples: ArraySlice<Float>) -> Double {
-        guard !samples.isEmpty else { return -120 }
-        let power = samples.reduce(0.0) { $0 + Double($1 * $1) } / Double(samples.count)
-        return 10 * log10(max(power, 1e-12))
-    }
+    // MARK: offline
 
-    /// Inserted and lost samples, the quietest 5 ms within 100 ms of the joint, and the step across it.
-    private func compare(_ first: [Float], _ second: [Float], rateA: Double, rateB: Double, startA: Int) -> String {
-        guard first.count > 24_000, second.count > 16_000 else {
-            XCTFail("too little was heard: \(first.count), \(second.count)")
-            return "heardA=\(first.count) heardB=\(second.count)"
-        }
-        let joint = Double(Self.cut) / 44_100
-        let cutA = Int((joint * rateA).rounded()), cutB = Int((joint * rateB).rounded())
-        guard let offsetA = Self.offset(first, window: first.count - 16_384, rate: rateA, expected: startA),
-              let offsetB = Self.offset(second, window: 8192, rate: rateB, expected: cutB) else { return "noMatch" }
-        let extraA = first.count + offsetA - cutA, extraB = cutB - offsetB
-        let inserted = max(0, extraA) + max(0, extraB), lost = max(0, -extraA) + max(0, -extraB)
-        let around = Array(first.suffix(Int(rateA / 10))) + Array(second.prefix(Int(rateB / 10)))
-        let five = Int(rateA / 200)
-        let quietest = stride(from: 0, through: around.count - five, by: five / 4)
-            .map { Self.decibels(around[$0..<$0 + five]) }.min() ?? -120
-        let near = Array(first.suffix(Int(rateA / 100))) + Array(second.prefix(Int(rateB / 100)))
+    /// The step across the joint against the typical step within 10 ms of it.
+    private func jump(_ first: [Float], _ second: [Float]) -> Float {
+        let near = Array(first.suffix(441)) + Array(second.prefix(441))
         let steps = zip(near, near.dropFirst()).map { abs($1 - $0) }.sorted()
-        let typical = max(steps[steps.count / 2], 1e-6)
-        let jump = abs(second[0] - first[first.count - 1]) / typical
-        return String(format: "insertedSamples=%d lostSamples=%d extraA=%d extraB=%d jump=%.2f minDb=%.1f",
-                      inserted, lost, extraA, extraB, jump, quietest)
+        guard let last = first.last, let next = second.first, !steps.isEmpty else { return -1 }
+        return abs(next - last) / max(steps[steps.count / 2], 1e-6)
     }
 
-    // MARK: when the items sounded
-
-    /// The host time at which an item was, or will be, at `position`, from its timebase while it runs.
-    private func host(of item: AVPlayerItem, at position: Double) -> Double? {
-        guard let base = item.timebase, CMTimebaseGetRate(base) > 0.9 else { return nil }
-        let now = CMClockGetTime(CMClockGetHostTimeClock()).seconds
-        return now + position - CMTimebaseGetTime(base).seconds
-    }
-
-    private static func median(_ values: [Double]) -> Double? {
-        values.isEmpty ? nil : values.sorted()[values.count / 2]
-    }
-
-    private func report(_ name: String, _ numbers: String, ends: [Double], starts: [Double], extra: String = "") {
-        var gap = "nil"
-        if let end = Self.median(ends), let start = Self.median(starts) {
-            gap = String(format: "%.1f", (start - end) * 1000)
-        }
-        print("GAPLESS path=\(name) \(numbers) gapMs=\(gap)\(extra)")
-    }
-
-    // MARK: path A
-
-    private func queue(_ name: String, _ a: Part, _ b: Part, trimA: Trim = Trim(), trimB: Trim = Trim(),
-                       gains: [Float]? = nil) async throws {
-        let recorder = Recorder()
-        let first = await item(a, index: 0, recorder: recorder, gains: gains)
-        let second = await item(b, index: 1, recorder: recorder, gains: gains)
-        if let end = trimA.end { first.forwardPlaybackEndTime = CMTime(seconds: end, preferredTimescale: 44_100) }
-        let player = AVQueuePlayer(items: [first])
-        try await ready(first)
-        let joint = Double(Self.cut) / 44_100
-        let from = joint - Self.lead + trimB.start
-        await first.seek(to: CMTime(seconds: from, preferredTimescale: 44_100),
-                         toleranceBefore: .zero, toleranceAfter: .zero)
-        let whole = try await first.asset.load(.duration).seconds
-        let endA = trimA.end ?? whole
-        if trimB.start > 0 {
-            second.seek(to: CMTime(seconds: trimB.start, preferredTimescale: 44_100),
-                        toleranceBefore: .zero, toleranceAfter: .zero, completionHandler: nil)
-        }
-        player.insert(second, after: first)
-        player.play()
-        var ends: [Double] = [], starts: [Double] = []
-        for _ in 0..<1500 {
-            if player.currentItem === first, first.currentTime().seconds > endA - 1,
-               first.currentTime().seconds < endA - 0.05, let at = host(of: first, at: endA) {
-                ends.append(at)
-            }
-            if player.currentItem === second {
-                let time = second.currentTime().seconds
-                if time > trimB.start + 0.1, let at = host(of: second, at: trimB.start) { starts.append(at) }
-                if time > trimB.start + 2 { break }
-            }
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
-        player.pause()
-        let heardA = recorder.item(0), heardB = recorder.item(1)
-        var extra = String(format: " order=%d rateA=%.0f rateB=%.0f firstB=%.4f endA=%.4f",
-                           recorder.outOfOrder, heardA.rate, heardB.rate,
-                           heardB.firstTime ?? -1, heardA.endTime ?? -1)
-        if gains != nil {
-            let before = Self.decibels(heardA.samples.suffix(Int(heardA.rate / 10)))
-            let after = Self.decibels(heardB.samples.prefix(Int(heardB.rate / 10)))
-            extra += String(format: " eqStepDb=%.2f", after - before)
-        }
-        let startA = Int(((heardA.firstTime ?? from) * heardA.rate).rounded())
-        let numbers = gains == nil
-            ? compare(heardA.samples, heardB.samples, rateA: heardA.rate, rateB: heardB.rate, startA: startA) : ""
-        report(name, numbers, ends: ends, starts: starts, extra: extra)
-    }
-
-    // MARK: the two players of today
-
-    private func stitch(_ name: String, _ a: Part, _ b: Part) async throws {
-        let recorder = Recorder()
-        let first = await item(a, index: 0, recorder: recorder, gains: nil)
-        let second = await item(b, index: 1, recorder: recorder, gains: nil)
-        let leaving = AVPlayer(playerItem: first), coming = AVPlayer(playerItem: second)
-        coming.automaticallyWaitsToMinimizeStalling = false
-        try await ready(first)
-        try await ready(second)
-        let from = Double(Self.cut) / 44_100 - Self.lead
-        await first.seek(to: CMTime(seconds: from, preferredTimescale: 44_100),
-                         toleranceBefore: .zero, toleranceAfter: .zero)
-        let length = try await first.asset.load(.duration).seconds
-        _ = await coming.preroll(atRate: 1)
-        leaving.play()
-        var armed = false
-        var ends: [Double] = [], starts: [Double] = []
-        for _ in 0..<1500 {
-            let time = first.currentTime().seconds
-            if !armed, time >= length - TransitionPlan.lead {
-                armed = true
-                let at = TransitionPlan.stitchHostTime(nowHost: CMClockGetTime(CMClockGetHostTimeClock()),
-                                                       position: time, length: length)
-                coming.setRate(1, time: .invalid, atHostTime: at)
-            }
-            if time > length - 1, time < length - 0.05, let at = host(of: first, at: length) { ends.append(at) }
-            if armed, second.currentTime().seconds > 0.1, let at = host(of: second, at: 0) { starts.append(at) }
-            if second.currentTime().seconds > 2 { break }
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
-        leaving.pause()
-        coming.pause()
-        let heardA = recorder.item(0), heardB = recorder.item(1)
-        let startA = Int(((heardA.firstTime ?? from) * heardA.rate).rounded())
-        report(name, compare(heardA.samples, heardB.samples, rateA: heardA.rate, rateB: heardB.rate, startA: startA),
-               ends: ends, starts: starts)
+    private func offline(_ name: String, _ a: Part, _ b: Part, trimA: Trim = Trim(), trimB: Trim = Trim()) async throws {
+        let first = try trimmed(await decode(a), trimA), second = try trimmed(await decode(b), trimB)
+        measure(name, first + second, start: 0, extra: String(
+            format: " jump=%.2f framesA=%d/%d framesB=%d/%d", jump(first, second),
+            first.count, a.samples, second.count, b.samples))
     }
 
     // MARK: path C
 
-    /// The file decoded by us, the buffer's own trim marks obeyed.
-    private func decode(_ part: Part, trim: Trim) async throws -> [Float] {
+    /// The file decoded by us, the reader's own trim marks obeyed.
+    private func decode(_ part: Part) async throws -> [Float] {
         let (asset, track) = try await track(part.url)
         let reader = try AVAssetReader(asset: asset)
         let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32,
@@ -397,7 +289,7 @@ final class GaplessQueueTests: XCTestCase {
         func frames(_ buffer: CMSampleBuffer, _ key: CFString) -> Int {
             guard let value = CMGetAttachment(buffer, key: key, attachmentModeOut: nil) else { return 0 }
             let time = CMTimeMakeFromDictionary((value as! CFDictionary))
-            return time.isNumeric ? Int((time.seconds * part.rate).rounded()) : 0
+            return time.isNumeric ? Int((time.seconds * Self.rate).rounded()) : 0
         }
         var samples: [Float] = []
         while let buffer = output.copyNextSampleBuffer() {
@@ -415,10 +307,17 @@ final class GaplessQueueTests: XCTestCase {
             }
             samples += chunk.dropFirst(head).dropLast(tail)
         }
-        let start = Int((trim.start * part.rate).rounded())
-        let end = trim.end.map { Int(($0 * part.rate).rounded()) } ?? samples.count
-        return Array(samples[min(start, samples.count)..<max(min(start, samples.count), min(end, samples.count))])
+        return samples
     }
+
+    /// The frames that stay: from `trim.start` to `trim.end`.
+    private func kept(_ count: Int, _ trim: Trim) -> Range<Int> {
+        let start = min(count, Int((trim.start * Self.rate).rounded()))
+        let end = trim.end.map { Int(($0 * Self.rate).rounded()) } ?? count
+        return start..<max(start, min(count, end))
+    }
+
+    private func trimmed(_ samples: [Float], _ trim: Trim) -> [Float] { Array(samples[kept(samples.count, trim)]) }
 
     private func sampleBuffer(_ samples: [Float], rate: Double, at time: CMTime) throws -> CMSampleBuffer {
         var description = AudioStreamBasicDescription(
@@ -449,28 +348,76 @@ final class GaplessQueueTests: XCTestCase {
         return try XCTUnwrap(buffer)
     }
 
-    /// Both files decoded, cut and put on one timeline of the renderer, through the app's equalizer processing.
-    private func renderer(_ name: String, _ a: Part, _ b: Part, trimA: Trim = Trim(),
-                          trimB: Trim = Trim()) async throws {
-        let first = try await decode(a, trim: trimA), second = try await decode(b, trim: trimB)
-        let startA = max(0, first.count - Int(Self.lead * a.rate))
+    /// One file as the app will hand it over: buffers of half a second, what is to be cut marked on them, each
+    /// starting to sound where the one before ends. `at` is moved on by what will sound.
+    private func buffers(_ samples: [Float], trim: Trim, at time: inout CMTime) throws
+        -> [(buffer: CMSampleBuffer, samples: [Float], head: Int, tail: Int)] {
+        let stays = kept(samples.count, trim)
+        var made: [(buffer: CMSampleBuffer, samples: [Float], head: Int, tail: Int)] = []
+        for from in stride(from: 0, to: samples.count, by: Self.chunk) {
+            let to = min(samples.count, from + Self.chunk)
+            let sounding = max(from, stays.lowerBound)..<max(max(from, stays.lowerBound), min(to, stays.upperBound))
+            guard !sounding.isEmpty else { continue }
+            let head = sounding.lowerBound - from, tail = to - sounding.upperBound
+            let chunk = Array(samples[from..<to])
+            // The stamp is that of the first stored frame: it sounds `head` frames later.
+            let stamp = CMTimeSubtract(time, CMTime(value: CMTimeValue(head), timescale: 44_100))
+            let buffer = try sampleBuffer(chunk, rate: Self.rate, at: stamp)
+            for (frames, key) in [(head, kCMSampleBufferAttachmentKey_TrimDurationAtStart),
+                                  (tail, kCMSampleBufferAttachmentKey_TrimDurationAtEnd)] where frames > 0 {
+                let length = CMTimeCopyAsDictionary(CMTime(value: CMTimeValue(frames), timescale: 44_100),
+                                                    allocator: kCFAllocatorDefault)
+                CMSetAttachment(buffer, key: key, value: length, attachmentMode: kCMAttachmentMode_ShouldPropagate)
+            }
+            made.append((buffer, chunk, head, tail))
+            time = CMTimeAdd(time, CMTime(value: CMTimeValue(sounding.count), timescale: 44_100))
+        }
+        return made
+    }
+
+    private func feed(_ name: String, _ a: Part, _ b: Part, trimA: Trim = Trim(), trimB: Trim = Trim()) async throws {
+        let first = try await decode(a), second = try await decode(b)
+        var time = CMTime.zero
+        let one = try buffers(first, trim: trimA, at: &time)
+        let joint = time
+        let all = try one + buffers(second, trim: trimB, at: &time)
+
+        // Each buffer must sound exactly where the one before stops: no hole, no overlap.
+        var broken = 0
+        for (before, after) in zip(all, all.dropFirst()) {
+            let end = CMTimeAdd(CMSampleBufferGetOutputPresentationTimeStamp(before.buffer),
+                                CMSampleBufferGetOutputDuration(before.buffer))
+            let next = CMSampleBufferGetOutputPresentationTimeStamp(after.buffer)
+            if Int((CMTimeSubtract(next, end).seconds * Self.rate).rounded()) != 0 { broken += 1 }
+        }
+        let handed = all.flatMap { $0.samples.dropFirst($0.head).dropLast($0.tail) }
+        let same = handed == trimmed(first, trimA) + trimmed(second, trimB)
+        XCTAssertEqual(broken, 0, name)
+        XCTAssertTrue(same, "\(name): the feeder's sound is not the offline one")
+
+        // And the renderer plays it across the joint: from 2 s before to 2 s after.
         let audio = AVSampleBufferAudioRenderer()
         let clock = AVSampleBufferRenderSynchronizer()
         clock.addRenderer(audio)
-        let head = Array(first[startA...]), tail = Array(second.prefix(Int(2.5 * b.rate)))
-        let joint = CMTime(value: CMTimeValue(head.count), timescale: CMTimeScale(a.rate))
-        audio.enqueue(try sampleBuffer(head, rate: a.rate, at: .zero))
-        audio.enqueue(try sampleBuffer(tail, rate: b.rate, at: joint))
-        clock.setRate(1, time: .zero)
+        let start = CMTimeSubtract(joint, CMTime(seconds: 2, preferredTimescale: 44_100))
         let wanted = joint.seconds + 2
-        for _ in 0..<1000 {
-            if clock.currentTime().seconds >= wanted { break }
-            try await Task.sleep(nanoseconds: 10_000_000)
+        for entry in all {
+            let from = CMSampleBufferGetOutputPresentationTimeStamp(entry.buffer)
+            let to = CMTimeAdd(from, CMSampleBufferGetOutputDuration(entry.buffer))
+            if to.seconds > start.seconds, from.seconds < wanted + 0.5 { audio.enqueue(entry.buffer) }
         }
-        let reached = clock.currentTime().seconds
+        clock.setRate(1, time: start)
+        var stalls = 0, last = start.seconds
+        for _ in 0..<60 {
+            try await Task.sleep(nanoseconds: 100_000_000)
+            let now = clock.currentTime().seconds
+            if now - last < 0.05 { stalls += 1 }
+            last = now
+            if now >= wanted { break }
+        }
         clock.rate = 0
         let failed = audio.status == .failed ? "1" : "0"
-        let numbers = compare(Array(head), second, rateA: a.rate, rateB: b.rate, startA: startA)
-        print("GAPLESS path=\(name) \(numbers) played=\(String(format: "%.2f", reached))/\(String(format: "%.2f", wanted)) failed=\(failed)")
+        print("GAPLESS path=\(name) buffers=\(all.count) brokenStamps=\(broken) samePCM=\(same ? 1 : 0) played=\(String(format: "%.2f", last))/\(String(format: "%.2f", wanted)) stalls=\(stalls) failed=\(failed) error=\(audio.error?.localizedDescription ?? "-")")
+        audio.flush()
     }
 }

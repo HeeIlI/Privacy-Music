@@ -314,10 +314,6 @@ final class EqualizerAudioTap: @unchecked Sendable {
     private let filter = EqualizerFilter()
     /// The transition curves of this item.
     let mix = MixProcessor()
-    #if DEBUG
-    /// GaplessQueueTests: each block as it leaves the tap. Set before the tap is attached; runs on the audio thread.
-    var record: (@Sendable (UnsafeMutableAudioBufferListPointer, Int, Double, Double?) -> Void)?
-    #endif
     private let mailbox = NSLock()
     private var gains: [Float]?
     private var sampleRate = 0.0
@@ -398,9 +394,6 @@ final class EqualizerAudioTap: @unchecked Sendable {
             }
         }
         mix.process(buffers, frames: frames, rate: renderRate, itemTime: itemTime)
-        #if DEBUG
-        record?(buffers, frames, renderRate, itemTime)
-        #endif
     }
 
     private func samples(_ data: UnsafeMutableRawPointer, bytes: UInt32) -> UnsafeMutableBufferPointer<Float> {
