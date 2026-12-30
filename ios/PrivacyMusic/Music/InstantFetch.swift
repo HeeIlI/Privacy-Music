@@ -5,7 +5,7 @@ import Foundation
 enum InstantFetch {
     /// `audio`: bytes of sound per second of this file.
     struct Head: Sendable { let file: URL; let dir: URL; let seconds: Double; let data: Data; let total: Int; let ms: Int; let cached: Bool; let audio: Double }
-    enum Event: Sendable { case progress(bytes: Int), longer(file: URL, seconds: Double), whole(file: URL, bytes: Int, ms: Int) }
+    enum Event: Sendable { case progress(bytes: Int), longer(file: URL, seconds: Double), wholeComing(eta: Double), whole(file: URL, bytes: Int, ms: Int) }
     struct Unusable: Error {}
 
     /// The code switch of the whole instant start (head and seam): off, a tapped song goes the old way.
@@ -117,6 +117,7 @@ enum InstantFetch {
                     // With little ahead the parts are small: the bytes without a gap then grow as it goes, not at the end.
                     whole = ColdFetch.ranges(total: total, after: offset,
                                              part: left < 20 ? 256 * 1024 : ColdFetch.partSize)
+                    emit(.wholeComing(eta: rtt + Double(total - contiguous) / max(1, rate)))
                     offset = total
                 }
                 while running < (whole.isEmpty ? 2 : width), !whole.isEmpty || offset < total {

@@ -215,6 +215,8 @@ final class PlayerController: ObservableObject {
         /// Bytes of header and index, and the seconds of sound that have arrived: what the buffered bar shows.
         var header = 0
         var loaded = 0.0
+        /// Uptime by which the whole file should be here, once the rest is asked in one go.
+        var wholeBy: Double? = nil
         /// Stops at the end of a prefix, their length in all, and when the current one began (for the report).
         var stalls = 0
         var waited = 0.0
@@ -1780,6 +1782,9 @@ final class PlayerController: ObservableObject {
                 instant?.loaded = InstantFetch.loadedSeconds(bytes: bytes, header: state.header, audio: state.audio)
             }
             return
+        case let .wholeComing(eta):
+            instant?.wholeBy = ProcessInfo.processInfo.systemUptime + eta
+            return
         case let .longer(file, seconds):
             Diag.log("instant", ["tag": Diag.tag(current?.videoId), "step": "longer", "seconds": String(format: "%.1f", seconds)])
             if instant?.pending?.whole != true { instant?.pending = InstantPending(file: file, seconds: seconds, whole: false) }
@@ -1869,6 +1874,11 @@ final class PlayerController: ObservableObject {
     /// Bytes of sound a longer prefix has to reach to be worth asking for, with `left` seconds still to play of the
     /// one that is playing: nil, not yet; 0, any longer one. A seam takes `seamPrepare` to get ready, so it is asked
     /// early, but then only for a good step, to keep the seams few.
+    nonisolated static func skipLonger(wholeEta: Double?, left: Double) -> Bool {
+        guard let wholeEta else { return false }
+        return wholeEta + 0.5 < left - InstantPolicy.seamPrepare
+    }
+
     nonisolated static func longerWanted(left: Double, playable: Double, audio: Double) -> Int? {
         guard left < InstantPolicy.seamPrepare + 1 else { return nil }
         return left < InstantPolicy.seamAt ? 0 : Int((playable + 6) * audio)
@@ -1881,6 +1891,8 @@ final class PlayerController: ObservableObject {
               state.pending == nil || (state.ranOut && state.pending?.whole != true) else { return }
         let now = ProcessInfo.processInfo.systemUptime
         guard now - state.askedAt >= 0.4 else { return }
+        // The whole file will be here before a seam has to be prepared: one seam less, and none mid-song.
+        if !state.ranOut, Self.skipLonger(wholeEta: state.wholeBy.map { max(0, $0 - now) }, left: left) { return }
         instant?.askedAt = now
         let generation = loadGeneration
         // While the song waits, a prefix short of what it resumes with is not even written.

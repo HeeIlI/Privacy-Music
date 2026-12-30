@@ -71,4 +71,10 @@ final class InstantFetchTests: XCTestCase {
         XCTAssertEqual(why(off: true), "off")
         XCTAssertEqual(why(), "noCacheFile")
     }
+
+    func testALongerPrefixIsSkippedOnlyWhenTheWholeFileComesInTime() {
+        XCTAssertFalse(PlayerController.skipLonger(wholeEta: nil, left: 6))
+        XCTAssertTrue(PlayerController.skipLonger(wholeEta: 0.2, left: 5.9))
+        XCTAssertFalse(PlayerController.skipLonger(wholeEta: 2, left: 5.9))
+    }
 }
