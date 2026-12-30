@@ -50,7 +50,7 @@ struct InfoTip: View {
                     .accessibilityLabel(T("Приватність") + ": " + privacy)
             }
         }
-        .padding(PD.margin - 4)
+        .padding(titled ? PD.margin - 4 : 0) // in the sheet PhoneCompactSheet already pads: one left edge with the title
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
