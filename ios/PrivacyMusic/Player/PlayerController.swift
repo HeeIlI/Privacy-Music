@@ -1452,23 +1452,18 @@ final class PlayerController: ObservableObject {
                     }
                     self.playingID = playID
                     if track.needsAudioVersion {
-                        let wrong = Self.wrongRecording(stated: source.duration, listed: albumLength)
+                        let wrong = Self.wrongRecording(stated: source.duration, listed: albumLength) // length-ok: diagnostics
                         Diag.log("recording", ["tag": Diag.tag(videoId), "play": Diag.tag(playID),
                                                "stated": "\(Int(source.duration ?? 0))", // length-ok: diagnostics
                                                "listed": "\(Int(albumLength ?? 0))",
                                                "wrong": "\(wrong)", "standIn": "\(standIn)"])
                     }
-                    if !standIn {
-                        LengthBook.shared.note(playID, source.duration, .stated) // length-ok: YouTube states it
-                    }
-                    if playID != videoId, LengthBook.shared.trusted(videoId) == nil {
+                    LengthBook.shared.note(playID, source.duration, .stated) // length-ok: YouTube states it
+                    // The row's number is what plays for it: the pair's length, or the stand-in clip's own.
+                    if playID != videoId, LengthBook.shared.trusted(videoId) == nil || track.needsAudioVersion {
                         LengthBook.shared.note(videoId, source.duration, .stated) // length-ok: YouTube states it
                     }
                     self.length.truth = LengthBook.shared.trusted(playID)
-                    // A clip that stands in keeps the album's number in the book, but plays to its own end.
-                    if standIn, let seconds = source.duration { // length-ok: YouTube states it
-                        self.length.truth = SongLength(seconds: seconds, origin: .stated) // length-ok: not saved
-                    }
                     self.applyLength()
                     // The first seconds at once, the rest while they play. Anything wrong: the paths below.
                     if self.length.truth != nil, self.instantAllowed(playID, retry: retry) {

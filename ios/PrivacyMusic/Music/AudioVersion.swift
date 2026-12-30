@@ -209,7 +209,7 @@ final class AudioVersions {
         if let audio = known(videoId) { return Found(id: audio, source: "saved") }
         // Read before any request: a queue that is learnt may put the clip's own length under its id.
         let listed = LengthBook.shared.get(videoId)
-        var length = listed?.origin == .catalogue ? listed?.seconds : track.duration
+        var length = listed?.origin == .catalogue ? listed?.seconds : track.duration // length-ok: the listed number
         if !fresh, hasNone(videoId) {
             return Found(id: videoId, source: "none", albumLength: length, remembered: true)
         }
