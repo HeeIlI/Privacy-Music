@@ -110,7 +110,8 @@ final class GaplessQueueTests: XCTestCase {
             return try await AlbumReader(url: part.url, stated: stated)
         }
         let timeline = AlbumTimeline(first: try await reader(a))
-        XCTAssertTrue(timeline.append(try await reader(b)), name)
+        let second = try await reader(b)
+        XCTAssertTrue(timeline.append(second), name)
         var heard: [Float] = []
         var end = CMTime.zero, broken = 0
         while let buffer = try timeline.nextBuffer() {
