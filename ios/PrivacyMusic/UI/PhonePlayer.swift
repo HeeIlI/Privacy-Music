@@ -156,7 +156,7 @@ struct PhonePlayer: View {
         // Another song or list cancels the wait.
         .task(id: panel == .queue && canSuggest ? player.current?.videoId : nil) {
             guard panel == .queue, canSuggest, let id = player.current?.videoId else { return }
-            try? await Task.sleep(nanoseconds: 700_000_000) // the panel's own movement
+            try? await Task.sleep(for: .seconds(0.7 / PM.rate)) // the panel's own movement
             while !Task.isCancelled, player.isBuffering || MediaFirst.busy {
                 try? await Task.sleep(nanoseconds: 500_000_000)
             }

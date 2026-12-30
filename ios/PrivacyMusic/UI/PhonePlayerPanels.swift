@@ -560,7 +560,7 @@ struct PhonePlayerRelated: View {
         }
         addedNotice = T("Додано в кінець черги")
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 900_000_000)
+            try? await Task.sleep(for: .seconds(0.9 / PM.rate)) // the tick's moment, at the pace of the motion
             // The row folds away quietly; the rows under it close the gap.
             withAnimation(PM.standard) { _ = justAdded.remove(song.id) }
         }
