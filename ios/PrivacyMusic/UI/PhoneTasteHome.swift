@@ -572,6 +572,18 @@ struct PhoneTasteHome: View {
             .contentShape(Rectangle())
     }
 
+    /// A mix is asked for after the song: while it still plays from the start of its file, mixes wait (at most
+    /// 30 s, so that a stuck flag cannot keep Home empty). All are still fetched: a saved set replaces the old one
+    /// whole, so leaving some out would shrink it.
+    nonisolated private static func fetchAfterMusic(_ artist: TasteArtist) async -> TasteMix {
+        let started = ProcessInfo.processInfo.systemUptime
+        while MediaFirst.busy, !Task.isCancelled, ProcessInfo.processInfo.systemUptime - started < 30 {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+        await MediaFirst.wait()
+        return await TasteMix.fetch(artist)
+    }
+
     private func fetch(_ request: Request) async {
         guard loaded != request else { return }
         let artists = request.artists
@@ -593,12 +605,12 @@ struct PhoneTasteHome: View {
         await withTaskGroup(of: TasteMix.self) { tasks in
             var pending = selection.makeIterator()
             for _ in 0..<(PhonePolicy.energySaving ? 1 : 2) {
-                if let artist = pending.next() { tasks.addTask { await TasteMix.fetch(artist) } }
+                if let artist = pending.next() { tasks.addTask { await Self.fetchAfterMusic(artist) } }
             }
             for await mix in tasks {
                 guard !Task.isCancelled, !PhonePolicy.deferExtras, artists == taste.artists else { tasks.cancelAll(); return }
                 fetched.append(mix)
-                if let artist = pending.next() { tasks.addTask { await TasteMix.fetch(artist) } }
+                if let artist = pending.next() { tasks.addTask { await Self.fetchAfterMusic(artist) } }
             }
         }
         guard !Task.isCancelled, request.profile == taste.profileID, artists == taste.artists else { return }
