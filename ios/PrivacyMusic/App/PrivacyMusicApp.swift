@@ -11,7 +11,7 @@ struct PrivacyMusicApp: App {
     @StateObject private var profiles = ProfileStore.shared
     @StateObject private var downloads = Downloads.shared
     @StateObject private var link = Link.shared
-    @AppStorage(I18n.defaultsKey) private var language = I18n.defaultLanguage
+    @SwiftUI.AppStorage(I18n.defaultsKey) private var language = I18n.defaultLanguage
     @Environment(\.scenePhase) private var scenePhase
     @State private var phaseWork = AppPhaseWork()
 

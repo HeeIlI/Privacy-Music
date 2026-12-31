@@ -2419,7 +2419,8 @@ final class PlayerController: ObservableObject {
         finishInstant()
     }
 
-    private var fastStart: Bool { PhonePolicy.canBufferAhead }
+    /// As long as the next song may be held, it may be used: on a hot phone it was held and then thrown away.
+    private var fastStart: Bool { PhonePolicy.canHoldNext }
 
     /// The tapped song is fetched whole and played from disk (ColdFetch) unless something argues for the stream.
     private func coldFetchAllowed(_ id: String, retry: Bool) -> Bool {
@@ -5157,6 +5158,8 @@ final class PlayerController: ObservableObject {
         entry.player.allowsExternalPlayback = true
         entry.player.isMuted = false
         applyVolume(entry.player, 1, track: track)
+        // Its sound is here: weighing up the buffer first only delays it. `waitAgainIfStalled` puts the wait back.
+        entry.player.automaticallyWaitsToMinimizeStalling = false
         entry.player.playImmediately(atRate: 1)
         early = entry.player
         step("early")
@@ -5168,6 +5171,7 @@ final class PlayerController: ObservableObject {
         self.early = nil
         early.pause()
         early.isMuted = true
+        early.automaticallyWaitsToMinimizeStalling = true
         early.currentItem?.seek(to: .zero, completionHandler: nil)
     }
 
