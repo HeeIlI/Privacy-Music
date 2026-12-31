@@ -3,9 +3,18 @@ import Foundation
 /// Finds the words of one song at a time, off the main thread, and keeps them.
 actor WordAlignQueue {
     static let shared = WordAlignQueue()
+    private struct Job {
+        let task: Task<WordTimes?, Never>
+        /// The recording being heard and the id it is listed under.
+        let videoId: String
+        let listed: String
+        var progress = 0.0
+    }
+
     private let store: WordTimeStore
-    private var running: [String: (task: Task<WordTimes?, Never>, waiters: Int)] = [:]
+    private var running: [String: Job] = [:]
     private var last: Task<WordTimes?, Never>?
+    private var skipped: Set<String> = []
 
     init(store: WordTimeStore = WordTimeStore()) { self.store = store }
 
@@ -22,77 +31,159 @@ actor WordAlignQueue {
         return false
     }
 
-    private static var cool: Bool {
-        let thermal = ProcessInfo.processInfo.thermalState
-        return thermal == .nominal && !ProcessInfo.processInfo.isLowPowerModeEnabled && !PhoneResources.shared.inactive
+    enum Gate: Equatable {
+        case go
+        case wait(String)
+        case stop(String)
     }
 
-    /// nil: unreadable, cancelled, or the phone is warm.
-    func times(for key: String, lines: [PhoneLyrics.Line], file: URL, expectedLength: Double?) async -> WordTimes? {
+    static func gate() -> Gate {
+        if ProcessInfo.processInfo.isLowPowerModeEnabled { return .stop("lowPower") }
+        if ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue {
+            return .wait("heat")
+        }
+        // An app ended in the background by iOS would count as a run that never came back.
+        if PhoneResources.shared.inactive { return .wait("background") }
+        return .go
+    }
+
+    /// nil: nothing was found, or the work was stopped; the reason goes to the diagnostics.
+    func times(for key: String, videoId: String, listed: String, lines: [PhoneLyrics.Line], file: URL,
+               expectedLength: Double?) async -> WordTimes? {
         if let known = store.times(for: key) { return known }
         if Task.isCancelled { return nil }
-        if let job = running[key] {
-            running[key] = (job.task, job.waiters + 1)
-            return await wait(for: job.task, key: key)
-        }
-        guard Self.cool else { return nil }
+        if let job = running[key] { return await wait(for: job.task, key: key) }
         let previous = last, store = store
         let task = Task.detached(priority: .utility) { () -> WordTimes? in
             _ = await previous?.value
-            guard Self.cool, !Task.isCancelled, Self.mayRun() else { return nil }
-            let defaults = UserDefaults.standard
-            defaults.set(defaults.integer(forKey: Self.unfinishedKey) + 1, forKey: Self.unfinishedKey)
             let began = Date()
-            let words = await WordAligner.shared.align(lines: lines, file: file, expectedLength: expectedLength)
+            let pace = Pace()
+            // Also before the model is loaded.
+            if let why = await pace.pass() {
+                Self.report(key, lines: lines, why: why, stats: AlignStats(), pace: pace, began: began)
+                return nil
+            }
+            guard Self.mayRun() else {
+                Self.report(key, lines: lines, why: "crashGuard", stats: AlignStats(), pace: pace, began: began)
+                return nil
+            }
+            let defaults = UserDefaults.standard
+            let before = defaults.integer(forKey: Self.unfinishedKey)
+            defaults.set(before + 1, forKey: Self.unfinishedKey)
+            pace.counted = before
+            let result = await WordAligner.shared.align(
+                lines: lines, file: file, expectedLength: expectedLength,
+                wait: { await pace.pass() },
+                progress: { done in Task { await self.note(key, progress: done) } })
             defaults.set(0, forKey: Self.unfinishedKey)
-            let nan = await WordAligner.shared.stepsWithNaN
-            let tried = await WordAligner.shared.triedLines
-            let load = await WordAligner.shared.loadMilliseconds
-            let accepted = words?.filter { $0 != nil }.count ?? 0
-            var report: [String: String] = [:]
-            report["tag"] = Diag.tag(key)
-            report["ms"] = "\(Int(Date().timeIntervalSince(began) * 1000))"
-            report["done"] = words == nil ? "no" : "yes"
-            report["lines"] = "\(lines.count)"
-            report["tried"] = "\(tried)"
-            report["accepted"] = "\(accepted)"
-            report["share"] = "\(tried > 0 ? accepted * 100 / tried : 0)"
-            report["nan"] = "\(nan)"
-            report["lang"] = WordAlignMath.whisperLanguage(lines.map(\.text)) ?? "?"
-            report["load"] = "\(load)"
-            report["mem"] = "\(Diag.footprintMB())"
+            let stats = await WordAligner.shared.stats
+            var times: WordTimes?
+            var why = "-"
+            switch result {
+            case .found(let found):
+                let new = WordTimes(lines: found.map { $0?.starts }, ends: found.map { $0?.ends })
+                if WordAlignMath.lines(lines, with: new.lines, ends: new.ends) == nil { why = "fewLines" }
+                times = new
+            case .none(let reason):
+                why = reason
+                // Words that are not heard are a matter of the song: it is not worked through again.
+                if reason == "notHeard" {
+                    let none = [[Double]?](repeating: nil, count: lines.count)
+                    store.save(WordTimes(lines: none, ends: none), for: key)
+                }
+            }
+            if let times { store.save(times, for: key) }
             Diag.model(since: began)
-            Diag.log("wordAlign", report)
-            guard let words else { return nil }
-            let times = WordTimes(lines: words.map { $0?.map(\.start) })
-            // Kept even when no line was accepted, so the song is not worked through again; not when the model
-            // gave NaN, which says nothing about the song.
-            if nan == 0 { store.save(times, for: key) }
+            Self.report(key, lines: lines, why: why, stats: stats, pace: pace, began: began,
+                        done: times != nil)
             return times
         }
-        running[key] = (task, 1)
+        running[key] = Job(task: task, videoId: videoId, listed: listed)
         last = task
         return await wait(for: task, key: key)
     }
 
-    /// Waits for the work; when the last one who wanted it has given up (the panel closed), it stops.
+    /// The closed panel only stops waiting; the work goes on and is saved.
     private func wait(for task: Task<WordTimes?, Never>, key: String) async -> WordTimes? {
-        let times = await withTaskCancellationHandler {
-            await task.value
-        } onCancel: {
-            Task { await self.leave(key, task) }
-        }
+        let times = await task.value
         if running[key]?.task == task { running[key] = nil }
         return times
     }
 
-    private func leave(_ key: String, _ task: Task<WordTimes?, Never>) {
-        guard let job = running[key], job.task == task else { return }
-        if job.waiters > 1 {
-            running[key] = (job.task, job.waiters - 1)
-        } else {
+    /// Another song plays: the work on others stops, unless it is half done or more.
+    func songChanged(to videoId: String?) {
+        for (key, job) in running where job.videoId != videoId && job.listed != videoId && job.progress < 0.5 {
             job.task.cancel()
             running[key] = nil
+        }
+    }
+
+    private func note(_ key: String, progress: Double) {
+        running[key]?.progress = progress
+    }
+
+    /// Why a song was never asked for, once per song.
+    func skipped(_ videoId: String, why: String) {
+        guard skipped.insert(videoId + why).inserted else { return }
+        Diag.log("wordAlign", ["tag": Diag.tag(videoId), "done": "no", "why": why])
+    }
+
+    private static func report(_ key: String, lines: [PhoneLyrics.Line], why: String, stats: AlignStats,
+                               pace: Pace, began: Date, done: Bool = false) {
+        var report: [String: String] = [:]
+        report["tag"] = Diag.tag(key)
+        report["ms"] = "\(Int(Date().timeIntervalSince(began) * 1000))"
+        report["done"] = done ? "yes" : "no"
+        report["why"] = why
+        report["lines"] = "\(lines.count)"
+        report["tried"] = "\(stats.tried)"
+        report["accepted"] = "\(stats.accepted)"
+        report["share"] = "\(stats.tried > 0 ? stats.accepted * 100 / stats.tried : 0)"
+        report["nan"] = "\(stats.stepsWithNaN)"
+        report["lang"] = stats.language
+        report["load"] = "\(stats.loadMilliseconds)"
+        report["mem"] = "\(Diag.footprintMB())"
+        report["encMs"] = "\(Int(stats.encodeMs))"
+        report["decMs"] = "\(Int(stats.decodeMs))"
+        report["settleMs"] = "\(stats.settleMs)"
+        report["stretches"] = "\(stats.stretches)"
+        report["sure"] = "\(stats.sure)"
+        report["peakMem"] = "\(stats.peakMB)"
+        report["waitMs"] = "\(pace.waitedMs)"
+        report["waited"] = pace.reason
+        report["thermal"] = ["n", "f", "s", "c"][min(max(ProcessInfo.processInfo.thermalState.rawValue, 0), 3)]
+        Diag.log("wordAlign", report)
+    }
+}
+
+/// Waits while the phone is hot or the app is in the background. One job uses it, one step after another.
+private final class Pace: @unchecked Sendable {
+    var waitedMs = 0
+    var reason = "-"
+    /// The unfinished runs before this one, once this one is counted.
+    var counted: Int?
+
+    /// nil: go on. Otherwise why the job ends.
+    func pass() async -> String? {
+        var paused = false
+        while true {
+            if Task.isCancelled { return "songChanged" }
+            switch WordAlignQueue.gate() {
+            case .go:
+                if paused, let counted { UserDefaults.standard.set(counted + 1, forKey: WordAlignQueue.unfinishedKey) }
+                return nil
+            case .stop(let why):
+                return why
+            case .wait(let why):
+                reason = why
+                // A suspended app that iOS ends is not a crash in the model.
+                if !paused, let counted {
+                    UserDefaults.standard.set(counted, forKey: WordAlignQueue.unfinishedKey)
+                    paused = true
+                }
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                waitedMs += 2000
+            }
         }
     }
 }

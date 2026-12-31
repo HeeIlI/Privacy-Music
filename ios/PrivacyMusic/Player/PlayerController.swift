@@ -56,7 +56,13 @@ final class PlayerController: ObservableObject {
             syncMark()
         }
     }
-    @Published private(set) var index = 0 { didSet { syncMark() } }
+    @Published private(set) var index = 0 {
+        didSet {
+            syncMark()
+            let id = current?.videoId
+            Task { await WordAlignQueue.shared.songChanged(to: id) }
+        }
+    }
     /// True while the user wants playback (playing or waiting for data).
     @Published private(set) var isPlaying = false { didSet { syncMark() } }
     @Published private(set) var isBuffering = false

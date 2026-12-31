@@ -507,16 +507,26 @@ struct PhonePlayerLyrics: View {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-uiTestLyrics") { return }
         #endif
-        guard UserDefaults.standard.bool(forKey: WordAlignQueue.enabledKey), !Task.isCancelled,
-              let text = lyrics, !text.hasWords, !text.estimated, !text.mismatch(duration: player.duration),
-              !ProcessInfo.processInfo.isLowPowerModeEnabled, let listed = track.videoId else { return }
+        guard !Task.isCancelled, let text = lyrics, let listed = track.videoId else { return }
         // The recording that plays (an album clip is played as its audio): the same one the text is for.
         let id = AudioVersions.shared.known(listed) ?? listed
+        let why: String? = !UserDefaults.standard.bool(forKey: WordAlignQueue.enabledKey) ? "switchOff"
+            : text.hasWords ? "hasWords"
+            : text.estimated ? "noLineTimes"
+            : text.mismatch(duration: player.duration) ? "mismatch"
+            : ProcessInfo.processInfo.isLowPowerModeEnabled ? "lowPower" : nil
+        if let why {
+            await WordAlignQueue.shared.skipped(id, why: why)
+            return
+        }
         // A streamed song may be saved a little later: looked for while its words are on the screen.
         var saved = OfflineAudio.file(id)
         while saved == nil {
-            do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { return }
-            guard player.current?.id == track.id else { return }
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard !Task.isCancelled, player.current?.id == track.id else {
+                await WordAlignQueue.shared.skipped(id, why: "noFile")
+                return
+            }
             saved = OfflineAudio.file(id)
         }
         guard let file = saved else { return }
@@ -524,14 +534,16 @@ struct PhonePlayerLyrics: View {
         var times = WordTimeStore().times(for: key)
         if times == nil {
             let length = LengthBook.shared.seconds(for: track) ?? (player.duration > 0 ? player.duration : nil)
-            times = await WordAlignQueue.shared.times(for: key, lines: text.lines, file: file, expectedLength: length)
+            times = await WordAlignQueue.shared.times(for: key, videoId: id, listed: listed, lines: text.lines,
+                                                    file: file, expectedLength: length)
         }
         guard let times, !Task.isCancelled, player.current?.id == track.id,
-              let lines = WordAlignMath.lines(text.lines, with: times.lines) else { return }
+              let lines = WordAlignMath.lines(text.lines, with: times.lines, ends: times.ends) else { return }
         let filled = PhoneLyrics(lines: lines, source: text.source)
-        // Not under a line that is being sung: its fill would jump.
-        while player.isPlaying, let now = filled.active(at: player.lyricPosition() - offset,
-                                                  duration: player.duration), lines[now].words != nil {
+        // Not under a line that is being sung: its fill would jump. The next line starts anew.
+        let sung = filled.active(at: player.lyricPosition() - offset, duration: player.duration)
+        while player.isPlaying, sung != nil,
+              filled.active(at: player.lyricPosition() - offset, duration: player.duration) == sung {
             do { try await Task.sleep(nanoseconds: 300_000_000) } catch { return }
             guard player.current?.id == track.id else { return }
         }
