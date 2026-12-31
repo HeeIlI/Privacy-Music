@@ -83,7 +83,14 @@ final class HandOverTouchTests: XCTestCase {
         XCTAssertTrue(controller.debugPlayer === b)
         XCTAssertEqual(b.writes + item.writes, [])
         XCTAssertFalse(steps.contains("notPlaying"))
-        XCTAssertEqual(item.forwardPlaybackEndTime.seconds, 10, accuracy: 0.01)
+        // R1: nothing caps the sounding song; its stated end is watched instead.
+        XCTAssertFalse(item.forwardPlaybackEndTime.isNumeric)
+        XCTAssertEqual(try XCTUnwrap(controller.debugEndBoundary), 10, accuracy: 0.01)
+        // A longer length learned after the hand-over moves the watched end and still writes nothing.
+        controller.debugLearnLength(12)
+        XCTAssertEqual(try XCTUnwrap(controller.debugEndBoundary), 12, accuracy: 0.01)
+        XCTAssertFalse(item.forwardPlaybackEndTime.isNumeric)
+        XCTAssertEqual(b.writes + item.writes, [])
         if tapped {
             let tap = try XCTUnwrap(Equalizer.shared.tap(for: item))
             let report = tap.mix.gapReport()

@@ -290,7 +290,8 @@ final class PlayerController: ObservableObject {
     }
     /// Where the true audio ends (the item stops there), and where digital silence at the end of a file starts.
     private var hardEnd = CMTime.invalid
-    private var endBoundary: (player: AVPlayer, token: Any)?
+    /// The end of a song that took over while sounding: it is watched, never written into its item (R1).
+    private var endBoundary: (player: AVPlayer, token: Any, time: CMTime)?
 
     private func clearEndBoundary() {
         if let endBoundary { endBoundary.player.removeTimeObserver(endBoundary.token) }
@@ -314,7 +315,7 @@ final class PlayerController: ObservableObject {
                 self.finishedCurrent()
             }
         }
-        endBoundary = (player, token)
+        endBoundary = (player, token, time)
     }
     private var tailEnd: Double?
     /// Where this song gives way to the next one.
@@ -2595,16 +2596,6 @@ final class PlayerController: ObservableObject {
         return (index + 1 < queue.count ? queue[index + 1] : (wraps ? queue.first : nil))?.videoId
     }
 
-    private static func plannedEnd(for id: String, duration: Double?) -> Double? {
-        // The resolver reports the song, not the container (which is unknown until ready).
-        if let trusted = LengthBook.shared.trusted(id) {
-            // A rounded catalogue length alone is not a safe cut.
-            return trusted.origin == .stated || trusted.audibleEnd != nil ? trusted.shown : nil
-        }
-        guard let duration, duration.isFinite, duration > 0 else { return nil }
-        return duration
-    }
-
     private func buffer(_ id: String, url: URL, duration: Double?) {
         // While a prefix plays, the second player (and the equalizer's waiting tap) belong to the join.
         if onPrefix { return }
@@ -2624,9 +2615,9 @@ final class PlayerController: ObservableObject {
         standbyPlayerObservation = silent.observe(\.status, options: [.initial, .new]) { [weak self, weak silent] _, _ in
             Task { @MainActor in self?.checkStandby(silent) }
         }
-        if let end = Self.plannedEnd(for: id, duration: duration) {
-            item.forwardPlaybackEndTime = CMTime(seconds: end, preferredTimescale: 600)
-        }
+        // No end is put on the waiting item (R1): if it comes in sounding, an end set now could not be moved later
+        // without writing into a playing item, and a stated length shorter than the sound would cut the song.
+        // Such a song ends by `setEnd`'s boundary; one that comes in silent gets its end written as before.
         silent.replaceCurrentItem(with: item)
     }
 
@@ -4529,6 +4520,14 @@ final class PlayerController: ObservableObject {
     var debugEntryReady: Bool { albumReady != nil }
     func debugAlbumArrival() { bufferFromFile() }
     var debugPlayer: AVPlayer { player }
+    var debugEndBoundary: Double? { endBoundary?.time.seconds }
+    /// A length learned after the song came in, as `fetchStatedLength` does.
+    func debugLearnLength(_ seconds: Double) {
+        guard let id = current?.videoId, let item = player.currentItem else { return }
+        LengthBook.shared.note(id, seconds, .stated)
+        length.truth = LengthBook.shared.trusted(id)
+        applyLength(item)
+    }
     var debugOutgoing: AVPlayer? { outgoing }
     /// The crossfade as its timers start it, without waiting for a song's last seconds.
     func debugRunCrossfade(seconds: Double) {
