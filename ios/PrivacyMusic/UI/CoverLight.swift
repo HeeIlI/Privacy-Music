@@ -144,6 +144,9 @@ enum CoverColors {
             return true
         }
         guard drawn else { return nil }
-        return stride(from: 0, to: bytes.count, by: 4).flatMap { [bytes[$0], bytes[$0 + 1], bytes[$0 + 2]] }
+        var rgb: [UInt8] = []
+        rgb.reserveCapacity(side * side * 3)
+        for start in stride(from: 0, to: bytes.count, by: 4) { rgb.append(contentsOf: bytes[start..<start + 3]) }
+        return rgb
     }
 }
