@@ -221,7 +221,10 @@ final class Equalizer: ObservableObject {
         let g = effectiveGains
         processor?.set(g)
         album?.set(g)
-        guard writeMix, !preserveMix, let item = boundItem else { return }
+        guard writeMix, let item = boundItem else { return }
+        // A sounding song keeps its audio mix while its tap takes the gains. Without a tap, the user's own change
+        // still installs one.
+        if preserveMix, processor != nil { return }
         guard Self.audible(g) || mixItems.contains(item) else {
             install?.cancel()
             install = nil
