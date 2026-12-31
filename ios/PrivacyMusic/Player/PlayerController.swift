@@ -437,6 +437,7 @@ final class PlayerController: ObservableObject {
         var resolvedLength: Double? = nil
         /// Tests: the item a URL becomes (one that never gets ready), and how long a start may take.
         var makeItem: ((URL) -> AVPlayerItem)? = nil
+        var makePlayer: (() -> AVPlayer)? = nil
         var albumPlayback = false
         var startTimeout: Double? = nil
     }
@@ -821,6 +822,7 @@ final class PlayerController: ObservableObject {
         lastStep = mark
         Diag.log("path", ["step": mark])
         #if DEBUG
+        debugStep?(mark)
         SoundTrace.shared.mark(mark)
         #endif
     }
@@ -2512,7 +2514,7 @@ final class PlayerController: ObservableObject {
         if onPrefix { return }
         let item = makeItem(url)
         item.preferredForwardBufferDuration = 10
-        let silent = AVPlayer()
+        let silent = dependencies?.makePlayer?() ?? AVPlayer()
         silent.isMuted = true
         silent.allowsExternalPlayback = false
         standby = Standby(id: id, url: url, duration: duration, player: silent)
@@ -4364,6 +4366,31 @@ final class PlayerController: ObservableObject {
 
     #if DEBUG
     private(set) var endScans = 0
+    var debugStep: ((String) -> Void)?
+    func testHandOver(next: Track, url: URL, tapped: Bool, arm: () -> Void) async throws -> Bool {
+        guard let id = next.videoId else { return false }
+        queue = [Song(id: "test-a", title: "A").track, next]
+        index = 0
+        LengthBook.shared.note(id, 10, .stated)
+        buffer(id, url: url, duration: 10)
+        guard let b = standby?.player, let item = b.currentItem else { return false }
+        standbyItemObservation = nil
+        standbyPlayerObservation = nil
+        if tapped { await Equalizer.shared.prepare(item, song: id)?.value }
+        b.isMuted = false
+        b.allowsExternalPlayback = true
+        b.automaticallyWaitsToMinimizeStalling = false
+        b.play()
+        for _ in 0..<300 where !(b.rate == 1 && b.currentTime().seconds > 1) {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        guard b.rate == 1, b.currentTime().seconds > 1 else { b.pause(); return false }
+        measureJoint(b, by: "mix")
+        arm()
+        _ = promote(by: "mix")
+        return true
+    }
+
     var debugAlbumRunning: Bool { albumRun?.songs.count == 2 }
     var debugEntryReady: Bool { albumReady != nil }
     func debugAlbumArrival() { bufferFromFile() }
