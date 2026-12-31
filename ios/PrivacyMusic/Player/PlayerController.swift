@@ -175,7 +175,12 @@ final class PlayerController: ObservableObject {
     private(set) static weak var shared: PlayerController?
 
     /// F30: a clip with a picture must not pause when the app leaves the screen.
-    private var player = AVPlayer() { didSet { player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible } }
+    private static func makePlayer(_ factory: (() -> AVPlayer)? = nil) -> AVPlayer {
+        let result = factory?() ?? AVPlayer.init()
+        result.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
+        return result
+    }
+    private var player = PlayerController.makePlayer()
     private var startTask = UIBackgroundTaskIdentifier.invalid
     private let nowPlaying = NowPlaying()
     private let liveActivity = LiveActivity()
@@ -559,7 +564,6 @@ final class PlayerController: ObservableObject {
         self.dependencies = dependencies
         self.library = library
         player.allowsExternalPlayback = true
-        player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
         if !integrated { repeatMode = .off; restoreState(); return }
         configureSession()
         observePlayer()
@@ -2070,7 +2074,7 @@ final class PlayerController: ObservableObject {
         }
         let item = AVPlayerItem(url: next.file)
         if !next.whole { Self.stop(item, atEndOfPrefix: next.seconds ?? 0) }
-        let incoming = AVPlayer()
+        let incoming = Self.makePlayer()
         incoming.automaticallyWaitsToMinimizeStalling = false
         incoming.allowsExternalPlayback = false
         incoming.isMuted = true
@@ -2534,7 +2538,7 @@ final class PlayerController: ObservableObject {
         if onPrefix { return }
         let item = makeItem(url)
         item.preferredForwardBufferDuration = 10
-        let silent = dependencies?.makePlayer?() ?? AVPlayer()
+        let silent = Self.makePlayer(dependencies?.makePlayer)
         silent.isMuted = true
         silent.allowsExternalPlayback = false
         standby = Standby(id: id, url: url, duration: duration, player: silent)
@@ -2952,7 +2956,8 @@ final class PlayerController: ObservableObject {
         let generation = loadGeneration
         let waiting = standby.player
         waiting.automaticallyWaitsToMinimizeStalling = false
-        let heard = AVPlayer(playerItem: AVPlayerItem(url: bridge.file))
+        let heard = Self.makePlayer()
+        heard.replaceCurrentItem(with: AVPlayerItem(url: bridge.file))
         heard.automaticallyWaitsToMinimizeStalling = false
         heard.allowsExternalPlayback = false
         // Set before B sounds: it takes over the queue while playing, and nothing about it should change then.
@@ -3281,7 +3286,7 @@ final class PlayerController: ObservableObject {
         let leaving = current
         if let timeObserver { old.removeTimeObserver(timeObserver); self.timeObserver = nil }
         controlObservation = nil
-        player = AVPlayer()
+        player = Self.makePlayer()
         observePlayer()
         index += 1
         loadCurrent(autoplay: true, by: by)
