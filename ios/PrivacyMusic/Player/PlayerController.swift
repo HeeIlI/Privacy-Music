@@ -2970,9 +2970,9 @@ final class PlayerController: ObservableObject {
             if MixSettings.engine4, MixSettings.styles, a.source != "model" || b.source != "model",
                await PlayerController.modelsHealthy() {
                 self.mixPending = true
-                if let better = await MixAnalysisQueue.shared.best(for: nextID, file: theirs) { second = better }
+                if let better = await MixAnalysisQueue.shared.best(for: theirMap, file: theirs) { second = better }
                 guard !Task.isCancelled else { return }
-                if let better = await MixAnalysisQueue.shared.best(for: key, file: mine) { first = better }
+                if let better = await MixAnalysisQueue.shared.best(for: mineMap, file: mine) { first = better }
                 guard !Task.isCancelled else { return }
                 change = MixEdit.effective(saved: own, preferred: MixSettings.preferred, a: first, b: second)
             }
@@ -3858,7 +3858,7 @@ final class PlayerController: ObservableObject {
 
     /// Whether the coming song's file is still to be fetched for the mix, with time left to use it.
     private func nextArrives(_ next: Track?) -> Bool {
-        guard let next, next.videoId != nil, !AudioVersions.shared.maySwap(next) else { return false }
+        guard let next, AudioVersions.shared.prepared(next) != nil else { return false }
         let left = (tailEnd ?? duration) - position
         return left > 60 && MixSource.mayFetchNext(allowed: MixSettings.nextOnMobile, state: .now,
                                                    canBuffer: PhonePolicy.canBufferAhead, heard: 30, left: 0)
