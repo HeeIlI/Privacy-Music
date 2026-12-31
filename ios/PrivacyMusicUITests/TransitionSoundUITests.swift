@@ -74,6 +74,28 @@ final class TransitionSoundUITests: XCTestCase {
     func testAHotPhoneStillHasTheNextSongReady() {
         XCTAssertLessThanOrEqual(run("hot", extra: ["-PMThermal", "serious"]).gap, 0.25)
     }
+    /// The player itself takes the mashup, plays the whole of its bridge, and both songs meet it where they should.
+    func testTheMashupIsReallyPlayed() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-phone.tasteComplete", "YES", "-ui_lang", "uk", "-phone.snow", "NO",
+                                "-phone.mix.on", "YES", "-phone.mix.style", "auto", "-repeatMode", "0",
+                                "-uiTestSoundTrace", "mashup"]
+        app.launch()
+        let label = app.staticTexts["soundtrace"]
+        XCTAssertTrue(label.waitForExistence(timeout: 170))
+        let text = label.label
+        print("SOUNDTRACE mashup \(text)")
+        XCTAssertTrue(text.hasPrefix("ok=YES style=mashupWords "), text)
+        XCTAssertTrue(text.contains(" index=1 "), text)
+        func value(_ key: String) -> Double {
+            text.split(separator: " ").first { $0.hasPrefix(key + "=") }
+                .flatMap { Double($0.dropFirst(key.count + 1)) } ?? .nan
+        }
+        XCTAssertGreaterThanOrEqual(value("heard"), value("length") - 0.5, text)
+        XCTAssertLessThanOrEqual(value("startOff"), 0.03, text)
+        XCTAssertLessThanOrEqual(value("endOff"), 0.03, text)
+    }
+
     func testNoTapStillOverlaps() { XCTAssertLessThanOrEqual(run("noTap").gap, 0.03) }
     func testHiddenSliderAtZeroStillOverlaps() { XCTAssertLessThanOrEqual(run("slider0").gap, 0.03) }
 

@@ -138,4 +138,39 @@ final class Mix4AcceptanceTests: XCTestCase {
         }
         try check("mashup 120/124", a: a, b: b, singsA: [], singsB: Set(8..<16))
     }
+
+    /// The complaint of build 1418: "words are cut by the fade". Every sung bar of the leaving song up to where its
+    /// words end is heard as loud as in the song, and the coming voice waits for them.
+    func testThePlainOverlapKeepsEveryWord() throws {
+        var checked = 0
+        for tail in [Array(1...8), Array(1...3), Array(2...9), Array(0...10)] {
+            for voice in [2, 4, 6] {
+                let a = Mix4Maps.make(bpm: 120, tailSings: tail)
+                let b = Mix4Maps.make(bpm: 150, headSings: Array(voice..<(voice + 8)))
+                let name = "tail \(tail) voice \(voice)"
+                let plan = try XCTUnwrap(MixPlanner4.plan(a: a, b: b), name)
+                XCTAssertEqual(plan.style, .soft, name)
+                XCTAssertTrue(a.bars.contains { abs($0.start - plan.aStart) < 0.001 }, name)
+                let singing = singingTail(a), last = try XCTUnwrap(singing.max())
+                let wordsEnd = min(last + 1 < a.bars.count ? a.bars[last + 1].start : a.lastSound,
+                                   plan.aEnd - MixPlanner.release)
+                let comes = plan.aStart + b.bars[voice].start - plan.bEntry
+                XCTAssertGreaterThanOrEqual(comes, wordsEnd - 0.3, name)
+                let span = BridgeRenderer.spans(plan)
+                let out = try XCTUnwrap(BridgeRenderer.mix(
+                    plan: plan, a: stems(a, span.a, singing: singing, voiceTone: 440, Sound(voice: true)),
+                    b: stems(b, span.b, singing: [], voiceTone: 660, Sound())), name)
+                let whole = Float(20 * log10(0.2 / 2.0.squareRoot()))
+                for (i, level) in levels(out.samples, 0.1).enumerated() {
+                    let from = out.aFrom + Double(i) * 0.1, to = from + 0.1
+                    guard to <= wordsEnd - 0.05,
+                          let bar = a.bars.lastIndex(where: { $0.start <= from }), singing.contains(bar),
+                          let end = a.bars.lastIndex(where: { $0.start <= to }), singing.contains(end) else { continue }
+                    XCTAssertGreaterThan(level, whole - 2, "\(name) at \(from)")
+                    checked += 1
+                }
+            }
+        }
+        XCTAssertGreaterThan(checked, 100, "the words were not looked at")
+    }
 }

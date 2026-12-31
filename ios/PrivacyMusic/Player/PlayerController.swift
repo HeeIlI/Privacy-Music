@@ -3067,9 +3067,16 @@ final class PlayerController: ObservableObject {
 
     /// The phone's verdict on the models. Only reads: the check runs on the charger (`MixModels.prewarmIfIdle`).
     nonisolated static func modelsHealthy() async -> Bool {
+        #if DEBUG
+        if let debugModelsHealthy { return debugModelsHealthy }
+        #endif
         // Not loaded once on this build yet: not now, during music.
-        MixModels.ready && MixHealth.healthy()
+        return MixModels.ready && MixHealth.healthy()
     }
+    #if DEBUG
+    /// A sound test's word for it: the models answer wrongly on the simulator.
+    nonisolated(unsafe) static var debugModelsHealthy: Bool?
+    #endif
 
     private func scheduleBridge(_ bridge: Bridge, item: AVPlayerItem, next: Track, nextID: String) {
         if let transitionPoint { player.removeTimeObserver(transitionPoint) }
@@ -4624,6 +4631,8 @@ final class PlayerController: ObservableObject {
     var debugEntryReady: Bool { albumReady != nil }
     func debugAlbumArrival() { bufferFromFile() }
     var debugPlayer: AVPlayer { player }
+    /// The player of the rendered mix, while it is heard.
+    var debugBridge: AVPlayer? { bridgePlayer }
     /// The last path step, for a sound test that has to say where a mix stopped.
     var debugLastStep: String { lastStep }
     var debugEndBoundary: Double? { endBoundary?.time.seconds }

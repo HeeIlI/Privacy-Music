@@ -30,6 +30,39 @@ final class MixChoiceTests: XCTestCase {
         XCTAssertEqual(taken, .render(plan))
     }
 
+    /// A coming song with a sung build-up and a drop is taken for a mashup by the player's own choice.
+    func testAPairWithADropGetsTheMashup() async throws {
+        var drop = Mix4Maps.make(bpm: 124, headSings: Array(8..<16))
+        for i in drop.levelHead.indices {
+            drop.levelHead[i] = i < 16 ? -18 : -12
+            drop.bars[i].energy = drop.levelHead[i]
+        }
+        let taken = await PlayerController.learnedChoice(
+            a: Mix4Maps.make(bpm: 120), b: drop, change: untouched(), engine4: true, styles: true, position: 30,
+            healthy: { true }, refusal: { .modelsUnhealthy })
+        guard case .render(let plan) = taken else { return XCTFail("\(taken)") }
+        XCTAssertEqual(plan.style, .mashupWords)
+        XCTAssertEqual(plan.bDrop, drop.bars[16].start, accuracy: 0.001)
+    }
+
+    /// Two songs within eight percent of each other's tempo are never left with the plain overlap.
+    func testCloseTemposNeverGetThePlainOverlap() async {
+        let tails: [[Int]] = [[], Array(1...8), Array(0...20)]
+        for bpm in stride(from: 112.0, through: 129, by: 1) {
+            for tail in tails {
+                let taken = await PlayerController.learnedChoice(
+                    a: Mix4Maps.make(bpm: 120, tailSings: tail), b: Mix4Maps.make(bpm: bpm, headSings: Array(4..<20)),
+                    change: untouched(), engine4: true, styles: true, position: 30, healthy: { true },
+                    refusal: { .modelsUnhealthy })
+                guard case .render(let plan) = taken else {
+                    XCTFail("\(bpm) \(tail): \(taken)")
+                    continue
+                }
+                XCTAssertNotEqual(plan.style, .soft, "\(bpm) \(tail)")
+            }
+        }
+    }
+
     func testAPairSetByHandKeepsTheOldMix() async {
         var change = MixOverride()
         change.shift = 1
