@@ -1,103 +1,137 @@
+// Word timing ported from desktop/src/align.rs of Privacy Music 3.5.0 (commit 13f3d70) by CEOofFameIndustry,
+// licensed GPL-3.0-or-later like this repository. Swift port for iOS.
 import CoreML
 import Foundation
 import WhisperKit
 
-/// Finds when each word of an already known line is sung, with Whisper tiny on the phone. Nothing leaves the device:
-/// model and tokenizer come from the app bundle and downloads are off.
+/// For every line: the start and end of each of its units (`SongAlign.units`), or nil.
+enum AlignResult {
+    case found([SongAlign.Times?])
+    /// Why there is nothing: a fixed word for the diagnostics.
+    case none(String)
+}
+
+/// Of one song, for diagnostics.
+struct AlignStats {
+    var tried = 0
+    var accepted = 0
+    var stepsWithNaN = 0
+    var loadMilliseconds = 0
+    var encodeMs = 0.0
+    var decodeMs = 0.0
+    var settleMs = 0
+    var stretches = 0
+    var sure = 0
+    var peakMB = 0
+    var language = "?"
+}
+
+/// Finds when each word of the already known lyrics is sung, with Whisper tiny on the phone: the song is heard in
+/// stretches of 30 s and the model is told the words. Nothing leaves the device: model and tokenizer come from the
+/// app bundle and downloads are off.
 actor WordAligner {
     static let shared = WordAligner()
     private var kit: WhisperKit?
-    private var idle: Task<Void, Never>?
     private var busy = 0
-    /// How long the last loading of the model took, for diagnostics; 0 when it was already in memory.
-    private(set) var loadMilliseconds = 0
-    /// Of the last song, for diagnostics: lines the model was run on, and decoding steps that gave NaN.
-    private(set) var triedLines = 0
-    private(set) var stepsWithNaN = 0
+    private(set) var stats = AlignStats()
 
-    /// Words for each line (nil: the line stays as it was), or nil for the whole song: no model, unreadable or
-    /// half-saved file, cancelled, or the phone got warm. Then nothing is to be kept.
-    func align(lines: [PhoneLyrics.Line], file: URL, expectedLength: Double?) async -> [[PhoneLyrics.Word]?]? {
+    /// `wait` is asked before every stretch: it returns nil to go on (after waiting, if need be) or why to stop.
+    func align(lines: [PhoneLyrics.Line], file: URL, expectedLength: Double?,
+               wait: @Sendable () async -> String? = { nil },
+               progress: @Sendable (Double) -> Void = { _ in }) async -> AlignResult {
         busy += 1
-        idle?.cancel()
+        // Out of memory right after the song, unless another one is being worked on.
         defer {
             busy -= 1
-            if busy == 0 { unloadLater() }
+            if busy == 0 { self.kit = nil }
         }
-        loadMilliseconds = 0
-        triedLines = 0
-        stepsWithNaN = 0
+        stats = AlignStats()
         // Asked before the model is loaded: a long set is not worth loading it for.
-        if let seconds = await AudioPCM.headerSeconds(file), AudioPCM.tooLong(seconds) { return nil }
+        if let seconds = await AudioPCM.headerSeconds(file), AudioPCM.tooLong(seconds) { return .none("tooLong") }
+        let timed = lines.indices.filter { lines[$0].start != nil }
+        guard timed.count >= 2 else { return .none("noLineTimes") }
         await ModelGate.shared.enter()
         let model = Task.isCancelled ? nil : await loaded()
         await ModelGate.shared.leave()
-        guard let kit = model, let tokenizer = kit.tokenizer,
-              let samples = await AudioPCM.read16k(file) else { return nil }
-        let length = Double(samples.count) / AudioPCM.rate
-        // Some containers claim twice their length; a file still being written is shorter.
-        if let expectedLength, expectedLength > 0, abs(length - expectedLength) > 3 { return nil }
-        let language = WordAlignMath.whisperLanguage(lines.map(\.text))
-        var result: [[PhoneLyrics.Word]?] = []
-        for (index, line) in lines.enumerated() {
-            // Not in the background either: an app ended there by iOS would count as a run that never came back.
-            guard !Task.isCancelled, ProcessInfo.processInfo.thermalState == .nominal,
-                  !PhoneResources.shared.inactive else { return nil }
-            result.append(nil)
-            guard let start = line.start, line.words == nil,
-                  !line.text.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
-            let next = (index + 1 < lines.count ? lines[index + 1].start : nil) ?? start + 10
-            guard let window = WordAlignMath.window(start: start, next: next, songEnd: length) else { continue }
-            let from = max(0, Int(window.lowerBound * AudioPCM.rate))
-            let to = min(samples.count, Int(window.upperBound * AudioPCM.rate))
-            guard to > from else { continue }
-
-            let split = WordAlignMath.split(line.text)
-            let begin = tokenizer.specialTokens.specialTokenBegin
-            let tokens = split.map { word in
-                tokenizer.encode(text: " " + word.trimmingCharacters(in: .whitespaces)).filter { $0 < begin }
-            }
-            let padding = tokenizer.encode(text: WordAlignMath.gapPadding).filter { $0 < begin }
-            let fed = WordAlignMath.fed(split, tokens: tokens, padding: padding)
-            let prefix = fed.tokens
-            // The decoder keeps at most 112 tokens of a prefix.
-            guard !prefix.isEmpty, prefix.count <= 100 else { continue }
-            let probe = ProbeFilter(WordTokenProbe(prefix: prefix, noTimestamps: tokenizer.specialTokens.noTimestampsToken,
-                                                   vocabulary: tokenizer.specialTokens.endToken))
-            let options = DecodingOptions(task: .transcribe, language: language, temperature: 0,
-                                          temperatureFallbackCount: 0, sampleLength: 4, usePrefillPrompt: true,
-                                          detectLanguage: false, skipSpecialTokens: true, withoutTimestamps: true,
-                                          wordTimestamps: true, prefixTokens: prefix, compressionRatioThreshold: nil,
-                                          logProbThreshold: nil, noSpeechThreshold: nil)
-            // The filter is set inside the gate: nothing else decodes while this line does.
-            await ModelGate.shared.enter()
-            if Task.isCancelled {
-                await ModelGate.shared.leave()
-                return nil
-            }
-            triedLines += 1
-            kit.textDecoder.logitsFilters = [probe]
-            let answered = try? await kit.transcribe(audioArray: Array(samples[from..<to]), decodeOptions: options)
-            await ModelGate.shared.leave()
-            stepsWithNaN += probe.probe.stepsWithNaN
-            guard let answers = answered,
-                  let probabilities = probe.probe.probabilities,
-                  let byWord = WordAlignMath.wordProbabilities(zip(probabilities, fed.spoken).filter { $0.1 }.map { $0.0 },
-                                                              counts: tokens.map(\.count))
-            else { continue }
-            let heard = answers.flatMap { $0.segments.flatMap { $0.words ?? [] } }.map {
-                WordAlignMath.Timed(word: $0.word, start: Double($0.start) + window.lowerBound,
-                                    probability: Double($0.probability))
-            }
-            guard let matched = WordAlignMath.match(split, whisper: WordAlignMath.trim(heard, to: split)),
-                  matched.count == byWord.count else { continue }
-            let timed = zip(matched, byWord).map {
-                WordAlignMath.Timed(word: $0.0.word, start: $0.0.start, probability: $0.1)
-            }
-            guard WordAlignMath.accept(timed, lineStart: start, nextStart: next) else { continue }
-            result[index] = timed.map { PhoneLyrics.Word(text: $0.word, start: $0.start) }
+        if Task.isCancelled { return .none("songChanged") }
+        guard let kit = model, let tokenizer = kit.tokenizer else { return .none("noModel") }
+        guard let samples = await AudioPCM.read16k(file) else {
+            return .none(Task.isCancelled ? "songChanged" : "unreadable")
         }
-        return Task.isCancelled ? nil : result
+        let seconds = Double(samples.count) / AudioPCM.rate
+        // Some containers claim twice their length; a file still being written is shorter.
+        if let expectedLength, expectedLength > 0, abs(seconds - expectedLength) > 3 { return .none("lengthMismatch") }
+
+        let starts = timed.map { lines[$0].start ?? 0 }
+        let texts = timed.map { lines[$0].text }
+        let language = SongAlign.writtenIn(texts.joined(separator: "\n"))
+            ?? WordAlignMath.whisperLanguage(texts) ?? "en"
+        stats.language = language
+        stats.tried = texts.filter { !SongAlign.units($0).isEmpty }.count
+
+        let special = tokenizer.specialTokens.specialTokenBegin
+        let linePieces: [[(token: Int, word: Int)]] = texts.map { text in
+            let characters = Array(text)
+            return SongAlign.units(text).enumerated().flatMap { word, unit -> [(token: Int, word: Int)] in
+                let spaced = unit.at == 0 || characters[unit.at - 1].isWhitespace
+                return tokenizer.encode(text: spaced ? " " + unit.text : unit.text)
+                    .filter { $0 < special }
+                    .map { (token: $0, word: word) }
+            }
+        }
+        let stretches = SongAlign.stretches(starts: starts, texts: texts, seconds: seconds) { linePieces[$0].count }
+
+        var parts: [SongAlign.Part] = []
+        var sure: [Float] = []
+        for (number, stretch) in stretches.enumerated() {
+            var pieces: [Int] = []
+            var of: [(line: Int, word: Int)] = []
+            for k in stretch.lines {
+                for piece in linePieces[k] {
+                    pieces.append(piece.token)
+                    of.append((line: k < stretch.new ? Int.max : k, word: piece.word))
+                }
+            }
+            if pieces.isEmpty || pieces.count > SongAlign.maxPieces || stretch.from + 1 >= seconds { continue }
+            if let why = await wait() { return .none(why) }
+            let from = (stretch.from * 100).rounded(.down) / 100
+            // One stretch at a time through the gate, so the mixer never waits long.
+            await ModelGate.shared.enter()
+            let look: ForcedLook.Look?
+            do {
+                try Task.checkCancellation()
+                look = try await ForcedLook.look(kit: kit, samples: samples, from: from, language: language,
+                                                 pieces: pieces)
+                await ModelGate.shared.leave()
+            } catch {
+                await ModelGate.shared.leave()
+                if error is ForcedLook.NotANumber {
+                    stats.stepsWithNaN += 1
+                    return .none("nan")
+                }
+                return .none(Task.isCancelled ? "songChanged" : "noModel")
+            }
+            stats.peakMB = max(stats.peakMB, Diag.footprintMB())
+            progress(Double(number + 1) / Double(stretches.count))
+            guard let look else { continue }
+            stats.stretches += 1
+            stats.encodeMs += look.encodeMs
+            stats.decodeMs += look.decodeMs
+            sure += look.sure
+            parts.append(SongAlign.Part(from: from, lines: stretch.new..<stretch.lines.upperBound, pieces: pieces,
+                                        of: of, look: SongAlign.combine(look.rows)))
+        }
+        stats.sure = sure.filter { $0 > 0.1 }.count * 100 / max(sure.count, 1)
+        guard SongAlign.heard(sure: sure, english: language == "en") else { return .none("notHeard") }
+
+        let began = Date()
+        let found = SongAlign.dropUnheard(SongAlign.settle(parts, starts: starts, texts: texts),
+                                          parts: parts, sure: sure)
+        stats.settleMs = Int(Date().timeIntervalSince(began) * 1000)
+        var result = [SongAlign.Times?](repeating: nil, count: lines.count)
+        for (j, index) in timed.enumerated() { result[index] = found[j] }
+        stats.accepted = result.filter { $0 != nil }.count
+        return .found(result)
     }
 
     private func loaded() async -> WhisperKit? {
@@ -113,33 +147,13 @@ actor WordAligner {
                                                                           textDecoderCompute: .cpuAndNeuralEngine),
                                       verbose: false, logLevel: .none, prewarm: false, load: true, download: false)
         guard let loaded = try? await WhisperKit(config) else { return nil }
-        loadMilliseconds = Int(Date().timeIntervalSince(began) * 1000)
+        stats.loadMilliseconds = Int(Date().timeIntervalSince(began) * 1000)
         kit = loaded
         return loaded
     }
 
-    /// The model leaves memory a minute after the last song.
-    private func unloadLater() {
-        idle = Task { [weak self] in
-            do { try await Task.sleep(nanoseconds: 60_000_000_000) } catch { return }
-            await self?.unload()
-        }
-    }
-
-    /// Also on a memory warning. A song being worked on keeps its model.
+    /// On a memory warning. A song being worked on keeps its model.
     func unload() {
         if busy == 0 { kit = nil }
-    }
-}
-
-/// Watches the decoder's logits and changes nothing. The decoder calls it from one task, step after step.
-private final class ProbeFilter: LogitsFiltering, @unchecked Sendable {
-    private(set) var probe: WordTokenProbe
-
-    init(_ probe: WordTokenProbe) { self.probe = probe }
-
-    func filterLogits(_ logits: MLMultiArray, withTokens tokens: [Int]) -> MLMultiArray {
-        probe.observe(tokens: tokens) { MLShapedArray<Float>(converting: logits).scalars }
-        return logits
     }
 }

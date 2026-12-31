@@ -56,7 +56,13 @@ final class PlayerController: ObservableObject {
             syncMark()
         }
     }
-    @Published private(set) var index = 0 { didSet { syncMark() } }
+    @Published private(set) var index = 0 {
+        didSet {
+            syncMark()
+            let id = current?.videoId
+            Task { await WordAlignQueue.shared.songChanged(to: id) }
+        }
+    }
     /// True while the user wants playback (playing or waiting for data).
     @Published private(set) var isPlaying = false { didSet { syncMark() } }
     @Published private(set) var isBuffering = false
@@ -653,7 +659,10 @@ final class PlayerController: ObservableObject {
         })
         sessionObservers.append(center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
             MixModels.unload()
-            Task { await WordAligner.shared.unload() }
+            Task {
+                await WordAlignQueue.shared.cancelAll()
+                await WordAligner.shared.unload()
+            }
         })
         sessionObservers.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in

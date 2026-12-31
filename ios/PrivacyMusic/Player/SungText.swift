@@ -41,6 +41,28 @@ enum SungText {
         return max(start + 0.1, min(limit, start + Double(total) * 0.30 + 0.6))
     }
 
+    /// The characters of `text` that each timed word lights: from its first letter up to the next word's, so the
+    /// spaces count too. Empty words light nothing; the last one takes the rest of the line. When the words are not
+    /// found in the text, their own lengths.
+    static func spans(_ text: String, words: [String]) -> [Int] {
+        var placed: [(word: Int, offset: Int)] = []
+        var cursor = text.startIndex
+        for (i, word) in words.enumerated() {
+            let bare = word.trimmingCharacters(in: .whitespaces)
+            if bare.isEmpty { continue }
+            guard let range = text.range(of: bare, range: cursor..<text.endIndex) else { return words.map(\.count) }
+            placed.append((word: i, offset: text.distance(from: text.startIndex, to: range.lowerBound)))
+            cursor = range.upperBound
+        }
+        var result = [Int](repeating: 0, count: words.count)
+        for (n, one) in placed.enumerated() {
+            let from = n == 0 ? 0 : one.offset
+            let to = n + 1 < placed.count ? placed[n + 1].offset : text.count
+            result[one.word] = to - from
+        }
+        return result
+    }
+
     /// The share of the line's characters that is lit at `position`.
     static func fraction(_ text: String, timed: [PhoneLyrics.Word]?, start: Double, end: Double, at position: Double) -> Double {
         let length = text.count
@@ -48,9 +70,10 @@ enum SungText {
         guard position < end else { return 1 }
         var parts: [(characters: Int, from: Double, to: Double)] = []
         if let timed, !timed.isEmpty {
+            let characters = spans(text, words: timed.map(\.text))
             for (i, word) in timed.enumerated() {
                 let to = i + 1 < timed.count ? timed[i + 1].start : end
-                parts.append((word.text.count, word.start, max(word.start + 0.05, to)))
+                parts.append((characters[i], word.start, max(word.start + 0.05, to)))
             }
         } else {
             let list = words(text)
