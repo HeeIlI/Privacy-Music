@@ -457,6 +457,22 @@ final class PlayerController: ObservableObject {
     private var lastLoadBy = ""
     /// When the last mix or join was, on the host clock.
     private var joinedAt = 0.0
+    private struct SoundingTouch {
+        let since: CFTimeInterval
+        let tag: String
+        weak var item: AVPlayerItem?
+    }
+    private var sounding: SoundingTouch?
+
+    private func touchSounding(_ name: String, _ write: () -> Void) {
+        if let sounding, let item = sounding.item, item === player.currentItem {
+            let elapsed = CACurrentMediaTime() - sounding.since
+            if elapsed < 2 {
+                Diag.log("touch", ["what": name, "ms": "\(Int(elapsed * 1000))", "tag": sounding.tag])
+            }
+        }
+        write()
+    }
     /// The watch for silences in the middle of a song: the item whose tap is counting, and since when.
     private weak var dropoutItem: AVPlayerItem?
     private var dropoutAt = 0.0
@@ -748,7 +764,7 @@ final class PlayerController: ObservableObject {
         // that clock anew, and it would no longer meet the sound it was timed against.
         if Self.kickNeeded(by: lastLoadBy, rate: player.rate, status: player.timeControlStatus) {
             step("kick", "status=\(player.timeControlStatus.rawValue)")
-            player.playImmediately(atRate: startRate)
+            touchSounding("kick") { player.playImmediately(atRate: startRate) }
         }
         lastLoadBy = ""
         monitorProgress()
@@ -794,7 +810,7 @@ final class PlayerController: ObservableObject {
             let heard = tap.mix.gapReport()
             Diag.log("joint", ["tag": Diag.tag(self.current?.videoId), "by": by,
                                "silentMs": "\(Int(heard.silentMs.rounded()))", "gapMs": "\(Int(heard.gapMs.rounded()))",
-                               "rewound": heard.rewound ? "1" : "0", "blocks": "\(heard.blocks)"])
+                               "prepared": "\(heard.prepared)", "rewound": heard.rewound ? "1" : "0", "blocks": "\(heard.blocks)"])
         }
     }
 
@@ -1283,6 +1299,7 @@ final class PlayerController: ObservableObject {
         cancelCollection()
         selectionID = nil
         loadGeneration = UUID()
+        sounding = nil
         noteFetchedNext()
         askedWhole = false
         askedOrderAgain = false
@@ -1697,6 +1714,9 @@ final class PlayerController: ObservableObject {
             item = makeItem(url)
         }
         let promoted = player.currentItem === item
+        if promoted, player.rate != 0 {
+            sounding = SoundingTouch(since: CACurrentMediaTime(), tag: Diag.tag(track.videoId), item: item)
+        }
         step("attach", promoted ? "ready" : "new")
         if !promoted { lastLoadBy = "" } // a new item is not sounding yet, however its song was reached
         if trace?.source == "-" { trace?.source = promoted ? "ready" : url.isFileURL ? "file" : "stream" }
