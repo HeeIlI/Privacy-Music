@@ -45,6 +45,9 @@ struct PhonePager<Page: View, Accessory: View>: View {
 
     var body: some View {
         let _ = Diag.mark("pager")
+        #if DEBUG
+        let _ = BodyChanges.on ? Self._printChanges() : ()
+        #endif
         ZStack(alignment: .bottom) {
             pages
             VStack(spacing: PD.tight) {

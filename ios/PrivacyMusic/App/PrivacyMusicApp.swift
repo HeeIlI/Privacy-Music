@@ -22,6 +22,9 @@ struct PrivacyMusicApp: App {
     }
 
     init() {
+        #if DEBUG
+        BodyChanges.start()
+        #endif
         UserDefaults.standard.register(defaults: ["phone.transition": 3.0])
         Storage.prepare()
         Self.refuseSharedCookies()

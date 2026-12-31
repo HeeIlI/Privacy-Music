@@ -61,6 +61,9 @@ private struct RootContent: View {
 
     var body: some View {
         let _ = Diag.mark("root")
+        #if DEBUG
+        let _ = BodyChanges.on ? Self._printChanges() : ()
+        #endif
         PlayerLayers(tabs: navigation.environment(\.tabPlayer, phone ? transition : nil)) { tabs in
             decorate(tabs)
         }

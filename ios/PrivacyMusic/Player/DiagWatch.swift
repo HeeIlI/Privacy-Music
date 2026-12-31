@@ -126,6 +126,35 @@ final class DiagHitch: NSObject {
     /// What ran on the main thread since the last frame: how often, and for how long where it was timed.
     private var frame: [String: (times: Int, ms: Double)] = [:]
     private var worstFrame = ""
+    /// The main thread between two frames: how long it did not rest, and how much of that it computed. A late frame
+    /// with neither is late in drawing, and one busy without computing waits for something.
+    private var observer: CFRunLoopObserver?
+    private var woke = 0.0
+    private var busy = 0.0
+    private var cpu = 0.0
+    private var worstBusy = 0
+    private var worstCPU = 0
+
+    private static func cpuNow() -> Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e9 }
+
+    private func startBusy() {
+        woke = CACurrentMediaTime()
+        busy = 0
+        cpu = Self.cpuNow()
+        worstBusy = 0
+        worstCPU = 0
+        let activities = CFRunLoopActivity.afterWaiting.rawValue | CFRunLoopActivity.beforeWaiting.rawValue
+        // Last in the turn: the drawing of the frame is committed by an observer of its own before it.
+        let observer = CFRunLoopObserverCreateWithHandler(nil, activities, true, CFIndex.max) { [weak self] _, activity in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if activity == .afterWaiting { self.woke = CACurrentMediaTime() }
+                else if self.woke > 0 { self.busy += CACurrentMediaTime() - self.woke; self.woke = 0 }
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        self.observer = observer
+    }
 
     func note(_ name: String, since: Double) {
         guard link != nil else { return }
@@ -153,21 +182,28 @@ final class DiagHitch: NSObject {
         let link = CADisplayLink(target: self, selector: #selector(step(_:)))
         link.add(to: .main, forMode: .common)
         self.link = link
+        startBusy()
     }
 
     @objc private func step(_ link: CADisplayLink) {
+        let now = CACurrentMediaTime(), used = Self.cpuNow()
         let gap = link.timestamp - last
         if gap > expected * 1.5 && gap > 0.025 {
             late += gap - expected
             if gap > worst {
                 worst = gap
                 worstAt = Int((last - began) * 1000)
+                worstBusy = Int((busy + (woke > 0 ? now - woke : 0)) * 1000)
+                worstCPU = Int((used - cpu) * 1000)
                 worstFrame = frame.sorted { $0.key < $1.key }
                     .map { "\($0.key):\($0.value.times)x\(Int($0.value.ms))" }.joined(separator: ",")
             }
             if gap > 0.05 { slow += 1 }
         }
         frame = [:]
+        busy = 0
+        if woke > 0 { woke = now }
+        cpu = used
         last = link.timestamp
         expected = link.targetTimestamp - link.timestamp
         if link.timestamp >= until { stop() }
@@ -177,9 +213,11 @@ final class DiagHitch: NSObject {
         guard link != nil else { return }
         link?.invalidate()
         link = nil
+        if let observer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
+        observer = nil
         if worst > 0.05 {
             Diag.log("hitch", ["where": label, "worst_ms": "\(Int(worst * 1000))", "late_ms": "\(Int(late * 1000))", "over50": "\(slow)",
-                               "at_ms": "\(worstAt)",
+                               "at_ms": "\(worstAt)", "main": "\(worstBusy)", "cpu": "\(worstCPU)",
                                // The line is written when the next window opens: this says which moment it is about.
                                "began": "+\(DiagLog.shared.offset(ago: CACurrentMediaTime() - began))", "in": worstFrame.isEmpty ? "-" : worstFrame])
         }

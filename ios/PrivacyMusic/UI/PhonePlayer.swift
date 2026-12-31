@@ -89,6 +89,9 @@ struct PhonePlayer: View {
 
     var body: some View {
         let _ = Diag.mark("player")
+        #if DEBUG
+        let _ = BodyChanges.on ? Self._printChanges() : ()
+        #endif
         return PlayerColumnLayout(panel: panel != nil) {
             header.contentShape(Rectangle()).simultaneousGesture(closeSwipe).modifier(PlayerChrome(shown: panel == nil))
                 .modifier(PlayerReveal())

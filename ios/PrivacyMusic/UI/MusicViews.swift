@@ -750,6 +750,9 @@ struct SearchView: View {
 
     var body: some View {
         let _ = Diag.mark("search")
+        #if DEBUG
+        let _ = BodyChanges.on ? Self._printChanges() : ()
+        #endif
         Group {
             if submitted.isEmpty && phone {
                 phoneSuggestions

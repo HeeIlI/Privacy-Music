@@ -1,0 +1,47 @@
+import XCTest
+
+/// Which value rebuilds the big screens when the app comes back or a song changes (hitches of 1418). It asserts only
+/// that the record was made; what rebuilt them is printed into the log.
+final class BodyChangesTests: XCTestCase {
+    private let file = "/tmp/pm-body-changes.txt"
+    private var read = 0
+
+    private func note(_ step: String) {
+        let text = (try? String(contentsOfFile: file, encoding: .utf8)) ?? ""
+        let lines = text.split(separator: "\n")
+        print("BODY == \(step)")
+        for line in lines.dropFirst(read) { print("BODY \(line)") }
+        read = lines.count
+    }
+
+    func testWhatRebuildsTheScreens() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-phone.tasteComplete", "YES", "-ui_lang", "uk", "-phone.classicTabs", "YES",
+                                "-uiTestTones", "-uiTestSeed", "-uiTestBodyChanges", file]
+        app.launch()
+        let mini = app.staticTexts["Test tone"].firstMatch
+        XCTAssertTrue(mini.waitForExistence(timeout: 20), "Немає міні-плеєра")
+        Thread.sleep(forTimeInterval: 4)
+        note("launch")
+        XCTAssertGreaterThan(read, 0, "SwiftUI нічого не записав")
+        for pass in 1...2 {
+            XCUIDevice.shared.press(.home)
+            Thread.sleep(forTimeInterval: 4)
+            note("background \(pass)")
+            app.activate()
+            Thread.sleep(forTimeInterval: 4)
+            note("resume \(pass)")
+        }
+        mini.tap()
+        Thread.sleep(forTimeInterval: 3)
+        note("player open")
+        app.buttons["Наступна"].firstMatch.tap()
+        Thread.sleep(forTimeInterval: 4)
+        note("next song")
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 3)
+        app.activate()
+        Thread.sleep(forTimeInterval: 4)
+        note("resume with the player")
+    }
+}
