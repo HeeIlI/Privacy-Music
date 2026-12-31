@@ -965,7 +965,7 @@ final class PlayerController: ObservableObject {
         case .finish:
             cancelTransition()
             finishedCurrent()
-        case .nudge: player.playImmediately(atRate: startRate)
+        case .nudge: touchSounding("nudge") { player.playImmediately(atRate: startRate) }
         case .reload: loadCurrent(autoplay: true, startAt: position, retry: true)
         }
     }
@@ -1247,7 +1247,9 @@ final class PlayerController: ObservableObject {
         guard pendingSeek == nil, seconds.isFinite, !resolving, albumRun == nil else { return }
         if seconds > position && player.timeControlStatus == .playing {
             // Small buffer for a fast start, then a larger one: fewer radio wake-ups and fewer stalls.
-            if let item = player.currentItem, item.preferredForwardBufferDuration < 30 { item.preferredForwardBufferDuration = 30 }
+            if let item = player.currentItem, sounding?.item !== item, item.preferredForwardBufferDuration < 30 {
+                item.preferredForwardBufferDuration = 30
+            }
             if startup != nil { noteFirstProgress() }
             noteInstantSound(played: seconds)
             followListen()
@@ -1422,7 +1424,7 @@ final class PlayerController: ObservableObject {
         publishState()
         if autoplay { holdAwake() }
         // Never start a second copy of B when a mix A -> B meets an album pair B -> C.
-        if standby?.player.rate ?? 0 == 0, enterAlbum(startAt: startAt) { return }
+        if (standby?.player.rate ?? 0) == 0, enterAlbum(startAt: startAt) { return }
         if integrated, autoplay, !retry, startAt == 0, !PhonePolicy.offline, PlaybackDiagnostics.shared.enabled {
             startup = .shared
             startup?.begin()
@@ -2594,16 +2596,19 @@ final class PlayerController: ObservableObject {
 
     private static func plannedEnd(for id: String, duration: Double?) -> Double? {
         // The resolver reports the song, not the container (which is unknown until ready).
-        if let trusted = LengthBook.shared.trusted(id), trusted.origin == .stated { return trusted.shown }
-        if let duration, duration.isFinite, duration > 0 { return duration }
-        return LengthBook.shared.trusted(id)?.shown
+        if let trusted = LengthBook.shared.trusted(id) {
+            // A rounded catalogue length alone is not a safe cut.
+            return trusted.origin == .stated || trusted.audibleEnd != nil ? trusted.shown : nil
+        }
+        guard let duration, duration.isFinite, duration > 0 else { return nil }
+        return duration
     }
 
     private func buffer(_ id: String, url: URL, duration: Double?) {
         // While a prefix plays, the second player (and the equalizer's waiting tap) belong to the join.
         if onPrefix { return }
         let item = makeItem(url)
-        item.preferredForwardBufferDuration = 10
+        item.preferredForwardBufferDuration = 30
         let silent = Self.makePlayer(dependencies?.makePlayer)
         silent.isMuted = true
         silent.allowsExternalPlayback = false
@@ -2826,7 +2831,9 @@ final class PlayerController: ObservableObject {
             return
         }
         // A changed tempo keeps the pitch. Set now, long before the overlap, so that nothing switches at its start.
-        if plan.aRate != 1 { item.audioTimePitchAlgorithm = .spectral }
+        if plan.aRate != 1, item.audioTimePitchAlgorithm != .spectral {
+            touchSounding("pitch") { item.audioTimePitchAlgorithm = .spectral }
+        }
         if plan.bRate != 1, standby?.id == nextID { standby?.player.currentItem?.audioTimePitchAlgorithm = .spectral }
         // No tap is put on a song already playing for this: that holds the sound for a moment. A song without one
         // is joined without the overlap.
@@ -3277,7 +3284,9 @@ final class PlayerController: ObservableObject {
         waiting.automaticallyWaitsToMinimizeStalling = false
         // A changed tempo keeps the pitch.
         if plan.bRate != 1 { coming.audioTimePitchAlgorithm = .spectral }
-        if plan.aRate != 1 { item.audioTimePitchAlgorithm = .spectral }
+        if plan.aRate != 1, item.audioTimePitchAlgorithm != .spectral {
+            touchSounding("pitch") { item.audioTimePitchAlgorithm = .spectral }
+        }
         armedRate = plan.aRate
         watchMix(item, plan: plan, length: joinLength, generation: generation)
         stitchTask = Task { [weak self] in
@@ -3600,7 +3609,7 @@ final class PlayerController: ObservableObject {
         }
         let next = repeatMode == .one ? current : (index + 1 < queue.count ? queue[index + 1] : (wraps ? queue.first : nil))
         guard let next else { clearPreloading(); return }
-        // Buffer the next song early (≈10 s of audio, ~160 KB): skips and transitions start at once.
+        // Set the steady-state buffer before the song starts so its first tick needs no write.
         let delay = current.map { albumJoin($0, next) } == true ? 0.0 : 8.0
         schedulePreparation(next, delay: delay, queued: true)
     }
@@ -4915,9 +4924,9 @@ final class PlayerController: ObservableObject {
         startWatch?.cancel()
         startWatch = nil
         if resolving { loadToken = nil; resolving = false }
-        player.pause()
+        touchSounding("pause") { player.pause() }
         // A prefix keeps it off: its joins are timed on the host clock.
-        if instant == nil { player.automaticallyWaitsToMinimizeStalling = true }
+        if instant == nil { touchSounding("waits") { player.automaticallyWaitsToMinimizeStalling = true } }
         lastLoadBy = ""
         if let seconds = player.currentItem?.currentTime().seconds, seconds.isFinite, pendingSeek == nil {
             position = max(0, seconds)
@@ -5098,7 +5107,7 @@ final class PlayerController: ObservableObject {
         let token = UUID()
         started = false
         lastLoadBy = ""
-        player.pause()
+        touchSounding("seekPause") { player.pause() }
         cancelTransition()
         // A song that came in by a mix still carries its fade-in: scrubbing back must not play it silent.
         if let item = player.currentItem { Equalizer.shared.tap(for: item)?.mix.arm(nil) }
@@ -5111,11 +5120,13 @@ final class PlayerController: ObservableObject {
         }
         if let item = player.currentItem, item.status == .readyToPlay {
             monitorProgress()
-            player.seek(to: CMTime(seconds: target, preferredTimescale: 600),
-                        toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] completed in
-                Task { @MainActor in
-                    guard let self, self.player.currentItem === item else { return }
-                    self.seekFinished(completed, seek: token, generation: generation)
+            touchSounding("seek") {
+                player.seek(to: CMTime(seconds: target, preferredTimescale: 600),
+                            toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] completed in
+                    Task { @MainActor in
+                        guard let self, self.player.currentItem === item else { return }
+                        self.seekFinished(completed, seek: token, generation: generation)
+                    }
                 }
             }
         }
