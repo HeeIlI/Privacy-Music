@@ -41,6 +41,54 @@ enum CoverColors {
         }
     }
 
+    /// The player's ground, `side` × `side` RGB in and out: the cover blurred, its lightness held where the theme's
+    /// text reads, its colour a little stronger, and 15 % of the theme's `base`.
+    static func ground(pixels: [UInt8], side: Int = 48, base: UInt32, dark: Bool = true) -> [UInt8] {
+        guard side > 1, pixels.count >= side * side * 3 else { return [] }
+        var values: [Double] = pixels.prefix(side * side * 3).map { Double($0) / 255 }
+        for _ in 0..<3 {
+            values = blurred(values, side: side, step: 1)
+            values = blurred(values, side: side, step: side)
+        }
+        let under: [Double] = [Double((base >> 16) & 255), Double((base >> 8) & 255), Double(base & 255)]
+        var result = [UInt8](repeating: 0, count: side * side * 3)
+        for at in stride(from: 0, to: result.count, by: 3) {
+            var lab = oklab(values[at], values[at + 1], values[at + 2])
+            lab.l = dark ? min(lab.l * 0.55, 0.36) + 0.06 : 0.80 + 0.12 * lab.l
+            lab.a *= 1.35
+            lab.b *= 1.35
+            let colour = rgb(lab)
+            let channels: [Double] = [Double((colour >> 16) & 255), Double((colour >> 8) & 255), Double(colour & 255)]
+            for channel in 0..<3 {
+                let mixed: Double = channels[channel] * 0.85 + under[channel] * 0.15
+                result[at + channel] = UInt8(min(255, max(0, mixed.rounded())))
+            }
+        }
+        return result
+    }
+
+    /// One box blur of radius 6 along rows (`step` 1) or columns (`step` = `side`), the edge pixels repeated.
+    private static func blurred(_ values: [Double], side: Int, step: Int) -> [Double] {
+        let radius = 6
+        let other = step == 1 ? side : 1
+        var result = values
+        for line in 0..<side {
+            for channel in 0..<3 {
+                let start = line * other
+                var sum = 0.0
+                for offset in -radius...radius {
+                    sum += values[(start + min(side - 1, max(0, offset)) * step) * 3 + channel]
+                }
+                for i in 0..<side {
+                    result[(start + i * step) * 3 + channel] = sum / Double(2 * radius + 1)
+                    let enters = min(side - 1, i + radius + 1), leaves = max(0, i - radius)
+                    sum += values[(start + enters * step) * 3 + channel] - values[(start + leaves * step) * 3 + channel]
+                }
+            }
+        }
+        return result
+    }
+
     /// The mini-player's tint: between the top left and the bottom right light.
     static func tint(_ glows: [PhoneGlow]) -> UInt32 {
         guard let first = glows.first?.color, let last = glows.last?.color else { return 0 }
