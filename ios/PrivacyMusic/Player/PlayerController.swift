@@ -2671,7 +2671,10 @@ final class PlayerController: ObservableObject {
         let next = queue[index + 1]
         let length = joinLength
         let sameAlbum = albumJoin(current, next)
-        if sameAlbum { prepareAlbumEntry(next) }
+        if sameAlbum {
+            prepareAlbumEntry(next)
+            if transitionPoint != nil { return }
+        }
         guard let nextID = next.videoId, let standby, standby.id == nextID,
               standby.player.currentItem?.status == .readyToPlay, standby.player.status == .readyToPlay else {
             noteJoin(current, next, path: "plain", ready: false, left: length - position)
@@ -3007,9 +3010,18 @@ final class PlayerController: ObservableObject {
     /// PLAN-ios-mix4 step 11: the bridge starts on the host clock at A's `aFrom`, where its first samples are A's
     /// own, and A goes silent under it. B is started silent when the names change, placed so that it reaches `bTo`
     /// as the bridge ends; there it is heard and the bridge stops. Anything missing: the ordinary transition.
+    /// Album metadata may have arrived since a mix was planned.
+    private func replanAlbum(_ next: Track) -> Bool {
+        guard let current, albumJoin(current, next), !stitching, !onPrefix else { return false }
+        cancelTransition()
+        planStitch()
+        return true
+    }
+
     private func startBridge(_ item: AVPlayerItem, next: Track, nextID: String, bridge: Bridge) {
         guard isPlaying, !externalRoute, !sleepAfterSong, player.currentItem === item, pendingSeek == nil,
               repeatMode != .one, index + 1 < queue.count, queue[index + 1] == next else { return }
+        if replanAlbum(next) { return }
         guard fastStart, let standby, standby.id == nextID, let coming = standby.player.currentItem,
               coming.status == .readyToPlay, standby.player.status == .readyToPlay,
               let comingStart = BridgeTiming.comingStart(bTo: bridge.bTo, length: bridge.seconds,
@@ -3175,6 +3187,7 @@ final class PlayerController: ObservableObject {
                 guard let self, self.isPlaying, !self.externalRoute, self.repeatMode != .one, !self.sleepAfterSong,
                       self.player.currentItem === item, self.pendingSeek == nil, self.index + 1 < self.queue.count,
                       self.queue[self.index + 1] == next, self.standby?.id == nextID else { return }
+                if self.replanAlbum(next) { return }
                 self.cancelTransition()
                 Diag.log("transition", ["tag": Diag.tag(nextID), "kind": "fallback", "seconds": "\(seconds)"])
                 let (old, leaving) = self.promote(by: "crossfade")
@@ -3224,6 +3237,7 @@ final class PlayerController: ObservableObject {
             step("mix.skip", "state")
             return
         }
+        if replanAlbum(next) { return }
         guard let standby, standby.id == nextID, let coming = standby.player.currentItem,
               coming.status == .readyToPlay, standby.player.status == .readyToPlay else {
             // Not buffered in time: the pair is overlapped as soon as the song arrives.
@@ -4296,6 +4310,7 @@ final class PlayerController: ObservableObject {
                       self.pendingSeek == nil, self.index + 1 < self.queue.count, self.queue[self.index + 1] == next,
                       let standby = self.standby, standby.id == nextID,
                       standby.player.currentItem?.status == .readyToPlay else { return }
+                if self.replanAlbum(next) { return }
                 self.cancelTransition()
                 Diag.log("transition", ["tag": Diag.tag(nextID), "kind": "crossfade", "seconds": "\(seconds)"])
                 let (old, leaving) = self.promote(by: "crossfade")
@@ -4362,6 +4377,7 @@ final class PlayerController: ObservableObject {
                           UserDefaults.standard.double(forKey: "phone.transition") >= seconds,
                           FileManager.default.fileExists(atPath: target.path),
                           abs(item.currentTime().seconds - (length - seconds)) < 0.12 else { return }
+                    if self.replanAlbum(next) { return }
                     self.cancelTransition()
                     let (old, leaving) = self.promote(by: "crossfade")
                     self.overlap(from: old, leaving: leaving, seconds: seconds)

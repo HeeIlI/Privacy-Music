@@ -52,10 +52,18 @@ final class AlbumReader: @unchecked Sendable {
               stored.mSampleRate >= 8000, stored.mSampleRate <= 96_000 else { throw CocoaError(.fileReadCorruptFile) }
         rate = stored.mSampleRate
         var cut = try await AlbumReader.trim(asset, track, stored: stored, stated: stated)
-        // A doubled container is not encoder padding. Keep exact packet metadata when present.
-        if cut.keep == nil, let stated, stated.isFinite, stated > 0 {
-            if let container = await MediaLength.container(asset), container > stated + 1 {
-                cut.keep = Int((stated * stored.mSampleRate).rounded())
+        // Packet metadata wins. For grossly inflated files check that the supposed tail really is quiet.
+        if cut.keep == nil || cut.source == "stated", let stated, stated.isFinite, stated > 0,
+           let container = await MediaLength.container(asset), container > stated + 1 {
+            let end = QuietTail.scan(url)
+            let last = end?.quiet80 ?? end?.quiet60
+            if let last, last > stated + 0.1 {
+                // A hidden song or a wrong duration. Retain sound through the last audible sample.
+                cut.keep = Int((last * stored.mSampleRate).rounded(.up))
+                cut.source = "audible"
+            } else {
+                let stop = min(stated, end.flatMap(QuietTail.silence) ?? stated)
+                cut.keep = Int((stop * stored.mSampleRate).rounded())
                 cut.source = "inflated"
             }
         }
