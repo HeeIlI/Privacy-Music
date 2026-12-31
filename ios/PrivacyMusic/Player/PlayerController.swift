@@ -1732,6 +1732,9 @@ final class PlayerController: ObservableObject {
         watchStart(track)
         saveState()
         publishState()
+        // A skip to a song already buffered starts in this turn of the run loop: the status observer's turn comes
+        // after the screens have been drawn for the new song, and the silence lasts that long.
+        if promoted, item.status == .readyToPlay, lastLoadBy == "next" || lastLoadBy == "tap" { startIfReady() }
     }
 
     /// Status, end and failure of the item that is now playing.

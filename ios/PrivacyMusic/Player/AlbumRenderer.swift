@@ -3,8 +3,9 @@ import AVFoundation
 /// Plays an `AlbumTimeline`: one renderer on one clock, fed from its own queue, so the songs of a run meet with no
 /// gap whatever the main thread is doing. Every callback comes on the main thread.
 final class AlbumRenderer: @unchecked Sendable {
-    /// How far ahead of the sound the renderer is fed: the equalizer's sliders are heard after this.
-    static let ahead = 1.0
+    /// How far ahead of the sound the renderer is fed: the equalizer's sliders are heard after this, and a phone
+    /// that leaves the feeding queue without a turn for less than this is not heard.
+    static let ahead = 2.0
 
     /// The song of the run that has begun to sound.
     var onAdvance: ((Int) -> Void)?
@@ -15,7 +16,7 @@ final class AlbumRenderer: @unchecked Sendable {
 
     private let audio = AVSampleBufferAudioRenderer()
     private let clock = AVSampleBufferRenderSynchronizer()
-    private let queue = DispatchQueue(label: "album.feed", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "album.feed", qos: .userInteractive)
     private let timeline: AlbumTimeline
     /// Where in its file the first song was begun.
     private let offset: Double
