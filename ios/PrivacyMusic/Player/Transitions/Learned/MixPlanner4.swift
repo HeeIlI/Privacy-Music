@@ -51,6 +51,8 @@ enum MixPlanner4 {
         /// Where each of `tail` stands in A's `voiceTail`.
         var tailBars: [Int]
         var head: [Double]
+        /// Which of B's bars each of `head` is.
+        var headBars: [Int]
         var vb: [Float]
         var loud: [Bool]
         var plain: Double
@@ -89,19 +91,20 @@ enum MixPlanner4 {
             va.append(level)
             tailBars.append(k)
         }
-        var head: [Double] = [], vb: [Float] = [], loud: [Bool] = []
+        var head: [Double] = [], headBars: [Int] = [], vb: [Float] = [], loud: [Bool] = []
         for (j, level) in b.voiceHead.enumerated() {
             let start = b.bars[j].start
             guard start >= b.firstSound - 0.05 else { continue }
             guard start <= b.firstSound + 60 else { break }
             head.append(start)
+            headBars.append(j)
             vb.append(level)
             loud.append(isLoud(b, from: j))
         }
         guard !tail.isEmpty, !head.isEmpty else { return nil }
         var keysAgree = true
         if let leaving = a.keyOut ?? a.key, let coming = b.keyIn ?? b.key { keysAgree = Camelot.compatible(leaving, coming) }
-        let pair = Pair(a: a, b: b, tail: tail, va: va, tailBars: tailBars, head: head, vb: vb, loud: loud,
+        let pair = Pair(a: a, b: b, tail: tail, va: va, tailBars: tailBars, head: head, headBars: headBars, vb: vb, loud: loud,
                         plain: plain, ratio: ratio,
                         diff: diff, bar: 240 / ta, barB: 240 / tb, gain: max(-9, min(4, a.loudness - b.loudness)),
                         keysAgree: keysAgree)
@@ -196,7 +199,9 @@ enum MixPlanner4 {
                 // B's words moved to A's music, or A's to B's.
                 let fitB = Harmony.fit(leaving, coming, shifts: [0, 1, -1, 2, -2])
                 let fitA = Harmony.fit(coming, leaving, shifts: [0, 1, -1, 2, -2])
-                let late = 0.3 * Float(i - 8) / Float(tail.count)
+                // Both songs in step by whole phrases, not only by bars.
+                let phrases = phraseWeight * a.phraseFit(a.tailFirstBar + tail[i - 8].k) + phraseWeight / 2 * b.phraseFit(j)
+                let late = 0.3 * Float(i - 8) / Float(tail.count) + phrases
                 if wordsB && fitB.ok {
                     let quiet: Float = 0.5 * Float(8 - sung) / 8
                     let moved: Float = 0.3 * Float(abs(fitB.shift))
@@ -243,6 +248,9 @@ enum MixPlanner4 {
                 score += j + 8 < p.vb.count && p.vb[j + 8] > sing ? 1 : 0
                 score += 0.5 * Double(i - 8) / Double(max(1, p.tail.count - 8))
                 score -= 0.1 * Double(j)
+                score += phrases(p, i - 8, j)
+                // Clashing keys: where as little as possible of either song but its drums is heard.
+                if !p.keysAgree { score -= 2 * melody(p.a.chromaTail, p.tailBars[i - 8], 8) * melody(p.b.chromaHead, p.headBars[j], 8) }
                 if best == nil || score > best!.score { best = (score, i, j, late, voiceB) }
             }
         }
@@ -276,6 +284,7 @@ enum MixPlanner4 {
                 var score = 2 * share(window) - 3 * share(coming) + (ends ? 0.7 : 0)
                 score += 0.5 * Double(i - 4) / Double(max(1, p.tail.count - 4))
                 score -= 0.1 * Double(j)
+                score += phrases(p, i - 4, j)
                 if best == nil || score > best!.score { best = (score, i, j, share(window), share(coming)) }
             }
         }
@@ -310,10 +319,38 @@ enum MixPlanner4 {
         if let sungTo { aEnd = max(aEnd, sungTo) }
         let entry = p.loud.indices.first { p.loud[$0] && !p.b.entersTooLate(p.head[$0]) } ?? 0
         guard aEnd > 6 else { return nil }
-        let hold = sungTo.map { min($0, aEnd - MixPlanner.release) }.flatMap { $0 > aEnd - 6 + 0.1 ? $0 : nil }
-        return MixPlan4(style: .soft, aStart: aEnd - 6, aEnd: aEnd, bEntry: p.head[entry], gainDb: p.gain, bar: p.bar,
+        let words = sungTo.map { min($0, aEnd - MixPlanner.release) }
+        // B's own words wait for A's to end.
+        var about = aEnd - 6
+        if let words, let voice = p.vb.indices.first(where: { $0 >= entry && p.vb[$0] > sing }) {
+            about = max(about, min(words - (p.head[voice] - p.head[entry]), aEnd - MixPlanner.shortestWords))
+        }
+        // B's downbeat comes in on one of A's, on the first bar of a phrase where there is one near. Not sooner
+        // where B's words wait.
+        let waits = about > aEnd - 6 + 0.05
+        let from = max(0, waits ? about - 0.05 : about - 2), to = aEnd - (waits ? 3 : MixPlanner.shortestWords) + 0.05
+        let starts = a.bars.indices.filter { a.bars[$0].start >= from && a.bars[$0].start <= to }
+        func far(_ bar: Int) -> Double { abs(a.bars[bar].start - about) - 1.5 * Double(a.phraseFit(bar)) }
+        let aStart = starts.min { far($0) < far($1) }.map { a.bars[$0].start } ?? about
+        let hold = words.flatMap { $0 > aStart + 0.1 ? $0 : nil }
+        return MixPlan4(style: .soft, aStart: aStart, aEnd: aEnd, bEntry: p.head[entry], gainDb: p.gain, bar: p.bar,
                         barB: p.barB, mapOut: [], mapIn: [], voiceA: 0, voiceB: 0, score: 0, diff: p.diff,
                         reason: reason, bFrom: p.head[entry], bDrop: p.head[entry], hold: hold)
+    }
+
+    /// How much a window that starts with a phrase is worth against the other marks of a place.
+    static let phraseWeight: Float = 0.8
+
+    private static func phrases(_ p: Pair, _ i: Int, _ j: Int) -> Double {
+        Double(phraseWeight * p.a.phraseFit(p.a.tailFirstBar + p.tailBars[i]) + phraseWeight / 2 * p.b.phraseFit(p.headBars[j]))
+    }
+
+    /// 0…1: how far the music of `count` bars stands on single notes. Drums alone sound on all of them alike.
+    static func melody(_ chroma: [[Float]], _ from: Int, _ count: Int) -> Double {
+        guard from >= 0, from < chroma.count else { return 0 }
+        let sum = Harmony.sum(chroma[from..<min(chroma.count, from + count)])
+        guard let top = sum.max(), top > 0 else { return 0 }
+        return Double(1 - sum.reduce(0, +) / Float(sum.count) / top)
     }
 
     /// A's voice fades out over the bar before the window: that bar must be quiet, or the end of a line is cut.
@@ -359,6 +396,17 @@ enum MixPlanner4 {
 }
 
 extension TrackMap {
+    /// 1: a part of the song begins on this bar; 0.7: a phrase of four bars does; 0: the middle of one, or the
+    /// phrases are not known.
+    func phraseFit(_ bar: Int) -> Float {
+        // The list also holds the first and the last bar, whatever they are: the grid is what most of it agrees on.
+        guard phraseStarts.count >= 4 else { return 0 }
+        var votes = [0, 0, 0, 0]
+        for start in phraseStarts { votes[((start % 4) + 4) % 4] += 1 }
+        guard let grid = votes.indices.max(by: { votes[$0] < votes[$1] }), bar >= 0, bar % 4 == grid else { return 0 }
+        return sections.contains { $0.firstBar == bar } ? 1 : 0.7
+    }
+
     /// Entered past four tenths of itself, a song is nearly over when it starts. The one drop of a song under two
     /// minutes is still allowed.
     func entersTooLate(_ time: Double, onlyDrop: Bool = false) -> Bool {

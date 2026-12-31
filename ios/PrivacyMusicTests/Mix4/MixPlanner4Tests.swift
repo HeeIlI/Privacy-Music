@@ -195,6 +195,54 @@ final class MixPlanner4Tests: XCTestCase {
         XCTAssertNil(MixPlanner4.plan(a: quiet, b: Mix4Maps.make(bpm: 122), voice: .bOnA))
     }
 
+    /// Phrases of four bars that begin on bars 1, 5, 9…, as the analysis lists them (with the first and last bar).
+    private func phrased(_ map: TrackMap, offset: Int) -> TrackMap {
+        var map = map
+        map.phraseStarts = Set(Array(stride(from: offset, to: map.bars.count, by: 4)) + [0, map.bars.count - 1]).sorted()
+        return map
+    }
+
+    func testTheMixStartsWithAPhrase() throws {
+        for offset in 0..<4 {
+            let a = phrased(Mix4Maps.make(bpm: 120), offset: offset)
+            let pairs = [(dropping(), MixStyle4.mashupWords), (Mix4Maps.make(bpm: 122), .beatMix),
+                         (Mix4Maps.make(bpm: 150), .soft)]
+            for (b, style) in pairs {
+                let plan = try XCTUnwrap(MixPlanner4.plan(a: a, b: b))
+                XCTAssertEqual(plan.style, style)
+                let bar = try XCTUnwrap(a.bars.firstIndex { abs($0.start - plan.aStart) < 0.001 }, "\(style)")
+                if style != .soft { XCTAssertEqual(bar % 4, offset, "\(style)") }
+            }
+        }
+        XCTAssertEqual(Mix4Maps.make().phraseFit(0), 0, "one known phrase is no grid")
+    }
+
+    func testClashingKeysMeetWhereTheDrumsAre() throws {
+        var a = Mix4Maps.make(bpm: 120), b = Mix4Maps.make(bpm: 122)
+        a.key = 0
+        b.key = 6
+        // B's bars 8…15 are drums alone.
+        for i in 8..<16 { b.chromaHead[i] = [Float](repeating: 1, count: 12) }
+        XCTAssertEqual(MixPlanner4.melody(b.chromaHead, 8, 8), 0, accuracy: 0.001)
+        let plain = try XCTUnwrap(MixPlanner4.plan(a: a, b: b))
+        XCTAssertEqual(plan(plain, enters: b), 0)
+        for i in a.chromaTail.indices { a.chromaTail[i] = [9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }
+        for i in 0..<8 { b.chromaHead[i] = [0, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 0] }
+        XCTAssertEqual(plan(try XCTUnwrap(MixPlanner4.plan(a: a, b: b)), enters: b), 8)
+    }
+
+    private func plan(_ plan: MixPlan4, enters b: TrackMap) -> Int? {
+        b.bars.firstIndex { abs($0.start - plan.bEntry) < 0.001 }
+    }
+
+    func testThePlainOverlapKeepsTheLastWords() throws {
+        let a = Mix4Maps.make(bpm: 120, tailSings: Array(0...10)), b = Mix4Maps.make(bpm: 150)
+        let plan = try XCTUnwrap(MixPlanner4.plan(a: a, b: b))
+        XCTAssertEqual(plan.style, .soft)
+        XCTAssertEqual(try XCTUnwrap(plan.hold), plan.aEnd - MixPlanner.release, accuracy: 0.001)
+        XCTAssertNil(try XCTUnwrap(MixPlanner4.plan(a: Mix4Maps.make(bpm: 120), b: b)).hold)
+    }
+
     func testInvariantsOnManyPairs() {
         var random: UInt32 = 42
         func next(_ limit: Int) -> Int {
