@@ -242,9 +242,14 @@ enum MixPlanner {
         var hold: Double?
         if style == .soft {
             let words = wordsOverlap(a: a, b: b, aStart: aStart, aEnd: aEnd, bEntry: bEntry)
-            if words.aStart > aStart, words.hold == nil { swap = words.aStart + (aEnd - words.aStart) / 2 }
-            (aStart, hold) = (words.aStart, words.hold)
-            swap = hold ?? swap
+            let planned = aStart
+            // Moved for the words, it still starts on a downbeat.
+            let moved = words.aStart > aStart + 0.05
+                ? a.barTimes.first { $0 >= words.aStart - 0.05 && $0 <= aEnd - 3 }
+                    ?? a.barTimes.last { $0 <= words.aStart && $0 >= aStart } : nil
+            aStart = moved ?? words.aStart
+            hold = words.hold.flatMap { $0 > aStart + 0.1 ? $0 : nil }
+            if hold != nil { swap = hold } else if words.aStart > planned { swap = aStart + (aEnd - aStart) / 2 }
         }
         let shape = MixShape(style: style, aStart: aStart, aEnd: aEnd, bEntry: bEntry, aRate: aRate, bRate: bRate,
                              beat: beat, swap: swap, bGainDb: gain, hold: hold)
@@ -320,15 +325,18 @@ enum MixPlanner {
         let bar = a.bpm > 0 ? 4 * 60 / a.bpm : 0
         let seconds = confidence >= 0.5 && confidence < 0.7 && bar > 0 ? 4 * bar : safeSeconds
         let words = wordsOverlap(a: a, b: b, aStart: max(0, aEnd - seconds), aEnd: aEnd, bEntry: b.firstSound)
-        let aStart = words.aStart
+        // Where the bars are not sure, on a beat at least.
+        let near = a.beatConfidence >= 0.5 ? a.beats.min { abs($0 - words.aStart) < abs($1 - words.aStart) } : nil
+        let aStart = near.flatMap { abs($0 - words.aStart) < 0.5 ? $0 : nil } ?? words.aStart
+        let hold = words.hold.flatMap { $0 > aStart + 0.1 ? $0 : nil }
         let gain = max(-9, min(2, a.loudness - b.loudness))
         let shape = MixShape(style: .soft, aStart: aStart, aEnd: aEnd, bEntry: b.firstSound, aRate: 1, bRate: 1,
-                             beat: bar > 0 ? bar / 4 : 0.5, swap: words.hold ?? aStart + (aEnd - aStart) / 2,
-                             bGainDb: gain, hold: words.hold)
+                             beat: bar > 0 ? bar / 4 : 0.5, swap: hold ?? aStart + (aEnd - aStart) / 2,
+                             bGainDb: gain, hold: hold)
         let curves = MixCurves2.make(shape)
         return MixPlan2(style: .soft, bars: 0, aStart: aStart, aEnd: aEnd, bStart: aStart, bEntry: b.firstSound,
                         aRate: 1, bRate: 1, bassSwapAt: nil, bGainDb: gain, beat: shape.beat, a: curves.a,
-                        b: curves.b, confidence: confidence, reason: "safe", hold: words.hold)
+                        b: curves.b, confidence: confidence, reason: "safe", hold: hold)
     }
 
     /// The shortest overlap left when the coming song waits for the leaving one's words, and the least time in
