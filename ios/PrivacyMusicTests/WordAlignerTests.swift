@@ -12,6 +12,7 @@ final class WordAlignerTests: XCTestCase {
         // Run 51795735235: on the Intel simulator the fp16 model gives only NaN, with plain WhisperKit too.
         throw XCTSkip("the model does not compute on the Intel simulator")
         #endif
+        guard WordModel.complete() else { throw XCTSkip("the model is not in the app: the phone downloads it") }
         let (file, starts) = try await spoken([first, second])
         defer { try? FileManager.default.removeItem(at: file) }
         let lines = [PhoneLyrics.Line(text: first, start: starts[0]), PhoneLyrics.Line(text: second, start: starts[1])]
@@ -44,6 +45,36 @@ final class WordAlignerTests: XCTestCase {
         XCTAssertFalse(WordAlignQueue.mayRun(defaults))
         XCTAssertFalse(defaults.bool(forKey: WordAlignQueue.enabledKey))
         XCTAssertTrue(WordAlignQueue.mayRun(defaults))
+    }
+
+    func testTheModelIsAListOfPinnedFiles() throws {
+        let files = WordModel.files()
+        XCTAssertEqual(files.count, 21)
+        for file in files {
+            XCTAssertEqual(file.sha256.count, 64, file.path)
+            let url = try XCTUnwrap(URL(string: file.from + "/" + file.path))
+            XCTAssertTrue(Net.allowed(url, for: .wordModel), file.path)
+        }
+        for path in ["tokenizer.json", "AudioEncoder.mlmodelc/weights/weight.bin", "TextDecoder.mlmodelc/weights/weight.bin"] {
+            XCTAssertTrue(files.contains { $0.path == path }, path)
+        }
+        XCTAssertNil(Bundle.main.url(forResource: "weight", withExtension: "bin", subdirectory: "WordModel/TextDecoder.mlmodelc/weights"))
+        XCTAssertFalse(Net.allowed(try XCTUnwrap(URL(string: "https://evilhf.co/a")), for: .wordModel))
+    }
+
+    func testTheModelsPartsMustFollowOneAnother() {
+        XCTAssertEqual(WordModel.range(status: 206, header: "bytes 4-7/10", count: 4, offset: 4)?.total, 10)
+        XCTAssertEqual(WordModel.range(status: 200, header: nil, count: 9, offset: 4)?.from, 0)
+        XCTAssertNil(WordModel.range(status: 206, header: "bytes 0-3/10", count: 4, offset: 4))
+        XCTAssertNil(WordModel.range(status: 206, header: nil, count: 4, offset: 4))
+    }
+
+    func testAFileIsCheckedByItsHash() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data("abc".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        XCTAssertTrue(WordModel.matches(file, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"))
+        XCTAssertFalse(WordModel.matches(file, String(repeating: "0", count: 64)))
     }
 
     func testTurningTheSwitchOnLetsTheWordsShow() throws {

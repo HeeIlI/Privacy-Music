@@ -246,6 +246,8 @@ struct PhonePlayerLyrics: View {
     @AppStorage("phone.lyrics.estimate") private var estimate = false
     @AppStorage(WordAlignQueue.enabledKey) private var wordAlign = false
     @AppStorage(Customize.lyricsSizeKey) private var lyricsSize = "m"
+    @ObservedObject private var wordModel = WordModel.shared
+    @State private var askMobile = false
     @State private var wordState = WordState.none
     /// Raised to look for the words once more, when the app comes back to the screen.
     @State private var wordRetry = 0
@@ -299,6 +301,7 @@ struct PhonePlayerLyrics: View {
 
     private struct WordRun: Equatable {
         let on: Bool
+        let ready: Bool
         let retry: Int
     }
 
@@ -375,8 +378,9 @@ struct PhonePlayerLyrics: View {
             await loadLyrics()
             await applyWordTimes()
         }
+        .wordModelQuestion($askMobile, on: $wordAlign)
         // The switch works on the song that is open; while its text still loads, the task above goes on to the words.
-        .task(id: WordRun(on: wordAlign, retry: wordRetry)) {
+        .task(id: WordRun(on: wordAlign, ready: wordModel.state == .ready, retry: wordRetry)) {
             guard wordAlign else {
                 wordState = .none
                 await WordAlignQueue.shared.cancelAll(why: "switch")
@@ -391,7 +395,7 @@ struct PhonePlayerLyrics: View {
             guard phase == .active else { return }
             shown = nil
             // The work ends in the background, so it starts anew.
-            if wordAlign, wordState == .stopped || wordState == .lowPower { wordRetry += 1 }
+            if wordAlign, wordState == .stopped || wordState == .lowPower || wordModel.state == .failed { wordRetry += 1 }
         }
     }
 
@@ -565,6 +569,13 @@ struct PhonePlayerLyrics: View {
             await WordAlignQueue.shared.noteSkipped(id, why: why)
             return
         }
+        // The switch is on, but its download was broken off: gone on with, not over mobile data. When the model is
+        // here this is asked again.
+        guard wordModel.state == .ready else {
+            wordState = .none
+            if !PhoneResources.shared.expensiveNetwork { wordModel.start() }
+            return
+        }
         // A streamed song may be saved a little later: looked for while its words are on the screen.
         var saved = OfflineAudio.file(id)
         while saved == nil {
@@ -627,14 +638,11 @@ struct PhonePlayerLyrics: View {
                 Label(T("Поступово"), systemImage: "text.word.spacing").tag(true)
             }.disabled(!timed)
             Section {
-                Toggle(isOn: Binding(get: { wordAlign }, set: { on in
-                    if on { WordAlignQueue.prepareSwitchOn() }
-                    wordAlign = on
-                })) {
+                Toggle(isOn: WordSwitch.binding($wordAlign, asking: $askMobile)) {
                     Label(T("Розпізнавання слів"), systemImage: "waveform")
                 }
             } header: {
-                if wordAlign, let text = wordState.text { Text(text) }
+                if let text = wordModel.text ?? (wordAlign ? wordState.text : nil) { Text(text) }
             }
             if timed {
                 Button { withAnimation(PM.standard) { showOffset = true } } label: {

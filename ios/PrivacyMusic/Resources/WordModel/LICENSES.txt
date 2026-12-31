@@ -1,4 +1,4 @@
-Files fetched into this folder by ios/scripts/fetch_word_model.sh (not kept in git).
+The word model. It is not in the app: the phone downloads it once, when word recognition is turned on (files.json).
 
 1. Whisper tiny weights, by OpenAI (https://github.com/openai/whisper), MIT licence.
 2. Their CoreML conversion: argmaxinc/whisperkit-coreml on Hugging Face,

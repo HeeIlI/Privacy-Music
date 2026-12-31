@@ -106,9 +106,10 @@ jobs:
           xcrun simctl list runtimes | tee -a build/logs/xcode-version.txt
           sw_vers | tee -a build/logs/xcode-version.txt
 
-      # Whisper tiny for word-by-word lyrics: pinned revisions, checked by SHA-256, not kept in git.
-      - name: Fetch word model
-        run: bash scripts/fetch_word_model.sh
+      # The app holds only the list of the word model's files; the phone downloads them. The addresses must answer.
+      - name: Check the word model's files
+        if: matrix.part == 'unit'
+        run: python3 scripts/check_word_model.py "$RUNNER_TEMP/word-model"
 
       # The Intel runner has no bottle and compiles XcodeGen for about ten minutes: keep what it built.
       - name: Restore XcodeGen
@@ -401,6 +402,10 @@ jobs:
           unzip -l "build/ipa/$NAME" > build/logs/ipa-contents.txt
           grep -q "Payload/PrivacyMusic.app/PlugIns/PrivacyMusicWidgets.appex/PrivacyMusicWidgets" build/logs/ipa-contents.txt \
             || { echo "::error::the IPA does not contain the widget extension"; exit 1; }
+          if grep -q "WordModel/.*weight" build/logs/ipa-contents.txt; then
+            echo "::error::the word model is inside the IPA"; exit 1
+          fi
+          echo "::notice::IPA size: $(stat -f %z "build/ipa/$NAME") bytes"
           {
             echo "version=$VERSION"
             echo "build=$BUILD_NUMBER"

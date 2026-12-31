@@ -430,6 +430,8 @@ struct LyricsOptions: View {
     @AppStorage(LyricsTranslation.key) private var translate = false
     @AppStorage("phone.wordLyrics") private var wordLyrics = false
     @AppStorage("phone.wordAlign") private var wordAlign = false
+    @ObservedObject private var wordModel = WordModel.shared
+    @State private var askMobile = false
     var palette = PhonePalette()
 
     var body: some View {
@@ -447,12 +449,15 @@ struct LyricsOptions: View {
                 PhoneToggleRow(title: T("Вгадувати час рядків"), subtitle: T("Коли в тексті немає міток"), isOn: $estimated)
             }
             PhoneCard(title: T("На iPhone")) {
-                PhoneToggleRow(title: T("Розпізнавання слів"), subtitle: T("Сам iPhone слухає пісню"), isOn: Binding(
-                    get: { wordAlign },
-                    set: { on in
-                        if on { WordAlignQueue.prepareSwitchOn() }
-                        wordAlign = on
-                    }))
+                PhoneToggleRow(title: T("Розпізнавання слів"), subtitle: wordModel.text ?? T("Сам iPhone слухає пісню"),
+                               isOn: WordSwitch.binding($wordAlign, asking: $askMobile))
+                if wordModel.state == .ready {
+                    PhoneDivider()
+                    PhoneButtonRow(title: T("Видалити модель слів"), symbol: "trash") {
+                        wordAlign = false
+                        Task { await wordModel.remove() }
+                    }
+                }
                 if #available(iOS 18.0, *) {
                     PhoneDivider()
                     PhoneToggleRow(title: T("Переклад тексту"), subtitle: T("Перекладає сам iPhone"), isOn: $translate)
@@ -460,6 +465,7 @@ struct LyricsOptions: View {
             }
         }
         .onChange(of: lrclib) { _, _ in Task { await LRCLib.shared.clear() } }
+        .wordModelQuestion($askMobile, on: $wordAlign)
         .onChange(of: wordLyrics) { _, _ in Task { await WordLyricsSource.shared.clear() } }
     }
 }
