@@ -507,9 +507,16 @@ final class SoundTraceFixture {
         // Both songs have to have sounded: a run that was fed and never played proves nothing.
         let songs = (heard.contains { $0.at < joint } ? 1 : 0)
             + (reached > joint + 1 && heard.contains { $0.at > joint } ? 1 : 0)
+        // Where a hole came from: handed over late (the feeding stood) or silent in the sound itself.
+        let window = run.blocks.filter { $0.at + $0.seconds > from && $0.at < to }
+        let late = window.filter { $0.db > -50 && $0.fed > $0.at + 0.01 }
+        let quiet = window.filter { $0.db <= -50 }
+        let why = String(format: " late=%d lateAt=%.2f lateBy=%.3f silent=%d silentAt=%.2f reached=%.2f", late.count,
+                         late.first.map { $0.at - joint } ?? 0, late.map { $0.fed - $0.at }.max() ?? 0,
+                         quiet.count, quiet.first.map { $0.at - joint } ?? 0, reached - joint)
         let text = String(format: "path=renderer gap=%.3f pcm=%.3f stall=%.3f oldAfter=0.000 ok=%@ songs=%d blocks=%d window=%.2f",
                           max(silence.pcm, silence.stall), silence.pcm, silence.stall, songs == 2 ? "YES" : "NO",
-                          songs, run.blocks.count, to - from)
+                          songs, run.blocks.count, to - from) + why
         NSLog("SOUNDTRACE %@ %@", scenario, text)
         show(text)
     }
