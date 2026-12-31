@@ -27,8 +27,8 @@ struct AlignStats {
 }
 
 /// Finds when each word of the already known lyrics is sung, with Whisper tiny on the phone: the song is heard in
-/// stretches of 30 s and the model is told the words. Nothing leaves the device: model and tokenizer come from the
-/// app bundle and downloads are off.
+/// stretches of 30 s and the model is told the words. Nothing leaves the device: `WordModel` has put the
+/// model and tokenizer in place and the library's own downloads are off.
 actor WordAligner {
     static let shared = WordAligner()
     private var kit: WhisperKit?
@@ -137,7 +137,8 @@ actor WordAligner {
     private func loaded() async -> WhisperKit? {
         if let kit { return kit }
         // Checked first: without a readable local tokenizer the library would go to the network for one.
-        guard let folder = Bundle.main.url(forResource: "WordModel", withExtension: nil),
+        let folder = WordModel.folder
+        guard WordModel.complete(),
               ["tokenizer.json", "AudioEncoder.mlmodelc", "TextDecoder.mlmodelc", "MelSpectrogram.mlmodelc"]
                 .allSatisfy({ FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) })
         else { return nil }

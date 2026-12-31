@@ -45,7 +45,7 @@ final class PrivacyServicesTests: XCTestCase {
                     : sample == "music.163.com" ? "/api/song/lyric/v1" : "/"
                 let url = try XCTUnwrap(URL(string: "https://" + sample + path))
                 if sample == "www.youtube-nocookie.com" { continue } // only inside the web player
-                XCTAssertTrue([Net.Purpose.catalogue, .player, .media, .artwork, .lyrics, .wordLyrics].contains { Net.allowed(url, for: $0) }, host)
+                XCTAssertTrue([Net.Purpose.catalogue, .player, .media, .artwork, .lyrics, .wordLyrics, .wordModel].contains { Net.allowed(url, for: $0) }, host)
             }
         }
     }

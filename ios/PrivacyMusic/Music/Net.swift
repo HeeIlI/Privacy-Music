@@ -42,7 +42,7 @@ enum Net {
     /// The connection of the last media request that was served.
     static var lastMedia: MediaLink? { lastGood.link }
 
-    enum Purpose { case catalogue, player, artwork, media, lyrics, wordLyrics }
+    enum Purpose { case catalogue, player, artwork, media, lyrics, wordLyrics, wordModel }
 
     static func allowed(_ url: URL, for purpose: Purpose) -> Bool {
         guard url.scheme?.lowercased() == "https", url.user == nil, url.password == nil,
@@ -55,6 +55,8 @@ enum Net {
         case .wordLyrics:
             return (host == "api.betterlyrics.org" && path == "/getlyrics")
                 || (host == "music.163.com" && (path == "/api/cloudsearch/pc" || path == "/api/song/lyric/v1"))
+        // What arrives is checked against the SHA-256 in the app (WordModel).
+        case .wordModel: return host == "huggingface.co" || host.hasSuffix(".hf.co")
         case .catalogue: return host == "music.youtube.com"
         case .player: return host == "www.youtube.com"
         case .media: return host.range(of: #"^[a-z0-9-]+(\.[a-z0-9-]+)*\.googlevideo\.com$"#, options: .regularExpression) != nil
@@ -67,7 +69,7 @@ enum Net {
         guard let from = original.url, let to = proposed.url,
               original.httpMethod == "GET", proposed.httpMethod == "GET",
               original.httpBody == nil, original.httpBodyStream == nil,
-              [Purpose.catalogue, .player, .media, .artwork].contains(where: { allowed(from, for: $0) && allowed(to, for: $0) })
+              [Purpose.catalogue, .player, .media, .artwork, .wordModel].contains(where: { allowed(from, for: $0) && allowed(to, for: $0) })
         else { return nil }
         var clean = URLRequest(url: to)
         clean.setValue(original.value(forHTTPHeaderField: "Range"), forHTTPHeaderField: "Range")
@@ -184,7 +186,7 @@ enum Net {
         if http.statusCode == 429 {
             await cooldowns.record(final.host?.lowercased() ?? "", header: http.value(forHTTPHeaderField: "Retry-After"))
         }
-        guard http.statusCode == 200 || (purpose == .media && http.statusCode == 206) else {
+        guard http.statusCode == 200 || ((purpose == .media || purpose == .wordModel) && http.statusCode == 206) else {
             throw HTTPError(code: http.statusCode, family: link?.family, proto: link?.proto)
         }
         if let link { lastGood.link = link }

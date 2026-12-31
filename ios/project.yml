@@ -23,7 +23,7 @@ settings:
     DEVELOPMENT_TEAM: ""
 
 packages:
-  # Runs the Whisper tiny model for word-by-word lyrics (MIT). Model and tokenizer come from the bundle only.
+  # Runs the Whisper tiny model for word-by-word lyrics (MIT). Model and tokenizer are downloaded by WordModel.swift.
   WhisperKit:
     url: https://github.com/argmaxinc/WhisperKit
     exactVersion: 1.2.0
@@ -47,7 +47,7 @@ targets:
       - path: PrivacyMusic/Resources/i18n
         type: folder
         buildPhase: resources
-      # Folder reference: Whisper tiny from scripts/fetch_word_model.sh, copied as WordModel/ (already compiled).
+      # Folder reference: the list of Whisper tiny's files with their SHA-256. The model itself is downloaded by the phone.
       - path: PrivacyMusic/Resources/WordModel
         type: folder
         buildPhase: resources
