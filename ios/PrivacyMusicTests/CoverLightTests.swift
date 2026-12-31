@@ -91,29 +91,32 @@ final class CoverLightTests: XCTestCase {
             for _ in 0..<100 where CoverLight.shared.key != key { try await Task.sleep(for: .milliseconds(100)) }
             XCTAssertEqual(CoverLight.shared.key, key)
         }
+        func follow(_ track: Track) { CoverLight.shared.follow(track, base: 0, dark: true) }
         let red = try song(.red), blue = try song(.blue), bare = try song(nil)
 
-        CoverLight.shared.follow(red)
+        follow(red)
         try await shows(red.id)
+        XCTAssertNotNil(CoverLight.shared.ground)
         let first = CoverLight.shared.glows
-        CoverLight.shared.follow(blue)
+        follow(blue)
         // Still the last song's while the new cover is on its way.
         XCTAssertEqual(CoverLight.shared.glows, first)
         try await shows(blue.id)
         XCTAssertNotEqual(CoverLight.shared.glows, first)
-        CoverLight.shared.follow(bare)
+        follow(bare)
         try await shows("")
         XCTAssertTrue(CoverLight.shared.glows.isEmpty)
+        XCTAssertNil(CoverLight.shared.ground)
         // A cover that should be there and cannot be read.
-        CoverLight.shared.follow(red)
+        follow(red)
         try await shows(red.id)
         var broken = try song(nil)
         broken.hasCover = true
-        CoverLight.shared.follow(broken)
+        follow(broken)
         try await shows("")
         // Skipped past within the wait: the colours of the song left behind do not arrive.
-        CoverLight.shared.follow(red)
-        CoverLight.shared.follow(bare)
+        follow(red)
+        follow(bare)
         try await Task.sleep(for: .seconds(2.5))
         XCTAssertEqual(CoverLight.shared.key, "")
     }

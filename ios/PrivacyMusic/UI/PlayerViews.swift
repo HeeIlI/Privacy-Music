@@ -52,7 +52,9 @@ struct MiniPlayer: View {
     private var compact: Bool { phone && (inline || palette.compact) }
 
     var body: some View {
-        bar.task(id: LibraryTone.key(player.current)) { if phone { CoverLight.shared.follow(player.current) } }
+        bar.task(id: "\(LibraryTone.key(player.current) ?? "")|\(palette.current.bg)|\(palette.dark)") {
+            if phone { CoverLight.shared.follow(player.current, base: palette.current.bg, dark: palette.dark) }
+        }
     }
 
     @ViewBuilder private var bar: some View {
