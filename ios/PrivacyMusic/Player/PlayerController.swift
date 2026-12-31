@@ -290,6 +290,32 @@ final class PlayerController: ObservableObject {
     }
     /// Where the true audio ends (the item stops there), and where digital silence at the end of a file starts.
     private var hardEnd = CMTime.invalid
+    private var endBoundary: (player: AVPlayer, token: Any)?
+
+    private func clearEndBoundary() {
+        if let endBoundary { endBoundary.player.removeTimeObserver(endBoundary.token) }
+        endBoundary = nil
+    }
+
+    private func setEnd(_ time: CMTime, on item: AVPlayerItem) {
+        clearEndBoundary()
+        guard sounding?.item === item else {
+            item.forwardPlaybackEndTime = time
+            return
+        }
+        let difference = abs(item.forwardPlaybackEndTime.seconds - time.seconds)
+        guard !difference.isFinite || difference > 0.01 else { return }
+        touchSounding("endDeferred") {}
+        let generation = loadGeneration
+        let token = player.addBoundaryTimeObserver(forTimes: [NSValue(time: time)], queue: .main) { [weak self] in
+            Task { @MainActor in
+                guard let self, self.loadGeneration == generation, self.player.currentItem === item,
+                      !self.stitching, self.isPlaying, self.pendingSeek == nil else { return }
+                self.finishedCurrent()
+            }
+        }
+        endBoundary = (player, token)
+    }
     private var tailEnd: Double?
     /// Where this song gives way to the next one.
     private var joinLength: Double {
@@ -548,6 +574,7 @@ final class PlayerController: ObservableObject {
     var pendingSeekTarget: Double? { pendingSeek }
     func shutdown() {
         pause()
+        clearEndBoundary()
         endAlbum()
         tailTask?.cancel()
         sleepTask?.cancel()
@@ -1247,6 +1274,10 @@ final class PlayerController: ObservableObject {
         if sleepAfterSong, duration > 0, SleepFade.enabled {
             setSleepScale(SleepFade.scale(remaining: duration - seconds, window: SleepFade.song))
         }
+        if endBoundary != nil, isPlaying, !stitching, seconds >= (tailEnd ?? hardEnd.seconds) {
+            finishedCurrent()
+            return
+        }
         if isPlaying, length.overran(seconds) {
             overruns += 1
             Diag.log("overrun", ["tag": Diag.tag(current?.videoId), "position": "\(Int(seconds))",
@@ -1303,6 +1334,7 @@ final class PlayerController: ObservableObject {
         cancelCollection()
         selectionID = nil
         loadGeneration = UUID()
+        clearEndBoundary()
         sounding = nil
         noteFetchedNext()
         askedWhole = false
@@ -2533,6 +2565,13 @@ final class PlayerController: ObservableObject {
         return (index + 1 < queue.count ? queue[index + 1] : (wraps ? queue.first : nil))?.videoId
     }
 
+    private static func plannedEnd(for id: String, duration: Double?) -> Double? {
+        // The resolver reports the song, not the container (which is unknown until ready).
+        if let trusted = LengthBook.shared.trusted(id), trusted.origin == .stated { return trusted.shown }
+        if let duration, duration.isFinite, duration > 0 { return duration }
+        return LengthBook.shared.trusted(id)?.shown
+    }
+
     private func buffer(_ id: String, url: URL, duration: Double?) {
         // While a prefix plays, the second player (and the equalizer's waiting tap) belong to the join.
         if onPrefix { return }
@@ -2551,6 +2590,9 @@ final class PlayerController: ObservableObject {
         }
         standbyPlayerObservation = silent.observe(\.status, options: [.initial, .new]) { [weak self, weak silent] _, _ in
             Task { @MainActor in self?.checkStandby(silent) }
+        }
+        if let end = Self.plannedEnd(for: id, duration: duration) {
+            item.forwardPlaybackEndTime = CMTime(seconds: end, preferredTimescale: 600)
         }
         silent.replaceCurrentItem(with: item)
     }
@@ -4308,7 +4350,7 @@ final class PlayerController: ObservableObject {
             let time = CMTime(seconds: end, preferredTimescale: 600)
             hardEnd = time
             // A prefix keeps its own end (stop(_:atEndOfPrefix:)): the song's is past its data.
-            if !onPrefix, tailEnd.map({ $0 >= end }) ?? true { item.forwardPlaybackEndTime = time }
+            if !onPrefix, tailEnd.map({ $0 >= end }) ?? true { setEnd(time, on: item) }
         }
         publishState()
     }
@@ -4364,7 +4406,7 @@ final class PlayerController: ObservableObject {
     /// Move on to the next song at the start of the silence; the shown length stays the song's own.
     private func moveOn(at end: Double, item: AVPlayerItem) {
         guard duration > end, position < end, hasNext else { return }
-        item.forwardPlaybackEndTime = CMTime(seconds: end, preferredTimescale: 600)
+        setEnd(CMTime(seconds: end, preferredTimescale: 600), on: item)
         tailEnd = end
         if started { prepareNext() }
     }
@@ -5007,7 +5049,8 @@ final class PlayerController: ObservableObject {
         // Seeking into the silent tail plays it: the early stop would otherwise swallow the seek.
         if let end = tailEnd, target >= end {
             tailEnd = nil
-            player.currentItem?.forwardPlaybackEndTime = hardEnd
+            clearEndBoundary()
+            if let item = player.currentItem { touchSounding("seekEnd") { item.forwardPlaybackEndTime = hardEnd } }
         }
         if let item = player.currentItem, item.status == .readyToPlay {
             monitorProgress()
