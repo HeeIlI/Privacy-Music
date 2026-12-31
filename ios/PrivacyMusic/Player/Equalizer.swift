@@ -167,7 +167,7 @@ final class Equalizer: ObservableObject {
 
     /// Nil when there is nothing to wait for: no equalizer, or it is already installed on this item.
     @discardableResult
-    func bind(_ item: AVPlayerItem?, song: String? = nil) -> Task<Void, Never>? {
+    func bind(_ item: AVPlayerItem?, song: String? = nil, sounding: Bool = false) -> Task<Void, Never>? {
         processor = nil
         songID = song
         // With the mix on the tap is there from the song's start: put on a song that is already playing it
@@ -176,6 +176,19 @@ final class Equalizer: ObservableObject {
         install?.cancel()
         install = nil
         boundItem = item
+        preserveMix = sounding
+        if sounding, let item {
+            if waiting?.item == ObjectIdentifier(item) {
+                waiting?.install.cancel()
+                waiting = nil
+            }
+            processor = taps.object(forKey: item)
+            if processor == nil || item.audioMix == nil {
+                Diag.log("touch", ["what": "eqSkipped", "tag": Diag.tag(song)])
+            }
+            apply(writeMix: false)
+            return nil
+        }
         var ready = false
         if let item, let next = waiting, next.item == ObjectIdentifier(item) {
             waiting = nil
@@ -202,11 +215,13 @@ final class Equalizer: ObservableObject {
         apply()
     }
 
-    private func apply() {
+    private var preserveMix = false
+
+    private func apply(writeMix: Bool = true) {
         let g = effectiveGains
         processor?.set(g)
         album?.set(g)
-        guard let item = boundItem else { return }
+        guard writeMix, !preserveMix, let item = boundItem else { return }
         guard Self.audible(g) || mixItems.contains(item) else {
             install?.cancel()
             install = nil

@@ -127,10 +127,11 @@ struct VisibleCovers: ViewModifier {
     let songs: [Song]
     let keys: [String]
     let pixels: Int
+    @Environment(\.tabPlayer) private var tabPlayer
     @Environment(\.snowSeen) private var seen
     @Environment(\.scenePhase) private var phase
     func body(content: Content) -> some View {
-        let ready = seen && phase == .active
+        let ready = seen && phase == .active && tabPlayer?.mounted != true
         return content.task(id: ready ? keys : nil) {
             guard ready else { return }
             await CoverWarmup.ahead(songs.prefix(200).map { YTParser.resize($0.thumbnail, pixels) })

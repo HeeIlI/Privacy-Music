@@ -175,7 +175,12 @@ final class PlayerController: ObservableObject {
     private(set) static weak var shared: PlayerController?
 
     /// F30: a clip with a picture must not pause when the app leaves the screen.
-    private var player = AVPlayer() { didSet { player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible } }
+    private static func makePlayer(_ factory: (() -> AVPlayer)? = nil) -> AVPlayer {
+        let result = factory?() ?? AVPlayer.init()
+        result.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
+        return result
+    }
+    private var player = PlayerController.makePlayer()
     private var startTask = UIBackgroundTaskIdentifier.invalid
     private let nowPlaying = NowPlaying()
     private let liveActivity = LiveActivity()
@@ -285,6 +290,32 @@ final class PlayerController: ObservableObject {
     }
     /// Where the true audio ends (the item stops there), and where digital silence at the end of a file starts.
     private var hardEnd = CMTime.invalid
+    private var endBoundary: (player: AVPlayer, token: Any)?
+
+    private func clearEndBoundary() {
+        if let endBoundary { endBoundary.player.removeTimeObserver(endBoundary.token) }
+        endBoundary = nil
+    }
+
+    private func setEnd(_ time: CMTime, on item: AVPlayerItem) {
+        clearEndBoundary()
+        guard sounding?.item === item else {
+            item.forwardPlaybackEndTime = time
+            return
+        }
+        let difference = abs(item.forwardPlaybackEndTime.seconds - time.seconds)
+        guard !difference.isFinite || difference > 0.01 else { return }
+        touchSounding("endDeferred") {}
+        let generation = loadGeneration
+        let token = player.addBoundaryTimeObserver(forTimes: [NSValue(time: time)], queue: .main) { [weak self] in
+            Task { @MainActor in
+                guard let self, self.loadGeneration == generation, self.player.currentItem === item,
+                      !self.stitching, self.isPlaying, self.pendingSeek == nil else { return }
+                self.finishedCurrent()
+            }
+        }
+        endBoundary = (player, token)
+    }
     private var tailEnd: Double?
     /// Where this song gives way to the next one.
     private var joinLength: Double {
@@ -323,7 +354,7 @@ final class PlayerController: ObservableObject {
         willSet {
             standbyItemObservation = nil
             standbyPlayerObservation = nil
-            standby?.player.cancelPendingPrerolls()
+            if let old = standby?.player, old.rate == 0 { old.cancelPendingPrerolls() }
         }
     }
     private var standbyItemObservation: NSKeyValueObservation?
@@ -437,6 +468,8 @@ final class PlayerController: ObservableObject {
         var resolvedLength: Double? = nil
         /// Tests: the item a URL becomes (one that never gets ready), and how long a start may take.
         var makeItem: ((URL) -> AVPlayerItem)? = nil
+        var makePlayer: (() -> AVPlayer)? = nil
+        var albumPlayback = false
         var startTimeout: Double? = nil
     }
     private let dependencies: Dependencies?
@@ -455,6 +488,22 @@ final class PlayerController: ObservableObject {
     private var lastLoadBy = ""
     /// When the last mix or join was, on the host clock.
     private var joinedAt = 0.0
+    private struct SoundingTouch {
+        let since: CFTimeInterval
+        let tag: String
+        weak var item: AVPlayerItem?
+    }
+    private var sounding: SoundingTouch?
+
+    private func touchSounding(_ name: String, _ write: () -> Void) {
+        if let sounding, let item = sounding.item, item === player.currentItem {
+            let elapsed = CACurrentMediaTime() - sounding.since
+            if elapsed < 2 {
+                Diag.log("touch", ["what": name, "ms": "\(Int(elapsed * 1000))", "tag": sounding.tag])
+            }
+        }
+        write()
+    }
     /// The watch for silences in the middle of a song: the item whose tap is counting, and since when.
     private weak var dropoutItem: AVPlayerItem?
     private var dropoutAt = 0.0
@@ -529,6 +578,8 @@ final class PlayerController: ObservableObject {
     var pendingSeekTarget: Double? { pendingSeek }
     func shutdown() {
         pause()
+        clearEndBoundary()
+        endAlbum()
         tailTask?.cancel()
         sleepTask?.cancel()
         statusObservation = nil
@@ -544,7 +595,6 @@ final class PlayerController: ObservableObject {
         self.dependencies = dependencies
         self.library = library
         player.allowsExternalPlayback = true
-        player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
         if !integrated { repeatMode = .off; restoreState(); return }
         configureSession()
         observePlayer()
@@ -709,6 +759,19 @@ final class PlayerController: ObservableObject {
         startTask = .invalid
     }
 
+    private func afterHandover(_ work: @escaping @MainActor (PlayerController) -> Void) {
+        guard let sounding, sounding.item === player.currentItem else { return work(self) }
+        let remaining = 2 - (CACurrentMediaTime() - sounding.since)
+        guard remaining > 0 else { return work(self) }
+        let generation = loadGeneration
+        Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+            guard let self, self.loadGeneration == generation, self.player.currentItem === sounding.item,
+                  self.isPlaying, self.started else { return }
+            work(self)
+        }
+    }
+
     private func startIfReady() {
         guard !started, isPlaying, !resolving, !waitingForEQ, pendingSeek == nil, failure == nil,
               let track = current, player.currentItem?.status == .readyToPlay else { return }
@@ -749,11 +812,11 @@ final class PlayerController: ObservableObject {
         // that clock anew, and it would no longer meet the sound it was timed against.
         if Self.kickNeeded(by: lastLoadBy, rate: player.rate, status: player.timeControlStatus) {
             step("kick", "status=\(player.timeControlStatus.rawValue)")
-            player.playImmediately(atRate: startRate)
+            touchSounding("kick") { player.playImmediately(atRate: startRate) }
         }
         lastLoadBy = ""
         monitorProgress()
-        prepareNext()
+        afterHandover { $0.prepareNext() }
     }
 
     /// Whether a song that is ready has to be told to play. One that came in by a mix or a join has its clock
@@ -796,8 +859,8 @@ final class PlayerController: ObservableObject {
             // Here too `gapMs` is how late a block came, not the time between two blocks.
             Diag.log("joint", ["tag": Diag.tag(self.current?.videoId), "by": by,
                                "silentMs": "\(Int(heard.silentMs.rounded()))", "gapMs": "\(Int(heard.gapMs.rounded()))",
-                               "rewound": heard.rewound ? "1" : "0", "blocks": "\(heard.blocks)",
-                               "blockMs": "\(Int(heard.blockMs.rounded()))"])
+                               "prepared": "\(heard.prepared)", "rewound": heard.rewound ? "1" : "0",
+                               "blocks": "\(heard.blocks)", "blockMs": "\(Int(heard.blockMs.rounded()))"])
         }
     }
 
@@ -825,6 +888,7 @@ final class PlayerController: ObservableObject {
         lastStep = mark
         Diag.log("path", ["step": mark])
         #if DEBUG
+        debugStep?(mark)
         SoundTrace.shared.mark(mark)
         #endif
     }
@@ -843,6 +907,7 @@ final class PlayerController: ObservableObject {
         controlObservation = player.observe(\.timeControlStatus, options: [.initial, .new]) { [weak self] observed, _ in
             let playing = observed.timeControlStatus == .playing
             Task { @MainActor in
+                guard self?.player === observed, observed.currentItem != nil else { return }
                 self?.step(playing ? "playing" : "notPlaying")
                 self?.waitAgainIfStalled()
                 self?.refreshClock()
@@ -906,7 +971,7 @@ final class PlayerController: ObservableObject {
         case .finish:
             cancelTransition()
             finishedCurrent()
-        case .nudge: player.playImmediately(atRate: startRate)
+        case .nudge: touchSounding("nudge") { player.playImmediately(atRate: startRate) }
         case .reload: loadCurrent(autoplay: true, startAt: position, retry: true)
         }
     }
@@ -1188,7 +1253,9 @@ final class PlayerController: ObservableObject {
         guard pendingSeek == nil, seconds.isFinite, !resolving, albumRun == nil else { return }
         if seconds > position && player.timeControlStatus == .playing {
             // Small buffer for a fast start, then a larger one: fewer radio wake-ups and fewer stalls.
-            if let item = player.currentItem, item.preferredForwardBufferDuration < 30 { item.preferredForwardBufferDuration = 30 }
+            if let item = player.currentItem, sounding?.item !== item, item.preferredForwardBufferDuration < 30 {
+                item.preferredForwardBufferDuration = 30
+            }
             if startup != nil { noteFirstProgress() }
             noteInstantSound(played: seconds)
             followListen()
@@ -1228,6 +1295,10 @@ final class PlayerController: ObservableObject {
         }
         if sleepAfterSong, duration > 0, SleepFade.enabled {
             setSleepScale(SleepFade.scale(remaining: duration - seconds, window: SleepFade.song))
+        }
+        if endBoundary != nil, isPlaying, !stitching, seconds >= (tailEnd ?? hardEnd.seconds) {
+            finishedCurrent()
+            return
         }
         if isPlaying, length.overran(seconds) {
             overruns += 1
@@ -1285,6 +1356,8 @@ final class PlayerController: ObservableObject {
         cancelCollection()
         selectionID = nil
         loadGeneration = UUID()
+        clearEndBoundary()
+        sounding = nil
         noteFetchedNext()
         askedWhole = false
         askedOrderAgain = false
@@ -1307,7 +1380,7 @@ final class PlayerController: ObservableObject {
         startup = nil
         loadTask?.cancel()
         loadTask = nil
-        stopFade()
+        stopFade(keepCurve: by == "mix" || by == "mix4" || by == "gapless")
         cancelTransition()
         tailTask?.cancel()
         recoveryTask?.cancel()
@@ -1356,7 +1429,8 @@ final class PlayerController: ObservableObject {
         // Lock screen and Dynamic Island name the new song at once, not after its address is found.
         publishState()
         if autoplay { holdAwake() }
-        if enterAlbum(startAt: startAt) { return }
+        // Never start a second copy of B when a mix A -> B meets an album pair B -> C.
+        if (standby?.player.rate ?? 0) == 0, enterAlbum(startAt: startAt) { return }
         if integrated, autoplay, !retry, startAt == 0, !PhonePolicy.offline, PlaybackDiagnostics.shared.enabled {
             startup = .shared
             startup?.begin()
@@ -1687,9 +1761,13 @@ final class PlayerController: ObservableObject {
             step("promote", "status=\(player.timeControlStatus.rawValue),rate=\(player.rate),"
                 + "waits=\(player.automaticallyWaitsToMinimizeStalling)")
             // Not on a player that is already sounding.
-            if player.rate == 0 { player.cancelPendingPrerolls() }
-            player.allowsExternalPlayback = true
-            player.isMuted = false
+            if player.rate == 0 {
+                player.cancelPendingPrerolls()
+                player.allowsExternalPlayback = true
+                player.isMuted = false
+            } else {
+                assert(player.allowsExternalPlayback && !player.isMuted)
+            }
             item = buffered
             observePlayer()
         } else {
@@ -1698,6 +1776,9 @@ final class PlayerController: ObservableObject {
             item = makeItem(url)
         }
         let promoted = player.currentItem === item
+        if promoted, player.rate != 0 {
+            sounding = SoundingTouch(since: CACurrentMediaTime(), tag: Diag.tag(track.videoId), item: item)
+        }
         step("attach", promoted ? "ready" : "new")
         if !promoted { lastLoadBy = "" } // a new item is not sounding yet, however its song was reached
         if trace?.source == "-" { trace?.source = promoted ? "ready" : url.isFileURL ? "file" : "stream" }
@@ -1705,7 +1786,15 @@ final class PlayerController: ObservableObject {
         if !url.isFileURL { Diag.count("net.avplayer") }
         Diag.log("start", ["tag": Diag.tag(track.videoId), "source": promoted ? "standby" : url.isFileURL ? "file" : "network"]
             .merging(Diag.title(track.title)) { old, _ in old })
-        if fadeIn != nil && promoted { applyVolume(player, 0, track: track) } else { applyVolume(player, 1, track: track); fadeIn = nil }
+        if sounding?.item === item {
+            fadeIn = nil
+            if sleepScale != 1 { applyVolume(player, 1, track: track) }
+        } else if fadeIn != nil && promoted {
+            applyVolume(player, 0, track: track)
+        } else {
+            applyVolume(player, 1, track: track)
+            fadeIn = nil
+        }
         #if DEBUG
         usedPreparedAudio = promoted
         #endif
@@ -1718,7 +1807,8 @@ final class PlayerController: ObservableObject {
         if !promoted { item.preferredForwardBufferDuration = 1.5 }
         if onPrefix, let playable = instant?.playable { Self.stop(item, atEndOfPrefix: playable) }
         let generation = loadGeneration
-        if integrated, let setup = Equalizer.shared.bind(item, song: track.videoId ?? track.id) {
+        if integrated || dependencies?.makePlayer != nil,
+           let setup = Equalizer.shared.bind(item, song: track.videoId ?? track.id, sounding: sounding?.item === item) {
             startup?.event("EQ installation")
             waitingForEQ = true
             step("eq.wait")
@@ -2051,7 +2141,7 @@ final class PlayerController: ObservableObject {
         }
         let item = AVPlayerItem(url: next.file)
         if !next.whole { Self.stop(item, atEndOfPrefix: next.seconds ?? 0) }
-        let incoming = AVPlayer()
+        let incoming = Self.makePlayer()
         incoming.automaticallyWaitsToMinimizeStalling = false
         incoming.allowsExternalPlayback = false
         incoming.isMuted = true
@@ -2510,12 +2600,22 @@ final class PlayerController: ObservableObject {
         return (index + 1 < queue.count ? queue[index + 1] : (wraps ? queue.first : nil))?.videoId
     }
 
+    private static func plannedEnd(for id: String, duration: Double?) -> Double? {
+        // The resolver reports the song, not the container (which is unknown until ready).
+        if let trusted = LengthBook.shared.trusted(id) {
+            // A rounded catalogue length alone is not a safe cut.
+            return trusted.origin == .stated || trusted.audibleEnd != nil ? trusted.shown : nil
+        }
+        guard let duration, duration.isFinite, duration > 0 else { return nil }
+        return duration
+    }
+
     private func buffer(_ id: String, url: URL, duration: Double?) {
         // While a prefix plays, the second player (and the equalizer's waiting tap) belong to the join.
         if onPrefix { return }
         let item = makeItem(url)
-        item.preferredForwardBufferDuration = 10
-        let silent = AVPlayer()
+        item.preferredForwardBufferDuration = 30
+        let silent = Self.makePlayer(dependencies?.makePlayer)
         silent.isMuted = true
         silent.allowsExternalPlayback = false
         standby = Standby(id: id, url: url, duration: duration, player: silent)
@@ -2528,6 +2628,9 @@ final class PlayerController: ObservableObject {
         }
         standbyPlayerObservation = silent.observe(\.status, options: [.initial, .new]) { [weak self, weak silent] _, _ in
             Task { @MainActor in self?.checkStandby(silent) }
+        }
+        if let end = Self.plannedEnd(for: id, duration: duration) {
+            item.forwardPlaybackEndTime = CMTime(seconds: end, preferredTimescale: 600)
         }
         silent.replaceCurrentItem(with: item)
     }
@@ -2579,6 +2682,10 @@ final class PlayerController: ObservableObject {
         let next = queue[index + 1]
         let length = joinLength
         let sameAlbum = albumJoin(current, next)
+        if sameAlbum {
+            prepareAlbumEntry(next)
+            if transitionPoint != nil { return }
+        }
         guard let nextID = next.videoId, let standby, standby.id == nextID,
               standby.player.currentItem?.status == .readyToPlay, standby.player.status == .readyToPlay else {
             noteJoin(current, next, path: "plain", ready: false, left: length - position)
@@ -2647,7 +2754,10 @@ final class PlayerController: ObservableObject {
             return
         }
         noteJoin(current, next, path: "stitch", ready: true, left: length - position)
-        prepareAlbumEntry(next)
+        scheduleStitch(item, next: next, nextID: nextID, length: length)
+    }
+
+    private func scheduleStitch(_ item: AVPlayerItem, next: Track, nextID: String, length: Double) {
         step("stitch.planned", String(format: "len=%.2f,pos=%.2f", length, position))
         let point = NSValue(time: CMTime(seconds: length - TransitionPlan.lead, preferredTimescale: 600))
         transitionPoint = player.addBoundaryTimeObserver(forTimes: [point], queue: .main) { [weak self] in
@@ -2660,13 +2770,20 @@ final class PlayerController: ObservableObject {
 
     private func stitch(_ item: AVPlayerItem, next: Track, nextID: String, length: Double) {
         guard isPlaying, !externalRoute, player.currentItem === item, pendingSeek == nil, repeatMode != .one,
-              index + 1 < queue.count, queue[index + 1] == next, let standby, standby.id == nextID,
-              standby.player.currentItem?.status == .readyToPlay else {
+              index + 1 < queue.count, queue[index + 1] == next, !sleepAfterSong, !stitching else {
             step("stitch.skip", "fire")
             return
         }
         let album = current.map { albumJoin($0, next) } ?? false
         if album, enterAlbumAtSeam(item, next: next, length: length) { return }
+        if album {
+            let why = !TransitionPlan.albumQueue() ? "disabled" : AlbumMode.off() ? "failures" :
+                !albumRouteOK ? "route" : albumFile(next) == nil ? "noFile" : "readerUnavailable"
+            Diag.log("joint", ["by": "album", "path": "fallback", "why": why, "tag": Diag.tag(nextID),
+                               "silentMs": "unknown", "extraMs": "unknown"])
+        }
+        guard let standby, standby.id == nextID, primedStandby === standby.player,
+              standby.player.currentItem?.status == .readyToPlay else { return }
         cancelTransition()
         let waiting = standby.player
         let now = CMClockGetTime(CMClockGetHostTimeClock())
@@ -2684,6 +2801,7 @@ final class PlayerController: ObservableObject {
         waiting.isMuted = false
         waiting.allowsExternalPlayback = true
         applyVolume(waiting, 1, track: next)
+        assert(waiting.allowsExternalPlayback && !waiting.isMuted)
         waiting.setRate(1, time: .invalid, atHostTime: host)
         stitching = true
         joint = (waiting, host)
@@ -2719,7 +2837,9 @@ final class PlayerController: ObservableObject {
             return
         }
         // A changed tempo keeps the pitch. Set now, long before the overlap, so that nothing switches at its start.
-        if plan.aRate != 1 { item.audioTimePitchAlgorithm = .spectral }
+        if plan.aRate != 1, item.audioTimePitchAlgorithm != .spectral {
+            touchSounding("pitch") { item.audioTimePitchAlgorithm = .spectral }
+        }
         if plan.bRate != 1, standby?.id == nextID { standby?.player.currentItem?.audioTimePitchAlgorithm = .spectral }
         // No tap is put on a song already playing for this: that holds the sound for a moment. A song without one
         // is joined without the overlap.
@@ -2903,9 +3023,18 @@ final class PlayerController: ObservableObject {
     /// PLAN-ios-mix4 step 11: the bridge starts on the host clock at A's `aFrom`, where its first samples are A's
     /// own, and A goes silent under it. B is started silent when the names change, placed so that it reaches `bTo`
     /// as the bridge ends; there it is heard and the bridge stops. Anything missing: the ordinary transition.
+    /// Album metadata may have arrived since a mix was planned.
+    private func replanAlbum(_ next: Track) -> Bool {
+        guard let current, albumJoin(current, next), !stitching, !onPrefix else { return false }
+        cancelTransition()
+        planStitch()
+        return true
+    }
+
     private func startBridge(_ item: AVPlayerItem, next: Track, nextID: String, bridge: Bridge) {
         guard isPlaying, !externalRoute, !sleepAfterSong, player.currentItem === item, pendingSeek == nil,
               repeatMode != .one, index + 1 < queue.count, queue[index + 1] == next else { return }
+        if replanAlbum(next) { return }
         guard fastStart, let standby, standby.id == nextID, let coming = standby.player.currentItem,
               coming.status == .readyToPlay, standby.player.status == .readyToPlay,
               let comingStart = BridgeTiming.comingStart(bTo: bridge.bTo, length: bridge.seconds,
@@ -2922,7 +3051,8 @@ final class PlayerController: ObservableObject {
         let generation = loadGeneration
         let waiting = standby.player
         waiting.automaticallyWaitsToMinimizeStalling = false
-        let heard = AVPlayer(playerItem: AVPlayerItem(url: bridge.file))
+        let heard = Self.makePlayer()
+        heard.replaceCurrentItem(with: AVPlayerItem(url: bridge.file))
         heard.automaticallyWaitsToMinimizeStalling = false
         heard.allowsExternalPlayback = false
         // Set before B sounds: it takes over the queue while playing, and nothing about it should change then.
@@ -2966,6 +3096,7 @@ final class PlayerController: ObservableObject {
             self.joint = (heard, host)
             waiting.isMuted = false
             waiting.volume = self.bridgeTaps == nil ? 0 : self.sleepScale
+            assert(waiting.allowsExternalPlayback && !waiting.isMuted)
             waiting.setRate(1, time: .invalid, atHostTime: CMTimeAdd(host, CMTime(seconds: bridge.handOver,
                                                                                   preferredTimescale: 48000)))
             self.mixWatch?.cancel()
@@ -3069,6 +3200,7 @@ final class PlayerController: ObservableObject {
                 guard let self, self.isPlaying, !self.externalRoute, self.repeatMode != .one, !self.sleepAfterSong,
                       self.player.currentItem === item, self.pendingSeek == nil, self.index + 1 < self.queue.count,
                       self.queue[self.index + 1] == next, self.standby?.id == nextID else { return }
+                if self.replanAlbum(next) { return }
                 self.cancelTransition()
                 Diag.log("transition", ["tag": Diag.tag(nextID), "kind": "fallback", "seconds": "\(seconds)"])
                 let (old, leaving) = self.promote(by: "crossfade")
@@ -3118,6 +3250,7 @@ final class PlayerController: ObservableObject {
             step("mix.skip", "state")
             return
         }
+        if replanAlbum(next) { return }
         guard let standby, standby.id == nextID, let coming = standby.player.currentItem,
               coming.status == .readyToPlay, standby.player.status == .readyToPlay else {
             // Not buffered in time: the pair is overlapped as soon as the song arrives.
@@ -3157,7 +3290,9 @@ final class PlayerController: ObservableObject {
         waiting.automaticallyWaitsToMinimizeStalling = false
         // A changed tempo keeps the pitch.
         if plan.bRate != 1 { coming.audioTimePitchAlgorithm = .spectral }
-        if plan.aRate != 1 { item.audioTimePitchAlgorithm = .spectral }
+        if plan.aRate != 1, item.audioTimePitchAlgorithm != .spectral {
+            touchSounding("pitch") { item.audioTimePitchAlgorithm = .spectral }
+        }
         armedRate = plan.aRate
         watchMix(item, plan: plan, length: joinLength, generation: generation)
         stitchTask = Task { [weak self] in
@@ -3176,6 +3311,7 @@ final class PlayerController: ObservableObject {
             waiting.isMuted = false
             waiting.allowsExternalPlayback = true
             self.applyVolume(waiting, 1, track: next)
+            assert(waiting.allowsExternalPlayback && !waiting.isMuted)
             waiting.setRate(Float(plan.bRate), time: .invalid, atHostTime: host)
             self.joint = (waiting, host)
             let wait = max(0, CMTimeGetSeconds(CMTimeSubtract(host, now))) + 0.02
@@ -3251,7 +3387,7 @@ final class PlayerController: ObservableObject {
         let leaving = current
         if let timeObserver { old.removeTimeObserver(timeObserver); self.timeObserver = nil }
         controlObservation = nil
-        player = AVPlayer()
+        player = Self.makePlayer()
         observePlayer()
         index += 1
         loadCurrent(autoplay: true, by: by)
@@ -3479,8 +3615,8 @@ final class PlayerController: ObservableObject {
         }
         let next = repeatMode == .one ? current : (index + 1 < queue.count ? queue[index + 1] : (wraps ? queue.first : nil))
         guard let next else { clearPreloading(); return }
-        // Buffer the next song early (≈10 s of audio, ~160 KB): skips and transitions start at once.
-        let delay = 8.0
+        // Set the steady-state buffer before the song starts so its first tick needs no write.
+        let delay = current.map { albumJoin($0, next) } == true ? 0.0 : 8.0
         schedulePreparation(next, delay: delay, queued: true)
     }
 
@@ -3550,7 +3686,7 @@ final class PlayerController: ObservableObject {
     /// The next song of the record, when this one is near enough its end that the join needs it on the phone.
     private func comingAlbum() -> String? {
         guard TransitionPlan.albumQueue(), repeatMode != .one, !sleepAfterSong, index + 1 < queue.count,
-              let current, position >= 30, (tailEnd ?? duration) - position <= 150,
+              let current, PhoneResources.shared.unmetered || (position >= 30 && (tailEnd ?? duration) - position <= 150),
               albumJoin(current, queue[index + 1]),
               // The id that will play: a clip row's album audio has its own.
               let id = AudioVersions.shared.prepared(queue[index + 1]), OfflineAudio.file(id) == nil else { return nil }
@@ -3586,6 +3722,10 @@ final class PlayerController: ObservableObject {
     /// The coming song arrived as a file while its stream waits: the file is buffered instead, so that it plays
     /// from the phone and is not fetched twice.
     private func bufferFromFile() {
+        if let run = albumRun { appendAlbum(run); return }
+        if !stitching, !onPrefix, isPlaying, index + 1 < queue.count {
+            prepareAlbumEntry(queue[index + 1])
+        }
         guard !stitching, index + 1 < queue.count, let id = queue[index + 1].videoId, let standby, standby.id == id,
               !standby.url.isFileURL, (tailEnd ?? duration) - position > 20,
               let file = OfflineAudio.file(id), PhonePolicy.canBufferAhead else { return }
@@ -3748,13 +3888,15 @@ final class PlayerController: ObservableObject {
     }
 
     private func albumFile(_ track: Track) -> (id: String, url: URL)? {
-        guard let id = AudioVersions.shared.prepared(track), let url = OfflineAudio.file(id) else { return nil }
+        guard let id = AudioVersions.shared.prepared(track) else { return nil }
+        if let dependencies { return dependencies.downloadedFile(id).map { (id, $0) } }
+        guard let url = OfflineAudio.file(id) else { return nil }
         return (id, url)
     }
 
     /// The length to the millisecond, for a file that does not say what the encoder added to it.
     private func albumStated(_ id: String) -> Double? {
-        LengthBook.shared.trusted(id).flatMap { $0.origin == .stated ? $0.seconds : nil }
+        LengthBook.shared.trusted(id).flatMap { $0.audibleEnd ?? ($0.origin == .stated ? $0.seconds : nil) }
     }
 
     /// The song after the sounding one, when a run may go on into it.
@@ -3771,7 +3913,7 @@ final class PlayerController: ObservableObject {
         let skipped = albumSkipped
         albumSkipped = nil
         albumPaused = nil
-        guard dependencies == nil, integrated, TransitionPlan.albumQueue(), !AlbumMode.off(), albumRouteOK,
+        guard dependencies?.albumPlayback ?? integrated, TransitionPlan.albumQueue(), !AlbumMode.off(), albumRouteOK,
               let track = current, track.id != skipped, albumNext() != nil, let file = albumFile(track) else { return false }
         if file.url.path.hasPrefix(AheadCache.directory.path) { AheadCache.touch(file.url) }
         let run = AlbumRun(song: track.id)
@@ -3846,7 +3988,8 @@ final class PlayerController: ObservableObject {
             setSleepScale(SleepFade.scale(remaining: duration - time, window: SleepFade.song))
         }
         if Date().timeIntervalSince(lastSaved) > 15 { saveState() }
-        if !askedWhole, time >= 30, duration > 0, duration - time <= 150 {
+        if !askedWhole, (PhoneResources.shared.unmetered && comingAlbum() != nil)
+            || (time >= 30 && duration > 0 && duration - time <= 150) {
             askedWhole = true
             prefetchAhead()
         }
@@ -3866,6 +4009,9 @@ final class PlayerController: ObservableObject {
             guard let self, self.albumRun === run, run.songs.count == renderer.index + 1,
                   self.albumNext()?.track.id == next.track.id else { return }
             guard let reader, renderer.append(reader) else {
+                Diag.log("joint", ["by": "album", "path": "fallback", "tag": Diag.tag(next.file.id),
+                                   "why": reader == nil ? "open" : "formatOrRenderer",
+                                   "silentMs": "unknown", "extraMs": "unknown"])
                 run.refused = next.track.id
                 return
             }
@@ -3924,20 +4070,42 @@ final class PlayerController: ObservableObject {
     /// A renderer set to start, not yet the player's song.
     private var albumComing: AlbumRun?
 
+    private var openingAlbum: Task<Void, Never>?
+    private var openingID: String?
+
     private func prepareAlbumEntry(_ next: Track) {
-        albumReady = nil
-        guard dependencies == nil, integrated, TransitionPlan.albumQueue(), !AlbumMode.off(), albumRouteOK,
-              let current, albumJoin(current, next), let file = albumFile(next) else { return }
-        let stated = albumStated(file.id)
-        Task { [weak self] in
-            guard let reader = try? await AlbumReader(url: file.url, stated: stated) else { return }
-            self?.albumReady = (next.id, reader)
+        guard dependencies?.albumPlayback ?? integrated, TransitionPlan.albumQueue(), !AlbumMode.off(), albumRouteOK,
+              let current, albumJoin(current, next), let file = albumFile(next),
+              openingID != next.id else { return }
+        if albumReady?.id == next.id, albumReady?.reader.url == file.url {
+            scheduleReadyAlbum(next)
+            return
         }
+        openingAlbum?.cancel()
+        openingID = next.id
+        let generation = loadGeneration, stated = albumStated(file.id)
+        openingAlbum = Task { [weak self] in
+            let reader = try? await AlbumReader(url: file.url, stated: stated)
+            guard let self, !Task.isCancelled, self.loadGeneration == generation else { return }
+            self.openingID = nil
+            guard let reader, self.albumRun == nil, !self.stitching, self.albumNext()?.track == next,
+                  self.albumFile(next)?.url == file.url else { return }
+            self.albumReady = (next.id, reader)
+            self.scheduleReadyAlbum(next)
+        }
+    }
+
+    private func scheduleReadyAlbum(_ next: Track) {
+        guard transitionPoint == nil, isPlaying, started, !stitching, !onPrefix, !externalRoute,
+              pendingSeek == nil, !sleepAfterSong, repeatMode != .one, let item = player.currentItem,
+              let id = next.videoId, joinLength.isFinite, joinLength > position + TransitionPlan.lead else { return }
+        scheduleStitch(item, next: next, nextID: id, length: joinLength)
     }
 
     /// false: the two players join the songs as before.
     private func enterAlbumAtSeam(_ item: AVPlayerItem, next: Track, length: Double) -> Bool {
-        guard let ready = albumReady, ready.id == next.id, !sleepAfterSong, albumRouteOK, !AlbumMode.off() else { return false }
+        guard TransitionPlan.albumQueue(), let ready = albumReady, ready.id == next.id,
+              ready.reader.url == albumFile(next)?.url, !sleepAfterSong, albumRouteOK, !AlbumMode.off() else { return false }
         albumReady = nil
         cancelTransition()
         let run = AlbumRun(song: next.id)
@@ -3948,7 +4116,10 @@ final class PlayerController: ObservableObject {
         renderer.start(at: host)
         albumComing = run
         stitching = true
-        Diag.log("joint", ["tag": Diag.tag(next.videoId), "by": "album", "path": "enter",
+        let delta = fired - length + CMTimeGetSeconds(CMTimeSubtract(host, now))
+        let skew = delta.isFinite ? Int((delta * 1000).rounded()) : 0
+        Diag.log("joint", ["tag": Diag.tag(next.videoId), "by": "album", "path": "enter", "basis": "schedule",
+                           "silentMs": "\(max(0, skew))", "extraMs": "\(max(0, -skew))",
                            "lateMs": "\(max(0, Int(((fired - length) * 1000).rounded())))"])
         let generation = loadGeneration
         let wait = max(0, CMTimeGetSeconds(CMTimeSubtract(host, now))) + 0.02
@@ -3982,6 +4153,8 @@ final class PlayerController: ObservableObject {
         statusObservation = nil
         for observer in itemObservers { NotificationCenter.default.removeObserver(observer) }
         itemObservers = []
+        clearEndBoundary()
+        sounding = nil
         player.pause()
         player.replaceCurrentItem(with: nil)
         standby = nil
@@ -4006,6 +4179,10 @@ final class PlayerController: ObservableObject {
     }
 
     private func endAlbum() {
+        openingAlbum?.cancel()
+        openingAlbum = nil
+        openingID = nil
+        albumReady = nil
         guard let run = albumRun else { return }
         albumRun = nil
         run.loading?.cancel()
@@ -4100,7 +4277,8 @@ final class PlayerController: ObservableObject {
 
     /// The one place a player's volume is set.
     private func applyVolume(_ target: AVPlayer, _ volume: Float, track: Track?) {
-        target.volume = bridgeSounding && target === player ? 0 : volume * sleepScale
+        let level: Float = bridgeSounding && target === player ? 0 : volume * sleepScale
+        if target.volume != level { target.volume = level }
     }
 
     private func setSleepScale(_ scale: Float) {
@@ -4147,6 +4325,7 @@ final class PlayerController: ObservableObject {
                       self.pendingSeek == nil, self.index + 1 < self.queue.count, self.queue[self.index + 1] == next,
                       let standby = self.standby, standby.id == nextID,
                       standby.player.currentItem?.status == .readyToPlay else { return }
+                if self.replanAlbum(next) { return }
                 self.cancelTransition()
                 Diag.log("transition", ["tag": Diag.tag(nextID), "kind": "crossfade", "seconds": "\(seconds)"])
                 let (old, leaving) = self.promote(by: "crossfade")
@@ -4213,6 +4392,7 @@ final class PlayerController: ObservableObject {
                           UserDefaults.standard.double(forKey: "phone.transition") >= seconds,
                           FileManager.default.fileExists(atPath: target.path),
                           abs(item.currentTime().seconds - (length - seconds)) < 0.12 else { return }
+                    if self.replanAlbum(next) { return }
                     self.cancelTransition()
                     let (old, leaving) = self.promote(by: "crossfade")
                     self.overlap(from: old, leaving: leaving, seconds: seconds)
@@ -4241,7 +4421,7 @@ final class PlayerController: ObservableObject {
             let time = CMTime(seconds: end, preferredTimescale: 600)
             hardEnd = time
             // A prefix keeps its own end (stop(_:atEndOfPrefix:)): the song's is past its data.
-            if !onPrefix, tailEnd.map({ $0 >= end }) ?? true { item.forwardPlaybackEndTime = time }
+            if !onPrefix, tailEnd.map({ $0 >= end }) ?? true { setEnd(time, on: item) }
         }
         publishState()
     }
@@ -4297,7 +4477,7 @@ final class PlayerController: ObservableObject {
     /// Move on to the next song at the start of the silence; the shown length stays the song's own.
     private func moveOn(at end: Double, item: AVPlayerItem) {
         guard duration > end, position < end, hasNext else { return }
-        item.forwardPlaybackEndTime = CMTime(seconds: end, preferredTimescale: 600)
+        setEnd(CMTime(seconds: end, preferredTimescale: 600), on: item)
         tailEnd = end
         if started { prepareNext() }
     }
@@ -4324,6 +4504,35 @@ final class PlayerController: ObservableObject {
 
     #if DEBUG
     private(set) var endScans = 0
+    var debugStep: ((String) -> Void)?
+    func testHandOver(next: Track, url: URL, tapped: Bool, arm: () -> Void) async throws -> Bool {
+        guard let id = next.videoId else { return false }
+        queue = [Song(id: "test-a", title: "A").track, next]
+        index = 0
+        LengthBook.shared.note(id, 10, .stated)
+        buffer(id, url: url, duration: 10)
+        guard let b = standby?.player, let item = b.currentItem else { return false }
+        standbyItemObservation = nil
+        standbyPlayerObservation = nil
+        if tapped { await Equalizer.shared.prepare(item, song: id)?.value }
+        b.isMuted = false
+        b.allowsExternalPlayback = true
+        b.automaticallyWaitsToMinimizeStalling = false
+        b.play()
+        for _ in 0..<300 where !(b.rate == 1 && b.currentTime().seconds > 1) {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        guard b.rate == 1, b.currentTime().seconds > 1 else { b.pause(); return false }
+        measureJoint(b, by: "mix")
+        arm()
+        _ = promote(by: "mix")
+        return true
+    }
+
+    var debugOnAlbumClock: Bool { albumRun?.renderer != nil }
+    var debugAlbumRunning: Bool { albumRun?.songs.count == 2 }
+    var debugEntryReady: Bool { albumReady != nil }
+    func debugAlbumArrival() { bufferFromFile() }
     var debugPlayer: AVPlayer { player }
     var debugOutgoing: AVPlayer? { outgoing }
     /// The crossfade as its timers start it, without waiting for a song's last seconds.
@@ -4377,7 +4586,7 @@ final class PlayerController: ObservableObject {
             }
             startIfReady()
             guard integrated, !onPrefix else { return }
-            checkEnd(item, track: track)
+            afterHandover { $0.checkEnd(item, track: track) }
             if track.videoId != nil, length.truth == nil { fetchStatedLength(track, item: item) }
         case .failed:
             streamFailure(track, allowRetry: true)
@@ -4721,9 +4930,9 @@ final class PlayerController: ObservableObject {
         startWatch?.cancel()
         startWatch = nil
         if resolving { loadToken = nil; resolving = false }
-        player.pause()
+        touchSounding("pause") { player.pause() }
         // A prefix keeps it off: its joins are timed on the host clock.
-        if instant == nil { player.automaticallyWaitsToMinimizeStalling = true }
+        if instant == nil { touchSounding("waits") { player.automaticallyWaitsToMinimizeStalling = true } }
         lastLoadBy = ""
         if let seconds = player.currentItem?.currentTime().seconds, seconds.isFinite, pendingSeek == nil {
             position = max(0, seconds)
@@ -4908,7 +5117,7 @@ final class PlayerController: ObservableObject {
         let token = UUID()
         started = false
         lastLoadBy = ""
-        player.pause()
+        touchSounding("seekPause") { player.pause() }
         cancelTransition()
         // A song that came in by a mix still carries its fade-in: scrubbing back must not play it silent.
         if let item = player.currentItem { Equalizer.shared.tap(for: item)?.mix.arm(nil) }
@@ -4916,15 +5125,18 @@ final class PlayerController: ObservableObject {
         // Seeking into the silent tail plays it: the early stop would otherwise swallow the seek.
         if let end = tailEnd, target >= end {
             tailEnd = nil
-            player.currentItem?.forwardPlaybackEndTime = hardEnd
+            clearEndBoundary()
+            if let item = player.currentItem { touchSounding("seekEnd") { item.forwardPlaybackEndTime = hardEnd } }
         }
         if let item = player.currentItem, item.status == .readyToPlay {
             monitorProgress()
-            player.seek(to: CMTime(seconds: target, preferredTimescale: 600),
-                        toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] completed in
-                Task { @MainActor in
-                    guard let self, self.player.currentItem === item else { return }
-                    self.seekFinished(completed, seek: token, generation: generation)
+            touchSounding("seek") {
+                player.seek(to: CMTime(seconds: target, preferredTimescale: 600),
+                            toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] completed in
+                    Task { @MainActor in
+                        guard let self, self.player.currentItem === item else { return }
+                        self.seekFinished(completed, seek: token, generation: generation)
+                    }
                 }
             }
         }

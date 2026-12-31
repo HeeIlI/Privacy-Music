@@ -65,6 +65,85 @@ final class AlbumFeederTests: XCTestCase {
         XCTAssertEqual(timeline.marks.map(\.frame), Array(cuts.dropLast()))
     }
 
+    func testSilenceSpanningTheAlbumBoundary() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let zeros = Array(repeating: Float.zero, count: 441)
+        let a = try file(([Float(0.1)] + zeros)[...], in: folder)
+        let b = try file((zeros + [Float(0.1)])[...], in: folder)
+        let timeline = AlbumTimeline(first: try await AlbumReader(url: a))
+        let next = try await AlbumReader(url: b)
+        XCTAssertTrue(timeline.append(next))
+        while try timeline.nextBuffer() != nil {}
+        XCTAssertEqual(timeline.marks.last?.silentMs, 20)
+    }
+
+    func testShortMetadataDoesNotCutLivePCM() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = try file(Array(repeating: Float(0.1), count: 352_800)[...], in: folder)
+        let timeline = AlbumTimeline(first: try await AlbumReader(url: url, stated: 4))
+        while try timeline.nextBuffer() != nil {}
+        XCTAssertEqual(timeline.frames, 352_800)
+    }
+
+    func testInflatedContainerStopsAtKnownEnd() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let whole = noise(176_400) + Array(repeating: Float.zero, count: 176_400)
+        let reader = try await AlbumReader(url: file(whole[...], in: folder), stated: 4)
+        let timeline = AlbumTimeline(first: reader)
+        while try timeline.nextBuffer() != nil {}
+        XCTAssertEqual(Int(timeline.frames), 176_400)
+    }
+
+    @MainActor
+    func testAlbumQueueWithMixerAndLateDownload() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let defaults = UserDefaults.standard
+        let old = defaults.object(forKey: MixSettings.onKey)
+        defaults.set(true, forKey: MixSettings.onKey)
+        defer { defaults.set(old, forKey: MixSettings.onKey) }
+        let ids = [UUID().uuidString, UUID().uuidString]
+        let album = "MPREb_" + UUID().uuidString
+        AlbumBook.shared.learnOrder(albumID: album, ids: ids)
+        let tracks = ids.map { id -> Track in
+            var song = Song(id: id, title: id)
+            song.album = NameRef(name: "Test", id: album)
+            return song.track
+        }
+        let a = try file(noise(176_400)[...], in: folder)
+        let b = try file(noise(176_400)[...], in: folder)
+        var files = [ids[0]: a]
+        let deps = PlayerController.Dependencies(resolve: { _ in throw URLError(.notConnectedToInternet) },
+            prefetch: { _ in }, downloadedFile: { files[$0] }, stateFile: nil, systemIntegration: false,
+            albumPlayback: true)
+        let controller = PlayerController(library: LibraryStore(loadFromDisk: false), dependencies: deps)
+        defer { controller.shutdown() }
+        controller.play(tracks, startAt: 0)
+        XCTAssertTrue(MixSettings.active)
+        XCTAssertFalse(controller.debugAlbumRunning)
+        for _ in 0..<100 where controller.debugPlayer.currentTime().seconds < 0.2 {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertGreaterThan(controller.debugPlayer.currentTime().seconds, 0)
+        files[ids[1]] = b
+        controller.debugAlbumArrival()
+        for _ in 0..<100 where !controller.debugEntryReady { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(controller.debugEntryReady)
+        for _ in 0..<260 where controller.index == 0 { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(controller.index, 1)
+        XCTAssertTrue(controller.debugOnAlbumClock, "AVPlayer must hand off to the renderer, not reload B")
+        controller.play(tracks, startAt: 0)
+        for _ in 0..<100 where !controller.debugAlbumRunning { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(controller.debugAlbumRunning)
+    }
+
     func testASeekStartsAtThatFrame() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

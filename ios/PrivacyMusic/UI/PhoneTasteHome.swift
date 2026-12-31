@@ -38,7 +38,9 @@ struct PhoneTasteHome: View {
     @State private var retry = 0
     @State private var picksHeight: CGFloat = 0
     /// Home is the screen in front (not another tab, not under the player).
-    @Environment(\.snowSeen) private var front
+    @Environment(\.tabPlayer) private var tabPlayer
+    @Environment(\.snowSeen) private var selectedTab
+    private var front: Bool { selectedTab && tabPlayer?.mounted != true }
     /// The play log changed while Home was not looked at.
     @State private var stale = false
     @AppStorage(HomeTiles.key) private var savedTiles = ""
@@ -171,7 +173,10 @@ struct PhoneTasteHome: View {
             // the player: it was done there a second after each song started, and the frames were late.
             if front || history.isEmpty { rankPlays() } else { stale = true }
         }
-        .onChange(of: front) { _, now in if now && stale { rankPlays() } }
+        .background {
+            // No observation of the player in the body that filters and weaves all the shelves.
+            if stale && selectedTab { ResumeHomeRanking(model: tabPlayer, resume: rankPlays) }
+        }
         .onChange(of: scrolling || editing.active, initial: true) { _, hold in
             feed.holdRanking(hold)
             if !hold && stale && front { rankPlays() }
@@ -191,7 +196,7 @@ struct PhoneTasteHome: View {
                 (MusicLibrary.recent(plays, songs), HomeRecommendations.frequentSongs(plays: plays, songs: songs, limit: 24))
             }.value
             guard !Task.isCancelled, owner == taste.profileID else { return }
-            guard !scrolling && !editing.active else { stale = true; return }
+            guard front, !scrolling && !editing.active else { stale = true; return }
             // The same songs in the same order are not put in again: all of Home was laid out for it, at every song.
             withTransaction(Transaction(animation: nil)) {
                 if ranked.0.map(\.id) != history.map(\.id) { history = ranked.0 }
@@ -677,5 +682,18 @@ struct HomeScrollPhase: ViewModifier {
             content.onScrollPhaseChange { _, phase in scrolling = phase != .idle }
                 .onDisappear { scrolling = false }
         } else { content }
+    }
+}
+
+private struct ResumeHomeRanking: View {
+    let model: PlayerTransition?
+    let resume: () -> Void
+
+    var body: some View {
+        Color.clear.task(id: model?.mounted) {
+            guard model?.mounted != true else { return }
+            await Task.yield()
+            if !Task.isCancelled, model?.mounted != true { resume() }
+        }
     }
 }

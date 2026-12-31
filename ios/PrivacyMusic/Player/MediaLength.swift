@@ -8,6 +8,11 @@ enum MediaLength {
         return seconds.isFinite && seconds > 0 ? seconds : nil
     }
 
+    static func container(_ asset: AVAsset) async -> Double? {
+        guard let time = try? await asset.load(.duration), time.seconds.isFinite, time.seconds > 0 else { return nil }
+        return time.seconds
+    }
+
     /// Counted audio frames of a saved file (FIX step 0 checks it against YouTube's number).
     static func decodedSeconds(_ url: URL) -> Double? {
         guard url.isFileURL, let file = try? AVAudioFile(forReading: url) else { return nil }

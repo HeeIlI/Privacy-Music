@@ -27,6 +27,16 @@ final class JointWatchTests: XCTestCase {
         return processor
     }
 
+    func testPrepareCounterResetsAtWatchAndSurvivesBlocks() {
+        let processor = watched()
+        XCTAssertEqual(processor.gapReport().prepared, 0)
+        processor.prepare(rate: rate)
+        feed(processor, at: 1)
+        XCTAssertEqual(processor.gapReport().prepared, 1)
+        processor.watchGap()
+        XCTAssertEqual(processor.gapReport().prepared, 0)
+    }
+
     func testAHoleOfSilenceIsMeasured() {
         let processor = watched()
         for i in 0..<16 { feed(processor, at: Double(i) * 0.1, silent: (5..<11).contains(i)) }

@@ -6,6 +6,7 @@ final class MixControlsUITests: XCTestCase {
     private var app: XCUIApplication!
 
     private func launch(_ extra: [String], classic: Bool = true, textSize: String? = "UICTContentSizeCategoryXL") {
+        continueAfterFailure = false
         app = XCUIApplication()
         app.launchArguments += ["-phone.tasteComplete", "YES", "-phone.offline", "YES", "-ui_lang", "uk",
                                 "-phone.mix.on", "YES", "-repeatMode", "0",
@@ -46,9 +47,13 @@ final class MixControlsUITests: XCTestCase {
             let panel = app.switches["mix.switch"].firstMatch
             XCTAssertTrue(panel.waitForExistence(timeout: 3), "chip \(place)")
             frame("controls-panel-\(place)")
-            // Down by the grabber: the sheet is as tall as what it holds.
-            panel.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
-                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+            // The header starts 22 pt below the top. Drag the indicator, outside the switch and scroll content.
+            let scroll = app.scrollViews.containing(.switch, identifier: "mix.switch").firstMatch
+            guard scroll.waitForExistence(timeout: 3) else { return XCTFail("Missing mix scroll view") }
+            let top = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+            let grabber = top.withOffset(CGVector(dx: 0, dy: 9))
+            let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96))
+            grabber.press(forDuration: 0.1, thenDragTo: bottom, withVelocity: .fast, thenHoldForDuration: 0)
             XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
         }
     }
@@ -119,11 +124,7 @@ final class MixControlsUITests: XCTestCase {
         let edit = app.buttons["Редагувати"].firstMatch
         XCTAssertTrue(edit.waitForExistence(timeout: 20))
         edit.tap()
-        let presets = element("mix.editor.presets")
-        XCTAssertTrue(presets.waitForExistence(timeout: 10))
-        let echo = app.buttons["Луна"].firstMatch
-        for _ in 0..<5 where !(echo.exists && echo.isHittable) { presets.swipeLeft() }
-        echo.tap()
+        preset("echo").tap()
         app.buttons["mix.editor.save"].tap()
         let chip = element("mix.chip")
         XCTAssertTrue(chip.waitForExistence(timeout: 10))
@@ -143,14 +144,30 @@ final class MixControlsUITests: XCTestCase {
         XCTAssertTrue(element("mix.editor.stage").waitForExistence(timeout: 10))
     }
 
-    /// The preset row scrolls sideways: brought into view first.
+    /// XCTest can report a partially clipped button as hittable. Check its actual tap point too.
     private func preset(_ id: String) -> XCUIElement {
-        let button = app.buttons["mix.editor.preset." + id]
-        XCTAssertTrue(button.waitForExistence(timeout: 5), id)
+        let button = app.buttons["mix.editor.preset." + id].firstMatch
         let row = element("mix.editor.presets")
-        for _ in 0..<8 where !button.isHittable {
-            if button.frame.midX > row.frame.midX { row.swipeLeft(velocity: .slow) } else { row.swipeRight(velocity: .slow) }
+        guard row.waitForExistence(timeout: 5) else {
+            XCTFail("Missing preset row")
+            return button
         }
+        for _ in 0..<12 {
+            let visible = row.frame.intersection(app.frame).insetBy(dx: 5, dy: 2)
+            guard !visible.isEmpty else { break }
+            let frame = button.exists ? button.frame : .zero
+            let center = CGPoint(x: frame.midX, y: frame.midY)
+            if !frame.isEmpty, visible.contains(center), button.isHittable { return button }
+            let forward = frame.isEmpty ? id != "auto" : center.x > visible.midX
+            let origin = app.coordinate(withNormalizedOffset: .zero)
+            func point(_ fraction: CGFloat) -> XCUICoordinate {
+                origin.withOffset(CGVector(dx: visible.minX - app.frame.minX + fraction * visible.width,
+                                           dy: visible.midY - app.frame.minY))
+            }
+            point(forward ? 0.78 : 0.22).press(forDuration: 0.08, thenDragTo: point(forward ? 0.22 : 0.78),
+                                               withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        XCTFail("Preset \(id) outside the visible row \(row.frame)")
         return button
     }
 

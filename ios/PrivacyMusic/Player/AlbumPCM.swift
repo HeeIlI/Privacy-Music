@@ -34,6 +34,7 @@ final class AlbumReader: @unchecked Sendable {
     let url: URL
     let rate: Double
     let trim: AlbumTrim
+    let expectedFrames: Int?
     private let reader: AVAssetReader
     private let output: AVAssetReaderTrackOutput
     /// Frames still to drop, and still to give; nil: all there are.
@@ -50,7 +51,27 @@ final class AlbumReader: @unchecked Sendable {
               let stored = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee,
               stored.mSampleRate >= 8000, stored.mSampleRate <= 96_000 else { throw CocoaError(.fileReadCorruptFile) }
         rate = stored.mSampleRate
-        trim = try await AlbumReader.trim(asset, track, stored: stored, stated: stated)
+        var cut = try await AlbumReader.trim(asset, track, stored: stored, stated: stated)
+        // Packet metadata wins. For grossly inflated files check that the supposed tail really is quiet.
+        if cut.keep == nil || cut.source == "stated", let stated, stated.isFinite, stated > 0,
+           let container = await MediaLength.container(asset), container > stated + 1 {
+            let end = QuietTail.scan(url)
+            let last = end?.quiet80 ?? end?.quiet60
+            if let last, last > stated + 0.1 {
+                // A hidden song or a wrong duration. Retain sound through the last audible sample.
+                cut.keep = Int((last * stored.mSampleRate).rounded(.up))
+                cut.source = "audible"
+            } else {
+                let stop = min(stated, end.flatMap(QuietTail.silence) ?? stated)
+                cut.keep = Int((stop * stored.mSampleRate).rounded())
+                cut.source = "inflated"
+            }
+        }
+        trim = cut
+        expectedFrames = stated.flatMap { seconds in
+            guard seconds.isFinite, seconds > from, seconds < 1e8 else { return nil }
+            return Int(((seconds - from) * stored.mSampleRate).rounded())
+        }
         reader = try AVAssetReader(asset: asset)
         let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32,
                                        AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false,
@@ -169,6 +190,9 @@ final class AlbumTimeline: @unchecked Sendable {
         var trim: AlbumTrim
         /// The step from the last sample before the joint to the first after it.
         var step: Float
+        var silentMs = 0
+        var measuringHead = true
+        var extraMs: Int?
     }
 
     let rate: Double
@@ -176,6 +200,8 @@ final class AlbumTimeline: @unchecked Sendable {
     private var current = 0
     private var last: Float = 0
     private var fresh = true
+    private var quietFrames = 0
+    private var boundaryQuiet = 0
     /// Frames handed out so far: the next buffer's place on the timeline.
     private(set) var frames = 0
     private(set) var marks: [Mark] = []
@@ -211,9 +237,30 @@ final class AlbumTimeline: @unchecked Sendable {
             }
             if fresh {
                 fresh = false
-                marks.append(Mark(song: current, frame: frames, trim: readers[current].trim,
-                                  step: frames > 0 ? abs(samples[0] - last) : 0))
+                var mark = Mark(song: current, frame: frames, trim: readers[current].trim,
+                                step: frames > 0 ? abs(samples[0] - last) : 0)
+                if let previous = marks.last, let expected = readers[previous.song].expectedFrames {
+                    let extra = max(0, frames - previous.frame - expected)
+                    mark.extraMs = Int((Double(extra) * 1000 / rate).rounded())
+                }
+                marks.append(mark)
+                boundaryQuiet = quietFrames
+                quietFrames = 0
             }
+            // Inspect only the edges of a block. Count both channels before EQ, including all-zero blocks.
+            let n = samples.count / AlbumReader.channels
+            func quiet(_ i: Int) -> Bool { abs(samples[2 * i]) < 0.0001 && abs(samples[2 * i + 1]) < 0.0001 }
+            let k = marks.count - 1
+            if marks[k].measuringHead {
+                var head = 0
+                while head < n && quiet(head) { head += 1 }
+                boundaryQuiet += head
+                marks[k].silentMs = Int((Double(boundaryQuiet) * 1000 / rate).rounded())
+                marks[k].measuringHead = head == n
+            }
+            var tail = n
+            while tail > 0 && quiet(tail - 1) { tail -= 1 }
+            quietFrames = tail == 0 ? quietFrames + n : n - tail
             last = samples[samples.count - AlbumReader.channels]
             process?(&samples)
             let count = samples.count / AlbumReader.channels
