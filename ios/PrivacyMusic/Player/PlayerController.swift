@@ -460,7 +460,10 @@ final class PlayerController: ObservableObject {
     private var dropoutAt = 0.0
     private var dropoutSeek = UUID()
 
-    nonisolated static func shouldReportDropout(gapMs: Double) -> Bool { gapMs > 100 }
+    /// `gapMs` is how late a block came; a normal block's own interval is not in it.
+    nonisolated static func shouldReportDropout(gapMs: Double, silentMs: Double) -> Bool {
+        gapMs > 50 || silentMs > 30
+    }
 
     /// Every 30 s of steady playing: was there a hole in the sound? Without the equalizer's tap nothing is counted.
     private func watchDropouts() {
@@ -469,9 +472,10 @@ final class PlayerController: ObservableObject {
               let item = player.currentItem, let tap = Equalizer.shared.tap(for: item) else { return }
         if dropoutItem === item, dropoutSeek == seekToken { // a seek is not a hole
             let heard = tap.mix.gapReport()
-            if Self.shouldReportDropout(gapMs: heard.gapMs) {
+            if Self.shouldReportDropout(gapMs: heard.gapMs, silentMs: heard.silentMs) {
                 Diag.log("dropout", ["tag": Diag.tag(current?.videoId), "gapMs": "\(Int(heard.gapMs.rounded()))",
                                      "silentMs": "\(Int(heard.silentMs.rounded()))", "at": "\(Int(position))",
+                                     "blockMs": "\(Int(heard.blockMs.rounded()))",
                                      "onPrefix": "\(onPrefix)", "net": PhoneResources.shared.unmetered ? "wifi" : "cell",
                                      "thermal": "\(ProcessInfo.processInfo.thermalState.rawValue)"])
             }
@@ -789,9 +793,11 @@ final class PlayerController: ObservableObject {
             guard let self, let tap, self.isPlaying, self.pendingSeek == nil, self.player === incoming,
                   incoming.currentItem === item else { return }
             let heard = tap.mix.gapReport()
+            // Here too `gapMs` is how late a block came, not the time between two blocks.
             Diag.log("joint", ["tag": Diag.tag(self.current?.videoId), "by": by,
                                "silentMs": "\(Int(heard.silentMs.rounded()))", "gapMs": "\(Int(heard.gapMs.rounded()))",
-                               "rewound": heard.rewound ? "1" : "0", "blocks": "\(heard.blocks)"])
+                               "rewound": heard.rewound ? "1" : "0", "blocks": "\(heard.blocks)",
+                               "blockMs": "\(Int(heard.blockMs.rounded()))"])
         }
     }
 
