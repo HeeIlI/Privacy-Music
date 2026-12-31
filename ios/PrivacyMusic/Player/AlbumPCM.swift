@@ -53,8 +53,7 @@ final class AlbumReader: @unchecked Sendable {
         var cut = try await AlbumReader.trim(asset, track, stored: stored, stated: stated)
         // A doubled container is not encoder padding. Keep exact packet metadata when present.
         if cut.keep == nil, let stated, stated.isFinite, stated > 0 {
-            let container = try await asset.load(.duration).seconds
-            if container.isFinite, container > stated + 1 {
+            if let container = await MediaLength.container(asset), container > stated + 1 {
                 cut.keep = Int((stated * stored.mSampleRate).rounded())
                 cut.source = "inflated"
             }
