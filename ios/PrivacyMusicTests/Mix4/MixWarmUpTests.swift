@@ -154,6 +154,33 @@ import XCTest
         XCTAssertEqual(state(thermal: .serious), .hot)
     }
 
+    /// The quick check starts after a short quiet, goes on when the app leaves the screen, and stops for music.
+    func testTheQuickCheckOutlivesTheScreen() async throws {
+        try await replaced {
+            let needed = MixModels.quickNeeded, work = MixModels.quickWork, delay = MixModels.quickDelay
+            defer {
+                MixModels.quickNeeded = needed
+                MixModels.quickWork = work
+                MixModels.quickDelay = delay
+            }
+            let ready = UserDefaults.standard.string(forKey: MixModels.readyKey)
+            MixModels.quickNeeded = { true }
+            MixModels.quickWork = MixModels.warmWork
+            MixModels.quickDelay = 0.05
+            try XCTSkipIf(ProcessInfo.processInfo.isLowPowerModeEnabled, "no warm-up in Low Power Mode")
+            MixModels.prewarmIfIdle(playing: false, delay: 600)
+            for _ in 0..<12_000 where steps.value == 0 { try await pause(0.01) }
+            XCTAssertEqual(MixModels.warmStarts, 1)
+            MixModels.enteredBackground()
+            let before = steps.value
+            try await pause(0.3)
+            XCTAssertGreaterThan(steps.value, before)
+            MixModels.prewarmIfIdle(playing: true)
+            try await waitUntilOver()
+            XCTAssertEqual(UserDefaults.standard.string(forKey: MixModels.readyKey), ready)
+        }
+    }
+
     func testOnlyOneWarmUpAtATime() async throws {
         try await replaced {
             for _ in 0..<10 {

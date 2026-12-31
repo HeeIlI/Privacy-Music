@@ -256,13 +256,19 @@ enum MixModels {
     }
 
     /// The quick check needs no charger and only a short quiet: both models on the processor, one known piece each.
-    static let quickDelay: Double = 8
+    /// It also runs with the screen locked: she pauses there or by a call, and hardly ever with the app open
+    /// (diagnostics of 31.12: seven waits, no start). iOS gives a few seconds for it (`BackgroundTime`).
+    @MainActor static var quickDelay: Double = 4
+    /// A phone on which it never gets to its end is not asked again and again; the button and the charger are left.
+    static let quickTries = 6
+    private static var triesKey: String { "mix.quick.tries." + stamp }
+    static var quickTried: Int { UserDefaults.standard.integer(forKey: triesKey) }
     @MainActor static var quickNeeded: @MainActor () -> Bool = {
         #if targetEnvironment(simulator)
         return false // its answer is known to be wrong (`MixHealth.check`)
         #else
         return MixSettings.on && available && !ready && !MixHealth.gaveUp && MixHealth.known != false
-            && !processorMeasured
+            && !processorMeasured && quickTried < quickTries
         #endif
     }
     nonisolated(unsafe) static var quickWork: @Sendable (WarmToken) -> Bool? = { token in
@@ -287,10 +293,11 @@ enum MixModels {
         guard warmNeeded() else { return }
         idleWait = Task { @MainActor in
             var left = delay
-            if delay > quickDelay, quickNeeded() {
-                do { try await Task.sleep(nanoseconds: UInt64(quickDelay * 1e9)) } catch { return }
+            if delay > quickDelay, !warming, quickNeeded() {
+                let time = BackgroundTime()
+                do { try await Task.sleep(nanoseconds: UInt64(quickDelay * 1e9)) } catch { return time.end() }
                 left -= quickDelay
-                startQuick()
+                startQuick(time)
             }
             do { try await Task.sleep(nanoseconds: UInt64(left * 1e9)) } catch { return }
             startWarm()
@@ -314,10 +321,42 @@ enum MixModels {
         run(WarmToken())
     }
 
-    @MainActor private static func startQuick() {
-        guard !warming, quickNeeded() else { return }
-        if let why = waitReasonNow(asked: true) { return noteWait(why) }
-        run(WarmToken(fairOK: true), quick: true)
+    @MainActor private static func startQuick(_ time: BackgroundTime) {
+        guard !warming, quickNeeded(), !time.over else { return time.end() }
+        if let why = waitReasonNow(asked: true, night: true) {
+            noteWait(why)
+            return time.end()
+        }
+        UserDefaults.standard.set(quickTried + 1, forKey: triesKey)
+        run(WarmToken(fairOK: true), quick: true) { _ in Task { @MainActor in time.end() } }
+    }
+
+    /// The app left the screen. The quick check goes on in the time iOS gave it; the long one stops.
+    @MainActor static func enteredBackground() {
+        if !runningQuick { stopWarm("background") }
+    }
+    @MainActor private static var runningQuick = false
+
+    /// The seconds iOS lets the app work on after the music stopped off the screen.
+    @MainActor private final class BackgroundTime {
+        private var id = UIBackgroundTaskIdentifier.invalid
+        private(set) var over = false
+
+        init() {
+            id = UIApplication.shared.beginBackgroundTask(withName: "mix.quick") { [weak self] in
+                MainActor.assumeIsolated {
+                    MixModels.stopWarm("expired")
+                    self?.end()
+                }
+            }
+        }
+
+        func end() {
+            over = true
+            guard id != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(id)
+            id = .invalid
+        }
     }
 
     /// From the button: no charger needed, but not beside music and not on a hot phone. The quick check when nothing
@@ -341,6 +380,7 @@ enum MixModels {
     @MainActor private static func run(_ token: WarmToken, quick: Bool = false,
                                        finished: (@Sendable (Bool) -> Void)? = nil) {
         lastWait = ""
+        runningQuick = quick
         setRunning(token)
         warmStarts += 1
         let work = quick ? quickWork : warmWork

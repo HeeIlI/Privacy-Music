@@ -675,7 +675,7 @@ final class PlayerController: ObservableObject {
             }
         })
         sessionObservers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
-            MixModels.stopWarm("background")
+            Task { @MainActor in MixModels.enteredBackground() }
         })
         sessionObservers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
             // The audio server started over: the session is no longer ours to assume.
