@@ -194,12 +194,24 @@ jobs:
               if [ -n "$PID" ]; then sample "$PID" 2 -file "build/logs/sample-$(date +%H%M%S).txt" >/dev/null 2>&1 || true; fi
             done ) &
           SAMPLER=$!
-          trap 'kill $SAMPLER 2>/dev/null || true' EXIT
+          # A simulator whose render server died hangs for good and no test allowance fires: 20 silent minutes
+          # after the first test end the run.
+          : > build/logs/test.log
+          ( while sleep 60; do
+              grep -q "Test Suite" build/logs/test.log || continue
+              if [ $(( $(date +%s) - $(stat -f %m build/logs/test.log) )) -gt 1200 ]; then
+                echo "::error::Unit tests silent for 20 minutes: stopped"; pkill -f "xcodebuild test" || true; break
+              fi
+            done ) &
+          WATCH=$!
+          trap 'kill $SAMPLER $WATCH 2>/dev/null || true' EXIT
+          # BondFramesTests has its own step: it took the render server with it once (run 411).
           xcodebuild test \
             -project PrivacyMusic.xcodeproj -scheme PrivacyMusic \
             -destination "id=$UDID" \
             -derivedDataPath build/DerivedData-test \
             -skip-testing:PrivacyMusicTests/YouTubeMusicLiveTests \
+            -skip-testing:PrivacyMusicTests/BondFramesTests \
             -skip-testing:PrivacyMusicUITests \
             -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 900 \
@@ -208,6 +220,30 @@ jobs:
             -resultBundlePath build/logs/tests.xcresult \
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee build/logs/test.log
+
+      - name: Unit tests, profile frames
+        if: ${{ !cancelled() && matrix.part == 'unit' }}
+        timeout-minutes: 30
+        run: |
+          set -uo pipefail
+          UDID=$(grep -Eo '[A-F0-9-]{36}' build/logs/simulator.txt | head -1)
+          for attempt in 1 2; do
+            xcrun simctl shutdown "$UDID" || true
+            xcrun simctl boot "$UDID" || true
+            xcrun simctl bootstatus "$UDID" -b || true
+            rm -rf build/logs/tests-bond.xcresult
+            # macOS has no `timeout`: perl's alarm ends a hung run.
+            if perl -e 'alarm shift; exec @ARGV' 780 xcodebuild test \
+              -project PrivacyMusic.xcodeproj -scheme PrivacyMusic -destination "id=$UDID" \
+              -derivedDataPath build/DerivedData-test -only-testing:PrivacyMusicTests/BondFramesTests \
+              -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300 \
+              SWIFT_OPTIMIZATION_LEVEL=-O -resultBundlePath build/logs/tests-bond.xcresult \
+              CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/logs/test-bond.log; then exit 0; fi
+            # A real failed assertion is not run again: only a dead simulator is.
+            grep -q "error: -\[" build/logs/test-bond.log && exit 1
+            echo "::warning::Profile frames did not finish (attempt $attempt): simulator restarted"
+          done
+          exit 1
 
       - name: UI smoke tests (simulator)
         if: matrix.part != 'unit' && matrix.part != 'ipa'
