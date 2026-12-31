@@ -437,6 +437,7 @@ final class PlayerController: ObservableObject {
         var resolvedLength: Double? = nil
         /// Tests: the item a URL becomes (one that never gets ready), and how long a start may take.
         var makeItem: ((URL) -> AVPlayerItem)? = nil
+        var albumPlayback = false
         var startTimeout: Double? = nil
     }
     private let dependencies: Dependencies?
@@ -4318,6 +4319,9 @@ final class PlayerController: ObservableObject {
 
     #if DEBUG
     private(set) var endScans = 0
+    var debugAlbumRunning: Bool { albumRun?.songs.count == 2 }
+    var debugEntryReady: Bool { albumReady != nil }
+    func debugAlbumArrival() { bufferFromFile() }
     var debugPlayer: AVPlayer { player }
     var debugOutgoing: AVPlayer? { outgoing }
     /// The crossfade as its timers start it, without waiting for a song's last seconds.
