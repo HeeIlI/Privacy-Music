@@ -54,7 +54,7 @@ enum SongAlign {
             let alone = isWideLetter(c)
             // The small signs that belong to the sound before them stay with it.
             let tail = tails.contains(c)
-            let previousAlone = out.last?.text.last.map(isWideLetter) ?? false
+            let previousAlone = (out.last?.text.last).map(isWideLetter) ?? false
             if fresh || (alone && !tail) || (previousAlone && !alone && (c.isLetter || c.isNumber)) {
                 out.append((at: i, text: ""))
             }
@@ -296,7 +296,9 @@ enum SongAlign {
         let shifted = (0..<n).map { starts[$0] + near[$0] }
         let shiftedEnds = (0..<n).map { ends[$0] + near[min($0 + 1, n - 1)] }
         // …then every line close to its place.
-        var (found, after) = begin(parts, sung: sung, starts: shifted, ends: shiftedEnds, slack: 0.3, pace: pace)
+        let second = begin(parts, sung: sung, starts: shifted, ends: shiftedEnds, slack: 0.3, pace: pace)
+        var found = second.found
+        let after = second.after
         _ = firstWords(&found, sung: sung)
 
         func ms(_ t: Double) -> Int { Int(max(t * 1000 - late * 1000, 0).rounded()) }

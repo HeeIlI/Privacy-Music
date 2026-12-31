@@ -57,7 +57,7 @@ actor WordAlignQueue {
         let task = Task.detached(priority: .utility) { () -> WordTimes? in
             _ = await previous?.value
             let began = Date()
-            let pace = Pace()
+            let pace = WordPace()
             // Also before the model is loaded.
             if let why = await pace.pass() {
                 Self.report(key, lines: lines, why: why, stats: AlignStats(), pace: pace, began: began)
@@ -129,7 +129,7 @@ actor WordAlignQueue {
     }
 
     private static func report(_ key: String, lines: [PhoneLyrics.Line], why: String, stats: AlignStats,
-                               pace: Pace, began: Date, done: Bool = false) {
+                               pace: WordPace, began: Date, done: Bool = false) {
         var report: [String: String] = [:]
         report["tag"] = Diag.tag(key)
         report["ms"] = "\(Int(Date().timeIntervalSince(began) * 1000))"
@@ -157,7 +157,7 @@ actor WordAlignQueue {
 }
 
 /// Waits while the phone is hot or the app is in the background. One job uses it, one step after another.
-private final class Pace: @unchecked Sendable {
+private final class WordPace: @unchecked Sendable {
     var waitedMs = 0
     var reason = "-"
     /// The unfinished runs before this one, once this one is counted.

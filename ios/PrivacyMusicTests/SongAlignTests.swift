@@ -31,14 +31,14 @@ final class SongAlignTests: XCTestCase {
         let starts: [Double] = [2, 12, 22, 31, 55, 100]
         let texts = ["a", "b", "c", "d", "e", "f"]
         let found = SongAlign.stretches(starts: starts, texts: texts, seconds: 110) { _ in 1 }
-        XCTAssertEqual(found.map(\.lines), [0..<2, 2..<3, 2..<4, 4..<5, 5..<6])
-        XCTAssertEqual(found.map(\.new), [0, 2, 3, 4, 5])
+        XCTAssertEqual(found.map { $0.lines }, [0..<2, 2..<3, 2..<4, 4..<5, 5..<6])
+        XCTAssertEqual(found.map { $0.new }, [0, 2, 3, 4, 5])
         XCTAssertEqual(found[0].from, 1)
     }
 
     func testStretchesStopAtTheTokenLimit() {
         let found = SongAlign.stretches(starts: [2, 5, 8], texts: ["a", "b", "c"], seconds: 40) { _ in 150 }
-        XCTAssertEqual(found.map(\.lines), [0..<1, 1..<2, 2..<3])
+        XCTAssertEqual(found.map { $0.lines }, [0..<1, 1..<2, 2..<3])
     }
 
     func testThePathFollowsTheLight() {
@@ -90,7 +90,7 @@ final class SongAlignTests: XCTestCase {
     func testTimesStayInOrder() {
         let song = late()
         let out = SongAlign.settle(song.parts, starts: song.starts, texts: song.texts).compactMap { $0 }
-        let starts = out.flatMap(\.starts)
+        let starts = out.flatMap { $0.starts }
         XCTAssertTrue(zip(starts, starts.dropFirst()).allSatisfy { $1 >= $0 })
         XCTAssertTrue(out.allSatisfy { zip($0.starts, $0.ends).allSatisfy { $1 >= $0 + 0.059 } })
     }

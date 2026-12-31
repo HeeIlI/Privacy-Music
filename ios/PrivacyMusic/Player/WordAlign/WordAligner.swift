@@ -43,7 +43,7 @@ actor WordAligner {
         // Out of memory right after the song, unless another one is being worked on.
         defer {
             busy -= 1
-            if busy == 0 { kit = nil }
+            if busy == 0 { self.kit = nil }
         }
         stats = AlignStats()
         // Asked before the model is loaded: a long set is not worth loading it for.

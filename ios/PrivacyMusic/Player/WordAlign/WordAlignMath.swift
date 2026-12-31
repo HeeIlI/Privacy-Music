@@ -135,7 +135,7 @@ enum WordAlignMath {
         let result = lines.enumerated().map { index, line -> PhoneLyrics.Line in
             guard line.start != nil, !line.text.trimmingCharacters(in: .whitespaces).isEmpty else { return line }
             sung += 1
-            let words = SongAlign.units(line.text).map(\.text)
+            let words = SongAlign.units(line.text).map { $0.text }
             guard let starts = times[index], let finishes = ends[index], !words.isEmpty,
                   starts.count == words.count, finishes.count == words.count else { return line }
             found += 1
