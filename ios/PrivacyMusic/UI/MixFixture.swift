@@ -169,6 +169,7 @@ final class SoundTraceFixture {
     }
 
     private static let ids = ["traceAAAAAA", "traceBBBBBB"]
+    private static let clipID = "traceCLIPBB"
     private let player: PlayerController
     private let scenario: String
     private var manual: Bool { scenario == "manualNext" || scenario == "swipe" }
@@ -215,6 +216,13 @@ final class SoundTraceFixture {
                               addedAt: Date(timeIntervalSince1970: 0))
             track.videoId = ids[i]
             if album { track.albumID = "test-album" }
+            // `clip`: the coming row is a clip, and only its paired album audio is on the phone.
+            if scenario == "clip", i == 1 {
+                track.videoId = Self.clipID
+                track.videoType = "MUSIC_VIDEO_TYPE_OMV"
+                track.album = "Trace"
+                AudioVersions.shared.remember(clip: Self.clipID, audio: ids[i])
+            }
             tracks.append(track)
         }
         if album { AlbumBook.shared.learnOrder(albumID: "test-album", ids: Self.ids) }
@@ -383,7 +391,7 @@ final class SoundTraceFixture {
                 stopped[id] = nil
             }
         }
-        if changed == nil, player.current?.videoId == Self.ids[1] { changed = now }
+        if changed == nil, [Self.ids[1], Self.clipID].contains(player.current?.videoId) { changed = now }
         if manual, let gesture = SoundTrace.shared.host(of: "gesture") {
             if now - gesture >= 3 { finish(from: gesture - 0.5, to: gesture + 2.5, gesture: gesture) }
         } else if !manual, let changed, now - changed >= 3 {

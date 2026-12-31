@@ -165,6 +165,12 @@ final class Equalizer: ObservableObject {
         return task
     }
 
+    /// Whether this waiting item can sound now: its tap is on, or it needs none.
+    func settled(on item: AVPlayerItem, song: String) -> Bool {
+        if item.audioMix != nil { return true }
+        return !MixSettings.working && !Self.audible(state.songs[song] ?? (generalOn ? generalGains : nil))
+    }
+
     /// Nil when there is nothing to wait for: no equalizer, or it is already installed on this item.
     @discardableResult
     func bind(_ item: AVPlayerItem?, song: String? = nil, sounding: Bool = false) -> Task<Void, Never>? {

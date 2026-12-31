@@ -1420,7 +1420,10 @@ final class PlayerController: ObservableObject {
         if !retry { finishListening() }
         followListen()
         if !autoplay || current?.videoId != preparingID { cancelPreparation() }
-        if !autoplay || current?.videoId != standby?.id { standby = nil }
+        if !autoplay || current?.videoId != standby?.id {
+            dropEarly()
+            standby = nil
+        }
         statusObservation = nil
         for observer in itemObservers { NotificationCenter.default.removeObserver(observer) }
         itemObservers = []
@@ -1467,6 +1470,7 @@ final class PlayerController: ObservableObject {
             attach(entry.url, track: track, autoplay: autoplay, startAt: startAt)
             return
         }
+        dropEarly()
         if let dependencies, let id = track.videoId, let file = dependencies.downloadedFile(id) {
             attach(file, track: track, autoplay: autoplay, startAt: startAt)
             return
@@ -1770,6 +1774,8 @@ final class PlayerController: ObservableObject {
         defer { Diag.mark("attach", since: marked) }
         let item: AVPlayerItem
         let prepared = standby?.url == url ? standby : nil
+        // Taken over here: below it is either promoted or paused.
+        if let early, early === prepared?.player { self.early = nil }
         clearPreloading()
         let useBuffer = fastStart && !externalRoute && startAt == 0 && autoplay
         if useBuffer, let standby = prepared?.player, let buffered = standby.currentItem,
@@ -2548,6 +2554,7 @@ final class PlayerController: ObservableObject {
     func clearPreloading() {
         cancelStitch()
         cancelPreparation()
+        dropEarly()
         standby = nil
     }
 
@@ -2680,6 +2687,8 @@ final class PlayerController: ObservableObject {
             standbyItemObservation = nil
             standbyPlayerObservation = nil
             step("standby.ready")
+            // Before the preroll: changed at the start itself, it costs the sound that is already prepared.
+            candidate.allowsExternalPlayback = true
             candidate.preroll(atRate: 1) { [weak self, weak candidate] ready in
                 Task { @MainActor in
                     // A refused or cancelled preroll (the standby was replaced) plans nothing: the ordinary end goes on.
@@ -4585,7 +4594,7 @@ final class PlayerController: ObservableObject {
         queue = [Song(id: "test-a", title: "A").track, next]
         index = 0
         LengthBook.shared.note(id, 10, .stated)
-        buffer(id, url: url, duration: 10)
+        buffer(id, playID: id, url: url, duration: 10)
         guard let b = standby?.player, let item = b.currentItem else { return false }
         standbyItemObservation = nil
         standbyPlayerObservation = nil
@@ -4607,7 +4616,7 @@ final class PlayerController: ObservableObject {
     /// Buffers the coming song as `prepareNext` would: the preroll and the plan follow by themselves.
     func debugBuffer(url: URL, duration: Double) {
         guard index + 1 < queue.count, let id = queue[index + 1].videoId else { return }
-        buffer(id, url: url, duration: duration)
+        buffer(id, playID: id, url: url, duration: duration)
     }
     var debugStandby: AVPlayer? { standby?.player }
     var debugOnAlbumClock: Bool { albumRun?.renderer != nil }
@@ -5051,9 +5060,10 @@ final class PlayerController: ObservableObject {
         SoundTrace.shared.mark("gesture")
         #endif
         let wasPlaying = isPlaying
-        if wasPlaying { quietNow() }
+        let coming = index + 1 < queue.count ? index + 1 : 0
+        if wasPlaying { quietNow(for: queue[coming]) }
         resumeAfterCall = false
-        index = index + 1 < queue.count ? index + 1 : 0
+        index = coming
         loadCurrent(autoplay: wasPlaying, by: "next")
     }
 
@@ -5097,7 +5107,7 @@ final class PlayerController: ObservableObject {
         SoundTrace.shared.mark("gesture")
         #endif
         let wasPlaying = isPlaying
-        if wasPlaying { quietNow() }
+        if wasPlaying { quietNow(for: queue[i]) }
         resumeAfterCall = false
         loadGeneration = UUID()
         selectionID = loadGeneration
@@ -5107,18 +5117,49 @@ final class PlayerController: ObservableObject {
 
     /// The song being left goes silent at the gesture, before any animation frame: what is heard next is the new
     /// song or nothing, never more of the old one.
-    private func quietNow() {
+    /// The chosen song, when it waits ready, sounds in the same moment: its screens are drawn and it takes over the
+    /// queue only after that.
+    private func quietNow(for coming: Track? = nil) {
         let old = player
+        dropEarly()
         // Silent before anything is torn down: that takes 0.1 s, and the old song was heard through it. A pause,
         // as the teardown sets volumes back.
         old.volume = 0
         old.pause()
+        if let coming { soundEarly(coming) }
         if seamTask != nil { cancelSeam() }
         albumRun?.renderer?.pause()
         cancelTransition()
         stopFade()
         old.volume = 0
         old.pause()
+    }
+
+    /// The waiting player of a song just chosen, already told to play; `attach` takes it over a moment later.
+    private weak var early: AVPlayer?
+
+    private func soundEarly(_ track: Track) {
+        guard dependencies == nil, fastStart, !externalRoute, !onPrefix, !stitching, seamTask == nil, albumRun == nil,
+              !integrated || session.active,
+              let id = track.videoId, let entry = standby, entry.id == id, primedStandby === entry.player,
+              entry.player.status == .readyToPlay, entry.player.rate == 0,
+              let item = entry.player.currentItem, item.status == .readyToPlay, item.currentTime().seconds < 0.05,
+              !integrated || Equalizer.shared.settled(on: item, song: id) else { return }
+        entry.player.allowsExternalPlayback = true
+        entry.player.isMuted = false
+        applyVolume(entry.player, 1, track: track)
+        entry.player.playImmediately(atRate: 1)
+        early = entry.player
+        step("early")
+    }
+
+    /// Another song was chosen, or a pause came, before the queue got to it.
+    private func dropEarly() {
+        guard let early else { return }
+        self.early = nil
+        early.pause()
+        early.isMuted = true
+        early.currentItem?.seek(to: .zero, completionHandler: nil)
     }
 
     /// The second half: loads the selected song, unless another one was picked meanwhile.

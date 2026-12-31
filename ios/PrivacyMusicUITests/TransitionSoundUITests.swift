@@ -68,6 +68,12 @@ final class TransitionSoundUITests: XCTestCase {
     }
     func testAlbumWithSilenceInTheFilesIsOnlyMeasured() { _ = run("albumPadded") }
     func testPairWithMixHasNoSilence() { XCTAssertLessThanOrEqual(run("pair").gap, 0.03) }
+    /// Diagnostics 1418: a coming clip row was never prepared, and its start was heard as one or two seconds of nothing.
+    func testAComingClipIsReadyLikeAnySong() { XCTAssertLessThanOrEqual(run("clip").gap, 0.03) }
+    /// On a hot phone there is no mix, but the coming song is still held ready.
+    func testAHotPhoneStillHasTheNextSongReady() {
+        XCTAssertLessThanOrEqual(run("hot", extra: ["-PMThermal", "serious"]).gap, 0.25)
+    }
     func testNoTapStillOverlaps() { XCTAssertLessThanOrEqual(run("noTap").gap, 0.03) }
     func testHiddenSliderAtZeroStillOverlaps() { XCTAssertLessThanOrEqual(run("slider0").gap, 0.03) }
 
@@ -96,5 +102,6 @@ final class TransitionSoundUITests: XCTestCase {
                        withVelocity: .fast, thenHoldForDuration: 0)
         }
         XCTAssertLessThanOrEqual(result.old, 0.06)
+        XCTAssertLessThanOrEqual(result.gap, 0.25)
     }
 }
