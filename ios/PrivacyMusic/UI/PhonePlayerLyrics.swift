@@ -176,6 +176,8 @@ struct PhoneLyrics {
         let line = lines[index]
         let start = time(index, duration: duration)
         let next = time(index + 1, duration: duration)
+        // In a song with word times, a line without them was not heard surely: it lights whole, no guessed crawl.
+        if line.words == nil && hasWords { return position >= start ? 1 : 0 }
         var end = min(next, line.end ?? next)
         if line.words == nil && !estimated { end = SungText.sungEnd(line.text, start: start, limit: end) }
         return SungText.fraction(line.text, timed: line.words, start: start, end: max(start + 0.1, end), at: position)
@@ -814,7 +816,7 @@ private struct ProgressiveLine: View {
     @ViewBuilder private func filled(_ part: Double) -> some View {
         if #available(iOS 18.0, *) {
             // Row by row over a wrapped line, with a 12-point soft edge.
-            Text(verbatim: text).textRenderer(LyricFill(part: part))
+            Text(verbatim: text).textRenderer(LyricFill(part: part, characters: text.count))
         } else {
             Text(verbatim: text).opacity(0.35)
                 .overlay(alignment: .topLeading) {
@@ -841,17 +843,16 @@ private enum LyricFillMetrics {
 @available(iOS 18.0, *)
 private struct LyricFill: TextRenderer {
     let part: Double
+    let characters: Int
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
-        let widths = layout.map { $0.typographicBounds.rect.width }
-        var left = CGFloat(part) * widths.reduce(0, +)
-        for (line, width) in zip(layout, widths) {
+        for (line, lit) in zip(layout, ends(of: layout)) {
             var faint = context
             faint.opacity = 0.35
             faint.draw(line)
-            if left > 0 {
+            if let lit {
                 let box = line.typographicBounds.rect
-                let end = box.minX + min(left, width + LyricFillMetrics.edge)
+                let end = min(lit, box.maxX + LyricFillMetrics.edge)
                 var bright = context
                 bright.clipToLayer { layer in
                     layer.fill(Path(box.insetBy(dx: -LyricFillMetrics.edge, dy: -LyricFillMetrics.edge / 2)),
@@ -861,7 +862,39 @@ private struct LyricFill: TextRenderer {
                 }
                 bright.draw(line)
             }
-            left -= width
+        }
+    }
+
+    /// Where the bright part of each row ends; nil: the row is still faint. By letters when there is a glyph for
+    /// every character, otherwise (ligatures, emoji) by the share of the rows' widths.
+    private func ends(of layout: Text.Layout) -> [CGFloat?] {
+        let glyphs = layout.map { line in line.flatMap { run in run.map { $0.typographicBounds.rect } } }
+        if glyphs.reduce(0, { $0 + $1.count }) == characters {
+            return LyricFillMath.edge(lit: part * Double(characters),
+                                      glyphWidths: glyphs.map { $0.map(\.width) },
+                                      glyphMinX: glyphs.map { $0.map(\.minX) })
+        }
+        let widths = layout.map { $0.typographicBounds.rect.width }
+        var left = CGFloat(part) * widths.reduce(0, +)
+        return zip(layout, widths).map { line, width -> CGFloat? in
+            defer { left -= width }
+            return left > 0 ? line.typographicBounds.rect.minX + min(left, width + LyricFillMetrics.edge) : nil
+        }
+    }
+}
+
+enum LyricFillMath {
+    /// `lit` glyphs of all rows are bright. Per row: nil = all faint, `.greatestFiniteMagnitude` = all bright, else
+    /// the x where the bright part ends.
+    static func edge(lit: Double, glyphWidths: [[CGFloat]], glyphMinX: [[CGFloat]]) -> [CGFloat?] {
+        let index = Int(lit.rounded(.down))
+        let share = CGFloat(lit - Double(index))
+        var offset = 0
+        return zip(glyphWidths, glyphMinX).map { widths, starts -> CGFloat? in
+            defer { offset += widths.count }
+            if index >= offset + widths.count { return .greatestFiniteMagnitude }
+            guard index >= offset else { return nil }
+            return starts[index - offset] + share * widths[index - offset]
         }
     }
 }
