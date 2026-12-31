@@ -57,8 +57,9 @@ final class InstantFetchTests: XCTestCase {
     }
 
     func testOnlyALongHoleIsReported() {
-        XCTAssertFalse(PlayerController.shouldReportDropout(gapMs: 60))
-        XCTAssertTrue(PlayerController.shouldReportDropout(gapMs: 220))
+        XCTAssertFalse(PlayerController.shouldReportDropout(gapMs: 13, silentMs: 0))
+        XCTAssertTrue(PlayerController.shouldReportDropout(gapMs: 220, silentMs: 0))
+        XCTAssertTrue(PlayerController.shouldReportDropout(gapMs: 0, silentMs: 60))
     }
 
     func testTheFirstReasonAgainstAnInstantStartIsNamed() {

@@ -6,8 +6,10 @@ struct JointWatch: Sendable {
     static let length = 2.0
     /// The longest stretch of silent output where the curve meant the song to be heard.
     private(set) var silentMs = 0.0
-    /// The longest wait by the clock between two blocks.
+    /// The most a block came late by the clock, its own length not counted.
     private(set) var gapMs = 0.0
+    /// The longest block seen, so that a report says how often the tap is called.
+    private(set) var blockMs = 0.0
     /// The song time went backwards: the sound was prepared anew.
     private(set) var rewound = false
     private(set) var blocks = 0
@@ -15,13 +17,17 @@ struct JointWatch: Sendable {
     private var run = 0.0
     private var began = 0.0
     private(set) var lastWall = 0.0
+    private(set) var lastSeconds = 0.0
     private var lastItem = -1.0
 
     mutating func block(peak: Float, seconds: Double, wall: Double, itemTime: Double?, gain: Float) {
-        if blocks == 0 { began = wall } else { gapMs = max(gapMs, (wall - lastWall) * 1000) }
+        // A hole is how late a block came, not the interval itself: blocks of ~4096 frames come every ~93 ms anyway.
+        if blocks == 0 { began = wall } else { gapMs = max(gapMs, (wall - lastWall - lastSeconds) * 1000) }
         lastWall = wall
+        lastSeconds = seconds
         guard wall - began <= Self.length else { over = true; return }
         blocks += 1
+        blockMs = max(blockMs, seconds * 1000)
         if let itemTime {
             if lastItem >= 0 && itemTime < lastItem - 0.005 { rewound = true }
             lastItem = itemTime
@@ -98,11 +104,14 @@ final class MixProcessor: @unchecked Sendable {
     }
 
     /// What has been counted since `watchGap`; a wait still going on at `now` counts too.
-    func gapReport(now: Double = CACurrentMediaTime()) -> (silentMs: Double, gapMs: Double, rewound: Bool, blocks: Int) {
+    func gapReport(now: Double = CACurrentMediaTime())
+        -> (silentMs: Double, gapMs: Double, rewound: Bool, blocks: Int, blockMs: Double) {
         mailbox.lock()
         defer { mailbox.unlock() }
-        let waiting = published.blocks > 0 && !published.over ? (now - published.lastWall) * 1000 : 0
-        return (published.silentMs, max(published.gapMs, waiting), published.rewound, published.blocks)
+        let waiting = published.blocks > 0 && !published.over
+            ? (now - published.lastWall - published.lastSeconds) * 1000 : 0
+        return (published.silentMs, max(published.gapMs, waiting), published.rewound, published.blocks,
+                published.blockMs)
     }
 
     /// Before the first block: the echo's memory (two seconds) is taken here, never on the audio thread.

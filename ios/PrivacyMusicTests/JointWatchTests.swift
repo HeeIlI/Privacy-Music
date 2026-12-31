@@ -50,4 +50,31 @@ final class JointWatchTests: XCTestCase {
         feed(processor, at: 5.2)
         XCTAssertTrue(processor.gapReport().rewound)
     }
+
+    /// Blocks of one length, each `interval` after the last by the clock.
+    private func watch(blocks: Int, seconds: Double, interval: Double, peak: Float = 0.2) -> JointWatch {
+        var watch = JointWatch()
+        for i in 0..<blocks {
+            watch.block(peak: peak, seconds: seconds, wall: 100 + Double(i) * interval, itemTime: nil, gain: 1)
+        }
+        return watch
+    }
+
+    func testTheBlocksOwnLengthIsNotAHole() {
+        let heard = watch(blocks: 15, seconds: 0.0929, interval: 0.106)
+        XCTAssertEqual(heard.gapMs, 13.1, accuracy: 0.5)
+        XCTAssertEqual(heard.blockMs, 92.9, accuracy: 0.1)
+        XCTAssertEqual(heard.silentMs, 0)
+    }
+
+    func testALateBlockIsMeasuredByHowLateItCame() {
+        var heard = watch(blocks: 5, seconds: 0.0929, interval: 0.0929)
+        heard.block(peak: 0.2, seconds: 0.0929, wall: heard.lastWall + 0.0929 + 0.3, itemTime: nil, gain: 1)
+        XCTAssertEqual(heard.gapMs, 300, accuracy: 1)
+    }
+
+    func testSilentBlocksAreSummed() {
+        let heard = watch(blocks: 2, seconds: 0.1, interval: 0.1, peak: 0)
+        XCTAssertEqual(heard.silentMs, 200, accuracy: 1)
+    }
 }
