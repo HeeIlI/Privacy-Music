@@ -29,9 +29,6 @@ private final class RecordingItem: AVPlayerItem, @unchecked Sendable {
     override var forwardPlaybackEndTime: CMTime { didSet { record("forwardPlaybackEndTime") } }
     override var audioMix: AVAudioMix? { didSet { record("audioMix") } }
     override var preferredForwardBufferDuration: TimeInterval { didSet { record("preferredForwardBufferDuration") } }
-    override func seek(to time: CMTime, completionHandler: (@Sendable (Bool) -> Void)? = nil) {
-        record("seek"); super.seek(to: time, completionHandler: completionHandler)
-    }
 }
 
 @MainActor
@@ -86,7 +83,14 @@ final class HandOverTouchTests: XCTestCase {
         XCTAssertTrue(controller.debugPlayer === b)
         XCTAssertEqual(b.writes + item.writes, [])
         XCTAssertFalse(steps.contains("notPlaying"))
-        XCTAssertEqual(item.forwardPlaybackEndTime.seconds, 10, accuracy: 0.01)
+        // R1: nothing caps the sounding song; its stated end is watched instead.
+        XCTAssertFalse(item.forwardPlaybackEndTime.isNumeric)
+        XCTAssertEqual(try XCTUnwrap(controller.debugEndBoundary), 10, accuracy: 0.01)
+        // A longer length learned after the hand-over moves the watched end and still writes nothing.
+        controller.debugLearnLength(12)
+        XCTAssertEqual(try XCTUnwrap(controller.debugEndBoundary), 12, accuracy: 0.01)
+        XCTAssertFalse(item.forwardPlaybackEndTime.isNumeric)
+        XCTAssertEqual(b.writes + item.writes, [])
         if tapped {
             let tap = try XCTUnwrap(Equalizer.shared.tap(for: item))
             let report = tap.mix.gapReport()
@@ -100,7 +104,7 @@ final class HandOverTouchTests: XCTestCase {
     func testProbeIndividualWrites() async throws {
         let url = try tone(20)
         defer { try? FileManager.default.removeItem(at: url) }
-        for name in ["policy", "end", "flags", "volume", "audioMix"] {
+        for name in ["policy", "end", "flags", "volume", "prerolls", "buffer", "audioMix"] {
             let item = AVPlayerItem(url: url)
             let tap = EqualizerAudioTap()
             await Equalizer.attach(to: item, processor: tap)
@@ -118,6 +122,8 @@ final class HandOverTouchTests: XCTestCase {
             case "end": item.forwardPlaybackEndTime = CMTime(seconds: 10, preferredTimescale: 600)
             case "flags": player.allowsExternalPlayback = true; player.isMuted = false
             case "volume": player.volume = 1
+            case "prerolls": player.cancelPendingPrerolls()
+            case "buffer": item.preferredForwardBufferDuration = 30
             default:
                 let mix = AVMutableAudioMix()
                 mix.inputParameters = item.audioMix?.inputParameters ?? []
