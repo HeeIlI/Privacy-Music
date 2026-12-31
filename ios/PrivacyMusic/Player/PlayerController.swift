@@ -354,7 +354,7 @@ final class PlayerController: ObservableObject {
         willSet {
             standbyItemObservation = nil
             standbyPlayerObservation = nil
-            standby?.player.cancelPendingPrerolls()
+            if let old = standby?.player, old.rate == 0 { old.cancelPendingPrerolls() }
         }
     }
     private var standbyItemObservation: NSKeyValueObservation?
@@ -1739,9 +1739,13 @@ final class PlayerController: ObservableObject {
             step("promote", "status=\(player.timeControlStatus.rawValue),rate=\(player.rate),"
                 + "waits=\(player.automaticallyWaitsToMinimizeStalling)")
             // Not on a player that is already sounding.
-            if player.rate == 0 { player.cancelPendingPrerolls() }
-            player.allowsExternalPlayback = true
-            player.isMuted = false
+            if player.rate == 0 {
+                player.cancelPendingPrerolls()
+                player.allowsExternalPlayback = true
+                player.isMuted = false
+            } else {
+                assert(player.allowsExternalPlayback && !player.isMuted)
+            }
             item = buffered
             observePlayer()
         } else {
@@ -1760,7 +1764,15 @@ final class PlayerController: ObservableObject {
         if !url.isFileURL { Diag.count("net.avplayer") }
         Diag.log("start", ["tag": Diag.tag(track.videoId), "source": promoted ? "standby" : url.isFileURL ? "file" : "network"]
             .merging(Diag.title(track.title)) { old, _ in old })
-        if fadeIn != nil && promoted { applyVolume(player, 0, track: track) } else { applyVolume(player, 1, track: track); fadeIn = nil }
+        if sounding?.item === item {
+            fadeIn = nil
+            if sleepScale != 1 { applyVolume(player, 1, track: track) }
+        } else if fadeIn != nil && promoted {
+            applyVolume(player, 0, track: track)
+        } else {
+            applyVolume(player, 1, track: track)
+            fadeIn = nil
+        }
         #if DEBUG
         usedPreparedAudio = promoted
         #endif
@@ -2760,6 +2772,7 @@ final class PlayerController: ObservableObject {
         waiting.isMuted = false
         waiting.allowsExternalPlayback = true
         applyVolume(waiting, 1, track: next)
+        assert(waiting.allowsExternalPlayback && !waiting.isMuted)
         waiting.setRate(1, time: .invalid, atHostTime: host)
         stitching = true
         joint = (waiting, host)
@@ -3043,6 +3056,7 @@ final class PlayerController: ObservableObject {
             self.joint = (heard, host)
             waiting.isMuted = false
             waiting.volume = self.bridgeTaps == nil ? 0 : self.sleepScale
+            assert(waiting.allowsExternalPlayback && !waiting.isMuted)
             waiting.setRate(1, time: .invalid, atHostTime: CMTimeAdd(host, CMTime(seconds: bridge.handOver,
                                                                                   preferredTimescale: 48000)))
             self.mixWatch?.cancel()
@@ -3253,6 +3267,7 @@ final class PlayerController: ObservableObject {
             waiting.isMuted = false
             waiting.allowsExternalPlayback = true
             self.applyVolume(waiting, 1, track: next)
+            assert(waiting.allowsExternalPlayback && !waiting.isMuted)
             waiting.setRate(Float(plan.bRate), time: .invalid, atHostTime: host)
             self.joint = (waiting, host)
             let wait = max(0, CMTimeGetSeconds(CMTimeSubtract(host, now))) + 0.02
@@ -4209,7 +4224,8 @@ final class PlayerController: ObservableObject {
 
     /// The one place a player's volume is set.
     private func applyVolume(_ target: AVPlayer, _ volume: Float, track: Track?) {
-        target.volume = bridgeSounding && target === player ? 0 : volume * sleepScale
+        let level: Float = bridgeSounding && target === player ? 0 : volume * sleepScale
+        if target.volume != level { target.volume = level }
     }
 
     private func setSleepScale(_ scale: Float) {
