@@ -27,6 +27,16 @@ final class JointWatchTests: XCTestCase {
         return processor
     }
 
+    func testPrepareCounterResetsAtWatchAndSurvivesBlocks() {
+        let processor = watched()
+        XCTAssertEqual(processor.gapReport().prepared, 0)
+        processor.prepare(rate: rate)
+        feed(processor, at: 1)
+        XCTAssertEqual(processor.gapReport().prepared, 1)
+        processor.watchGap()
+        XCTAssertEqual(processor.gapReport().prepared, 0)
+    }
+
     func testAHoleOfSilenceIsMeasured() {
         let processor = watched()
         for i in 0..<16 { feed(processor, at: Double(i) * 0.1, silent: (5..<11).contains(i)) }
@@ -49,5 +59,32 @@ final class JointWatchTests: XCTestCase {
         for i in 0..<12 { feed(processor, at: 5 + Double(i) * 0.1) }
         feed(processor, at: 5.2)
         XCTAssertTrue(processor.gapReport().rewound)
+    }
+
+    /// Blocks of one length, each `interval` after the last by the clock.
+    private func watch(blocks: Int, seconds: Double, interval: Double, peak: Float = 0.2) -> JointWatch {
+        var watch = JointWatch()
+        for i in 0..<blocks {
+            watch.block(peak: peak, seconds: seconds, wall: 100 + Double(i) * interval, itemTime: nil, gain: 1)
+        }
+        return watch
+    }
+
+    func testTheBlocksOwnLengthIsNotAHole() {
+        let heard = watch(blocks: 15, seconds: 0.0929, interval: 0.106)
+        XCTAssertEqual(heard.gapMs, 13.1, accuracy: 0.5)
+        XCTAssertEqual(heard.blockMs, 92.9, accuracy: 0.1)
+        XCTAssertEqual(heard.silentMs, 0)
+    }
+
+    func testALateBlockIsMeasuredByHowLateItCame() {
+        var heard = watch(blocks: 5, seconds: 0.0929, interval: 0.0929)
+        heard.block(peak: 0.2, seconds: 0.0929, wall: heard.lastWall + 0.0929 + 0.3, itemTime: nil, gain: 1)
+        XCTAssertEqual(heard.gapMs, 300, accuracy: 1)
+    }
+
+    func testSilentBlocksAreSummed() {
+        let heard = watch(blocks: 2, seconds: 0.1, interval: 0.1, peak: 0)
+        XCTAssertEqual(heard.silentMs, 200, accuracy: 1)
     }
 }

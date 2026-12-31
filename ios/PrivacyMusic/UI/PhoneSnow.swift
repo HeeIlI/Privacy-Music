@@ -104,11 +104,21 @@ final class SnowVideo: ObservableObject {
     @Published var playing = false
 }
 
+private struct TabPlayerKey: EnvironmentKey {
+    static let defaultValue: PlayerTransition? = nil
+}
+
 private struct SnowSeenKey: EnvironmentKey {
     static let defaultValue = true
 }
 
 extension EnvironmentValues {
+    // The reference stays stable. Only leaves that need visibility observe the player.
+    var tabPlayer: PlayerTransition? {
+        get { self[TabPlayerKey.self] }
+        set { self[TabPlayerKey.self] = newValue }
+    }
+
     /// False on screens kept built but not looked at (a neighbouring tab, anything under the player): only the
     /// screen in front has snow, so one layer is drawn instead of one per tab.
     var snowSeen: Bool {
@@ -126,6 +136,7 @@ struct SnowLayer: View {
     @AppStorage("phone.eco") private var eco = false
     @ObservedObject private var video = SnowVideo.shared
     @Environment(\.scenePhase) private var phase
+    @Environment(\.tabPlayer) private var tabPlayer
     @Environment(\.snowSeen) private var seen
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var solid
@@ -142,7 +153,7 @@ struct SnowLayer: View {
         SnowPolicy.plan(.init(enabled: enabled, playerOnly: place == "player", inPlayer: inPlayer,
                               active: phase == .active, lowPower: lowPower, eco: eco, thermal: thermal,
                               reduceMotion: reduceMotion, reduceTransparency: solid, video: video.playing,
-                              seen: seen))
+                              seen: seen && (inPlayer || tabPlayer?.mounted != true)))
     }
 
     private var layer: some View {

@@ -13,15 +13,21 @@ final class WordTimeStoreTests: XCTestCase {
     override func tearDown() { try? FileManager.default.removeItem(at: folder) }
 
     func testSavesAndReads() {
-        let times = WordTimes(lines: [[1, 1.5], nil])
+        let times = WordTimes(lines: [[1, 1.5], nil], ends: [[1.4, 2], nil])
         XCTAssertNil(store.times(for: "a"))
         store.save(times, for: "a")
         XCTAssertEqual(store.times(for: "a"), times)
     }
 
     func testOlderVersionIsNotRead() {
-        store.save(WordTimes(lines: [[1]], version: WordTimes.version - 1), for: "a")
+        store.save(WordTimes(lines: [[1]], ends: [[2]], version: WordTimes.version - 1), for: "a")
         XCTAssertNil(store.times(for: "a"))
+    }
+
+    func testAFileOfTheOldWayIsIgnored() throws {
+        try FileManager.default.createDirectory(at: store.folder, withIntermediateDirectories: true)
+        try Data(#"{"version":1,"lines":[[1]]}"#.utf8).write(to: store.url(for: "old"))
+        XCTAssertNil(store.times(for: "old"))
     }
 
     func testKeyFollowsTheText() {

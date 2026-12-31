@@ -41,6 +41,54 @@ enum CoverColors {
         }
     }
 
+    /// The player's ground, `side` × `side` RGB in and out: the cover blurred, its lightness held where the theme's
+    /// text reads, its colour a little stronger, and 15 % of the theme's `base`.
+    static func ground(pixels: [UInt8], side: Int = 48, base: UInt32, dark: Bool = true) -> [UInt8] {
+        guard side > 1, pixels.count >= side * side * 3 else { return [] }
+        var values: [Double] = pixels.prefix(side * side * 3).map { Double($0) / 255 }
+        for _ in 0..<3 {
+            values = blurred(values, side: side, step: 1)
+            values = blurred(values, side: side, step: side)
+        }
+        let under: [Double] = [Double((base >> 16) & 255), Double((base >> 8) & 255), Double(base & 255)]
+        var result = [UInt8](repeating: 0, count: side * side * 3)
+        for at in stride(from: 0, to: result.count, by: 3) {
+            var lab = oklab(values[at], values[at + 1], values[at + 2])
+            lab.l = dark ? min(lab.l * 0.55, 0.36) + 0.06 : 0.80 + 0.12 * lab.l
+            lab.a *= 1.35
+            lab.b *= 1.35
+            let colour = rgb(lab)
+            let channels: [Double] = [Double((colour >> 16) & 255), Double((colour >> 8) & 255), Double(colour & 255)]
+            for channel in 0..<3 {
+                let mixed: Double = channels[channel] * 0.85 + under[channel] * 0.15
+                result[at + channel] = UInt8(min(255, max(0, mixed.rounded())))
+            }
+        }
+        return result
+    }
+
+    /// One box blur of radius 6 along rows (`step` 1) or columns (`step` = `side`), the edge pixels repeated.
+    private static func blurred(_ values: [Double], side: Int, step: Int) -> [Double] {
+        let radius = 6
+        let other = step == 1 ? side : 1
+        var result = values
+        for line in 0..<side {
+            for channel in 0..<3 {
+                let start = line * other
+                var sum = 0.0
+                for offset in -radius...radius {
+                    sum += values[(start + min(side - 1, max(0, offset)) * step) * 3 + channel]
+                }
+                for i in 0..<side {
+                    result[(start + i * step) * 3 + channel] = sum / Double(2 * radius + 1)
+                    let enters = min(side - 1, i + radius + 1), leaves = max(0, i - radius)
+                    sum += values[(start + enters * step) * 3 + channel] - values[(start + leaves * step) * 3 + channel]
+                }
+            }
+        }
+        return result
+    }
+
     /// The mini-player's tint: between the top left and the bottom right light.
     static func tint(_ glows: [PhoneGlow]) -> UInt32 {
         guard let first = glows.first?.color, let last = glows.last?.color else { return 0 }
@@ -83,49 +131,76 @@ enum CoverColors {
     /// The same setting as `PhonePalette.ambient`.
     private var enabled: Bool { UserDefaults.standard.object(forKey: "phone.ambient") as? Bool ?? true }
     @Published private(set) var glows: [PhoneGlow] = []
+    /// The player's still background of the same cover.
+    @Published private(set) var ground: UIImage?
     /// The cover shown, for the cross-fade.
     @Published private(set) var key = ""
     private var wanted = ""
     private var pending: Task<Void, Never>?
-    private var cache: [String: [PhoneGlow]] = [:]
+    private var cache: [String: Found] = [:]
 
-    func follow(_ track: Track?) {
+    private struct Found {
+        let glows: [PhoneGlow]
+        let ground: UIImage?
+    }
+
+    /// `base` and `dark` are the theme on screen's: the ground is mixed with it.
+    func follow(_ track: Track?, base: UInt32, dark: Bool) {
         // Off: nothing is read.
         guard enabled else { return }
         // "" is a song without a cover: the theme's own background.
         let next = LibraryTone.key(track) ?? ""
-        guard next != wanted else { return }
-        wanted = next
+        let stamp = next.isEmpty ? "" : "\(next)|\(base)|\(dark)"
+        guard stamp != wanted else { return }
+        wanted = stamp
         pending?.cancel()
         // Until the new cover is read, the colours of the last one stay.
         pending = Task {
             // Not at the switch of the sound: nothing is read and nothing is redrawn until it is over.
             try? await Task.sleep(for: .seconds(1.5))
             guard !Task.isCancelled else { return }
-            var found = cache[next]
+            var found = cache[stamp]
             if found == nil, !next.isEmpty, let track {
-                found = await Task.detached(priority: .utility) { await Self.read(track) }.value
+                found = await Task.detached(priority: .utility) {
+                    await Self.read(track, base: base, dark: dark)
+                }.value
             }
             guard !Task.isCancelled else { return }
             if let found {
                 if cache.count >= 60 { cache.removeAll() }
-                cache[next] = found
+                cache[stamp] = found
             } else {
                 wanted = "" // a cover that did not load is asked for again the next time
             }
             // No cover, or it did not load: back to the plain background, not the light of another song.
             withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeInOut(duration: 1.2)) {
-                glows = found ?? []
+                glows = found?.glows ?? []
+                ground = found?.ground
                 key = found == nil ? "" : next
             }
         }
     }
 
-    private nonisolated static func read(_ track: Track) async -> [PhoneGlow]? {
+    private nonisolated static func read(_ track: Track, base: UInt32, dark: Bool) async -> Found? {
         var file = track.coverURL
         if file == nil, let thumbnail = track.thumbnail { file = await ImageCache.shared.load(thumbnail) }
         guard let file, let pixels = pixels(of: file) else { return nil }
-        return CoverColors.glows(pixels: pixels)
+        let ground = picture(CoverColors.ground(pixels: pixels, base: base, dark: dark), side: 48)
+        return Found(glows: CoverColors.glows(pixels: pixels), ground: ground)
+    }
+
+    private nonisolated static func picture(_ rgb: [UInt8], side: Int) -> UIImage? {
+        guard rgb.count == side * side * 3 else { return nil }
+        var bytes = [UInt8](repeating: 255, count: side * side * 4)
+        for pixel in 0..<side * side {
+            for channel in 0..<3 { bytes[pixel * 4 + channel] = rgb[pixel * 3 + channel] }
+        }
+        let image = bytes.withUnsafeMutableBytes { buffer -> CGImage? in
+            CGContext(data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8,
+                      bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
+                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.makeImage()
+        }
+        return image.map { UIImage(cgImage: $0) }
     }
 
     /// A 48 × 48 copy of the picture, RGB.

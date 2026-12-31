@@ -176,6 +176,8 @@ struct PhoneLyrics {
         let line = lines[index]
         let start = time(index, duration: duration)
         let next = time(index + 1, duration: duration)
+        // In a song with word times, a line without them was not heard surely: it lights whole, no guessed crawl.
+        if line.words == nil && hasWords { return position >= start ? 1 : 0 }
         var end = min(next, line.end ?? next)
         if line.words == nil && !estimated { end = SungText.sungEnd(line.text, start: start, limit: end) }
         return SungText.fraction(line.text, timed: line.words, start: start, end: max(start + 0.1, end), at: position)
@@ -507,29 +509,47 @@ struct PhonePlayerLyrics: View {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-uiTestLyrics") { return }
         #endif
-        guard UserDefaults.standard.bool(forKey: WordAlignQueue.enabledKey), !Task.isCancelled,
-              let text = lyrics, !text.hasWords, !text.estimated, !text.mismatch(duration: player.duration),
-              !ProcessInfo.processInfo.isLowPowerModeEnabled, let listed = track.videoId else { return }
+        guard !Task.isCancelled, let text = lyrics, let listed = track.videoId else { return }
         // The recording that plays (an album clip is played as its audio): the same one the text is for.
         let id = AudioVersions.shared.known(listed) ?? listed
-        guard let file = OfflineAudio.file(id) else { return }
+        let why: String? = !UserDefaults.standard.bool(forKey: WordAlignQueue.enabledKey) ? "switchOff"
+            : text.hasWords ? "hasWords"
+            : text.estimated ? "noLineTimes"
+            : text.mismatch(duration: player.duration) ? "mismatch"
+            : ProcessInfo.processInfo.isLowPowerModeEnabled ? "lowPower" : nil
+        if let why {
+            await WordAlignQueue.shared.noteSkipped(id, why: why)
+            return
+        }
+        // A streamed song may be saved a little later: looked for while its words are on the screen.
+        var saved = OfflineAudio.file(id)
+        while saved == nil {
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard !Task.isCancelled, player.current?.id == track.id else {
+                await WordAlignQueue.shared.noteSkipped(id, why: "noFile")
+                return
+            }
+            saved = OfflineAudio.file(id)
+        }
+        guard let file = saved else { return }
         let key = WordTimeStore.key(videoId: id, lines: text.lines)
         var times = WordTimeStore().times(for: key)
         if times == nil {
             let length = LengthBook.shared.seconds(for: track) ?? (player.duration > 0 ? player.duration : nil)
-            times = await WordAlignQueue.shared.times(for: key, lines: text.lines, file: file, expectedLength: length)
+            times = await WordAlignQueue.shared.times(for: key, videoId: id, listed: listed, lines: text.lines,
+                                                    file: file, expectedLength: length)
         }
-        guard let times, times.lines.count == text.lines.count, !Task.isCancelled,
-              player.current?.id == track.id else { return }
-        let lines = text.lines.enumerated().map { index, line -> PhoneLyrics.Line in
-            var filled = line
-            let words = WordAlignMath.split(line.text)
-            if let starts = times.lines[index], starts.count == words.count {
-                filled.words = zip(words, starts).map { PhoneLyrics.Word(text: $0.0, start: $0.1) }
-            }
-            return filled
+        guard let times, !Task.isCancelled, player.current?.id == track.id,
+              let lines = WordAlignMath.lines(text.lines, with: times.lines, ends: times.ends) else { return }
+        let filled = PhoneLyrics(lines: lines, source: text.source)
+        // Not under a line that is being sung: its fill would jump. The next line starts anew.
+        let sung = filled.active(at: player.lyricPosition() - offset, duration: player.duration)
+        while player.isPlaying, sung != nil,
+              filled.active(at: player.lyricPosition() - offset, duration: player.duration) == sung {
+            do { try await Task.sleep(nanoseconds: 300_000_000) } catch { return }
+            guard player.current?.id == track.id else { return }
         }
-        lyrics = PhoneLyrics(lines: lines, source: text.source)
+        lyrics = filled
     }
 
     private var timed: Bool {
@@ -796,7 +816,7 @@ private struct ProgressiveLine: View {
     @ViewBuilder private func filled(_ part: Double) -> some View {
         if #available(iOS 18.0, *) {
             // Row by row over a wrapped line, with a 12-point soft edge.
-            Text(verbatim: text).textRenderer(LyricFill(part: part))
+            Text(verbatim: text).textRenderer(LyricFill(part: part, characters: text.count))
         } else {
             Text(verbatim: text).opacity(0.35)
                 .overlay(alignment: .topLeading) {
@@ -823,17 +843,16 @@ private enum LyricFillMetrics {
 @available(iOS 18.0, *)
 private struct LyricFill: TextRenderer {
     let part: Double
+    let characters: Int
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
-        let widths = layout.map { $0.typographicBounds.rect.width }
-        var left = CGFloat(part) * widths.reduce(0, +)
-        for (line, width) in zip(layout, widths) {
+        for (line, lit) in zip(layout, ends(of: layout)) {
             var faint = context
             faint.opacity = 0.35
             faint.draw(line)
-            if left > 0 {
+            if let lit {
                 let box = line.typographicBounds.rect
-                let end = box.minX + min(left, width + LyricFillMetrics.edge)
+                let end = min(lit, box.maxX + LyricFillMetrics.edge)
                 var bright = context
                 bright.clipToLayer { layer in
                     layer.fill(Path(box.insetBy(dx: -LyricFillMetrics.edge, dy: -LyricFillMetrics.edge / 2)),
@@ -843,7 +862,39 @@ private struct LyricFill: TextRenderer {
                 }
                 bright.draw(line)
             }
-            left -= width
+        }
+    }
+
+    /// Where the bright part of each row ends; nil: the row is still faint. By letters when there is a glyph for
+    /// every character, otherwise (ligatures, emoji) by the share of the rows' widths.
+    private func ends(of layout: Text.Layout) -> [CGFloat?] {
+        let glyphs = layout.map { line in line.flatMap { run in run.map { $0.typographicBounds.rect } } }
+        if glyphs.reduce(0, { $0 + $1.count }) == characters {
+            return LyricFillMath.edge(lit: part * Double(characters),
+                                      glyphWidths: glyphs.map { $0.map(\.width) },
+                                      glyphMinX: glyphs.map { $0.map(\.minX) })
+        }
+        let widths = layout.map { $0.typographicBounds.rect.width }
+        var left = CGFloat(part) * widths.reduce(0, +)
+        return zip(layout, widths).map { line, width -> CGFloat? in
+            defer { left -= width }
+            return left > 0 ? line.typographicBounds.rect.minX + min(left, width + LyricFillMetrics.edge) : nil
+        }
+    }
+}
+
+enum LyricFillMath {
+    /// `lit` glyphs of all rows are bright. Per row: nil = all faint, `.greatestFiniteMagnitude` = all bright, else
+    /// the x where the bright part ends.
+    static func edge(lit: Double, glyphWidths: [[CGFloat]], glyphMinX: [[CGFloat]]) -> [CGFloat?] {
+        let index = Int(lit.rounded(.down))
+        let share = CGFloat(lit - Double(index))
+        var offset = 0
+        return zip(glyphWidths, glyphMinX).map { widths, starts -> CGFloat? in
+            defer { offset += widths.count }
+            if index >= offset + widths.count { return .greatestFiniteMagnitude }
+            guard index >= offset else { return nil }
+            return starts[index - offset] + share * widths[index - offset]
         }
     }
 }

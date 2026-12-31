@@ -6,6 +6,13 @@ struct RootView: View {
     var body: some View { RootContent(player: player) }
 }
 
+/// Observe the presentation here. The navigation value is built by the parent, outside this observation.
+private struct PlayerLayers<Tabs: View, Layers: View>: View {
+    let tabs: Tabs
+    let decorate: (Tabs) -> Layers
+    var body: some View { decorate(tabs) }
+}
+
 /// The tabs observe only song presence through hasSongChanges.
 private struct RootContent: View {
     private enum Tab: Hashable { case home, search, library, settings }
@@ -54,7 +61,13 @@ private struct RootContent: View {
 
     var body: some View {
         let _ = Diag.mark("root")
-        navigation
+        PlayerLayers(tabs: navigation.environment(\.tabPlayer, phone ? transition : nil)) { tabs in
+            decorate(tabs)
+        }
+    }
+
+    private func decorate<Tabs: View>(_ tabs: Tabs) -> some View {
+        tabs
         .diagTrace(tab: "\(selection)", player: showNowPlaying)
         .environment(transition)
         .onChange(of: transition.mounted) { _, mounted in
@@ -92,8 +105,6 @@ private struct RootContent: View {
         }
         .modifier(PlaybackFailureAlert(enabled: !showNowPlaying, lift: miniLift))
         .accessibilityHidden(phone && showNowPlaying)
-        // Under the player the tabs' snow stops; the player has its own.
-        .environment(\.snowSeen, !(phone && transition.mounted))
         // Under the open, still player nothing is drawn. A close sets `moving` in the same transaction, so the tabs
         // and their bar are back on its very first frame. `progress` is read only while the player stands still.
         .opacity(transition.shown && !transition.moving && transition.progress >= 1 ? 0 : 1)

@@ -24,10 +24,9 @@ private struct CoverTint<S: Shape>: View {
     var palette = PhonePalette()
     @ObservedObject private var light = CoverLight.shared
     @Environment(\.accessibilityReduceTransparency) private var solid
-    @Environment(\.phoneLimited) private var limited
 
     var body: some View {
-        if palette.ambient && palette.dark && !solid && !limited && !light.glows.isEmpty {
+        if palette.ambient && palette.dark && !solid && !light.glows.isEmpty {
             shape.fill(Color(rgb: CoverColors.tint(light.glows)).opacity(0.38))
                 .id(light.key).transition(.opacity)
         }
@@ -52,7 +51,9 @@ struct MiniPlayer: View {
     private var compact: Bool { phone && (inline || palette.compact) }
 
     var body: some View {
-        bar.task(id: LibraryTone.key(player.current)) { if phone { CoverLight.shared.follow(player.current) } }
+        bar.task(id: "\(LibraryTone.key(player.current) ?? "")|\(palette.current.bg)|\(palette.dark)") {
+            if phone { CoverLight.shared.follow(player.current, base: palette.current.bg, dark: palette.dark) }
+        }
     }
 
     @ViewBuilder private var bar: some View {

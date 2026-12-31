@@ -194,6 +194,9 @@ final class AlbumRenderer: @unchecked Sendable {
                     self.song = mark.song
                     self.startFrame = mark.frame
                     Diag.log("joint", ["by": "album", "path": "renderer", "src": mark.trim.source,
+                                       "basis": "pcm", "silentMs": "\(mark.silentMs)",
+                                       "lowerBound": mark.measuringHead ? "1" : "0",
+                                       "extraMs": mark.extraMs.map { String($0) } ?? "unknown",
                                        "trim": "\(mark.trim.skip)", "step": String(format: "%.4f", mark.step)])
                     self.onAdvance?(mark.song)
                 }

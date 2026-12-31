@@ -42,6 +42,34 @@ final class LyricTimingTests: XCTestCase {
         XCTAssertEqual(fill, 6.0 / 11, accuracy: 0.001)
     }
 
+    func testTimedFillCountsSpaces() {
+        XCTAssertEqual(SungText.spans("go on", words: ["go", "on", ""]), [3, 2, 0])
+        XCTAssertEqual(SungText.spans("Hello world", words: ["Hello ", "world"]), [6, 5])
+        XCTAssertEqual(SungText.spans("abc", words: ["x", "yz"]), [1, 2])
+        let words = [PhoneLyrics.Word(text: "go", start: 1), PhoneLyrics.Word(text: "on", start: 2)]
+        XCTAssertEqual(SungText.fraction("go on", timed: words, start: 1, end: 3, at: 2), 3.0 / 5, accuracy: 0.001)
+    }
+
+    func testLineWithoutWordsLightsWhole() {
+        let worded = PhoneLyrics.Line(text: "one", start: 1, words: [PhoneLyrics.Word(text: "one", start: 1)])
+        let song = PhoneLyrics(lines: [worded, .init(text: "two three", start: 10)], source: "LRC")
+        XCTAssertEqual(song.fraction(1, at: 9.9, duration: 30), 0)
+        XCTAssertEqual(song.fraction(1, at: 10.1, duration: 30), 1)
+        let plain = PhoneLyrics(lines: [.init(text: "two three", start: 10)], source: "LRC")
+        XCTAssertLessThan(plain.fraction(0, at: 10.1, duration: 30), 1)
+    }
+
+    func testGlyphEdge() {
+        let widths: [[CGFloat]] = [[10, 10], [20, 20]]
+        let starts: [[CGFloat]] = [[0, 10], [0, 20]]
+        XCTAssertEqual(LyricFillMath.edge(lit: 0, glyphWidths: widths, glyphMinX: starts), [0, nil])
+        XCTAssertEqual(LyricFillMath.edge(lit: 1.5, glyphWidths: widths, glyphMinX: starts), [15, nil])
+        XCTAssertEqual(LyricFillMath.edge(lit: 3.5, glyphWidths: widths, glyphMinX: starts),
+                       [.greatestFiniteMagnitude, 30])
+        XCTAssertEqual(LyricFillMath.edge(lit: 4, glyphWidths: widths, glyphMinX: starts),
+                       [.greatestFiniteMagnitude, .greatestFiniteMagnitude])
+    }
+
     func testTextOfAnotherRecordingIsNoticed() {
         let long = PhoneLyrics(lines: [.init(text: "a", start: 5), .init(text: "b", start: 220)], source: "LRC")
         XCTAssertTrue(long.mismatch(duration: 175))
