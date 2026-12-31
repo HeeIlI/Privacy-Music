@@ -72,7 +72,7 @@ final class StitchLeadTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(1500))
         XCTAssertEqual(waiting.rate, 0)
         XCTAssertEqual(player.index, 0)
-        player.play()
+        player.resume()
         for _ in 0..<500 where player.index == 0 { try await Task.sleep(for: .milliseconds(10)) }
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertEqual(player.index, 1)
