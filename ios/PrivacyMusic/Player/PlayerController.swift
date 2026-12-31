@@ -1372,7 +1372,7 @@ final class PlayerController: ObservableObject {
         startup = nil
         loadTask?.cancel()
         loadTask = nil
-        stopFade()
+        stopFade(keepCurve: by == "mix" || by == "mix4" || by == "gapless")
         cancelTransition()
         tailTask?.cancel()
         recoveryTask?.cancel()
