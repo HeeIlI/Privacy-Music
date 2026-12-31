@@ -177,6 +177,10 @@ final class SoundTraceFixture {
     private var interrupts: Bool { ["mixNext", "mixPause", "mixOff", "mixPrefer"].contains(scenario) }
     private var both: Double?
     private var acted: Double?
+    private var actedPosition = 0.0
+    /// For a red run: when the first song was heard at all, and how long two were heard at most.
+    private var firstHeard: Double?
+    private var longestBoth = 0.0
     private var after: Set<ObjectIdentifier> = []
     private var timer: Timer?
     private var sampled: Double?
@@ -190,6 +194,7 @@ final class SoundTraceFixture {
     private var playing: [ObjectIdentifier: ObjectIdentifier] = [:]
     private var changed: Double?
     private var window: UIWindow?
+    private var mashup: MashupTrace?
 
     private init(player: PlayerController, scenario: String) {
         self.player = player
@@ -201,6 +206,12 @@ final class SoundTraceFixture {
         defaults.set(scenario == "slider0" ? 0.0 : 3.0, forKey: "phone.transition")
         defaults.set(scenario == "noTap" || scenario == "slider0", forKey: "phone.debug.noTap")
         if scenario.hasPrefix("chain") { return startChain(skipping: scenario == "chainSkip") }
+        if scenario == "mashup" {
+            defaults.removeObject(forKey: MixSettings.preferredKey)
+            let trace = MashupTrace(player: player) { [weak self] in self?.show($0) }
+            mashup = trace
+            return trace.start()
+        }
         let album = scenario.hasPrefix("album")
         let padded = scenario == "albumPadded"
         var tracks: [Track] = []
@@ -320,6 +331,7 @@ final class SoundTraceFixture {
         let heard = player.tracedPlayers.filter {
             $0.timeControlStatus == .playing && $0.rate > 0 && $0.volume > 0 && !$0.isMuted
         }
+        if firstHeard == nil, !heard.isEmpty { firstHeard = now - began }
         if let acted {
             // A new preferred transition is not for the one being heard: both songs go on right after it.
             if scenario == "mixPrefer" {
@@ -330,21 +342,32 @@ final class SoundTraceFixture {
             if now - acted >= 2 { after.formUnion(heard.map(ObjectIdentifier.init)) }
             guard now - acted >= 3 else { return }
             let main = player.tracedPlayers.first.map(ObjectIdentifier.init)
-            report(String(format: "ok=YES audible=%d main=%d", after.count,
-                          after.allSatisfy { $0 == main } ? 1 : 0))
+            let only = after.allSatisfy { $0 == main }
+            var text = "ok=YES audible=\(after.count) main=\(only ? 1 : 0)"
+            // More than one: says where the songs were, so that a red run names its cause.
+            if after.count > 1 || !only {
+                text += String(format: " actedAt=%.1f at=%.1f index=%d step=%@", actedPosition, player.position,
+                               player.index, player.debugLastStep)
+            }
+            report(text)
         } else if heard.count < 2 {
             both = nil
             // Says why no mix began, so that a red run names its cause (MixWhy and the player's last step).
             if now - began > 60 {
-                report("ok=NO noOverlap why=\(player.mixWhy?.rawValue ?? "none") step=\(player.debugLastStep) "
-                    + "mix=\(MixSettings.on ? 1 : 0) working=\(MixSettings.working ? 1 : 0)")
+                var text = "ok=NO noOverlap why=\(player.mixWhy?.rawValue ?? "none") step=\(player.debugLastStep)"
+                text += " mix=\(MixSettings.on ? 1 : 0) working=\(MixSettings.working ? 1 : 0)"
+                text += String(format: " firstSound=%.1f longest=%.1f index=%d at=%.1f", firstHeard ?? -1, longestBoth,
+                               player.index, player.position)
+                report(text)
             }
         } else {
             let since = both ?? now
             both = since
+            longestBoth = max(longestBoth, now - since)
             // The coming player counts as playing from the moment it is scheduled, `lead` before its sound.
             if now - since >= MixSettings.lead + 1.5 {
                 acted = now
+                actedPosition = player.position
                 act()
             }
         }
@@ -541,6 +564,193 @@ final class SoundTraceFixture {
         window.rootViewController?.view.addSubview(label)
         window.isHidden = false
         self.window = window
+    }
+}
+
+/// `-uiTestSoundTrace mashup`: the learned mix in the player itself, from two saved maps to the queue on the second
+/// song: the player's own choice, the rendered bridge and both joints. The voice model cannot run on the simulator,
+/// so the two songs' stems are made here; everything after them is what the phone does.
+@MainActor
+private final class MashupTrace {
+    private struct Song: Sendable {
+        var id: String
+        var bpm: Double
+        var seconds: Double
+        /// Its bars that sing, and the bar it gets loud on.
+        var sung: Range<Int>
+        var drop: Int
+        var root: Double
+        var loudness: Float
+
+        func map() -> TrackMap {
+            let beat = 60 / bpm
+            let beats = (0..<Int(seconds / beat)).map { Double($0) * beat }
+            let starts = stride(from: 0, to: beats.count - 3, by: 4).map { beats[$0] }
+            func level(_ bar: Int) -> Float { bar < drop ? -18 : -12 }
+            var map = TrackMap(duration: seconds, firstSound: 0, lastSound: seconds - 0.1, beats: beats,
+                               downbeatPhase: 0, bpm: bpm, beatConfidence: 1, downbeatConfidence: 1,
+                               phraseStarts: Array(stride(from: 0, to: starts.count, by: 4)), sections: [],
+                               bars: starts.indices.map {
+                                   TrackMap.Bar(start: starts[$0], energy: level($0), bass: -18,
+                                                vocal: sung.contains($0) ? 0.9 : 0)
+                               },
+                               loudness: loudness, key: nil, vocalsKnown: true, endsWithFade: false)
+            map.source = "model"
+            let head = starts.filter { $0 < 60 }.count
+            let tail = starts.firstIndex { $0 >= map.lastSound - 60 } ?? 0
+            let chroma: [Float] = [6, 1, 2, 1, 4, 3, 1, 5, 1, 2, 1, 1]
+            map.tailFirstBar = tail
+            map.voiceHead = (0..<head).map { sung.contains($0) ? 0 : -40 }
+            map.voiceTail = (tail..<starts.count).map { sung.contains($0) ? 0 : -40 }
+            map.levelHead = (0..<head).map(level)
+            map.bodyLevel = -12
+            map.chromaHead = Array(repeating: chroma, count: head)
+            map.chromaTail = Array(repeating: chroma, count: starts.count - tail)
+            map.musicLowTail = Array(repeating: -12, count: starts.count - tail)
+            return map
+        }
+
+        func sound(_ time: Double) -> (voice: Float, music: Float) {
+            guard time >= 0, time < seconds else { return (0, 0) }
+            let beat = 60 / bpm
+            let bar = Int(time / (4 * beat))
+            let since = time.truncatingRemainder(dividingBy: beat)
+            let turn: Double = 2 * Double.pi
+            var music: Double = 0.12 * sin(turn * root * time)
+            music += 0.12 * sin(turn * root / 4 * time)
+            if since < 0.02 { music += 0.2 * sin(turn * 2000 * since) * exp(-since * 300) }
+            if bar < drop { music *= 0.5 }
+            let voice: Double = sung.contains(bar) ? 0.15 * sin(turn * 700 * time) : 0
+            return (Float(voice), Float(music))
+        }
+
+        func write() -> Bool {
+            let rate = 44100.0
+            guard let url = AheadCache.file(id),
+                  let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
+                  let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(rate * seconds)),
+                  let data = buffer.floatChannelData else { return false }
+            buffer.frameLength = AVAudioFrameCount(rate * seconds)
+            for i in 0..<Int(buffer.frameLength) {
+                let one = sound(Double(i) / rate)
+                data[0][i] = one.voice + one.music
+            }
+            try? FileManager.default.createDirectory(at: AheadCache.directory, withIntermediateDirectories: true)
+            try? FileManager.default.removeItem(at: url)
+            let settings: [String: Any] = [AVFormatIDKey: kAudioFormatAppleLossless, AVSampleRateKey: rate,
+                                           AVNumberOfChannelsKey: 1]
+            do { try AVAudioFile(forWriting: url, settings: settings).write(from: buffer) } catch { return false }
+            return true
+        }
+
+        func stems(from: Double, length: Double) -> Stems {
+            let start = max(0, from), count = Int(length * 44100)
+            var voice = [Float](repeating: 0, count: count * 2), music = voice
+            for i in 0..<count {
+                let one = sound(start + Double(i) / 44100)
+                voice[i * 2] = one.voice
+                voice[i * 2 + 1] = one.voice
+                music[i * 2] = one.music
+                music[i * 2 + 1] = one.music
+            }
+            return Stems(voice: voice, music: music, start: start)
+        }
+    }
+
+    private let player: PlayerController
+    private let done: (String) -> Void
+    private let leaving = Song(id: "mashAAAAAAA", bpm: 120, seconds: 120, sung: 0..<0, drop: 0, root: 262,
+                               loudness: -12)
+    /// Three decibels apart: the bridge then goes on for two bars after the drop, long enough to measure B under it.
+    private let coming = Song(id: "mashBBBBBBB", bpm: 124, seconds: 110, sung: 8..<16, drop: 16, root: 330,
+                              loudness: -15)
+    private var timer: Timer?
+    private var style = "none", why = "none", heard = 0.0, over: Double?
+    /// How far A at the start, and B at the end, are from where the bridge has them.
+    private var first: [Double] = [], last: [Double] = []
+
+    init(player: PlayerController, done: @escaping (String) -> Void) {
+        self.player = player
+        self.done = done
+    }
+
+    func start() {
+        guard MixModels.available else { return done("ok=NO noModels") }
+        let a = leaving, b = coming
+        let one = a.map(), two = b.map()
+        guard let plan = MixPlanner4.plan(a: one, b: two) else { return done("ok=NO noPlan") }
+        TrackMapStore().save(one, for: a.id)
+        TrackMapStore().save(two, for: b.id)
+        PlayerController.debugModelsHealthy = true
+        VocalSplitter.debugSplit = { url, from, length in
+            (url.lastPathComponent.contains(a.id) ? a : b).stems(from: from, length: length)
+        }
+        Task { @MainActor in
+            let written = await Task.detached { a.write() && b.write() }.value
+            guard written else { return done("ok=NO file") }
+            var tracks: [Track] = []
+            for song in [a, b] {
+                var track = Track(id: "yt:" + song.id, title: song.id, artist: "Privacy Music", album: nil, duration: nil,
+                                  fileName: "", hasCover: false, addedAt: Date(timeIntervalSince1970: 0))
+                track.videoId = song.id
+                tracks.append(track)
+            }
+            player.play(tracks, startAt: 0)
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            player.seek(to: 50)
+            watch(plan)
+        }
+    }
+
+    private func watch(_ plan: MixPlan4) {
+        let window = BridgeRenderer.times(plan), began = CACurrentMediaTime()
+        let timer = Timer(timeInterval: 0.01, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.sample(window, began: began) }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    private func sample(_ window: (start: Double, end: Double, bTo: Double, handOver: Double), began: Double) {
+        guard timer != nil else { return }
+        let now = CACurrentMediaTime(), length = window.end - window.start
+        if let learned = player.mixNext?.learned { style = learned.rawValue }
+        if let reason = player.mixWhy { why = reason.rawValue }
+        let main = player.debugPlayer
+        if let bridge = player.debugBridge, bridge.timeControlStatus == .playing {
+            let at = bridge.currentTime().seconds, place = main.currentTime().seconds
+            if at > 0.2, at < length - 0.05 {
+                heard = max(heard, at)
+                if player.index == 0, at < window.handOver - 0.2 {
+                    first.append(abs(place - (window.start + at)))
+                } else if player.index == 1, main.timeControlStatus == .playing {
+                    last.append(abs(place - (window.bTo - length + at)))
+                }
+            }
+        } else if heard > 0, over == nil {
+            over = now
+        }
+        if let over, now - over >= 2 {
+            let sounding = main.timeControlStatus == .playing && main.volume > 0 && !main.isMuted
+            finish(String(format: "ok=%@ style=%@ heard=%.2f length=%.2f startOff=%.3f endOff=%.3f index=%d at=%.1f",
+                          sounding ? "YES" : "NO", style, heard, length, middle(first), middle(last), player.index,
+                          main.currentTime().seconds))
+        } else if now - began > 110 {
+            finish("ok=NO noBridge style=\(style) why=\(why) step=\(player.debugLastStep) "
+                + "index=\(player.index) at=\(Int(player.position))")
+        }
+    }
+
+    private func middle(_ values: [Double]) -> Double {
+        values.isEmpty ? 9 : values.sorted()[values.count / 2]
+    }
+
+    private func finish(_ text: String) {
+        timer?.invalidate()
+        timer = nil
+        PlayerController.debugModelsHealthy = nil
+        VocalSplitter.debugSplit = nil
+        done(text)
     }
 }
 #endif

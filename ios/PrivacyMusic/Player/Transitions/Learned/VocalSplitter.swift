@@ -26,7 +26,15 @@ enum VocalSplitter {
     static let chunk = 256, overlap = 32
     static let inputName = "mag", outputName = "vocals"
 
+    #if DEBUG
+    /// Stems made by a sound test: the model does not run on the simulator.
+    nonisolated(unsafe) static var debugSplit: (@Sendable (URL, Double, Double) async -> Stems?)?
+    #endif
+
     static func split(_ url: URL, from: Double, length: Double, forBridge: Bool = false) async -> Stems? {
+        #if DEBUG
+        if let debugSplit { return await debugSplit(url, from, length) }
+        #endif
         func allowed() -> Bool {
             let budget = MixPreparationBudget(.now)
             return forBridge ? budget.canSplit : budget.canAnalyse
