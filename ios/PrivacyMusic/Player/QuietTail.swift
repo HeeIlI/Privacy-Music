@@ -115,10 +115,12 @@ extension QuietTail {
         let step = Int(format.sampleRate / 100)
         let frames = step * 800
         guard file.length > Int64(frames * 2),
-              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)) else { return nil }
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)),
+              let part = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)) else { return nil }
         if tail { file.framePosition = file.length - Int64(frames) }
-        do { try file.read(into: buffer) } catch { return nil }
-        guard Int(buffer.frameLength) == frames, let data = buffer.floatChannelData else { return nil }
+        // One read can come back short.
+        guard fill(buffer, frames: AVAudioFrameCount(frames), from: file, through: part),
+              Int(buffer.frameLength) == frames, let data = buffer.floatChannelData else { return nil }
         var values = [Double]()
         for i in 0..<800 {
             guard !Task.isCancelled else { return nil }

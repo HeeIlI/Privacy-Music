@@ -91,7 +91,8 @@ final class AlbumReader: @unchecked Sendable {
             if let frames = smpb?.keep { return AlbumTrim(keep: frames, source: "elst") }
             if let exact {
                 let wanted = Int((exact * stored.mSampleRate).rounded())
-                let given = first.timeMapping.source.duration.seconds * stored.mSampleRate
+                let edit = first.timeMapping.source
+                let given = CMTimeSubtract(edit.end, edit.start).seconds * stored.mSampleRate
                 // More than the rounding of a millisecond is padding.
                 if given.isFinite, given - Double(wanted) > 45 { return AlbumTrim(keep: wanted, source: "stated") }
             }
