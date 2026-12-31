@@ -1785,7 +1785,8 @@ final class PlayerController: ObservableObject {
         if !promoted { item.preferredForwardBufferDuration = 1.5 }
         if onPrefix, let playable = instant?.playable { Self.stop(item, atEndOfPrefix: playable) }
         let generation = loadGeneration
-        if integrated, let setup = Equalizer.shared.bind(item, song: track.videoId ?? track.id) {
+        if integrated || dependencies?.makePlayer != nil,
+           let setup = Equalizer.shared.bind(item, song: track.videoId ?? track.id, sounding: sounding?.item === item) {
             startup?.event("EQ installation")
             waitingForEQ = true
             step("eq.wait")
