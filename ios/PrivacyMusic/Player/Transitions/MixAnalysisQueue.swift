@@ -27,6 +27,9 @@ actor MixAnalysisQueue {
         return urgent ? budget.canAnalyse : budget.canSplit
     }
 
+    /// How many are being made or wait.
+    var jobs: Int { running.count }
+
     // Includes cache upgrades without a player waiter. Recheck at the time this actor runs.
     func cancelDisallowed() {
         for job in running.values where !Self.cool(job.urgent) { job.task.cancel() }

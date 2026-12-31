@@ -129,6 +129,8 @@ actor WordAlignQueue {
         }
     }
 
+    var jobs: Int { running.count }
+
     /// On a memory warning, or when the switch goes off: every job stops after the stretch it is
     /// on, and the model can leave memory.
     func cancelAll(why: String = "memory") {

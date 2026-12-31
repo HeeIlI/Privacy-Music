@@ -36,6 +36,7 @@ struct PrivacyMusicApp: App {
         MixSettings.moveOnlineDefault()
         PlayerController.moveInstantOn()
         MixNightJob.register()
+        CPUGuard.shared.start()
         #if PM_DIAGNOSTICS
         // First: everything after it belongs to this build.
         Diag.log("launch", ["build": DiagSummary.build])

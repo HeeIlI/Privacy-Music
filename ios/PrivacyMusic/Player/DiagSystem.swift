@@ -89,18 +89,10 @@ final class DiagSystem: NSObject, MXMetricManagerSubscriber {
         foreground()
     }
 
-    /// Processor time of the whole app, all threads, in seconds.
-    nonisolated static func cpuSeconds() -> Double {
-        var usage = rusage()
-        guard getrusage(RUSAGE_SELF, &usage) == 0 else { return 0 }
-        func seconds(_ time: timeval) -> Double { Double(time.tv_sec) + Double(time.tv_usec) / 1_000_000 }
-        return seconds(usage.ru_utime) + seconds(usage.ru_stime)
-    }
-
     /// Once a minute while the app is on screen or plays: how much of a core it took. Without it there is no
     /// telling whether the app or the modem warms the phone.
     private func watchCPU() {
-        cpuMark = (ProcessInfo.processInfo.systemUptime, Self.cpuSeconds())
+        cpuMark = (ProcessInfo.processInfo.systemUptime, CPUGuard.cpuSeconds())
         let timer = DispatchSource.makeTimerSource(queue: .main)
         timer.schedule(deadline: .now() + 60, repeating: 60, leeway: .seconds(5))
         timer.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.sampleCPU() } }
@@ -109,7 +101,7 @@ final class DiagSystem: NSObject, MXMetricManagerSubscriber {
     }
 
     private func sampleCPU() {
-        let now = (wall: ProcessInfo.processInfo.systemUptime, cpu: Self.cpuSeconds())
+        let now = (wall: ProcessInfo.processInfo.systemUptime, cpu: CPUGuard.cpuSeconds())
         defer { cpuMark = now }
         let screen = UIApplication.shared.applicationState == .active
         let playing = PlayerController.shared?.isPlaying == true
@@ -185,10 +177,27 @@ final class DiagSystem: NSObject, MXMetricManagerSubscriber {
             for hang in payload.hangDiagnostics ?? [] {
                 Diag.log("systemHang", ["ms": "\(Int(hang.hangDuration.converted(to: .seconds).value * 1000))"])
             }
-            if let count = payload.cpuExceptionDiagnostics?.count, count > 0 {
-                Diag.log("cpuException", ["count": "\(count)"])
+            for load in payload.cpuExceptionDiagnostics ?? [] {
+                Diag.log("cpuException", ["count": "1",
+                                          "cpuS": "\(Int(load.totalCPUTime.converted(to: .seconds).value))",
+                                          "overS": "\(Int(load.totalSampledTime.converted(to: .seconds).value))",
+                                          "at": Self.heaviest(load.callStackTree.jsonRepresentation())])
             }
         }
+    }
+
+    /// The way to where most samples were taken, the last eight steps: library names and offsets, nothing else.
+    nonisolated static func heaviest(_ json: Data) -> String {
+        guard let root = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
+              let stacks = root["callStacks"] as? [[String: Any]] else { return "?" }
+        func samples(_ frame: [String: Any]) -> Int { frame["sampleCount"] as? Int ?? 0 }
+        var next = stacks.flatMap { $0["callStackRootFrames"] as? [[String: Any]] ?? [] }.max { samples($0) < samples($1) }
+        var way: [String] = []
+        while let frame = next, way.count < 512 {
+            way.append("\(frame["binaryName"] as? String ?? "?")+\(frame["offsetIntoBinaryTextSegment"] as? Int ?? 0)")
+            next = (frame["subFrames"] as? [[String: Any]])?.max { samples($0) < samples($1) }
+        }
+        return way.suffix(8).joined(separator: ">").replacingOccurrences(of: " ", with: "_")
     }
 
     nonisolated func didReceive(_ payloads: [MXMetricPayload]) {

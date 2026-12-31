@@ -21,6 +21,8 @@ struct WorkState: Equatable {
     var dataSaving = false
     /// Offline, the official player, or preparing ahead switched off.
     var resolveOff = false
+    /// Behind a locked screen the app took so much of the processor that iOS would soon end it (`CPUGuard`).
+    var strained = false
 
     static var now: WorkState {
         WorkState(cellular: !PhoneResources.shared.unmetered && !PhoneResources.shared.constrainedNetwork,
@@ -31,7 +33,8 @@ struct WorkState: Equatable {
                   eco: UserDefaults.standard.bool(forKey: "phone.eco"),
                   dataSaving: StreamQuality.saving,
                   resolveOff: PhonePolicy.offline || UserDefaults.standard.bool(forKey: "phone.official")
-                      || UserDefaults.standard.object(forKey: "phone.preheat") as? Bool == false)
+                      || UserDefaults.standard.object(forKey: "phone.preheat") as? Bool == false,
+                  strained: CPUGuard.strained)
     }
 }
 
@@ -53,6 +56,12 @@ enum WorkBudget {
     static func allowed(_ lane: Lane, _ state: WorkState, started: Bool = false) -> Bool {
         let hot = state.thermal == .serious || state.thermal == .critical
         let saving = state.lowPower || state.thermal != .nominal
+        if state.strained {
+            switch lane {
+            case .tap, .next, .resolve, .buffer, .mix: break
+            case .ahead, .bulk, .extras, .analysis, .analysisNext, .voice, .mixFetch, .mixFetchMobile, .mixFetchNext: return false
+            }
+        }
         switch lane {
         case .tap, .next: return true
         case .ahead: return !state.constrained && !saving && !state.background
