@@ -39,7 +39,7 @@ final class AlbumRenderer: @unchecked Sendable {
     init(first: AlbumReader, from: Double, processor: EqualizerAudioTap?) {
         offset = from
         timeline = AlbumTimeline(first: first, process: processor.map { tap in
-            { samples in AlbumRenderer.run(tap, on: &samples) }
+            { (samples: inout [Float]) in AlbumRenderer.run(tap, on: &samples) }
         })
         clock.addRenderer(audio)
     }
