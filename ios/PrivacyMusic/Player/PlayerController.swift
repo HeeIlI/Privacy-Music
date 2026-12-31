@@ -605,7 +605,10 @@ final class PlayerController: ObservableObject {
         })
         sessionObservers.append(center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
             MixModels.unload()
-            Task { await WordAligner.shared.unload() }
+            Task {
+                await WordAlignQueue.shared.cancelAll()
+                await WordAligner.shared.unload()
+            }
         })
         sessionObservers.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in

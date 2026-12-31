@@ -37,13 +37,14 @@ actor WordAlignQueue {
         case stop(String)
     }
 
-    static func gate() -> Gate {
-        if ProcessInfo.processInfo.isLowPowerModeEnabled { return .stop("lowPower") }
-        if ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue {
-            return .wait("heat")
-        }
-        // An app ended in the background by iOS would count as a run that never came back.
-        if PhoneResources.shared.inactive { return .wait("background") }
+    static func gate(lowPower: Bool = ProcessInfo.processInfo.isLowPowerModeEnabled,
+                     thermal: ProcessInfo.ThermalState = ProcessInfo.processInfo.thermalState,
+                     inactive: Bool = PhoneResources.shared.inactive) -> Gate {
+        if lowPower { return .stop("lowPower") }
+        // Waiting would keep the model and the song's sound in memory under music playing in the background, and iOS
+        // ends such an app first. The song is heard again when its words are next opened.
+        if inactive { return .stop("background") }
+        if thermal.rawValue >= ProcessInfo.ThermalState.serious.rawValue { return .wait("heat") }
         return .go
     }
 
@@ -103,7 +104,7 @@ actor WordAlignQueue {
         return await wait(for: task, key: key)
     }
 
-    /// The closed panel only stops waiting; the work goes on and is saved.
+    /// The work goes on when the panel closes, and is saved.
     private func wait(for task: Task<WordTimes?, Never>, key: String) async -> WordTimes? {
         let times = await task.value
         if running[key]?.task == task { running[key] = nil }
@@ -118,12 +119,20 @@ actor WordAlignQueue {
         }
     }
 
+    /// On a memory warning: every job stops after the stretch it is on, and the model can leave memory.
+    func cancelAll() {
+        guard !running.isEmpty else { return }
+        for job in running.values { job.task.cancel() }
+        running = [:]
+        Diag.log("wordAlign", ["off": "memory"])
+    }
+
     private func note(_ key: String, progress: Double) {
         running[key]?.progress = progress
     }
 
     /// Why a song was never asked for, once per song.
-    func skipped(_ videoId: String, why: String) {
+    func noteSkipped(_ videoId: String, why: String) {
         guard skipped.insert(videoId + why).inserted else { return }
         Diag.log("wordAlign", ["tag": Diag.tag(videoId), "done": "no", "why": why])
     }
@@ -156,7 +165,7 @@ actor WordAlignQueue {
     }
 }
 
-/// Waits while the phone is hot or the app is in the background. One job uses it, one step after another.
+/// Waits while the phone is hot; ends the job in the background. One job uses it, one step after another.
 private final class WordPace: @unchecked Sendable {
     var waitedMs = 0
     var reason = "-"
@@ -176,7 +185,7 @@ private final class WordPace: @unchecked Sendable {
                 return why
             case .wait(let why):
                 reason = why
-                // A suspended app that iOS ends is not a crash in the model.
+                // An app that iOS ends while it waits is not a crash in the model.
                 if !paused, let counted {
                     UserDefaults.standard.set(counted, forKey: WordAlignQueue.unfinishedKey)
                     paused = true

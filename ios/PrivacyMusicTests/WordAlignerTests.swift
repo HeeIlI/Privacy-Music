@@ -25,6 +25,14 @@ final class WordAlignerTests: XCTestCase {
         XCTAssertGreaterThan(times.starts[9], times.starts[0])
     }
 
+    func testTheGateLetsNoModelStayInTheBackground() {
+        XCTAssertEqual(WordAlignQueue.gate(lowPower: false, thermal: .fair, inactive: false), .go)
+        XCTAssertEqual(WordAlignQueue.gate(lowPower: false, thermal: .nominal, inactive: true), .stop("background"))
+        XCTAssertEqual(WordAlignQueue.gate(lowPower: false, thermal: .serious, inactive: true), .stop("background"))
+        XCTAssertEqual(WordAlignQueue.gate(lowPower: false, thermal: .serious, inactive: false), .wait("heat"))
+        XCTAssertEqual(WordAlignQueue.gate(lowPower: true, thermal: .nominal, inactive: false), .stop("lowPower"))
+    }
+
     func testTheSwitchTurnsOffAfterTwoRunsThatNeverEnded() throws {
         let name = "word-align-test"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))

@@ -518,7 +518,7 @@ struct PhonePlayerLyrics: View {
             : text.mismatch(duration: player.duration) ? "mismatch"
             : ProcessInfo.processInfo.isLowPowerModeEnabled ? "lowPower" : nil
         if let why {
-            await WordAlignQueue.shared.skipped(id, why: why)
+            await WordAlignQueue.shared.noteSkipped(id, why: why)
             return
         }
         // A streamed song may be saved a little later: looked for while its words are on the screen.
@@ -526,7 +526,7 @@ struct PhonePlayerLyrics: View {
         while saved == nil {
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             guard !Task.isCancelled, player.current?.id == track.id else {
-                await WordAlignQueue.shared.skipped(id, why: "noFile")
+                await WordAlignQueue.shared.noteSkipped(id, why: "noFile")
                 return
             }
             saved = OfflineAudio.file(id)
