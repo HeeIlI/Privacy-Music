@@ -46,6 +46,22 @@ final class WordAlignerTests: XCTestCase {
         XCTAssertTrue(WordAlignQueue.mayRun(defaults))
     }
 
+    func testTurningTheSwitchOnLetsTheWordsShow() throws {
+        let name = "word-align-switch-test"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defaults.removePersistentDomain(forName: name)
+        defer { defaults.removePersistentDomain(forName: name) }
+        let lighting = "phone.lyrics.progressive"
+        defaults.set(false, forKey: lighting)
+        defaults.set(1, forKey: WordAlignQueue.unfinishedKey)
+        WordAlignQueue.prepareSwitchOn(defaults)
+        XCTAssertNil(defaults.object(forKey: lighting), "«Рядками» would hide the words")
+        XCTAssertEqual(defaults.integer(forKey: WordAlignQueue.unfinishedKey), 0)
+        defaults.set(true, forKey: lighting)
+        WordAlignQueue.prepareSwitchOn(defaults)
+        XCTAssertTrue(defaults.bool(forKey: lighting), "«Поступово» stays")
+    }
+
     /// The lines said one after another into one file, and the second each begins at.
     private func spoken(_ lines: [String]) async throws -> (URL, [Double]) {
         guard let voice = AVSpeechSynthesisVoice(language: "en-US") else { throw XCTSkip("no en-US voice") }
