@@ -762,8 +762,9 @@ final class PlayerController: ObservableObject {
         let generation = loadGeneration
         Task { [weak self] in
             do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+            // A pause in these two seconds must not drop the work for the rest of the song.
             guard let self, self.loadGeneration == generation, self.player.currentItem === sounding.item,
-                  self.isPlaying, self.started else { return }
+                  self.started else { return }
             work(self)
         }
     }
