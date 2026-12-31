@@ -58,13 +58,18 @@ Your data stays where it is on every install and update: `~/.local/share/privacy
 
 ### 🍎 iPhone / iPad (preview)
 
-**[⬇ Download PrivacyMusic-iOS.ipa](https://github.com/CEOofFameIndustry/Privacy-Music/releases/latest/download/PrivacyMusic-iOS.ipa)** — iOS / iPadOS 17 or newer.
+**[⬇ Get the 0.7.0 test build](https://github.com/CEOofFameIndustry/Privacy-Music/actions/workflows/ios.yml?query=branch%3Amain)** — iOS / iPadOS 17 or newer. Sign in to GitHub,
+open the latest successful run on `main` and download `PrivacyMusic-ios-<number>` under **Artifacts** (a ZIP with the
+IPA inside, kept for 30 days). This build has not been tested on a physical device yet.
+
+The [IPA in the latest release](https://github.com/CEOofFameIndustry/Privacy-Music/releases/latest/download/PrivacyMusic-iOS.ipa) is an older version.
 
 Not in the App Store: install it from a Windows PC or a Mac with the free tool [Sideloadly](https://sideloadly.io) and
 your own Apple ID (a free Apple ID re-signs every 7 days; your data stays).
 Step-by-step guide: **[in Ukrainian](ios/INSTALL.uk.md)** · [in English](ios/README.md#installing-from-windows-with-sideloadly).
 
-This first version plays your own music files (added from the Files app) and restores a backup from the Android app. The YouTube Music catalogue, lock-screen controls, AirPlay and syncing with your computer come later.
+It has the YouTube Music catalogue, your own music files, offline downloads, lock-screen controls, AirPlay, sync with
+your computer and restoring a backup from the Android app.
 
 ---
 
@@ -74,10 +79,11 @@ This first version plays your own music files (added from the Files app) and res
 * A library on your device: likes, playlists (sorting, search inside a playlist, custom covers), offline downloads.
 * Listening stats as year-in-review cards (minutes, your #1 song and artist, top 5, your kind of listener, discoveries), also as a full-screen story.
 * Home recommendations computed on your device, with “Pick again” for fresh picks.
-* Share a playlist as a link (opens as a playlist in Privacy Music and in YouTube) or as a playlist file.
+* Share a playlist as a link (opens as the whole playlist in Privacy Music; without the app it opens the first song in YouTube Music) or as a playlist file.
 * “About” for a song: views, likes, date, description and comments.
 * Lyrics, including time-synced lyrics (LRCLIB, opt-in).
-* Crossfade, gapless albums, a 10-band equalizer (on the phone too) with your own presets and per-song settings, choice of audio output.
+* Crossfade (on the phone too), gapless albums, a 10-band equalizer (on the phone too) with your own presets and per-song settings, choice of audio output.
+* Backups of the whole library to one file (plain by default, encrypted with a recovery key if you choose), opened by the phone and the computer.
 * Import from Telegram (covers are found automatically), Spotify links, CSV/Excel and YouTube Music.
 * Devices nearby: phone ↔ computer over your local network with end-to-end encryption — remote control, hand-off, and sync of likes, playlists, saved albums, statistics and equalizer presets, each in the direction you choose (phone → computer, both ways, computer → phone, or off).
 * Interface in 11 languages.

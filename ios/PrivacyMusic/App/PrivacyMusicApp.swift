@@ -31,6 +31,7 @@ struct PrivacyMusicApp: App {
         // Before the player: it decides about the audio tap as soon as it has a song.
         MixSettings.switchOldOff()
         MixSettings.moveOnlineDefault()
+        PlayerController.moveInstantOn()
         MixNightJob.register()
         #if PM_DIAGNOSTICS
         // First: everything after it belongs to this build.

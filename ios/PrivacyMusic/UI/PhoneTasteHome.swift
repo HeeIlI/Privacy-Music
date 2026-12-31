@@ -20,7 +20,6 @@ struct PhoneTasteHome: View {
     @Environment(\.dynamicTypeSize) private var type
     @AppStorage("phone.offline") private var offline = false
     @AppStorage("phone.region") private var region = "global"
-    @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var feed = HomeFeed.shared
     @ObservedObject private var filter = RussianFilter.shared
@@ -150,7 +149,10 @@ struct PhoneTasteHome: View {
         }
         .animation(PM.standard, value: loading)
         .task(id: request) { await fetch(request) }
-        .onChange(of: phase) { _, new in if new == .active && loaded == nil { retry += 1 } }
+        // A notification, not `scenePhase`: reading that rebuilt every shelf each time Control Center was opened.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            if loaded == nil { retry += 1 }
+        }
         .onAppear {
             feed.load(profile: taste.profileID)
             // The first time on the spot, so that Home does not come up empty.
@@ -650,7 +652,7 @@ struct PhoneTasteHome: View {
         feed.recompute(inputs, force: pulled)
         guard feed.stale || pulled || missing else { loaded = request; loading = false; return }
         loading = true
-        guard phase != .background, !PhonePolicy.hot, !PhonePolicy.offline, !PhonePolicy.deferExtras else { loading = false; return }
+        guard UIApplication.shared.applicationState != .background, !PhonePolicy.hot, !PhonePolicy.offline, !PhonePolicy.deferExtras else { loading = false; return }
         let selection = sources(artists, round: request.refresh + feed.pickRound)
         var fetched: [TasteMix] = []
         await withTaskGroup(of: TasteMix.self) { tasks in
@@ -667,7 +669,7 @@ struct PhoneTasteHome: View {
         guard !Task.isCancelled, request.profile == taste.profileID, artists == taste.artists else { return }
         guard !PhonePolicy.deferExtras else { loading = false; return }
         feed.recompute(inputs)
-        await feed.offer(TasteMix.ordered(fetched, for: selection), visible: phase == .active)
+        await feed.offer(TasteMix.ordered(fetched, for: selection), visible: UIApplication.shared.applicationState == .active)
         guard !Task.isCancelled else { return }
         if pulled { update() }
         loaded = request

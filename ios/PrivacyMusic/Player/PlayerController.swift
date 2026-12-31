@@ -350,7 +350,10 @@ final class PlayerController: ObservableObject {
     private var seekToken = UUID()
     // One muted, paused buffer shared by the queue and the visible suggestion.
     private struct Standby {
+        /// The queue row's song.
         let id: String
+        /// Whose audio is buffered: the row's own, or the album audio paired with a clip row.
+        let playID: String
         let url: URL
         let duration: Double?
         let player: AVPlayer
@@ -1450,8 +1453,13 @@ final class PlayerController: ObservableObject {
            let entry = standby, entry.id == id {
             // The next song is already buffered (from the network or from a saved file): use exactly that buffer.
             streaming = !entry.url.isFileURL
-            LengthBook.shared.note(id, entry.duration, .stated) // length-ok: YouTube states it
-            length.truth = LengthBook.shared.trusted(id)
+            LengthBook.shared.note(entry.playID, entry.duration, .stated) // length-ok: YouTube states it
+            if entry.playID != id {
+                clipStandIns.remove(id)
+                LengthBook.shared.note(id, entry.duration, .stated) // length-ok: the row plays its pair
+            }
+            playingID = entry.playID
+            length.truth = LengthBook.shared.trusted(entry.playID)
             applyLength()
             attach(entry.url, track: track, autoplay: autoplay, startAt: startAt)
             return
@@ -1883,7 +1891,17 @@ final class PlayerController: ObservableObject {
 
     /// The code switch and the person's own («Миттєвий старт»). Off: everything goes as before the instant start.
     static var instantOn: Bool {
-        InstantFetch.enabled && UserDefaults.standard.object(forKey: "phone.instant") as? Bool != false
+        InstantFetch.enabled && UserDefaults.standard.object(forKey: instantKey) as? Bool != false
+    }
+
+    static let instantKey = "phone.instant"
+    static let instantMovedKey = "phone.instant.on0731"
+    /// Once: «Миттєвий старт» goes on again. It was switched off while its join to the whole file repeated a moment of
+    /// the song; the owner asked for the start at once (31.12). Switched off after this, it stays off.
+    static func moveInstantOn(_ defaults: UserDefaults = .standard) {
+        guard !defaults.bool(forKey: instantMovedKey) else { return }
+        defaults.removeObject(forKey: instantKey)
+        defaults.set(true, forKey: instantMovedKey)
     }
 
     /// The first thing that keeps a tapped song from starting from its head, for the report.
@@ -2491,7 +2509,7 @@ final class PlayerController: ObservableObject {
             NetPace.shared.networkMoved()
             let network = await StreamResolver.shared.networkMoved()
             if let entry = self?.standby, !entry.url.isFileURL,
-               await StreamResolver.shared.invalidateStandby(entry.id, url: entry.url, network: network) {
+               await StreamResolver.shared.invalidateStandby(entry.playID, url: entry.url, network: network) {
                 if let self, self.standby?.url == entry.url { self.cancelStitch(); self.standby = nil }
             }
             guard let self, self.isPlaying, self.started, !self.resolving else { return }
@@ -2504,7 +2522,7 @@ final class PlayerController: ObservableObject {
     private func noteRefused(_ id: String, client: String?) async {
         guard dependencies == nil, await StreamResolver.shared.mediaRefused(id, client: client) else { return }
         if let entry = standby, !entry.url.isFileURL,
-           await StreamResolver.shared.refuses(entry.url, id: entry.id), standby?.url == entry.url {
+           await StreamResolver.shared.refuses(entry.url, id: entry.playID), standby?.url == entry.url {
             cancelStitch()
             standby = nil
         }
@@ -2530,13 +2548,13 @@ final class PlayerController: ObservableObject {
         standby = nil
     }
 
-    /// Asks ahead of time whether an album clip has an audio pair; without one it is prepared like any song.
+    /// Asks ahead of time whether an album clip has an audio pair; then its audio, or the clip itself, is prepared.
     private func learnAudioVersion(_ track: Track, delay: Double, queued: Bool) {
         guard dependencies == nil, PhonePolicy.canResolveAhead, !externalRoute, track.needsAudioVersion,
               let id = track.videoId, AudioVersions.shared.known(id) == nil else { return }
         preparingID = id
         prepareTask = Task(priority: .utility) { [weak self] in
-            guard await AudioVersions.shared.id(for: track) == id, !Task.isCancelled, let self,
+            guard await AudioVersions.shared.id(for: track) != nil, !Task.isCancelled, let self,
                   self.preparingID == id, self.isPlaying == queued else { return }
             self.preparingID = nil
             self.schedulePreparation(track, delay: delay, queued: queued)
@@ -2544,8 +2562,10 @@ final class PlayerController: ObservableObject {
     }
 
     private func schedulePreparation(_ track: Track, delay: Double, queued: Bool) {
+        // A clip row with a known pair is prepared like any song, from the pair's address. It used to be left out, so an
+        // album listed as clips went silent at every end whose next song was not saved (diagnostics 1418).
         guard PhonePolicy.canResolveAhead, let id = track.videoId, !externalRoute,
-              !AudioVersions.shared.maySwap(track) else {
+              let playID = AudioVersions.shared.prepared(track) else {
             clearPreloading()
             learnAudioVersion(track, delay: delay, queued: queued)
             return
@@ -2556,29 +2576,34 @@ final class PlayerController: ObservableObject {
         prepareTask = Task(priority: .utility) { [weak self] in
             do { try await Task.sleep(nanoseconds: UInt64(delay * 1e9)) } catch { return }
             guard !Task.isCancelled, let self, self.isPlaying == queued, !self.resolving, !self.externalRoute else { return }
-            if let file = OfflineAudio.file(id) {
+            if let file = OfflineAudio.file(playID) {
                 // A saved song is buffered from the file: no network, and the crossfade can use it.
                 guard PhonePolicy.canBufferAhead else { return }
-                self.buffer(id, url: file, duration: LengthBook.shared.trusted(id)?.seconds)
+                self.buffer(id, playID: playID, url: file, duration: LengthBook.shared.trusted(playID)?.seconds)
                 return
             }
-            guard await StreamResolver.shared.preparationAllowed() else { return }
+            guard await StreamResolver.shared.preparationAllowed() else {
+                self.step("standby.skip", "clients")
+                return
+            }
             let resolved: StreamResolver.Resolved
-            do { resolved = try await StreamResolver.shared.stream(for: id, lane: queued ? .next : .ahead) }
+            do { resolved = try await StreamResolver.shared.stream(for: playID, lane: queued ? .next : .ahead) }
             catch {
                 // Find the other version while the current song still plays.
                 if (error as? StreamResolver.Failure)?.needsLogin == true, !Task.isCancelled, queued {
-                    await self.substituteNext(id: id)
+                    await self.substituteNext(id: playID)
+                } else if !Task.isCancelled {
+                    self.step("standby.skip", "\(StreamResolver.kind(of: error))")
                 }
                 return
             }
             guard !Task.isCancelled, PhonePolicy.canResolveAhead, !self.externalRoute,
                   self.isPlaying == queued, !self.resolving, PhonePolicy.canBufferAhead else { return }
-            LengthBook.shared.note(id, resolved.duration, .stated) // length-ok: YouTube states it
+            LengthBook.shared.note(playID, resolved.duration, .stated) // length-ok: YouTube states it
             // Until the chosen moment only the head is kept, so that a skipped song costs tens of kilobytes. With the
             // instant start off a skip would wait for the whole song, so only «Економно» still waits.
             if queued, Self.instantOn || LoadAhead.now == .economy {
-                if Self.instantOn { await HeadCache.shared.prefetch(id, source: resolved) }
+                if Self.instantOn { await HeadCache.shared.prefetch(playID, source: resolved) }
                 while true {
                     // Skipped to it (or past it): this preparation has no next song any more.
                     guard !Task.isCancelled, self.isPlaying, self.followingID == id else { return }
@@ -2588,17 +2613,19 @@ final class PlayerController: ObservableObject {
                 }
                 guard !self.externalRoute, !self.resolving, PhonePolicy.canBufferAhead else { return }
             }
-            self.buffer(id, url: resolved.url, duration: LengthBook.shared.trusted(id)?.seconds)
+            self.buffer(id, playID: playID, url: resolved.url, duration: LengthBook.shared.trusted(playID)?.seconds)
         }
     }
 
     /// The next song in the queue needs a sign-in: swap in its other version before its turn comes.
+    /// `id`: the audio that was refused, which for a clip row is its pair's.
     private func substituteNext(id: String) async {
         let position = index + 1
         await AlternativeFinder.shared.noteRestricted(id)
-        guard queue.indices.contains(position), queue[position].videoId == id,
-              let found = await AlternativeFinder.shared.find(queue[position]),
-              queue.indices.contains(position), position == index + 1, queue[position].videoId == id else { return }
+        guard queue.indices.contains(position), AudioVersions.shared.prepared(queue[position]) == id else { return }
+        let row = queue[position]
+        guard let found = await AlternativeFinder.shared.find(row, excluding: [id]),
+              queue.indices.contains(position), position == index + 1, queue[position] == row else { return }
         queue[position] = found.track
         saveState()
         preparingID = nil
@@ -2611,7 +2638,7 @@ final class PlayerController: ObservableObject {
         return (index + 1 < queue.count ? queue[index + 1] : (wraps ? queue.first : nil))?.videoId
     }
 
-    private func buffer(_ id: String, url: URL, duration: Double?) {
+    private func buffer(_ id: String, playID: String, url: URL, duration: Double?) {
         // While a prefix plays, the second player (and the equalizer's waiting tap) belong to the join.
         if onPrefix { return }
         let item = makeItem(url)
@@ -2619,7 +2646,7 @@ final class PlayerController: ObservableObject {
         let silent = Self.makePlayer(dependencies?.makePlayer)
         silent.isMuted = true
         silent.allowsExternalPlayback = false
-        standby = Standby(id: id, url: url, duration: duration, player: silent)
+        standby = Standby(id: id, playID: playID, url: url, duration: duration, player: silent)
         step("standby.buffer")
         if integrated { Equalizer.shared.prepare(item, song: id) }
         // Both statuses must be ready before preroll. A stale callback must never
@@ -2853,7 +2880,7 @@ final class PlayerController: ObservableObject {
     /// The saved audio of a song, when the phone has all of it.
     private func mixFile(_ track: Track, asset: AVAsset?) -> URL? {
         if let url = (asset as? AVURLAsset)?.url, url.isFileURL { return url }
-        return track.videoId.flatMap { OfflineAudio.file($0) } ?? track.fileURL
+        return AudioVersions.shared.prepared(track).flatMap { OfflineAudio.file($0) } ?? track.fileURL
     }
 
     /// The plain overlap, planned again so that the coming song starts where its sound does.
@@ -2877,6 +2904,9 @@ final class PlayerController: ObservableObject {
         mixPending = false
         guard let current else { return }
         let key = current.videoId ?? mine.path
+        // A map belongs to the audio that sounds: a clip row's pair has its own, not one made of the clip.
+        let mineMap = AudioVersions.shared.prepared(current) ?? key
+        let theirMap = AudioVersions.shared.prepared(next) ?? nextID
         let recent = recentMixes
         let playlist = source(of: current, next)
         // With the new mixer in the app the old one only ever overlaps plainly: its styles were turned down (24.12).
@@ -2891,8 +2921,8 @@ final class PlayerController: ObservableObject {
             }
             // A song skipped early is never read: the analysis waits for the thirtieth second. Maps already saved
             // cost nothing and are used at once.
-            var saved = await MixAnalysisQueue.shared.knows(nextID)
-            if saved { saved = await MixAnalysisQueue.shared.knows(key) }
+            var saved = await MixAnalysisQueue.shared.knows(theirMap)
+            if saved { saved = await MixAnalysisQueue.shared.knows(mineMap) }
             while !saved {
                 guard !Task.isCancelled, let self, self.player.currentItem === item else { return }
                 if self.mixWatchers > 0 || self.position >= 30 { break }
@@ -2903,9 +2933,9 @@ final class PlayerController: ObservableObject {
             let began = Date(), heard = self?.position ?? 0
             // The coming song first: its entry is needed whatever the leaving one turns out to be.
             let tag = Diag.tag(nextID)
-            guard let b = await MixAnalysisQueue.shared.map(for: nextID, file: theirs, urgent: true),
+            guard let b = await MixAnalysisQueue.shared.map(for: theirMap, file: theirs, urgent: true),
                   !Task.isCancelled,
-                  let a = await MixAnalysisQueue.shared.map(for: key, file: mine, urgent: true) else {
+                  let a = await MixAnalysisQueue.shared.map(for: mineMap, file: mine, urgent: true) else {
                 if !Task.isCancelled {
                     self?.noteWhy(PhonePolicy.analysisNextAllowed(.now) ? .analysisFailed : .hot, tag: tag)
                 }
@@ -3567,8 +3597,13 @@ final class PlayerController: ObservableObject {
                 if await AudioVersions.shared.id(for: track) != nil { found = true }
             }
             guard found, !Task.isCancelled, let self, self.isPlaying, !self.onPrefix else { return }
-            self.resolveAhead()
-            self.prefetchAhead()
+            // The coming song may be the one just learnt: it is buffered now, not at the next change of the queue.
+            if self.started, !self.resolving, !self.stitching, self.standby?.id != self.followingID {
+                self.prepareNext(keepingPlan: true)
+            } else {
+                self.resolveAhead()
+                self.prefetchAhead()
+            }
         }
     }
 
@@ -3631,7 +3666,9 @@ final class PlayerController: ObservableObject {
         let next = repeatMode == .one ? current : (index + 1 < queue.count ? queue[index + 1] : (wraps ? queue.first : nil))
         guard let next else { clearPreloading(); return }
         // Set the steady-state buffer before the song starts so its first tick needs no write.
-        let delay = current.map { albumJoin($0, next) } == true ? 0.0 : 8.0
+        // Near the end (a seek there) there is no time to wait either.
+        let ending = duration > 0 && (tailEnd ?? duration) - position <= 40
+        let delay = ending || current.map { albumJoin($0, next) } == true ? 0.0 : 8.0
         schedulePreparation(next, delay: delay, queued: true)
     }
 
@@ -3656,7 +3693,8 @@ final class PlayerController: ObservableObject {
         guard notedJoin != key else { return }
         notedJoin = key
         var fields = ["tag": Diag.tag(id), "nb": order.map { $0 ? "1" : "0" } ?? "nil", "path": path, "why": why,
-                      "src": OfflineAudio.file(id) == nil ? "stream" : "file", "standby": ready ? "ready" : "no",
+                      "src": (AudioVersions.shared.prepared(b) ?? id) == id ? (OfflineAudio.file(id) == nil ? "stream" : "file")
+                          : (albumFile(b) == nil ? "pairStream" : "pairFile"), "standby": ready ? "ready" : "no",
                       "left": String(format: "%.1f", left), "prefix": onPrefix ? "1" : "0"]
         if why == "clip" { fields["type"] = "\(a.videoType ?? "unknown")/\(b.videoType ?? "unknown")" }
         if let title = Diag.title(a.title)["title"] { fields["from"] = title }
@@ -3667,8 +3705,9 @@ final class PlayerController: ObservableObject {
     private func prefetchAhead() {
         let ahead = LoadAhead.now
         var ids = ahead.songsAhead > 0 ? upcoming(ahead.songsAhead) : [], mix: [String] = []
-        if MixSettings.active, index + 1 < queue.count, !AudioVersions.shared.maySwap(queue[index + 1]) {
-            mix = MixSource.wanted(current: current, next: queue[index + 1]) { OfflineAudio.file($0) != nil }
+        if MixSettings.active, index + 1 < queue.count, AudioVersions.shared.prepared(queue[index + 1]) != nil {
+            mix = MixSource.wanted(current: current, next: queue[index + 1],
+                                   id: { AudioVersions.shared.prepared($0) }) { OfflineAudio.file($0) != nil }
             ids = mix + ids.filter { !mix.contains($0) }
         }
         // Over Wi‑Fi the record's next song needs no permission of its own.
@@ -3684,8 +3723,8 @@ final class PlayerController: ObservableObject {
     /// near its end.
     private func analyseAhead() {
         let next = index + 1 < queue.count ? queue[index + 1] : nil
-        let id = next?.videoId
-        if let early = earlyMap, early.id != id, early.id != current?.videoId {
+        let id = next.flatMap { AudioVersions.shared.prepared($0) }
+        if let early = earlyMap, early.id != id, early.id != current.flatMap({ AudioVersions.shared.prepared($0) }) {
             early.task.cancel()
             earlyMap = nil
         }
@@ -3713,8 +3752,8 @@ final class PlayerController: ObservableObject {
     private func comingWhole() -> String? {
         guard index + 1 < queue.count, let current else { return nil }
         let next = queue[index + 1]
-        let mixed = MixSettings.active && !albumJoin(current, next) && !AudioVersions.shared.maySwap(next)
-        guard let id = comingAlbum() ?? (mixed ? next.videoId : nil), OfflineAudio.file(id) == nil,
+        let mixed = MixSettings.active && !albumJoin(current, next)
+        guard let id = comingAlbum() ?? (mixed ? AudioVersions.shared.prepared(next) : nil), OfflineAudio.file(id) == nil,
               MixSource.mayFetchNext(allowed: MixSettings.nextOnMobile, state: .now,
                                      canBuffer: PhonePolicy.canBufferAhead, heard: position,
                                      left: (tailEnd ?? duration) - position,
@@ -3732,7 +3771,7 @@ final class PlayerController: ObservableObject {
         guard let file = OfflineAudio.file(fetched.id) else { return }
         let bytes = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
         Diag.log("mixFetch", ["tag": Diag.tag(fetched.id), "net": fetched.net, "kb": "\(bytes / 1024)",
-                              "used": current?.videoId == fetched.id ? "yes" : "skipped"])
+                              "used": current.flatMap { AudioVersions.shared.prepared($0) } == fetched.id ? "yes" : "skipped"])
     }
 
     /// The coming song arrived as a file while its stream waits: the file is buffered instead, so that it plays
@@ -3744,9 +3783,10 @@ final class PlayerController: ObservableObject {
         }
         guard !stitching, index + 1 < queue.count, let id = queue[index + 1].videoId, let standby, standby.id == id,
               !standby.url.isFileURL, (tailEnd ?? duration) - position > 20,
-              let file = OfflineAudio.file(id), PhonePolicy.canBufferAhead else { return }
+              let file = OfflineAudio.file(standby.playID), PhonePolicy.canBufferAhead else { return }
+        let playID = standby.playID
         cancelPreparation()
-        buffer(id, url: file, duration: LengthBook.shared.trusted(id)?.seconds)
+        buffer(id, playID: playID, url: file, duration: LengthBook.shared.trusted(playID)?.seconds)
     }
 
     /// A song of the pair has arrived after the end was planned blind: now its map can say where and how.
@@ -4558,11 +4598,19 @@ final class PlayerController: ObservableObject {
         return true
     }
 
+    /// Buffers the coming song as `prepareNext` would: the preroll and the plan follow by themselves.
+    func debugBuffer(url: URL, duration: Double) {
+        guard index + 1 < queue.count, let id = queue[index + 1].videoId else { return }
+        buffer(id, url: url, duration: duration)
+    }
+    var debugStandby: AVPlayer? { standby?.player }
     var debugOnAlbumClock: Bool { albumRun?.renderer != nil }
     var debugAlbumRunning: Bool { albumRun?.songs.count == 2 }
     var debugEntryReady: Bool { albumReady != nil }
     func debugAlbumArrival() { bufferFromFile() }
     var debugPlayer: AVPlayer { player }
+    /// The last path step, for a sound test that has to say where a mix stopped.
+    var debugLastStep: String { lastStep }
     var debugEndBoundary: Double? { endBoundary?.time.seconds }
     /// A length learned after the song came in, as `fetchStatedLength` does.
     func debugLearnLength(_ seconds: Double) {
@@ -4800,7 +4848,8 @@ final class PlayerController: ObservableObject {
               radioPending == nil, current?.videoId != nil, queue.count - index - 1 <= 2 else { return }
         let seeds = [seedID, current?.videoId].compactMap { $0 } + tasteSeeds
         guard !seeds.isEmpty else { return }
-        let seed = seeds[autoplayRounds % seeds.count]
+        // By a clip's audio: a clip's radio lists clips, which are left out below.
+        let seed = PhoneRelatedStore.radioID(seeds[autoplayRounds % seeds.count])
         autoplayRounds += 1
         // Not `radioRequest`: that one changes with every song, and a song may change while this loads.
         let run = autoplayRun

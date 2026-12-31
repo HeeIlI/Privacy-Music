@@ -16,6 +16,13 @@ final class MixSourceTests: XCTestCase {
         XCTAssertEqual(MixSource.wanted(current: a, next: a) { _ in false }, ["aaaaaaaaaaa"])
     }
 
+    func testAClipIsFetchedByItsAudio() {
+        let a = song("aaaaaaaaaaa"), b = song("bbbbbbbbbbb")
+        let audio = { (track: Track) -> String? in track.videoId == "bbbbbbbbbbb" ? "ccccccccccc" : track.videoId }
+        XCTAssertEqual(MixSource.wanted(current: a, next: b, id: audio) { _ in false }, ["ccccccccccc", "aaaaaaaaaaa"])
+        XCTAssertEqual(MixSource.wanted(current: a, next: b, id: audio) { $0 == "ccccccccccc" }, ["aaaaaaaaaaa"])
+    }
+
     func testMobileDataOnlyWhenAllowedAndNeverWhileSaving() {
         var state = WorkState()
         XCTAssertTrue(MixSource.mayFetch(mobile: false, state: state, canBuffer: true))

@@ -236,19 +236,19 @@ struct PlayPauseButton: View {
         .buttonStyle(.plain)
         .task(id: player.isPlaying && player.isBuffering) {
             guard player.isPlaying && player.isBuffering else {
-                if loading { withAnimation(PM.quick) { loading = false } }
+                if loading { withAnimation(PM.soft) { loading = false } }
                 return
             }
             // A quick start shows nothing; only a wait the person would notice.
-            try? await Task.sleep(for: .milliseconds(600))
-            if !Task.isCancelled { withAnimation(PM.quick) { loading = true } }
+            try? await Task.sleep(for: .milliseconds(900))
+            if !Task.isCancelled { withAnimation(PM.soft) { loading = true } }
         }
         .accessibilityLabel(player.isPlaying ? T("Пауза") : T("Відтворити"))
         .accessibilityValue(player.isBuffering ? T("Буферизація…") : "")
     }
 }
 
-/// A thin arc that turns while audio is loading; with Reduce Motion a still, faint ring.
+/// A thin faint ring with a soft light going round it while audio is loading; with Reduce Motion only the ring.
 struct LoadingRing: View {
     let diameter: CGFloat
     let reduceMotion: Bool
@@ -256,8 +256,9 @@ struct LoadingRing: View {
 
     var body: some View {
         Circle()
-            .trim(from: 0, to: reduceMotion ? 1 : 0.28)
-            .stroke(.primary.opacity(reduceMotion ? 0.25 : 0.7), style: StrokeStyle(lineWidth: max(2, diameter / 28), lineCap: .round))
+            .stroke(AngularGradient(colors: [.primary.opacity(reduceMotion ? 0.22 : 0.06), .primary.opacity(reduceMotion ? 0.22 : 0.38),
+                                             .primary.opacity(reduceMotion ? 0.22 : 0.06)], center: .center),
+                    lineWidth: max(1.5, diameter / 40))
             .frame(width: diameter, height: diameter)
             .rotationEffect(.degrees(turned ? 360 : 0))
             .onAppear {

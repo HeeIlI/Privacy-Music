@@ -25,6 +25,9 @@ struct PhonePlayerQueue: View {
     @State private var mixPanel = false
     /// The list's way to a new song; a newer one takes over.
     @State private var following: Task<Void, Never>?
+    /// The song the list stands at. A song further than the neighbouring one is a jump: the list is not slid there.
+    private struct Followed { let id: String; let index: Int }
+    @State private var followed: Followed?
 
     private struct Row: Identifiable {
         let id: String
@@ -197,6 +200,8 @@ struct PhonePlayerQueue: View {
             }
         }
         let items = snapshot.items
+        // Rows moving to new places and the scroll to a far song at once drew rows over each other (video 1418).
+        let jumped = followed.map { $0.id != current && abs($0.index - shown) > 1 } ?? false
         return List {
             ForEach(items) { item in
                 switch item {
@@ -223,7 +228,8 @@ struct PhonePlayerQueue: View {
         .environment(\.defaultMinListRowHeight, 1)
         .animation(PM.standard, value: player.queue.count)
         .animation(PM.standard, value: player.autoplayFrom)
-        .animation(PM.standard, value: player.index)
+        .animation(jumped ? nil : PM.standard, value: player.index)
+        .opacity(jumped ? 0 : 1)
         .contentMargins(.vertical, PD.gap, for: .scrollContent)
         // Rows dissolve under the switch above and before the timeline below instead of being cut.
         .mask { PhoneFadedEdges() }
@@ -235,6 +241,11 @@ struct PhonePlayerQueue: View {
             } else {
                 proxy.scrollTo(current, anchor: .center)
             }
+            followed = Followed(id: current, index: shown)
+        }
+        .onChange(of: shown) { _, now in
+            // The same song at another place: rows were added or removed above it.
+            if followed?.id == current { followed = Followed(id: current, index: now) }
         }
         .onChange(of: jump) { _, _ in
             proxy.scrollTo(current, anchor: .center)
@@ -247,12 +258,16 @@ struct PhonePlayerQueue: View {
                 // The list takes its new rows first. Scrolled in the same update, in which rows leave it, the
                 // collection view was sent to a row it no longer had and the app ended.
                 try? await Task.sleep(nanoseconds: 80_000_000)
-                guard !Task.isCancelled, snapshot.generation == player.queueGeneration,
+                guard !Task.isCancelled else { return }
+                // Whatever happens below, the list is shown again.
+                defer { withAnimation(PM.quick) { followed = Followed(id: current, index: player.index) } }
+                guard snapshot.generation == player.queueGeneration,
                       snapshot.ids.indices.contains(player.index), snapshot.ids[player.index] == current else { return }
-                withAnimation(PM.standard) { proxy.scrollTo(current, anchor: .center) }
+                if jumped { proxy.scrollTo(current, anchor: .center) }
+                else { withAnimation(PM.standard) { proxy.scrollTo(current, anchor: .center) } }
             }
         }
-        .onDisappear { following?.cancel(); following = nil }
+        .onDisappear { following?.cancel(); following = nil; followed = nil }
     }
 
     var body: some View {

@@ -25,6 +25,14 @@ final class StreamResolverClientTests: XCTestCase {
         XCTAssertNil(pending[.init(key: key, clients: clients, avoiding: nil, epoch: 1)])
     }
 
+    func testAnAgeLimitDoesNotSetTheClientAside() {
+        for kind in [StreamResolver.ErrorKind.ageRestricted, .offline, .cancelled] {
+            XCTAssertFalse(StreamResolver.blocksClient(kind), "\(kind)")
+        }
+        XCTAssertTrue(StreamResolver.blocksClient(.verificationRequired))
+        XCTAssertTrue(StreamResolver.blocksClient(.authenticationRequired))
+    }
+
     private func formats(_ items: [JSONObj]) -> JSONObj {
         ["streamingData": ["adaptiveFormats": items]]
     }
