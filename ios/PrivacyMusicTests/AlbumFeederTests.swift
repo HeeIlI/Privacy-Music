@@ -65,6 +65,20 @@ final class AlbumFeederTests: XCTestCase {
         XCTAssertEqual(timeline.marks.map(\.frame), Array(cuts.dropLast()))
     }
 
+    func testSilenceSpanningTheAlbumBoundary() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let zeros = Array(repeating: Float.zero, count: 441)
+        let a = try file(([Float(0.1)] + zeros)[...], in: folder)
+        let b = try file((zeros + [Float(0.1)])[...], in: folder)
+        let timeline = AlbumTimeline(first: try await AlbumReader(url: a))
+        let next = try await AlbumReader(url: b)
+        XCTAssertTrue(timeline.append(next))
+        while try timeline.nextBuffer() != nil {}
+        XCTAssertEqual(timeline.marks.last?.silentMs, 20)
+    }
+
     func testInflatedContainerStopsAtKnownEnd() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -104,10 +118,17 @@ final class AlbumFeederTests: XCTestCase {
         controller.play(tracks, startAt: 0)
         XCTAssertTrue(MixSettings.active)
         XCTAssertFalse(controller.debugAlbumRunning)
+        for _ in 0..<100 where controller.debugPlayer.currentTime().seconds < 0.2 {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertGreaterThan(controller.debugPlayer.currentTime().seconds, 0)
         files[ids[1]] = b
         controller.debugAlbumArrival()
         for _ in 0..<100 where !controller.debugEntryReady { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertTrue(controller.debugEntryReady)
+        for _ in 0..<260 where controller.index == 0 { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(controller.index, 1)
+        XCTAssertTrue(controller.debugOnAlbumClock, "AVPlayer must hand off to the renderer, not reload B")
         controller.play(tracks, startAt: 0)
         for _ in 0..<100 where !controller.debugAlbumRunning { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertTrue(controller.debugAlbumRunning)
