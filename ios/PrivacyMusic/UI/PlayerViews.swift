@@ -14,6 +14,23 @@ struct PlayerAccessory: View {
         // colour over it made a matte dark slab (IMG_0988, IMG_1018). The list is faded under it by the scroll edge effect.
         // Only the glass slider thickens it, and at 100 % there is nothing here.
             .background { Capsule().fill(palette.base.opacity(0.8 * palette.opacity)) }
+            .background { CoverTint(shape: Capsule()) }
+    }
+}
+
+/// The colour of the playing cover under the mini-player's glass, in dark themes («Колір плеєра від обкладинки»).
+private struct CoverTint<S: Shape>: View {
+    let shape: S
+    var palette = PhonePalette()
+    @ObservedObject private var light = CoverLight.shared
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.phoneLimited) private var limited
+
+    var body: some View {
+        if palette.ambient && palette.dark && !solid && !limited && !light.glows.isEmpty {
+            shape.fill(Color(rgb: CoverColors.tint(light.glows)).opacity(0.38))
+                .id(light.key).transition(.opacity)
+        }
     }
 }
 
@@ -35,6 +52,10 @@ struct MiniPlayer: View {
     private var compact: Bool { phone && (inline || palette.compact) }
 
     var body: some View {
+        bar.task(id: LibraryTone.key(player.current)) { if phone { CoverLight.shared.follow(player.current) } }
+    }
+
+    @ViewBuilder private var bar: some View {
         if accessory {
             phoneContent.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         } else if docked {
@@ -42,11 +63,13 @@ struct MiniPlayer: View {
                 .frame(minHeight: palette.dense ? 52 : 56)
                 .overlay(alignment: .bottom) { progress.padding(.horizontal, 16).padding(.bottom, 1).opacity(0.7) }
                 .modifier(DockGlass())
+                .background { CoverTint(shape: Capsule()) }
                 .shadow(color: .black.opacity(0.14), radius: 10, y: 3)
         } else if phone {
             if palette.dense {
                 phoneContent
                     .background(.regularMaterial)
+                    .background { CoverTint(shape: Rectangle()) }
                     .background(palette.base)
                     .overlay(alignment: .top) { progress }
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { measure($0) }
@@ -54,6 +77,7 @@ struct MiniPlayer: View {
                 phoneContent
                     .overlay(alignment: .bottom) { progress.padding(.horizontal, 18).padding(.bottom, 1).opacity(0.7) }
                     .phoneGlass(radius: PD.cardRadius)
+                    .background { CoverTint(shape: RoundedRectangle(cornerRadius: PD.cardRadius, style: .continuous)) }
                     .shadow(color: .black.opacity(0.14), radius: 10, y: 3)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { measure($0) }
                     .padding(.horizontal, 10).padding(.vertical, 5)

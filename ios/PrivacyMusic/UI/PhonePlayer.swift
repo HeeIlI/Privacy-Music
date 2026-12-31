@@ -37,6 +37,7 @@ struct PhonePlayer: View {
     private enum AfterMenu { case credit(PlayerCredit), about, mix, command(() -> Void) }
     @State private var afterMenu: AfterMenu?
     @Environment(\.phoneLimited) private var limited
+    @ObservedObject private var light = CoverLight.shared
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.displayScale) private var displayScale
     @State private var artworkImage: UIImage?
@@ -123,6 +124,9 @@ struct PhonePlayer: View {
             transition?.coverReady = ready
         }
         .preferredColorScheme(palette.mode)
+        // Also from here: the mini player under the open player may not be redrawn. By the cover, so that a swapped
+        // version of the song counts too; a second call for the same cover does nothing.
+        .task(id: LibraryTone.key(player.current)) { CoverLight.shared.follow(player.current) }
         .task(id: player.current?.id) {
             guard let track = player.current else { return }
             if let small = currentPicture(track) { artworkImage = small; artworkID = track.id }
@@ -214,7 +218,17 @@ struct PhonePlayer: View {
                         .clipped()
                     }
                     .id(ObjectIdentifier(image)).transition(.phoneFade)
-                    LinearGradient(colors: [palette.base.opacity(0.25), palette.base.opacity(0.1), palette.base.opacity(0.95)],
+                    if !light.glows.isEmpty {
+                        ThemeGlows(glows: light.glows.map { glow -> PhoneGlow in
+                            var strong = glow
+                            strong.alpha = min(0.6, glow.alpha * 2)
+                            return strong
+                        })
+                        .id(light.key).transition(.opacity)
+                    }
+                    // With the cover's lights the veil is thinner below, so that they reach the controls.
+                    LinearGradient(colors: [palette.base.opacity(0.25), palette.base.opacity(0.1),
+                                            palette.base.opacity(light.glows.isEmpty ? 0.95 : 0.6)],
                                    startPoint: .top, endPoint: .bottom)
                 }
                 // Over the blurred cover, under the artwork and the controls (S1).

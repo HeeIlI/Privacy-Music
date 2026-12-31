@@ -430,7 +430,7 @@ actor LibraryTone {
     private nonisolated static let lock = NSLock()
     private nonisolated(unsafe) static var known: [String: Tone] = [:]
 
-    private nonisolated static func key(_ track: Track?) -> String? {
+    nonisolated static func key(_ track: Track?) -> String? {
         guard let track else { return nil }
         return track.thumbnail ?? (track.hasCover ? track.id : nil)
     }
