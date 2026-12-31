@@ -114,6 +114,17 @@ final class MixMapUpgradeTests: XCTestCase {
         XCTAssertEqual(second?.source, "model")
     }
 
+    func testThePairAboutToPlayWaitsForTheBetterMap() async throws {
+        try XCTSkipUnless(MixPreparationBudget(.now).canAnalyse, "Analysis is disabled on this device")
+        let store = store()
+        store.save(map("dsp"), for: "old")
+        let better = await queue(healthy: true, store: store).best(for: "old", file: URL(fileURLWithPath: "/nowhere"))
+        XCTAssertEqual(better?.source, "model")
+        store.save(map("dsp"), for: "kept")
+        let kept = await queue(healthy: false, store: store).best(for: "kept", file: URL(fileURLWithPath: "/nowhere"))
+        XCTAssertEqual(kept?.source, "dsp")
+    }
+
     func testWithoutHealthyModelsTheOldMapStays() async throws {
         let store = store()
         store.save(map("dsp"), for: "old")

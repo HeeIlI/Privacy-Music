@@ -67,6 +67,16 @@ actor MixAnalysisQueue {
         return await wait(for: task, key: key, urgent: urgent)
     }
 
+    /// The song's map made with the models, waited for: a song first read without them is read again now. When that
+    /// cannot be, whatever map there is. For the pair about to play, whose plain overlap is already planned.
+    func best(for key: String, file: URL) async -> TrackMap? {
+        guard let known = await map(for: key, file: file, urgent: true) else { return nil }
+        guard !Self.complete(known), !Task.isCancelled, let job = running[key] else { return known }
+        running[key] = (job.task, job.waiters + 1, job.urgent)
+        _ = await wait(for: job.task, key: key, urgent: true)
+        return store.map(for: key) ?? known
+    }
+
     /// The analysis itself, after the one before it.
     private func start(_ key: String, file: URL, urgent: Bool, requireVoice: Bool = false) -> Task<TrackMap?, Never> {
         started += 1

@@ -21,7 +21,7 @@ final class MixHealthTests: XCTestCase {
     /// The check replaced by `answer`, with nothing kept from before, and everything put back after.
     private func withRunner(_ answer: @escaping () throws -> Bool, _ test: () async -> Void) async {
         let runner = MixHealth.runner, keeps = MixHealth.keepsFailures
-        let keys = [MixHealth.key, MixHealth.goodKey, MixHealth.failedKey, MixHealth.errorsKey, "mix.health.failed.build"]
+        let keys = [MixModels.processorKey, MixHealth.key, MixHealth.goodKey, MixHealth.failedKey, MixHealth.errorsKey, "mix.health.failed.build"]
         func clear() {
             keys.forEach { UserDefaults.standard.removeObject(forKey: $0) }
             MixHealth.forget()
@@ -76,6 +76,18 @@ final class MixHealthTests: XCTestCase {
             UserDefaults.standard.set(build, forKey: "mix.health.failed.build")
             XCTAssertNil(MixHealth.known)
             XCTAssertEqual(MixHealth.verify(), true)
+        }
+    }
+
+    /// Without this the mix waited for minutes on the charger that never came.
+    func testAFastProcessorIsEnoughForTheMix() async {
+        await withRunner({ MixModels.noteProcessor(seconds: 0.4); return true }) {
+            XCTAssertEqual(MixHealth.verify(), true)
+            XCTAssertTrue(MixModels.processorFast)
+            XCTAssertTrue(MixModels.ready)
+            MixModels.noteProcessor(seconds: MixModels.pieceLimit + 0.1)
+            XCTAssertFalse(MixModels.processorFast)
+            XCTAssertTrue(MixModels.processorMeasured)
         }
     }
 

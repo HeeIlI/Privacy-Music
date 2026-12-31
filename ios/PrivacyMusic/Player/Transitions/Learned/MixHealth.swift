@@ -104,6 +104,14 @@ enum MixHealth {
         }
     }
 
+    /// The same check once more, for the voice model on the Neural Engine: a good answer on the processor says
+    /// nothing about it. nil: cut short. The verdict on the models is left as it is.
+    static func again(_ stopOrder: MixModels.WarmToken) -> Bool? {
+        token = stopOrder
+        defer { token = nil }
+        do { return try runner() } catch is Stopped { return nil } catch { return false }
+    }
+
     private static func check() throws -> Bool {
         #if targetEnvironment(simulator)
         // Known to be wrong there (fp16 gives zeros on an Intel Mac), and running both models takes minutes.
@@ -152,7 +160,21 @@ enum MixHealth {
         do {
             let apart = vocalsApart(try voiceSums(vocals), golden.umx_V_sum_per_frame)
             vocalsGood = apart <= 0.15
+            if vocalsGood, MixModels.unitsName("VocalsUMXHQ") == "cpu" {
+                // The first run also sets the model up: a slow one is timed again.
+                var spent = Date().timeIntervalSince(began)
+                if spent > MixModels.pieceLimit {
+                    try goOn()
+                    let once = Date()
+                    _ = try voiceSums(vocals)
+                    spent = Date().timeIntervalSince(once)
+                }
+                fields["pieceMs"] = "\(Int(spent * 1000))"
+                MixModels.noteProcessor(seconds: spent)
+            }
             fields["vocals"] = String(format: "%.3f", apart)
+        } catch let stopped as Stopped {
+            throw stopped
         } catch {
             failure = error
             fields["vocals"] = "\(type(of: error))"

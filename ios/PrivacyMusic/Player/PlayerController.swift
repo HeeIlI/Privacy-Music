@@ -1278,12 +1278,12 @@ final class PlayerController: ObservableObject {
         position = seconds
         // Near the end the coming song of a mix is fetched whole: once a song.
         if !askedWhole, !onPrefix, dependencies == nil, isPlaying, duration > 0, seconds >= 30,
-           (tailEnd ?? duration) - seconds <= 150 {
+           mixFetchesEarly || (tailEnd ?? duration) - seconds <= MixSource.fetchNextWithin {
             let album = comingAlbum() != nil
             if !(MixSettings.active || album) || album && PhoneResources.shared.unmetered
                 || MixSource.mayFetchNext(allowed: MixSettings.nextOnMobile, state: .now,
                                           canBuffer: PhonePolicy.canBufferAhead, heard: seconds,
-                                          left: (tailEnd ?? duration) - seconds) {
+                                          left: (tailEnd ?? duration) - seconds, eager: mixFetchesEarly) {
                 askedWhole = true
                 if MixSettings.active || album { prefetchAhead() }
             }
@@ -2934,16 +2934,28 @@ final class PlayerController: ObservableObject {
             self.mixNext = MixSummary(plan: plan, from: a.bpm, to: b.bpm, next: next, automatic: automatic,
                                       a: a, b: b, aFile: mine, bFile: theirs, pair: pair,
                                       playlist: playlist)
+            // Songs first read without the models are read again now, not for the next time: the plain overlap above
+            // stands meanwhile.
+            var first = a, second = b
+            if MixSettings.engine4, MixSettings.styles, a.source != "model" || b.source != "model",
+               await PlayerController.modelsHealthy() {
+                self.mixPending = true
+                if let better = await MixAnalysisQueue.shared.best(for: nextID, file: theirs) { second = better }
+                guard !Task.isCancelled else { return }
+                if let better = await MixAnalysisQueue.shared.best(for: key, file: mine) { first = better }
+                guard !Task.isCancelled else { return }
+                change = MixEdit.effective(saved: own, preferred: MixSettings.preferred, a: first, b: second)
+            }
             // The learned mix takes the old one's place once it is rendered; until then, and whenever it cannot be
             // made, the old one stays planned. A pair changed in the editor is left as the person set it.
             // Models that answer wrongly on this phone leave the plain overlap too.
             // A voice chosen by hand in the editor is rendered the same way; if it cannot be, the old plan stays.
             if let voice = change.voice, MixSettings.engine4, MixSettings.styles,
-               a.source == "model", b.source == "model",
-               let learned = MixPlanner4.plan(a: a, b: b, voice: voice),
+               first.source == "model", second.source == "model",
+               let learned = MixPlanner4.plan(a: first, b: second, voice: voice),
                self.position < learned.aStart - 1 - MixSettings.lead - 8,
                await PlayerController.modelsHealthy(),
-               let bridge = await BridgeRenderer.render(plan: learned, a: a, b: b, aFile: mine, bFile: theirs),
+               let bridge = await BridgeRenderer.render(plan: learned, a: first, b: second, aFile: mine, bFile: theirs),
                !Task.isCancelled, !self.stitching, self.transitionPoint != nil, self.player.currentItem === item,
                self.index + 1 < self.queue.count, self.queue[self.index + 1] == next,
                self.position < bridge.aFrom - MixSettings.lead - 0.2 {
@@ -2957,7 +2969,7 @@ final class PlayerController: ObservableObject {
             // A preferred voice that could not be made leaves the automatic mix, not the plain overlap.
             if own.isEmpty, change.voice != nil { change = MixOverride() }
             let choice = await PlayerController.learnedChoice(
-                a: a, b: b, change: change, engine4: MixSettings.engine4,
+                a: first, b: second, change: change, engine4: MixSettings.engine4,
                 styles: MixSettings.styles, position: self.position,
                 healthy: { await PlayerController.modelsHealthy() })
             let learned: MixPlan4
@@ -2967,7 +2979,8 @@ final class PlayerController: ObservableObject {
                 self.noteWhy(why, tag: tag, extra: extra)
                 return
             }
-            guard let bridge = await BridgeRenderer.render(plan: learned, a: a, b: b, aFile: mine, bFile: theirs) else {
+            guard let bridge = await BridgeRenderer.render(plan: learned, a: first, b: second, aFile: mine,
+                                                           bFile: theirs) else {
                 if !Task.isCancelled { self.noteWhy(.bridgeFailed, tag: tag) }
                 return
             }
@@ -3205,7 +3218,8 @@ final class PlayerController: ObservableObject {
                 self.cancelTransition()
                 Diag.log("transition", ["tag": Diag.tag(nextID), "kind": "fallback", "seconds": "\(seconds)"])
                 let (old, leaving) = self.promote(by: "crossfade")
-                self.overlap(from: old, leaving: leaving, seconds: seconds)
+                // Whether A still sings here is not known: its first half is kept whole.
+                self.overlap(from: old, leaving: leaving, seconds: seconds, hold: 0.5)
             }
         }
     }
@@ -3703,7 +3717,8 @@ final class PlayerController: ObservableObject {
         guard let id = comingAlbum() ?? (mixed ? next.videoId : nil), OfflineAudio.file(id) == nil,
               MixSource.mayFetchNext(allowed: MixSettings.nextOnMobile, state: .now,
                                      canBuffer: PhonePolicy.canBufferAhead, heard: position,
-                                     left: (tailEnd ?? duration) - position) else { return nil }
+                                     left: (tailEnd ?? duration) - position,
+                                     eager: mixFetchesEarly) else { return nil }
         if fetchedNext?.id != id {
             fetchedNext = (current.videoId, id, PhoneResources.shared.unmetered ? "wifi" : "cell")
         }
@@ -3791,9 +3806,22 @@ final class PlayerController: ObservableObject {
         return MixStatus.of(.init(
             on: MixSettings.active, why: mixWhy, pending: mixPending, nextStyle: style,
             learned: mixNext?.learned != nil, repeatOne: repeatMode == .one, canMix: PhonePolicy.canMix,
-            otherDevice: externalRoute,
+            otherDevice: externalRoute, arriving: nextArrives(next),
             // Not even the album is looked up with the mixer off.
             sameAlbum: MixSettings.active && current.flatMap { current in next.map { shownAlbumJoin(current, $0) } } == true))
+    }
+
+    /// Over Wi‑Fi, or with «Завжди», the coming song of a mix is fetched as soon as this one has been heard a while.
+    private var mixFetchesEarly: Bool {
+        MixSettings.active && (PhoneResources.shared.unmetered || MixSettings.mobile)
+    }
+
+    /// Whether the coming song's file is still to be fetched for the mix, with time left to use it.
+    private func nextArrives(_ next: Track?) -> Bool {
+        guard let next, next.videoId != nil, !AudioVersions.shared.maySwap(next) else { return false }
+        let left = (tailEnd ?? duration) - position
+        return left > 60 && MixSource.mayFetchNext(allowed: MixSettings.nextOnMobile, state: .now,
+                                                   canBuffer: PhonePolicy.canBufferAhead, heard: 30, left: 0)
     }
 
     /// The chip between queue[i] and queue[i + 1] for a pair after the coming one.
@@ -4339,7 +4367,7 @@ final class PlayerController: ObservableObject {
     /// one falls, on the curve the mixer uses, so the two together are never louder than one. The level follows
     /// the clock: a late step on a busy main thread does not stretch the fade. Call after `loadCurrent`, which
     /// stops any fade.
-    private func overlap(from old: AVPlayer, leaving: Track?, seconds: Double) {
+    private func overlap(from old: AVPlayer, leaving: Track?, seconds: Double, hold: Float = 0) {
         fadeIn = seconds
         // A buffer attaches at once inside loadCurrent (volume 1, fadeIn was nil): start it silent here. Always:
         // a prerolled player may already report .playing.
@@ -4357,8 +4385,8 @@ final class PlayerController: ObservableObject {
                 do { try await Task.sleep(nanoseconds: 30_000_000) } catch { return }
                 guard let self, self.outgoing === old else { return }
                 x = Float(min(1, (CACurrentMediaTime() - began) / seconds))
-                self.applyVolume(old, MixCurves.level(x, rising: false), track: leaving)
-                self.applyVolume(self.player, MixCurves.level(x, rising: true), track: self.current)
+                self.applyVolume(old, MixCurves.level(x, rising: false, hold: hold), track: leaving)
+                self.applyVolume(self.player, MixCurves.level(x, rising: true, hold: hold), track: self.current)
             }
             old.pause()
             self?.outgoing = nil

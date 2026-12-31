@@ -25,6 +25,14 @@ final class MixStatusTests: XCTestCase {
     func testPending() { XCTAssertEqual(status(pending: true), .pending) }
     func testNothingRunningIsNotASpinner() { XCTAssertEqual(status(), .later) }
 
+    func testASongStillToBeFetchedIsNotCalledMissing() {
+        for why in [MixWhy.noFileA, .noFileB, .onPrefix] {
+            XCTAssertEqual(MixStatus.of(.init(on: true, why: why, pending: false, nextStyle: nil, learned: false,
+                                              repeatOne: false, canMix: true, otherDevice: false, arriving: true,
+                                              sameAlbum: false)), .later, why.rawValue)
+        }
+    }
+
     func testNoReasonSpinsWhenNothingRuns() {
         for why in MixWhy.allCases { XCTAssertNotEqual(status(why: why), .pending, why.rawValue) }
     }

@@ -29,6 +29,8 @@ struct MixPlan4: Equatable, Sendable {
     var keyB = ""
     /// Semitones B's words (mashupWords) or A's (mashupMusic) are moved, −2…2.
     var shift = 0
+    /// The plain overlap: where A's words end; A is not faded before that. nil: nobody sings there.
+    var hold: Double? = nil
 }
 
 /// PLAN-ios-mix4: where, how long and how, from the learned maps (a port of `after` in plans/mix4-sim/mix.py).
@@ -299,11 +301,19 @@ enum MixPlanner4 {
         for (bar, end) in zip(a.bars, ends) where bar.start >= a.lastSound - 60 && bar.energy >= a.bodyLevel - 4 {
             aEnd = min(a.lastSound, end)
         }
+        // A voice that goes on after the music has calmed down is part of the song: it is heard to its last word.
+        var sungTo: Double?
+        for (k, level) in a.voiceTail.enumerated() where level > sing {
+            let next = a.tailFirstBar + k + 1
+            sungTo = min(a.lastSound, next < a.bars.count ? a.bars[next].start : a.lastSound)
+        }
+        if let sungTo { aEnd = max(aEnd, sungTo) }
         let entry = p.loud.indices.first { p.loud[$0] && !p.b.entersTooLate(p.head[$0]) } ?? 0
         guard aEnd > 6 else { return nil }
+        let hold = sungTo.map { min($0, aEnd - MixPlanner.release) }.flatMap { $0 > aEnd - 6 + 0.1 ? $0 : nil }
         return MixPlan4(style: .soft, aStart: aEnd - 6, aEnd: aEnd, bEntry: p.head[entry], gainDb: p.gain, bar: p.bar,
                         barB: p.barB, mapOut: [], mapIn: [], voiceA: 0, voiceB: 0, score: 0, diff: p.diff,
-                        reason: reason, bFrom: p.head[entry], bDrop: p.head[entry])
+                        reason: reason, bFrom: p.head[entry], bDrop: p.head[entry], hold: hold)
     }
 
     /// A's voice fades out over the bar before the window: that bar must be quiet, or the end of a line is cut.

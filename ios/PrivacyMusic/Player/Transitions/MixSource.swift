@@ -12,10 +12,16 @@ enum MixSource {
         return ids
     }
 
-    /// The coming song's whole file, fetched near the end of this one: it is played next anyway, so it costs no
-    /// more data than the stream would.
-    static func mayFetchNext(allowed: Bool, state: WorkState, canBuffer: Bool, heard: Double, left: Double) -> Bool {
-        allowed && canBuffer && heard >= 30 && left <= 150 && WorkBudget.allowed(.mixFetchNext, state)
+    /// The last seconds of a song in which its successor's file is fetched. A mashup may leave a song a minute and
+    /// a half before its end, and both songs are read and the mix rendered before that.
+    static let fetchNextWithin = 240.0
+
+    /// The coming song's whole file: it is played next anyway, so it costs no more data than the stream would.
+    /// `eager`: over Wi‑Fi, or with «Завжди», it does not wait for the end to come near.
+    static func mayFetchNext(allowed: Bool, state: WorkState, canBuffer: Bool, heard: Double, left: Double,
+                             eager: Bool = false) -> Bool {
+        allowed && canBuffer && heard >= 30 && (eager || left <= fetchNextWithin)
+            && WorkBudget.allowed(.mixFetchNext, state)
     }
 
     /// `mobile`: the person allowed mobile data for the mix. Low Data Mode, Low Power Mode and a warm phone

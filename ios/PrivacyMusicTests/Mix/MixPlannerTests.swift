@@ -162,6 +162,50 @@ final class MixPlannerTests: XCTestCase {
         XCTAssertGreaterThan(plan.b.params(at: plan.bEntry + 3).gain, 0.5)
     }
 
+    /// The words of a song that sings to its end stay whole; the other one waits low under them.
+    func testNoWordIsFadedAway() throws {
+        let singing = map(confidence: 0.3, parts: [(.intro, 8, false), (.body, 8, true), (.chorus, 8, true)])
+        let sure = map(parts: [(.intro, 8, false), (.body, 8, true), (.chorus, 8, true)])
+        for a in [singing, sure] {
+            let plan = try XCTUnwrap(MixPlanner.plan(a: a, b: map(), style: .soft))
+            XCTAssertEqual(plan.style, .soft)
+            let hold = try XCTUnwrap(plan.hold)
+            XCTAssertEqual(hold, a.lastSound - MixPlanner.release, accuracy: 0.01)
+            var t = plan.aStart
+            while t < hold {
+                XCTAssertGreaterThan(plan.a.params(at: t).gain, 0.75, "\(t)")
+                XCTAssertLessThan(plan.b.params(at: plan.bEntry + t - plan.bStart).gain, 0.35, "\(t)")
+                t += 0.1
+            }
+            XCTAssertEqual(plan.a.params(at: plan.aEnd).gain, 0, accuracy: 0.001)
+            XCTAssertGreaterThan(plan.b.params(at: plan.bEntry + plan.aEnd - plan.bStart).gain, 0.9)
+        }
+    }
+
+    /// A song that sings from its first bar comes in later, so that its first words are not under the other's.
+    func testTheComingVoiceWaitsForTheWords() throws {
+        let a = map(confidence: 0.3, parts: [(.body, 16, true), (.outro, 2, false)])
+        let b = map(parts: [(.body, 16, true)])
+        let plan = try XCTUnwrap(MixPlanner.plan(a: a, b: b))
+        XCTAssertEqual(plan.aStart, 32, accuracy: 0.01)
+        XCTAssertEqual(plan.aEnd - plan.aStart, MixPlanner.shortestWords, accuracy: 0.01)
+        XCTAssertNil(plan.hold)
+    }
+
+    func testAHeldOverlapHasNoJump() {
+        var before = (out: Float(1), in: Float(0))
+        for step in 0...400 {
+            let x = Float(step) / 400
+            let now = (out: MixCurves.level(x, rising: false, hold: 0.6), in: MixCurves.level(x, rising: true, hold: 0.6))
+            XCTAssertLessThan(now.out + now.in, 1.2, "\(x)")
+            XCTAssertEqual(now.out, before.out, accuracy: 0.03, "\(x)")
+            XCTAssertEqual(now.in, before.in, accuracy: 0.03, "\(x)")
+            before = now
+        }
+        XCTAssertEqual(before.out, 0)
+        XCTAssertEqual(before.in, 1)
+    }
+
     func testAlbumNeighboursAreNeverMixed() {
         XCTAssertNil(MixPlanner.plan(a: map(), b: map(), context: MixContext(sameAlbum: true)))
     }

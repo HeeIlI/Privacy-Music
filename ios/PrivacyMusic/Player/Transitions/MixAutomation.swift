@@ -69,6 +69,25 @@ enum MixCurves {
         return power * (1 - headroom * sin(x * .pi))
     }
 
+    /// How loud the leaving song stays while its words are still sung, and how loud the coming one is under them.
+    static let keptUnderWords: Float = 0.86, underWords: Float = 0.28
+
+    /// One side of an overlap whose leaving song still sings until `hold` (0…1): the words stay whole, the coming
+    /// song waits low under them, and only then the two change places.
+    static func level(_ x: Float, rising: Bool, hold: Float) -> Float {
+        guard hold > 0.05 else { return level(x, rising: rising) }
+        if x <= 0 { return rising ? 0 : 1 }
+        if x >= 1 { return rising ? 1 : 0 }
+        let hold = min(hold, 0.95)
+        if x < hold {
+            return rising ? underWords * sin(x / hold * .pi / 2)
+                : 1 - (1 - keptUnderWords) * min(1, x / (hold * 0.3))
+        }
+        let y = (x - hold) / (1 - hold)
+        let room = 1 - headroom * sin(y * .pi)
+        return rising ? (underWords + (1 - underWords) * sin(y * .pi / 2)) * room : keptUnderWords * cos(y * .pi / 2) * room
+    }
+
     static func fade(from start: Double, length: Double, rising: Bool) -> [MixAutomation.Point] {
         MixAutomation.sampled(from: start, length: length) { MixParams(gain: level($0, rising: rising)) }
     }

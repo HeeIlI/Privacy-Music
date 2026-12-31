@@ -44,7 +44,10 @@ final class MixNextFetchTests: XCTestCase {
         XCTAssertTrue(may(state))
         XCTAssertFalse(may(state, allowed: false))
         XCTAssertFalse(may(state, heard: 29))
-        XCTAssertFalse(may(state, left: 151))
+        XCTAssertTrue(may(state, left: 240))
+        XCTAssertFalse(may(state, left: 241))
+        XCTAssertTrue(MixSource.mayFetchNext(allowed: true, state: state, canBuffer: true, heard: 30, left: 400, eager: true))
+        XCTAssertFalse(MixSource.mayFetchNext(allowed: true, state: state, canBuffer: true, heard: 29, left: 400, eager: true))
         for change in [{ (s: inout WorkState) in s.constrained = true }, { $0.lowPower = true },
                        { $0.thermal = .serious }] {
             var saving = state

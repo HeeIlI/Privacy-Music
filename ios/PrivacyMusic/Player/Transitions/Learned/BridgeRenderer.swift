@@ -408,14 +408,19 @@ enum BridgeRenderer {
         let low = bands(leaving), high = bands(coming)
         let gain = decibels(plan.gainDb)
         func progress(_ i: Int) -> Float { max(0, min(1, Float((clock.time(i) - s) / (e - s)))) }
-        // One bass at a time: A's lows leave and B's come in over half a second in the middle.
-        let middle = (s + e) / 2
+        let hold = plan.hold.map { progress(clock.index($0)) } ?? 0
+        func level(_ i: Int, rising: Bool) -> Float {
+            if hold > 0.05 { return MixCurves.level(progress(i), rising: rising, hold: hold) }
+            return rising ? sin(progress(i) * .pi / 2) : cos(progress(i) * .pi / 2)
+        }
+        // One bass at a time: A's lows leave and B's come in over half a second in the middle, or after A's words.
+        let middle = plan.hold ?? (s + e) / 2
         func swap(_ i: Int) -> Float { max(0, min(1, Float((clock.time(i) - middle) / 0.5 + 0.5))) }
         var out = [Float](repeating: 0, count: n * 2)
-        add(low.high, to: &out) { cos(progress($0) * .pi / 2) }
+        add(low.high, to: &out) { level($0, rising: false) }
         add(low.low, to: &out) { 1 - swap($0) }
         func own(_ i: Int) -> Float { levelled(clock.time(i), from: e, end: end, gain: gain) }
-        add(high.high, to: &out) { sin(progress($0) * .pi / 2) * own($0) }
+        add(high.high, to: &out) { level($0, rising: true) * own($0) }
         add(high.low, to: &out) { i in clock.time(i) >= s ? swap(i) * own(i) : 0 }
         let silent = [Float](repeating: 0, count: n * 2)
         return (out, silent, silent)

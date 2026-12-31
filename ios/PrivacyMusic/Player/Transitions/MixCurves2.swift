@@ -12,6 +12,8 @@ struct MixShape: Equatable, Sendable {
     /// The downbeat of the bass exchange, on A's clock.
     var swap: Double?
     var bGainDb: Float
+    /// `.soft`: where the leaving song's words end, on its clock; it is not faded before that. nil: no words there.
+    var hold: Double? = nil
 }
 
 /// PLAN-ios-mix2 B3. Both songs' curves run over their own time.
@@ -56,7 +58,7 @@ enum MixCurves2 {
             }
             return moved
         }
-        let corners = [swap, swap + beat, end - bar, end - 2 * bar, end - beat]
+        let corners = [shape.hold ?? swap, swap, swap + beat, end - bar, end - 2 * bar, end - beat]
 
         switch shape.style {
         case .beatMix:
@@ -85,9 +87,14 @@ enum MixCurves2 {
 
         case .filterDown, .soft:
             let filtered = shape.style == .filterDown
+            let hold = filtered ? 0 : shape.hold.map { ramp($0, start, end) } ?? 0
             let a = curve(start, end, corners: corners, lead: true) { t in
                 let x = ramp(t, start, end)
-                if !filtered { return MixParams(gain: MixCurves.level(x, rising: false) * duck(x)) }
+                if !filtered {
+                    // Two songs at nearly their own level: one bass at a time.
+                    return MixParams(gain: MixCurves.level(x, rising: false, hold: hold) * duck(x),
+                                     bass: hold > 0.05 ? -24 * ramp(t, swap, swap + beat) : 0)
+                }
                 return MixParams(gain: 1 - ramp(t, max(start, end - bar), end),
                                  lowPass: 18000 * pow(300.0 / 18000, x), bass: -24 * ramp(t, swap, swap + beat))
             }
@@ -95,7 +102,10 @@ enum MixCurves2 {
                 let x = ramp(t, start, end)
                 let held: Float = filtered ? -24 : -12
                 // A little ahead of the fade-out, so that B is at half its level 3 s into the safe 8.
-                return MixParams(gain: MixCurves.level(min(1, x * 1.25), rising: true) * level * (filtered ? 1 : duck(x)),
+                // Under words it waits for them instead.
+                let rise = hold > 0.05 ? MixCurves.level(x, rising: true, hold: hold)
+                    : MixCurves.level(min(1, x * 1.25), rising: true)
+                return MixParams(gain: rise * level * (filtered ? 1 : duck(x)),
                                  bass: held * (1 - ramp(t, swap, swap + beat)))
             }
             return (MixAutomation(points: a), MixAutomation(points: incoming(b, from: start)))

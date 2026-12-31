@@ -23,6 +23,7 @@ enum MixStatus: Equatable {
         var repeatOne: Bool
         var canMix: Bool           // PhonePolicy.canMix
         var otherDevice: Bool      // AirPlay / external playback
+        var arriving = false       // the coming song's file will still be fetched in time
         var sameAlbum: Bool        // the coming pair is album neighbours and «Без пауз в альбомах» is on
     }
 
@@ -43,7 +44,7 @@ enum MixStatus: Equatable {
         case .albumNeighbours?: return .album
         // Said only while nothing was planned since and nothing is being read: the file may have arrived.
         case .noFileA?, .noFileB?, .onPrefix?:
-            if i.nextStyle == nil, !i.pending { return .plain(note: .notSaved) }
+            if i.nextStyle == nil, !i.pending { return i.arriving ? .later : .plain(note: .notSaved) }
         case .sameAlbumNotNeighbours?, .noPlan?, .analysisFailed?:
             if i.nextStyle == nil, !i.pending { return .plain(note: .noMashup) }
         // Both are overlapped plainly, whatever was planned.

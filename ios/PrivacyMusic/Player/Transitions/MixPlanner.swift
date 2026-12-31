@@ -24,6 +24,8 @@ struct MixPlan2: Equatable, Sendable {
     var reason: String
     /// The four confidences the plan was made from, for the diagnostics.
     var parts: [String: String] = [:]
+    /// The plain overlap: where the leaving song's words end (`MixShape.hold`).
+    var hold: Double? = nil
 }
 
 extension MixStyle {
@@ -210,14 +212,16 @@ enum MixPlanner {
         // (A song loud to its very end has no earlier phrase to leave on: the last bar always counts as one.)
         if !loudToTheEnd,
            let phrase = phrases.last(where: { $0 <= exitTo + 0.05 && $0 >= exitFrom + length - 0.05 }),
-           exitTo - phrase < 4 * barLength { aEnd = phrase }
+           exitTo - phrase < 4 * barLength,
+           // The plain overlap lets the song sing to its last word, whatever the phrases are.
+           style != .soft || !a.bars.contains(where: { $0.vocal >= 0.5 && $0.start >= phrase - 0.05 }) { aEnd = phrase }
         // Counted in A's own bars, not in seconds: the start sits on a downbeat whatever the tempo does.
         let endBar = bar(startingAt: aEnd, in: a, barLength: barLength)
         func downbeat(_ back: Int, otherwise: Double) -> Double {
             let index = endBar - back
             return index >= 0 && index < a.bars.count ? a.bars[index].start : max(0, otherwise)
         }
-        let aStart = bars > 0 ? downbeat(bars, otherwise: aEnd - length) : aEnd
+        var aStart = bars > 0 ? downbeat(bars, otherwise: aEnd - length) : aEnd
 
         let rhythmicStyle = style == .beatMix || style == .rise
         var aRate = 1.0, bRate = 1.0
@@ -234,15 +238,23 @@ enum MixPlanner {
         if b.entersTooLate(bEntry) { return safe() }
         let overlapping = style != .echo && style != .cut
         let gain = max(-9, min(2, a.loudness - b.loudness))
-        let swap = bars >= 2 ? downbeat(bars - bars / 2, otherwise: aStart + Double(bars / 2) * barLength) : nil
+        var swap = bars >= 2 ? downbeat(bars - bars / 2, otherwise: aStart + Double(bars / 2) * barLength) : nil
+        var hold: Double?
+        if style == .soft {
+            let words = wordsOverlap(a: a, b: b, aStart: aStart, aEnd: aEnd, bEntry: bEntry)
+            if words.aStart > aStart, words.hold == nil { swap = words.aStart + (aEnd - words.aStart) / 2 }
+            (aStart, hold) = (words.aStart, words.hold)
+            swap = hold ?? swap
+        }
         let shape = MixShape(style: style, aStart: aStart, aEnd: aEnd, bEntry: bEntry, aRate: aRate, bRate: bRate,
-                             beat: beat, swap: swap, bGainDb: gain)
+                             beat: beat, swap: swap, bGainDb: gain, hold: hold)
         let curves = MixCurves2.make(shape)
         var result = MixPlan2(style: style, bars: bars, aStart: aStart, aEnd: aEnd, bStart: overlapping ? aStart : aEnd,
                         bEntry: bEntry, aRate: aRate, bRate: bRate, bassSwapAt: overlapping ? swap : nil,
                         bGainDb: gain, beat: beat, a: curves.a, b: curves.b, confidence: confidence,
                         reason: "bars\(bars),intro\(introBars),outro\(outroBars),d\(String(format: "%.1f", difference * 100))")
         result.parts = parts
+        result.hold = hold
         // The last word before two beats are laid over each other: the beats that were found, placed where this
         // plan puts them, have to fall together. If they do not, the plain overlap is the better sound.
         if rhythmicStyle && forced == nil {
@@ -277,12 +289,14 @@ enum MixPlanner {
     /// Before the songs' maps are there: eight seconds up to where the sound ends.
     static func fallback(lastSound: Double, bEntry: Double = 0) -> MixPlan2 {
         let aStart = max(0, lastSound - safeSeconds)
+        // Whether anyone sings there is not known: the first half is kept whole.
+        let hold = aStart + (lastSound - aStart) / 2
         let shape = MixShape(style: .soft, aStart: aStart, aEnd: lastSound, bEntry: bEntry, aRate: 1, bRate: 1,
-                             beat: 0.5, swap: aStart + (lastSound - aStart) / 2, bGainDb: 0)
+                             beat: 0.5, swap: hold, bGainDb: 0, hold: hold)
         let curves = MixCurves2.make(shape)
         return MixPlan2(style: .soft, bars: 0, aStart: aStart, aEnd: lastSound, bStart: aStart, bEntry: bEntry,
                         aRate: 1, bRate: 1, bassSwapAt: nil, bGainDb: 0, beat: 0.5, a: curves.a, b: curves.b,
-                        confidence: 0, reason: "noMap")
+                        confidence: 0, reason: "noMap", hold: hold)
     }
 
     /// B5: eight seconds from where A really sounds, the coming song audible from the start.
@@ -305,14 +319,36 @@ enum MixPlanner {
         }
         let bar = a.bpm > 0 ? 4 * 60 / a.bpm : 0
         let seconds = confidence >= 0.5 && confidence < 0.7 && bar > 0 ? 4 * bar : safeSeconds
-        let aStart = max(0, aEnd - seconds)
+        let words = wordsOverlap(a: a, b: b, aStart: max(0, aEnd - seconds), aEnd: aEnd, bEntry: b.firstSound)
+        let aStart = words.aStart
         let gain = max(-9, min(2, a.loudness - b.loudness))
         let shape = MixShape(style: .soft, aStart: aStart, aEnd: aEnd, bEntry: b.firstSound, aRate: 1, bRate: 1,
-                             beat: bar > 0 ? bar / 4 : 0.5, swap: aStart + (aEnd - aStart) / 2, bGainDb: gain)
+                             beat: bar > 0 ? bar / 4 : 0.5, swap: words.hold ?? aStart + (aEnd - aStart) / 2,
+                             bGainDb: gain, hold: words.hold)
         let curves = MixCurves2.make(shape)
         return MixPlan2(style: .soft, bars: 0, aStart: aStart, aEnd: aEnd, bStart: aStart, bEntry: b.firstSound,
                         aRate: 1, bRate: 1, bassSwapAt: nil, bGainDb: gain, beat: shape.beat, a: curves.a,
-                        b: curves.b, confidence: confidence, reason: "safe")
+                        b: curves.b, confidence: confidence, reason: "safe", hold: words.hold)
+    }
+
+    /// The shortest overlap left when the coming song waits for the leaving one's words, and the least time in
+    /// which a song that sings to its very end is let go.
+    static let shortestWords = 4.0, release = 1.5
+
+    /// Where a plain overlap starts and until when the leaving song is kept whole, so that no word is faded away
+    /// and the coming voice does not begin over it. `hold` nil: nobody sings in the overlap.
+    static func wordsOverlap(a: TrackMap, b: TrackMap, aStart: Double, aEnd: Double, bEntry: Double)
+        -> (aStart: Double, hold: Double?) {
+        guard aEnd - aStart > release else { return (aStart, nil) }
+        guard a.vocalsKnown, !a.bars.isEmpty else { return (aStart, aStart + (aEnd - aStart) / 2) }
+        guard let last = a.bars.lastIndex(where: { $0.vocal >= 0.5 && $0.start < aEnd }) else { return (aStart, nil) }
+        let sungTo = min(last + 1 < a.bars.count ? a.bars[last + 1].start : aEnd, aEnd - release)
+        guard sungTo > aStart + 0.1 else { return (aStart, nil) }
+        var start = aStart
+        if b.vocalsKnown, let voice = b.bars.first(where: { $0.vocal >= 0.5 && $0.start >= bEntry - 0.05 }) {
+            start = max(aStart, min(sungTo - (voice.start - bEntry), aEnd - shortestWords))
+        }
+        return (start, sungTo > start + 0.1 ? sungTo : nil)
     }
 
     private static func time(ofBar index: Int, in map: TrackMap, barLength: Double) -> Double {

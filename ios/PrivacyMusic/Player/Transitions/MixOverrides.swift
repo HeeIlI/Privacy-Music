@@ -282,7 +282,8 @@ enum MixEdit {
             let start = max(0, end - length)
             let swap = start + (end - start) / 2
             let shape = MixShape(style: plan.style, aStart: start, aEnd: end, bEntry: plan.bEntry, aRate: plan.aRate,
-                                 bRate: plan.bRate, beat: plan.beat, swap: swap, bGainDb: plan.bGainDb)
+                                 bRate: plan.bRate, beat: plan.beat, swap: swap, bGainDb: plan.bGainDb,
+                                 hold: plan.hold.map { min($0, end - min(MixPlanner.release, (end - start) / 2)) })
             let curves = MixCurves2.make(shape)
             plan.aStart = start
             plan.aEnd = end
