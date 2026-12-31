@@ -888,6 +888,7 @@ final class PlayerController: ObservableObject {
         controlObservation = player.observe(\.timeControlStatus, options: [.initial, .new]) { [weak self] observed, _ in
             let playing = observed.timeControlStatus == .playing
             Task { @MainActor in
+                guard self?.player === observed, observed.currentItem != nil else { return }
                 self?.step(playing ? "playing" : "notPlaying")
                 self?.waitAgainIfStalled()
                 self?.refreshClock()
