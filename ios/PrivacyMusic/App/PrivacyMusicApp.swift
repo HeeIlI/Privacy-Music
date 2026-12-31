@@ -184,7 +184,6 @@ struct PrivacyMusicApp: App {
             DiagSession.phaseChanged(active: phase == .active, background: phase == .background,
                                      playing: player.isPlaying)
             #endif
-            if phase == .background { MixNightJob.schedule() }
             let jobs = phaseWork.jobs(for: phase)
             if jobs.contains(.refresh) {
                 SnowSettings.applySeason()

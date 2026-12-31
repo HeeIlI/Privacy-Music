@@ -3069,7 +3069,7 @@ final class PlayerController: ObservableObject {
         return .render(plan)
     }
 
-    /// The phone's verdict on the models. Only reads: the check runs on the charger (`MixModels.prewarmIfIdle`).
+    /// The phone's verdict on the models. Only reads: the check runs without music (`MixModels.prewarmIfIdle`).
     nonisolated static func modelsHealthy() async -> Bool {
         #if DEBUG
         if let debugModelsHealthy { return debugModelsHealthy }

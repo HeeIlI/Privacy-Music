@@ -81,6 +81,7 @@ enum LearnedBeats {
         // Backwards, so that where two pieces overlap the earlier one stays.
         for start in starts.reversed() {
             try Task.checkCancellation()
+            let mark = ModelPace.Mark.now
             var input = [Float](repeating: 0, count: chunk * mels)
             let from = max(0, start), to = min(frames, start + chunk)
             if to > from {
@@ -101,6 +102,7 @@ enum LearnedBeats {
                 beat[t] = one[k]
                 downbeat[t] = two[k]
             }
+            try ModelPace.rest(since: mark)
         }
         return (beat, downbeat)
     }

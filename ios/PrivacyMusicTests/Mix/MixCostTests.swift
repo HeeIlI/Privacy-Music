@@ -48,6 +48,7 @@ final class MixCostTests: XCTestCase {
     func testLearnedAnalysis() throws {
         // Both models on the simulator's processor: 641 s on one Intel runner (run 392), over 900 s on a slower one.
         executionTimeAllowance = 1800
+        MixModels.noteMusic(false) // left by a test that played
         let beatsModel = try XCTUnwrap(MixModels.beats())
         let vocalsModel = try XCTUnwrap(MixModels.vocals())
         // 215 s at 22 050 Hz: a tone with a click twice a second.

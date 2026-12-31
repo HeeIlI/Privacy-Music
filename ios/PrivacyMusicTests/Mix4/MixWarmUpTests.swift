@@ -42,6 +42,8 @@ import XCTest
             MixModels.warmNeeded = needed
             MixModels.warmAllowed = allowed
             MixModels.warmWork = work
+            // Later tests load the models themselves.
+            MixModels.noteMusic(false)
         }
         let steps = steps
         MixModels.warmStarts = 0
@@ -78,7 +80,7 @@ import XCTest
     }
 
     func testMusicStopsARunningWarmUp() async throws {
-        let ready = UserDefaults.standard.string(forKey: MixModels.readyKey)
+        let measured = UserDefaults.standard.string(forKey: MixModels.processorKey)
         try await replaced {
             let began = expectation(description: "the check works")
             let ended = expectation(description: "the check stopped")
@@ -102,7 +104,7 @@ import XCTest
             let stopped = steps.value
             try await pause(0.1)
             XCTAssertEqual(steps.value, stopped)
-            XCTAssertEqual(UserDefaults.standard.string(forKey: MixModels.readyKey), ready)
+            XCTAssertEqual(UserDefaults.standard.string(forKey: MixModels.processorKey), measured)
         }
     }
 
@@ -121,21 +123,16 @@ import XCTest
     }
 
     func testWhyTheWarmUpWaits() {
-        func why(playing: Bool = false, charging: Bool = true, thermal: ProcessInfo.ThermalState = .nominal,
-                 lowPower: Bool = false, background: Bool = false, asked: Bool = false, night: Bool = false) -> String? {
-            MixModels.waitReason(playing: playing, charging: charging, thermal: thermal, lowPower: lowPower,
-                                 background: background, asked: asked, night: night)
+        func why(playing: Bool = false, thermal: ProcessInfo.ThermalState = .nominal, lowPower: Bool = false,
+                 background: Bool = false) -> String? {
+            MixModels.waitReason(playing: playing, thermal: thermal, lowPower: lowPower, background: background)
         }
         XCTAssertNil(why())
-        XCTAssertEqual(why(playing: true, asked: true), "playing")
+        XCTAssertEqual(why(playing: true), "playing")
         XCTAssertEqual(why(background: true), "background")
-        XCTAssertNil(why(background: true, night: true))
-        XCTAssertEqual(why(lowPower: true, asked: true), "lowPower")
-        XCTAssertEqual(why(thermal: .fair), "heat")
-        XCTAssertNil(why(thermal: .fair, asked: true))
-        XCTAssertEqual(why(thermal: .serious, asked: true), "heat")
-        XCTAssertEqual(why(charging: false), "notCharging")
-        XCTAssertNil(why(charging: false, asked: true))
+        XCTAssertEqual(why(lowPower: true), "lowPower")
+        XCTAssertNil(why(thermal: .fair))
+        XCTAssertEqual(why(thermal: .serious), "heat")
     }
 
     func testWhatThePrepareRowSays() {
@@ -154,31 +151,55 @@ import XCTest
         XCTAssertEqual(state(thermal: .serious), .hot)
     }
 
-    /// The quick check starts after a short quiet, goes on when the app leaves the screen, and stops for music.
-    func testTheQuickCheckOutlivesTheScreen() async throws {
+    /// Build 1418: iOS froze a warm-up behind the locked screen, and it went on beside music two hours later.
+    func testTheWarmUpStopsWhenTheAppLeavesTheScreen() async throws {
         try await replaced {
-            let needed = MixModels.quickNeeded, work = MixModels.quickWork, delay = MixModels.quickDelay
-            defer {
-                MixModels.quickNeeded = needed
-                MixModels.quickWork = work
-                MixModels.quickDelay = delay
-            }
-            let ready = UserDefaults.standard.string(forKey: MixModels.readyKey)
-            MixModels.quickNeeded = { true }
-            MixModels.quickWork = MixModels.warmWork
-            MixModels.quickDelay = 0.05
-            try XCTSkipIf(ProcessInfo.processInfo.isLowPowerModeEnabled, "no warm-up in Low Power Mode")
-            MixModels.prewarmIfIdle(playing: false, delay: 600)
+            MixModels.prewarmIfIdle(playing: false, delay: 0)
             for _ in 0..<12_000 where steps.value == 0 { try await pause(0.01) }
-            XCTAssertEqual(MixModels.warmStarts, 1)
+            XCTAssertGreaterThan(steps.value, 0)
             MixModels.enteredBackground()
-            let before = steps.value
-            try await pause(0.3)
-            XCTAssertGreaterThan(steps.value, before)
-            MixModels.prewarmIfIdle(playing: true)
             try await waitUntilOver()
-            XCTAssertEqual(UserDefaults.standard.string(forKey: MixModels.readyKey), ready)
+            let stopped = steps.value
+            try await pause(0.1)
+            XCTAssertEqual(steps.value, stopped)
         }
+    }
+
+    func testAWaitingWarmUpIsDroppedWhenTheAppLeavesTheScreen() async throws {
+        try await replaced {
+            MixModels.prewarmIfIdle(playing: false, delay: 0.2)
+            MixModels.enteredBackground()
+            try await pause(0.6)
+            XCTAssertEqual(MixModels.warmStarts, 0)
+        }
+    }
+
+    /// Frozen with the app, a warm-up may wake up to music that nobody told it of.
+    func testAWarmUpAsksForMusicItselfBeforeEveryStep() async throws {
+        try await replaced {
+            let token = MixModels.WarmToken()
+            MixModels.noteMusic(false)
+            XCTAssertNotEqual(token.why, "music")
+            MixModels.noteMusic(true)
+            XCTAssertEqual(token.why, "music")
+        }
+    }
+
+    func testAModelOfUnknownCostIsNotLoadedBesideMusic() throws {
+        let key = "mix.cost.BeatThisSmall.load", kept = UserDefaults.standard.object(forKey: key)
+        defer {
+            MixModels.noteMusic(false)
+            UserDefaults.standard.set(kept, forKey: key)
+            MixModels.unload()
+        }
+        MixModels.unload()
+        UserDefaults.standard.removeObject(forKey: key)
+        MixModels.noteMusic(true)
+        XCTAssertNil(MixModels.beats())
+        ModelCost.note("BeatThisSmall.load", cpu: 40)
+        XCTAssertNil(MixModels.beats())
+        ModelCost.note("BeatThisSmall.load", cpu: 1)
+        XCTAssertNotNil(MixModels.beats())
     }
 
     func testOnlyOneWarmUpAtATime() async throws {

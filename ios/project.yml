@@ -88,8 +88,8 @@ targets:
         CFBundleLocalizations: [uk, en, es, fr, de, pt, it, pl, tr, zh-Hans, ja]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        # Keeps playing with the screen locked. Besides that only the mixer's models are prepared in the background,
-        # on the charger (MixNightJob).
+        # Keeps playing with the screen locked. "processing" is only for a request an earlier build may have left
+        # (MixNightJob): nothing is prepared in the background any more.
         UIBackgroundModes: [audio, processing]
         BGTaskSchedulerPermittedIdentifiers: [app.privacymusic.models]
         # The playing song in the Dynamic Island and on the lock screen (widget extension). Local updates only:

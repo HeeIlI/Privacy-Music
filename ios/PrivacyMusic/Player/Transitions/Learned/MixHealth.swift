@@ -2,7 +2,7 @@ import CoreML
 import Foundation
 
 /// Whether the app's fp16 models compute on this phone what the reference computes: each answers one known piece
-/// once per build, on the charger. The answer is kept: running both models at every start warmed the phone. CI cannot tell (on its
+/// once per build, on screen and without music. The answer is kept: running both models at every start warmed the phone. CI cannot tell (on its
 /// Intel simulator fp16 Core ML returns zeros), so the phone checks itself.
 /// Where it says no, the mixer only lays one song over the other, plainly.
 enum MixHealth {
@@ -104,12 +104,12 @@ enum MixHealth {
         }
     }
 
-    /// The same check once more, for the voice model on the Neural Engine: a good answer on the processor says
-    /// nothing about it. nil: cut short. The verdict on the models is left as it is.
+    /// The same check once more, for what its steps cost on this build. nil: cut short, or no answer. The verdict on
+    /// the models is left as it is.
     static func again(_ stopOrder: MixModels.WarmToken) -> Bool? {
         token = stopOrder
         defer { token = nil }
-        do { return try runner() } catch is Stopped { return nil } catch { return false }
+        return try? runner()
     }
 
     private static func check() throws -> Bool {
@@ -128,6 +128,7 @@ enum MixHealth {
         MixModels.advance()
         try goOn()
         let loadedVocals = MixModels.vocals()
+        MixModels.advance()
         try goOn()
         guard let beats = loadedBeats, let vocals = loadedVocals,
               let goldenURL = Bundle.main.url(forResource: "check_golden", withExtension: "json"),
@@ -140,12 +141,14 @@ enum MixHealth {
         let whole = Date()
         defer { Diag.model(since: whole) }
         let spect = data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
-        var fields = ["units": "\(MixModels.unitsName("BeatThisSmall"))/\(MixModels.unitsName("VocalsUMXHQ"))"]
+        var fields: [String: String] = [:]
         var beatsGood = false, vocalsGood = false
         var failure: Error?
         var began = Date()
         do {
-            let logits = try LearnedBeats.logits(spect: spect, frames: 1500, model: beats)
+            let logits = try ModelCost.step("BeatThisSmall.run") {
+                try LearnedBeats.logits(spect: spect, frames: 1500, model: beats)
+            }
             let found = LearnedBeats.peaks(logits.beat)
             beatsGood = beatsAgree(found, golden.beat_frames)
             fields["beats"] = "\(found.count)/\(golden.beat_frames.count)"
@@ -155,18 +158,20 @@ enum MixHealth {
             fields["beats"] = "\(type(of: error))"
         }
         fields["beatsMs"] = "\(Int(Date().timeIntervalSince(began) * 1000))"
+        MixModels.advance()
         try goOn()
         began = Date()
         do {
-            let apart = vocalsApart(try voiceSums(vocals), golden.umx_V_sum_per_frame)
+            let sums = try ModelCost.step("VocalsUMXHQ.run") { try voiceSums(vocals) }
+            let apart = vocalsApart(sums, golden.umx_V_sum_per_frame)
             vocalsGood = apart <= 0.15
-            if vocalsGood, MixModels.unitsName("VocalsUMXHQ") == "cpu" {
+            if vocalsGood {
                 // The first run also sets the model up: a slow one is timed again.
                 var spent = Date().timeIntervalSince(began)
                 if spent > MixModels.pieceLimit {
                     try goOn()
                     let once = Date()
-                    _ = try voiceSums(vocals)
+                    _ = try ModelCost.step("VocalsUMXHQ.run") { try voiceSums(vocals) }
                     spent = Date().timeIntervalSince(once)
                 }
                 fields["pieceMs"] = "\(Int(spent * 1000))"

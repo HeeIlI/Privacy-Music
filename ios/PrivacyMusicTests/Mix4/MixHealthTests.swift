@@ -21,7 +21,8 @@ final class MixHealthTests: XCTestCase {
     /// The check replaced by `answer`, with nothing kept from before, and everything put back after.
     private func withRunner(_ answer: @escaping () throws -> Bool, _ test: () async -> Void) async {
         let runner = MixHealth.runner, keeps = MixHealth.keepsFailures
-        let keys = [MixModels.processorKey, MixHealth.key, MixHealth.goodKey, MixHealth.failedKey, MixHealth.errorsKey, "mix.health.failed.build"]
+        let costs = ModelCost.steps.map { "mix.cost." + $0 }
+        let keys = costs + [MixModels.processorKey, MixHealth.key, MixHealth.goodKey, MixHealth.failedKey, MixHealth.errorsKey, "mix.health.failed.build"]
         func clear() {
             keys.forEach { UserDefaults.standard.removeObject(forKey: $0) }
             MixHealth.forget()
@@ -84,7 +85,12 @@ final class MixHealthTests: XCTestCase {
         await withRunner({ MixModels.noteProcessor(seconds: 0.4); return true }) {
             XCTAssertEqual(MixHealth.verify(), true)
             XCTAssertTrue(MixModels.processorFast)
+            XCTAssertFalse(MixModels.ready, "what a load costs on this build is not known yet")
+            ModelCost.steps.forEach { ModelCost.note($0, cpu: 1) }
             XCTAssertTrue(MixModels.ready)
+            ModelCost.note("VocalsUMXHQ.load", cpu: 40)
+            XCTAssertFalse(MixModels.ready, "a load of 40 s beside music ends with iOS closing the app")
+            ModelCost.note("VocalsUMXHQ.load", cpu: 1)
             MixModels.noteProcessor(seconds: MixModels.pieceLimit + 0.1)
             XCTAssertFalse(MixModels.processorFast)
             XCTAssertTrue(MixModels.processorMeasured)
@@ -104,18 +110,11 @@ final class MixHealthTests: XCTestCase {
         XCTAssertEqual(runs, 0)
     }
 
-    func testTheVoiceModelGoesToTheProcessorOnlyWhenMeasuredSo() {
-        XCTAssertEqual(MixModels.units("BeatThisSmall", stored: nil, stamp: "s"), .cpuOnly)
-        XCTAssertEqual(MixModels.units("VocalsUMXHQ", stored: nil, stamp: "s"), .cpuAndNeuralEngine)
-        XCTAssertEqual(MixModels.units("VocalsUMXHQ", stored: "s cpu", stamp: "s"), .cpuOnly)
-        XCTAssertEqual(MixModels.units("VocalsUMXHQ", stored: "old cpu", stamp: "s"), .cpuAndNeuralEngine)
-        XCTAssertEqual(MixModels.units("VocalsUMXHQ", stored: nil, stamp: "s", warmed: false), .cpuOnly)
-        XCTAssertEqual(MixModels.vocalsChoice(processor: 3, engine: 1, processorMB: 60, engineMB: 80), " ane")
-        XCTAssertEqual(MixModels.vocalsChoice(processor: 3, engine: 1, processorMB: 60, engineMB: 130), " cpu")
-        XCTAssertTrue(MixModels.isReady(available: true, warmed: false, good: true, choice: true))
-        XCTAssertFalse(MixModels.isReady(available: true, warmed: false, good: false, choice: true))
-        XCTAssertFalse(MixModels.isReady(available: true, warmed: false, good: true, choice: false))
-        XCTAssertTrue(MixModels.processorWillDo(processor: 1.5, engine: 1))
-        XCTAssertFalse(MixModels.processorWillDo(processor: 1.6, engine: 1))
+    /// Every one of the three is needed: right answers, a fast processor, and steps short enough to run beside music.
+    func testTheMixIsReadyOnlyWithShortSteps() {
+        XCTAssertTrue(MixModels.isReady(available: true, good: true, fast: true, cheap: true))
+        XCTAssertFalse(MixModels.isReady(available: true, good: false, fast: true, cheap: true))
+        XCTAssertFalse(MixModels.isReady(available: true, good: true, fast: false, cheap: true))
+        XCTAssertFalse(MixModels.isReady(available: true, good: true, fast: true, cheap: false))
     }
 }

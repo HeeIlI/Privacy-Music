@@ -66,6 +66,7 @@ enum VocalSplitter {
         while start < frames {
             try Task.checkCancellation()
             guard allowed() else { throw CancellationError() }
+            let mark = ModelPace.Mark.now
             var spectra = transform.spectra(pcm, from: start, count: min(chunk, frames - start))
             var estimate = try self.estimate(spectra.magnitudes, model: model)
             if !carried.isEmpty {
@@ -105,6 +106,7 @@ enum VocalSplitter {
                 transform.addWindow(into: &norm, at: (start + t) * hop)
             }
             start += done
+            try ModelPace.rest(since: mark)
         }
         // One result at a time, and each buffer let go as soon as it is read: minutes of sound are tens of
         // megabytes each.

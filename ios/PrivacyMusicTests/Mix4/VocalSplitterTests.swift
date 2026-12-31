@@ -10,6 +10,7 @@ final class VocalSplitterTests: XCTestCase {
     }
 
     func testSumIsTheMix() throws {
+        MixModels.noteMusic(false) // left by a test that played
         let model = try XCTUnwrap(MixModels.vocals())
         var random: UInt32 = 7
         let pcm = (0..<Int(2 * 44100) * 2).map { i -> Float in
@@ -37,6 +38,7 @@ final class VocalSplitterTests: XCTestCase {
     }
 
     func testGolden() throws {
+        MixModels.noteMusic(false) // left by a test that played
         let model = try XCTUnwrap(MixModels.vocals())
         let golden = try JSONDecoder().decode(Golden.self, from: Data(contentsOf: Mix4Fixtures.url("golden", "json")))
         let pcm = MixHealth.wave()
