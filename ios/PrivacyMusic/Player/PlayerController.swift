@@ -4801,8 +4801,12 @@ final class PlayerController: ObservableObject {
     /// The song being left goes silent at the gesture, before any animation frame: what is heard next is the new
     /// song or nothing, never more of the old one.
     private func quietNow() {
-        if seamTask != nil { cancelSeam() }
         let old = player
+        // Silent before anything is torn down: that takes 0.1 s, and the old song was heard through it. A pause,
+        // as the teardown sets volumes back.
+        old.volume = 0
+        old.pause()
+        if seamTask != nil { cancelSeam() }
         albumRun?.renderer?.pause()
         cancelTransition()
         stopFade()
