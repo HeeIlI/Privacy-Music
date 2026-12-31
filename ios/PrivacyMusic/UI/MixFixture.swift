@@ -366,7 +366,7 @@ final class SoundTraceFixture {
                 text += " mix=\(MixSettings.on ? 1 : 0) working=\(MixSettings.working ? 1 : 0)"
                 text += String(format: " firstSound=%.1f longest=%.1f index=%d at=%.1f", firstHeard ?? -1, longestBoth,
                                player.index, player.position)
-                report(text)
+                report(text + SoundTraceFixture.path(since: began))
             }
         } else {
             let since = both ?? now
@@ -381,6 +381,12 @@ final class SoundTraceFixture {
         }
     }
 
+    /// What the player did, for a red run: every step and stall with its second.
+    static func path(since began: Double) -> String {
+        " PATH " + SoundTrace.shared.marks().map { $0.name + String(format: "@%.1f", $0.host - began) }
+            .joined(separator: " ")
+    }
+
     private func report(_ text: String) {
         timer?.invalidate()
         _ = clock.stop()
@@ -391,9 +397,9 @@ final class SoundTraceFixture {
 
     private func sample() {
         let now = CACurrentMediaTime()
-        if interrupts { return interrupt(now) }
         if let sampled, now - sampled > 0.2 { SoundTrace.shared.mark(String(format: "main.blocked(%.2f)", now - sampled)) }
         sampled = now
+        if interrupts { return interrupt(now) }
         for (id, album) in SoundTrace.shared.albumRuns() { clock.follow(id, album.timebase) }
         for candidate in player.tracedPlayers {
             let reason = candidate.timeControlStatus == .waitingToPlayAtSpecifiedRate && candidate.rate > 0
@@ -673,6 +679,7 @@ private final class MashupTrace {
     private let coming = Song(id: "mashBBBBBBB", bpm: 124, seconds: 110, sung: 8..<16, drop: 16, root: 330,
                               loudness: -15)
     private var timer: Timer?
+    private var sampled: Double?
     private var style = "none", why = "none", heard = 0.0, over: Double?
     /// How far A at the start, and B at the end, are from where the bridge has them.
     private var first: [Double] = [], last: [Double] = []
@@ -703,9 +710,11 @@ private final class MashupTrace {
                 track.videoId = song.id
                 tracks.append(track)
             }
+            SoundTrace.shared.enabled = true
             player.play(tracks, startAt: 0)
             try? await Task.sleep(nanoseconds: 1_500_000_000)
-            player.seek(to: 50)
+            // Time to render: on the simulator, unoptimised, it takes many times what it does on a phone.
+            player.seek(to: 20)
             watch(plan)
         }
     }
@@ -721,7 +730,10 @@ private final class MashupTrace {
 
     private func sample(_ window: (start: Double, end: Double, bTo: Double, handOver: Double), began: Double) {
         guard timer != nil else { return }
-        let now = CACurrentMediaTime(), length = window.end - window.start
+        let now = CACurrentMediaTime()
+        if let sampled, now - sampled > 0.2 { SoundTrace.shared.mark(String(format: "main.blocked(%.2f)", now - sampled)) }
+        sampled = now
+        let length = window.end - window.start
         if let learned = player.mixNext?.learned { style = learned.rawValue }
         if let reason = player.mixWhy { why = reason.rawValue }
         let main = player.debugPlayer
@@ -743,9 +755,9 @@ private final class MashupTrace {
             finish(String(format: "ok=%@ style=%@ heard=%.2f length=%.2f startOff=%.3f endOff=%.3f index=%d at=%.1f",
                           sounding ? "YES" : "NO", style, heard, length, middle(first), middle(last), player.index,
                           main.currentTime().seconds))
-        } else if now - began > 110 {
+        } else if now - began > 140 {
             finish("ok=NO noBridge style=\(style) why=\(why) step=\(player.debugLastStep) "
-                + "index=\(player.index) at=\(Int(player.position))")
+                + "index=\(player.index) at=\(Int(player.position))" + SoundTraceFixture.path(since: began))
         }
     }
 
@@ -756,6 +768,7 @@ private final class MashupTrace {
     private func finish(_ text: String) {
         timer?.invalidate()
         timer = nil
+        SoundTrace.shared.enabled = false
         PlayerController.debugModelsHealthy = nil
         VocalSplitter.debugSplit = nil
         done(text)

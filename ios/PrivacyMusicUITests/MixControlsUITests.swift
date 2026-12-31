@@ -261,7 +261,7 @@ final class MixControlsUITests: XCTestCase {
             button.tap()
             let taken = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == YES"), object: button)
             XCTAssertTrue(XCTWaiter().wait(for: [taken], timeout: 3) == .completed || element("mix.editor.note").exists,
-                          id)
+                          "\(id) selected=\(button.isSelected) frame=\(button.frame) auto=\(app.buttons["mix.editor.preset.auto"].firstMatch.isSelected)")
         }
 
         // «Скасувати» keeps nothing.

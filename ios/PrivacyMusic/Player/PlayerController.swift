@@ -438,6 +438,9 @@ final class PlayerController: ObservableObject {
     private func noteWhy(_ why: MixWhy, tag: String, extra: [String: String] = [:]) {
         MixWhy.log(why, tag: tag, extra: extra)
         if mixWhy != why { mixWhy = why }
+        #if DEBUG
+        SoundTrace.shared.mark("why.\(why.rawValue)")
+        #endif
     }
 
     private func markMixing(for seconds: Double, into title: String) {
@@ -2875,7 +2878,7 @@ final class PlayerController: ObservableObject {
         if let transitionPoint { player.removeTimeObserver(transitionPoint) }
         let begin = max(0, plan.aStart - MixSettings.lead)
         // A boundary already behind never fires (a long silent end, then a seek into it): overlap plainly now.
-        if begin <= position + 0.1 {
+        if begin <= preciseTime + 0.1 {
             transitionPoint = nil
             fallbackOverlap(item, next: next, nextID: nextID)
             return
@@ -2907,7 +2910,7 @@ final class PlayerController: ObservableObject {
               transitionPoint != nil, !stitching else { return }
         let plan = MixPlanner.fallback(lastSound: lastSound, bEntry: entry)
         // A start already passed would overlap a second time.
-        guard plan.aStart - MixSettings.lead > position + 0.1 else { return }
+        guard plan.aStart - MixSettings.lead > preciseTime + 0.1 else { return }
         scheduleMix(plan, item: item, next: next, nextID: nextID)
     }
 
@@ -2970,7 +2973,7 @@ final class PlayerController: ObservableObject {
             guard let self, !Task.isCancelled, !self.stitching, self.transitionPoint != nil,
                   self.player.currentItem === item, self.index + 1 < self.queue.count,
                   self.queue[self.index + 1] == next else { return }
-            guard self.position < plan.aStart - MixSettings.lead - 0.2 else {
+            guard self.preciseTime < plan.aStart - MixSettings.lead - 0.2 else {
                 self.noteWhy(.analysisLate, tag: tag,
                              extra: ["needMs": "\(Int(Date().timeIntervalSince(began) * 1000))",
                                      "hadMs": "\(Int(max(0, plan.aStart - MixSettings.lead - heard) * 1000))"])
@@ -3004,7 +3007,7 @@ final class PlayerController: ObservableObject {
                let bridge = await BridgeRenderer.render(plan: learned, a: first, b: second, aFile: mine, bFile: theirs),
                !Task.isCancelled, !self.stitching, self.transitionPoint != nil, self.player.currentItem === item,
                self.index + 1 < self.queue.count, self.queue[self.index + 1] == next,
-               self.position < bridge.aFrom - MixSettings.lead - 0.2 {
+               self.preciseTime < bridge.aFrom - MixSettings.lead - 0.2 {
                 self.scheduleBridge(bridge, item: item, next: next, nextID: nextID)
                 self.mixNext?.learned = learned.style
                 self.mixNext?.aFrom = bridge.aFrom
@@ -3032,7 +3035,7 @@ final class PlayerController: ObservableObject {
             }
             guard !Task.isCancelled, !self.stitching, self.transitionPoint != nil, self.player.currentItem === item,
                   self.index + 1 < self.queue.count, self.queue[self.index + 1] == next else { return }
-            guard self.position < bridge.aFrom - MixSettings.lead - 0.2 else {
+            guard self.preciseTime < bridge.aFrom - MixSettings.lead - 0.2 else {
                 self.noteWhy(.tooLate, tag: tag)
                 return
             }
@@ -3080,6 +3083,7 @@ final class PlayerController: ObservableObject {
     #endif
 
     private func scheduleBridge(_ bridge: Bridge, item: AVPlayerItem, next: Track, nextID: String) {
+        step("bridge.planned", String(format: "at=%.2f", bridge.aFrom))
         if let transitionPoint { player.removeTimeObserver(transitionPoint) }
         let point = NSValue(time: CMTime(seconds: max(0, bridge.aFrom - MixSettings.lead), preferredTimescale: 600))
         transitionPoint = player.addBoundaryTimeObserver(forTimes: [point], queue: .main) { [weak self] in
@@ -3255,6 +3259,9 @@ final class PlayerController: ObservableObject {
     private func fallbackOverlap(_ item: AVPlayerItem, next: Track, nextID: String) {
         step("overlap.fallback")
         let length = joinLength
+        // Not `position`: after a busy main thread that is old, and a boundary set just ahead of it is already behind
+        // the sound and never fires.
+        let position = preciseTime
         let seconds = min(MixSettings.fallbackSeconds, max(1.5, length - position - 0.3))
         guard length.isFinite, length - position >= seconds, transitionPoint == nil, let standby, standby.id == nextID,
               standby.player.currentItem?.status == .readyToPlay else {

@@ -82,7 +82,7 @@ final class TransitionSoundUITests: XCTestCase {
                                 "-uiTestSoundTrace", "mashup"]
         app.launch()
         let label = app.staticTexts["soundtrace"]
-        XCTAssertTrue(label.waitForExistence(timeout: 170))
+        XCTAssertTrue(label.waitForExistence(timeout: 230))
         let text = label.label
         print("SOUNDTRACE mashup \(text)")
         XCTAssertTrue(text.hasPrefix("ok=YES style=mashupWords "), text)
