@@ -1,16 +1,19 @@
 import CryptoKit
 import Foundation
 
-/// The start of every word, line by line; the words themselves come from the text again.
+/// The start and end of every word, line by line; the words themselves come from the text again.
 struct WordTimes: Codable, Equatable {
-    static let version = 1
+    static let version = 2
     let version: Int
-    /// nil: this line was not found surely enough.
+    /// The start of every `SongAlign.units` word; nil: this line was not found.
     let lines: [[Double]?]
+    /// The end of every word, the same shape.
+    let ends: [[Double]?]
 
-    init(lines: [[Double]?], version: Int = WordTimes.version) {
+    init(lines: [[Double]?], ends: [[Double]?], version: Int = WordTimes.version) {
         self.version = version
         self.lines = lines
+        self.ends = ends
     }
 }
 
