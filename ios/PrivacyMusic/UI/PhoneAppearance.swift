@@ -140,14 +140,16 @@ struct PhoneBackdrop: View {
         ZStack {
             palette.base
                 .task(id: palette.blur) { wallpaper.rebuild(radius: palette.blur) }
-            if !solid, !limited, let image = wallpaper.blurred ?? wallpaper.image {
+            // A warm phone takes only the picture blurred once, never the live blur below.
+            if !solid, let image = limited ? wallpaper.blurred : wallpaper.blurred ?? wallpaper.image {
                 GeometryReader { geo in
                     Image(uiImage: image).resizable().scaledToFill()
                         .frame(width: geo.size.width, height: geo.size.height)
                         .blur(radius: wallpaper.blurred == nil ? palette.blur : 0).opacity(palette.dark ? 0.35 : 0.10).clipped()
                 }
             }
-            if !solid && !limited && palette.gradient {
+            // Still gradients: they stay on a warm phone too.
+            if !solid && palette.gradient {
                 ThemeGlows(glows: palette.current.glows)
             }
         }

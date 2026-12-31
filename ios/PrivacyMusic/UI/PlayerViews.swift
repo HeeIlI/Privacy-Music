@@ -24,10 +24,9 @@ private struct CoverTint<S: Shape>: View {
     var palette = PhonePalette()
     @ObservedObject private var light = CoverLight.shared
     @Environment(\.accessibilityReduceTransparency) private var solid
-    @Environment(\.phoneLimited) private var limited
 
     var body: some View {
-        if palette.ambient && palette.dark && !solid && !limited && !light.glows.isEmpty {
+        if palette.ambient && palette.dark && !solid && !light.glows.isEmpty {
             shape.fill(Color(rgb: CoverColors.tint(light.glows)).opacity(0.38))
                 .id(light.key).transition(.opacity)
         }

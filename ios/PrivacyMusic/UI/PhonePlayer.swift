@@ -202,7 +202,7 @@ struct PhonePlayer: View {
         GeometryReader { proxy in
             ZStack {
                 palette.base
-                if playerBackground == "gradient" && !solid && !limited {
+                if playerBackground == "gradient" && !solid {
                     LinearGradient(colors: [palette.bright.opacity(palette.dark ? 0.35 : 0.22), palette.base],
                                    startPoint: .top, endPoint: .bottom)
                 }
