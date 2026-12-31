@@ -78,13 +78,27 @@ final class AlbumReader: @unchecked Sendable {
     private static func trim(_ asset: AVURLAsset, _ track: AVAssetTrack, stored: AudioStreamBasicDescription,
                              stated: Double?) async throws -> AlbumTrim {
         let segments = try await track.load(.segments)
-        if let first = segments.first, first.timeMapping.source.start.seconds > 0 { return AlbumTrim(source: "elst") }
         let metadata = try await asset.load(.metadata)
+        var smpb: AlbumTrim?
         for item in metadata where (item.key as? String)?.hasSuffix("iTunSMPB") == true {
-            if let text = try await item.load(.stringValue), let found = AlbumTrim.smpb(text) { return found }
+            if let text = try await item.load(.stringValue), let found = AlbumTrim.smpb(text) { smpb = found }
         }
         // A whole number of seconds is the catalogue's, too coarse to cut by.
-        guard let stated, stated > 0, stated != stated.rounded() else { return AlbumTrim() }
+        let exact = stated.flatMap { $0 > 0 && $0 != $0.rounded() ? $0 : nil }
+        if let first = segments.first, first.timeMapping.source.start.seconds > 0 {
+            // The reader takes the priming off itself, also one it only assumes for AAC that names none: then the
+            // padding is still on the end.
+            if let frames = smpb?.keep { return AlbumTrim(keep: frames, source: "elst") }
+            if let exact {
+                let wanted = Int((exact * stored.mSampleRate).rounded())
+                let given = first.timeMapping.source.duration.seconds * stored.mSampleRate
+                // More than the rounding of a millisecond is padding.
+                if given.isFinite, given - Double(wanted) > 45 { return AlbumTrim(keep: wanted, source: "stated") }
+            }
+            return AlbumTrim(source: "elst")
+        }
+        if let smpb { return smpb }
+        guard let stated = exact else { return AlbumTrim() }
         let perPacket = Int(stored.mFramesPerPacket)
         guard perPacket > 0 else { return AlbumTrim() }
         let packets = try packetCount(asset, track)
