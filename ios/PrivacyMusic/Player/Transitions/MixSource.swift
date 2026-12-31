@@ -4,10 +4,12 @@ import Foundation
 enum MixSource {
     /// The songs to fetch so that this pair can be mixed: the coming one first, its entry is needed whatever the
     /// leaving one turns out to be.
-    static func wanted(current: Track?, next: Track, have: (String) -> Bool) -> [String] {
+    /// `id`: whose audio plays for a row (a clip row plays its pair).
+    static func wanted(current: Track?, next: Track, id audio: (Track) -> String? = { $0.videoId },
+                       have: (String) -> Bool) -> [String] {
         var ids: [String] = []
         for track in [next, current].compactMap({ $0 }) {
-            if let id = track.videoId, !have(id), !ids.contains(id) { ids.append(id) }
+            if let id = audio(track), !have(id), !ids.contains(id) { ids.append(id) }
         }
         return ids
     }

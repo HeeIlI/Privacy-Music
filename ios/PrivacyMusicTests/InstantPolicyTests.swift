@@ -2,6 +2,26 @@ import XCTest
 @testable import PrivacyMusic
 
 final class InstantPolicyTests: XCTestCase {
+    @MainActor
+    func testTheInstantStartIsTurnedOnOnceAndALaterChoiceStays() {
+        let suite = "InstantPolicyTests.move"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(false, forKey: PlayerController.instantKey)
+        PlayerController.moveInstantOn(defaults)
+        XCTAssertNil(defaults.object(forKey: PlayerController.instantKey))
+        defaults.set(false, forKey: PlayerController.instantKey)
+        PlayerController.moveInstantOn(defaults)
+        XCTAssertEqual(defaults.object(forKey: PlayerController.instantKey) as? Bool, false)
+    }
+
+    @MainActor
+    func testAClipsRadioIsAskedByItsAudio() {
+        XCTAssertEqual(PhoneRelatedStore.radioID("clip") { $0 == "clip" ? "audio" : nil }, "audio")
+        XCTAssertEqual(PhoneRelatedStore.radioID("song") { _ in nil }, "song")
+    }
+
     private let audio = 16_250.0
     private func link(_ kbps: Double) -> Double { kbps * 1000 / 8 }
 

@@ -99,6 +99,11 @@ actor StreamResolver {
     nonisolated static func urgentOrder(_ clients: [Client], windowed: Set<String>) -> [Client] {
         clients.filter { !windowed.contains($0.key) } + clients.filter { windowed.contains($0.key) }
     }
+    /// An age limit belongs to the song. Counted against the client, one such song in the queue set both clients aside
+    /// and nothing was prepared ahead for half an hour (diagnostics 1418).
+    nonisolated static func blocksClient(_ kind: ErrorKind) -> Bool {
+        kind == .verificationRequired || kind == .authenticationRequired
+    }
     private func isBlocked(_ client: Client) -> Bool { (blocked[client.key] ?? .distantPast) > Date() }
     private func block(_ client: Client) { blocked[client.key] = Date().addingTimeInterval(30 * 60) }
     /// The order to ask in: clients that recently asked for a sign-in go last.
@@ -575,9 +580,11 @@ actor StreamResolver {
         let received = ProcessInfo.processInfo.systemUptime
         do { try Self.validatePlayback(json) }
         catch let failure as Failure {
-            if failure.needsLogin { block(client) }
+            if Self.blocksClient(failure.kind) { block(client) }
             throw failure
         }
+        // It answers: a sign-in it asked for earlier was about another song.
+        blocked[client.key] = nil
         guard Self.audioFormat(json, quality: quality) != nil else {
             throw Failure(message: T("Для цієї пісні немає звуку у форматі, який підтримує iPhone."))
         }

@@ -82,6 +82,8 @@ enum PM {
     static let reduced = Animation.easeOut(duration: 0.2)
     static let quick = Animation.easeOut(duration: 0.18).speed(rate)
     static let standard = Animation.smooth(duration: 0.3).speed(rate)
+    /// A sign of waiting comes and goes without drawing the eye.
+    static let soft = Animation.easeInOut(duration: 0.45).speed(rate)
     static let playerTime = 0.42
     static let sheet = Animation.spring(response: playerTime, dampingFraction: 0.86).speed(rate)
     /// Cubic Hermite. A clamped tangent prevents overshooting either end of the capsule.
@@ -113,7 +115,7 @@ enum PM {
     static let edgeScroll = Animation.linear(duration: 0.16).speed(cadence)
     static let wobble = Animation.easeInOut(duration: 0.13).speed(cadence)
     static let pulse = Animation.easeInOut(duration: 0.8).speed(cadence)
-    static let spin = Animation.linear(duration: 0.9).speed(cadence).repeatForever(autoreverses: false)
+    static let spin = Animation.linear(duration: 1.6).speed(cadence).repeatForever(autoreverses: false)
     static let wind = CAMediaTimingFunction(name: .easeInEaseOut)
     /// An indicator shows only when its state outlasts this, so short waits do not blink.
     static let settle: Duration = .milliseconds(250)

@@ -27,6 +27,11 @@ final class PhoneRelatedStore: ObservableObject {
         videoID + "|" + (seed == videoID ? "" : (seed ?? ""))
     }
 
+    /// The id a song's radio is asked by: a clip's paired audio when it is known.
+    static func radioID(_ videoID: String, known: ((String) -> String?)? = nil) -> String {
+        (known.map { $0(videoID) } ?? AudioVersions.shared.known(videoID)) ?? videoID
+    }
+
     /// A page young enough to be shown again without asking. A list already on screen reads `pages` instead,
     /// so it does not empty itself when its page grows old.
     func page(_ key: String) -> Page? {
@@ -50,10 +55,14 @@ final class PhoneRelatedStore: ObservableObject {
                 running[key] = nil
                 busy.remove(key)
             }
-            let seedID = seed != videoID ? seed : nil
+            // A clip's radio is a list of clips, and those are left out: the first page came empty and the
+            // placeholders stood for ten seconds. The clip's album audio has a list of songs.
+            let audio = Self.radioID(videoID)
+            let seedID = seed.flatMap { $0 != videoID ? Self.radioID($0) : nil }
+            let hidden = hidden.union([audio])
             let seedTask: Task<[Song], Never>? = seedID.map { id in Task { (try? await YTMusic.shared.radio(id)) ?? [] } }
             do {
-                let own = try await YTMusic.shared.queue(videoId: videoID, playlistId: "RDAMVM" + videoID)
+                let own = try await YTMusic.shared.queue(videoId: audio, playlistId: "RDAMVM" + audio)
                 var seeded: [Song] = []
                 var late: Task<[Song], Never>?
                 if let seedTask {

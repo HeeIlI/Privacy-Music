@@ -101,7 +101,9 @@ final class AheadCache {
         job?.cancel()
         guard !ids.isEmpty else { job = nil; wanted = []; return }
         wanted = ids
-        job = Task(priority: .utility) {
+        job = Task(priority: .utility) { [weak self] in
+            // What could not be fetched may be asked for again: the same list used to count as already wanted.
+            defer { if !Task.isCancelled, let self, self.wanted == ids { self.wanted = [] } }
             // Only once the place in the queue has stood still: skipping through songs fetched ones never heard.
             try? await Task.sleep(nanoseconds: UInt64(settle * 1_000_000_000))
             for id in ids {
