@@ -11,8 +11,10 @@ enum TransitionKind: Equatable {
 }
 
 enum TransitionPlan {
-    /// The boundary is planned this long before the end, so the next player can be scheduled ahead of time.
-    static let lead = 0.3
+    /// The boundary is planned this long before the end, so the next player can be scheduled ahead of time. It runs
+    /// on the main thread: with 0.3 s a stall there let the song end first, and the join fell to an ordinary load.
+    /// The start itself is set on the host clock from the position, so an early call moves nothing.
+    static let lead = 1.0
 
     /// «Без пауз в альбомах»: songs of one album join without a fade. Off, they fade like any others.
     static var gapless: Bool { UserDefaults.standard.object(forKey: "phone.gapless") as? Bool ?? true }

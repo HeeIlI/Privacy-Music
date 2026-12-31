@@ -4530,6 +4530,12 @@ final class PlayerController: ObservableObject {
         return true
     }
 
+    /// Buffers the coming song as `prepareNext` would: the preroll and the plan follow by themselves.
+    func debugBuffer(url: URL, duration: Double) {
+        guard index + 1 < queue.count, let id = queue[index + 1].videoId else { return }
+        buffer(id, url: url, duration: duration)
+    }
+    var debugStandby: AVPlayer? { standby?.player }
     var debugOnAlbumClock: Bool { albumRun?.renderer != nil }
     var debugAlbumRunning: Bool { albumRun?.songs.count == 2 }
     var debugEntryReady: Bool { albumReady != nil }
