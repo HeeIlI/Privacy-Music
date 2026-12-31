@@ -10,7 +10,6 @@ struct CoverView: View {
     var palette = PhonePalette()
     @State private var picture: (String, UIImage)?
     @Environment(\.displayScale) private var scale
-    @Environment(\.scenePhase) private var phase
     private var side: Int { CoverMemory.pixels(size, scale: scale) }
     /// A clip's release cover once it is known (ClipCovers), else the song's own picture.
     private var address: String? { ClipCovers.shared.known(track) ?? track?.thumbnail }
@@ -40,16 +39,22 @@ struct CoverView: View {
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: corner ?? size * 0.12, style: .continuous))
         .accessibilityHidden(true)
-        .task(id: phase == .background ? nil : imageID) {
+        .task(id: imageID) {
             let key = imageID
-            guard phase != .background, let track, picture?.0 != key else { return }
-            if let image = CoverMemory.hit(key) { picture = (key, image); return }
-            let address = self.address
-            var url = track.isRemote ? ImageCache.cached(address) : track.coverURL
-            if url == nil, let address { url = await ImageCache.shared.load(address) }
-            guard let url, let image = await CoverMemory.picture(key, local: url, side: side),
-                  !Task.isCancelled else { return }
-            picture = (key, image)
+            guard let track, picture?.0 != key else { return }
+            // One that could not be had is asked for again when the app comes back.
+            while !Task.isCancelled {
+                await AppFront.notInBackground()
+                if let image = CoverMemory.hit(key) { picture = (key, image); return }
+                let address = self.address
+                var url = track.isRemote ? ImageCache.cached(address) : track.coverURL
+                if url == nil, let address { url = await ImageCache.shared.load(address) }
+                if let url, let image = await CoverMemory.picture(key, local: url, side: side), !Task.isCancelled {
+                    picture = (key, image)
+                    return
+                }
+                await AppFront.nextReturn()
+            }
         }
     }
 }
@@ -61,6 +66,21 @@ func formatTime(_ seconds: Double) -> String {
 }
 
 import ImageIO
+
+/// The app's return, for work that waits for it. Views do not read `scenePhase` for that: every cover and shelf on
+/// all the tabs was rebuilt in the first frames after each return.
+@MainActor
+enum AppFront {
+    static func notInBackground() async {
+        while !Task.isCancelled, UIApplication.shared.applicationState == .background { await nextReturn() }
+    }
+
+    /// Until the app is active again, or the waiting task is cancelled.
+    static func nextReturn() async {
+        let returns = NotificationCenter.default.notifications(named: UIApplication.didBecomeActiveNotification)
+        for await _ in returns.map({ _ in true }) { return }
+    }
+}
 
 enum CoverWarmup {
     static func unique(_ urls: [String?], limit: Int) -> [String] {
@@ -129,11 +149,12 @@ struct VisibleCovers: ViewModifier {
     let pixels: Int
     @Environment(\.tabPlayer) private var tabPlayer
     @Environment(\.snowSeen) private var seen
-    @Environment(\.scenePhase) private var phase
     func body(content: Content) -> some View {
-        let ready = seen && phase == .active && tabPlayer?.mounted != true
+        let ready = seen && tabPlayer?.mounted != true
         return content.task(id: ready ? keys : nil) {
             guard ready else { return }
+            await AppFront.notInBackground()
+            guard !Task.isCancelled else { return }
             await CoverWarmup.ahead(songs.prefix(200).map { YTParser.resize($0.thumbnail, pixels) })
         }
     }

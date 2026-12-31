@@ -25,7 +25,6 @@ struct RemoteImage: View {
         return CoverMemory.hit(preview + "#square150") ?? CoverMemory.hit(preview)
     }
     @State private var small: (String, UIImage)?
-    @Environment(\.scenePhase) private var phase
     @AppStorage("phone.offline") private var offline = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var imageKey: String? { url.map { thumbnail ? $0 + "#square150" : $0 } }
@@ -54,24 +53,13 @@ struct RemoteImage: View {
             .animation(reduceMotion ? nil : preview == nil ? PM.quick : PM.standard, value: picture?.0)
         .contentShape(Rectangle())
         .clipShape(round ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: sharp ? 0 : PD.rowArtRadius, style: .continuous)))
-        .task(id: phase == .background ? nil : imageKey.map { $0 + (offline ? "#disk" : "") }) {
-            guard phase != .background else { return }
+        .task(id: imageKey.map { $0 + (offline ? "#disk" : "") }) {
             guard let url, let key = imageKey, picture?.0 != key else { return }
-            if let image = CoverMemory.hit(key) { picture = (key, image); return }
-            if let failure, failure.key == key, -failure.at.timeIntervalSinceNow < 60 { return }
-            for attempt in 0..<2 {
-                if attempt > 0 {
-                    try? await Task.sleep(nanoseconds: 2_000_000_000)
-                    guard !Task.isCancelled else { return }
-                }
-                if let image = await read(url, key: key) {
-                    picture = (key, image)
-                    failure = nil
-                    return
-                }
-                guard !Task.isCancelled, !offline else { break }
+            while !Task.isCancelled {
+                await AppFront.notInBackground()
+                if await loaded(url, key: key) { return }
+                await AppFront.nextReturn()
             }
-            if !Task.isCancelled { failure = (key, Date()) }
         }
         .task(id: preview) {
             guard let preview, picture?.0 != imageKey, let file = await ImageCache.shared.load(preview),
@@ -79,6 +67,26 @@ struct RemoteImage: View {
             small = (preview, image)
         }
         .accessibilityHidden(true)
+    }
+
+    /// False: it could not be had now, and is asked for again when the app comes back.
+    private func loaded(_ url: String, key: String) async -> Bool {
+        if let image = CoverMemory.hit(key) { picture = (key, image); return true }
+        if let failure, failure.key == key, -failure.at.timeIntervalSinceNow < 60 { return false }
+        for attempt in 0..<2 {
+            if attempt > 0 {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard !Task.isCancelled else { return false }
+            }
+            if let image = await read(url, key: key) {
+                picture = (key, image)
+                failure = nil
+                return true
+            }
+            guard !Task.isCancelled, !offline else { break }
+        }
+        if !Task.isCancelled { failure = (key, Date()) }
+        return false
     }
 
     private func read(_ url: String, key: String) async -> UIImage? {
@@ -359,8 +367,7 @@ struct ShelfView: View {
     }
     @Environment(\.tabPlayer) private var tabPlayer
     @Environment(\.snowSeen) private var visibleShelf
-    @Environment(\.scenePhase) private var shelfPhase
-    private var canWarm: Bool { visibleShelf && shelfPhase == .active && tabPlayer?.mounted != true }
+    private var canWarm: Bool { visibleShelf && tabPlayer?.mounted != true }
     private var videoWidth: CGFloat { type.isAccessibilitySize ? 280 : palette.dense ? 200 : 240 }
 
     /// Decodes the next four covers of a carousel before they scroll into view.
@@ -375,6 +382,8 @@ struct ShelfView: View {
         if !items.isEmpty {
             content.task(id: canWarm ? items.prefix(24).map(\.id) : nil) {
                 guard canWarm else { return }
+                await AppFront.notInBackground()
+                guard !Task.isCancelled else { return }
                 let pixels = shelf.style == .carousel ? 400 : 120
                 let urls = items.prefix(24).map { YTParser.resize($0.thumbnail, pixels) }
                 if shelf.style == .carousel { await CoverWarmup.warm(urls, limit: 4) }
