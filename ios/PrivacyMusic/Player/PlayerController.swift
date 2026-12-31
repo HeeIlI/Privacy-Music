@@ -3959,7 +3959,8 @@ final class PlayerController: ObservableObject {
             setSleepScale(SleepFade.scale(remaining: duration - time, window: SleepFade.song))
         }
         if Date().timeIntervalSince(lastSaved) > 15 { saveState() }
-        if !askedWhole, time >= 30, duration > 0, duration - time <= 150 {
+        if !askedWhole, (PhoneResources.shared.unmetered && comingAlbum() != nil)
+            || (time >= 30 && duration > 0 && duration - time <= 150) {
             askedWhole = true
             prefetchAhead()
         }
@@ -3979,6 +3980,9 @@ final class PlayerController: ObservableObject {
             guard let self, self.albumRun === run, run.songs.count == renderer.index + 1,
                   self.albumNext()?.track.id == next.track.id else { return }
             guard let reader, renderer.append(reader) else {
+                Diag.log("joint", ["by": "album", "path": "fallback", "tag": Diag.tag(next.file.id),
+                                   "why": reader == nil ? "open" : "formatOrRenderer",
+                                   "silentMs": "unknown", "extraMs": "unknown"])
                 run.refused = next.track.id
                 return
             }
@@ -4083,7 +4087,10 @@ final class PlayerController: ObservableObject {
         renderer.start(at: host)
         albumComing = run
         stitching = true
-        Diag.log("joint", ["tag": Diag.tag(next.videoId), "by": "album", "path": "enter", "silentMs": "unknown", "extraMs": "unknown",
+        let delta = fired - length + CMTimeGetSeconds(CMTimeSubtract(host, now))
+        let skew = delta.isFinite ? Int((delta * 1000).rounded()) : 0
+        Diag.log("joint", ["tag": Diag.tag(next.videoId), "by": "album", "path": "enter", "basis": "schedule",
+                           "silentMs": "\(max(0, skew))", "extraMs": "\(max(0, -skew))",
                            "lateMs": "\(max(0, Int(((fired - length) * 1000).rounded())))"])
         let generation = loadGeneration
         let wait = max(0, CMTimeGetSeconds(CMTimeSubtract(host, now))) + 0.02
@@ -4117,6 +4124,8 @@ final class PlayerController: ObservableObject {
         statusObservation = nil
         for observer in itemObservers { NotificationCenter.default.removeObserver(observer) }
         itemObservers = []
+        clearEndBoundary()
+        sounding = nil
         player.pause()
         player.replaceCurrentItem(with: nil)
         standby = nil
@@ -4489,6 +4498,7 @@ final class PlayerController: ObservableObject {
         return true
     }
 
+    var debugOnAlbumClock: Bool { albumRun?.renderer != nil }
     var debugAlbumRunning: Bool { albumRun?.songs.count == 2 }
     var debugEntryReady: Bool { albumReady != nil }
     func debugAlbumArrival() { bufferFromFile() }
