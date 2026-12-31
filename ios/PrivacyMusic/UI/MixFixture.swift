@@ -334,7 +334,11 @@ final class SoundTraceFixture {
                           after.allSatisfy { $0 == main } ? 1 : 0))
         } else if heard.count < 2 {
             both = nil
-            if now - began > 60 { report("ok=NO noOverlap") }
+            // Says why no mix began, so that a red run names its cause (MixWhy and the player's last step).
+            if now - began > 60 {
+                report("ok=NO noOverlap why=\(player.mixWhy?.rawValue ?? "none") step=\(player.debugLastStep) "
+                    + "mix=\(MixSettings.on ? 1 : 0) working=\(MixSettings.working ? 1 : 0)")
+            }
         } else {
             let since = both ?? now
             both = since

@@ -4541,6 +4541,8 @@ final class PlayerController: ObservableObject {
     var debugEntryReady: Bool { albumReady != nil }
     func debugAlbumArrival() { bufferFromFile() }
     var debugPlayer: AVPlayer { player }
+    /// The last path step, for a sound test that has to say where a mix stopped.
+    var debugLastStep: String { lastStep }
     var debugEndBoundary: Double? { endBoundary?.time.seconds }
     /// A length learned after the song came in, as `fetchStatedLength` does.
     func debugLearnLength(_ seconds: Double) {
