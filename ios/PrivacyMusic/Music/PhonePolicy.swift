@@ -157,6 +157,13 @@ enum PhonePolicy {
     static func canBufferAhead(_ s: WorkState) -> Bool { WorkBudget.allowed(.buffer, s) }
     static var canBufferAhead: Bool { canBufferAhead(.now) }
 
+    /// The queue's next song: its first seconds are fetched a little earlier, not extra, so serious heat does not stop
+    /// it. Without them every song on a hot phone began with a second or two of silence (diagnostics 1418).
+    static func canHoldNext(_ s: WorkState) -> Bool {
+        WorkBudget.allowed(.resolve, s) && !s.dataSaving && !s.eco && s.thermal != .critical
+    }
+    static var canHoldNext: Bool { canHoldNext(.now) }
+
     static func bufferAllowed(base: Bool, eco: Bool, state: ProcessInfo.ThermalState) -> Bool {
         base && !eco && state != .serious && state != .critical
     }

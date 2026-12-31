@@ -100,6 +100,11 @@ final class ArtworkEnergyTests: XCTestCase {
         XCTAssertFalse(PhonePolicy.bufferAllowed(base: true, eco: true, state: .nominal))
         XCTAssertFalse(PhonePolicy.bufferAllowed(base: true, eco: false, state: .serious))
         XCTAssertFalse(PhonePolicy.bufferAllowed(base: false, eco: false, state: .nominal))
+        // The queue's next song is held ready on a hot phone too, or it begins with silence.
+        XCTAssertTrue(PhonePolicy.canHoldNext(WorkState(thermal: .serious)))
+        XCTAssertFalse(PhonePolicy.canHoldNext(WorkState(thermal: .critical)))
+        XCTAssertFalse(PhonePolicy.canHoldNext(WorkState(eco: true)))
+        XCTAssertFalse(PhonePolicy.canHoldNext(WorkState(dataSaving: true)))
     }
 
     func testAFifthPictureWaitsForOneOfFour() async throws {

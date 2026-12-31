@@ -800,6 +800,9 @@ final class PlayerController: ObservableObject {
                 if heldSince?.load != loadGeneration {
                     heldSince = (loadGeneration, Date())
                     Diag.log("sessionBusy", ["code": "\((error as NSError).code)"])
+                    #if PM_DIAGNOSTICS
+                    DiagWatch.shared.held()
+                    #endif
                 }
                 waitingForSession = true
                 trace?.held = true
@@ -2470,7 +2473,7 @@ final class PlayerController: ObservableObject {
         let budget = MixPreparationBudget(state)
         let previous = observedBudget
         observedBudget = budget
-        if !budget.canBufferAhead, !joining {
+        if !PhonePolicy.canHoldNext(state), !joining {
             step("power.noBuffer", "thermal=\(ProcessInfo.processInfo.thermalState.rawValue)")
             cancelStitch()
             standby = nil
@@ -2561,6 +2564,9 @@ final class PlayerController: ObservableObject {
         }
     }
 
+    /// The queue's next song is held ready on a hot phone too; a mere suggestion is not.
+    private static func mayHold(_ queued: Bool) -> Bool { queued ? PhonePolicy.canHoldNext : PhonePolicy.canBufferAhead }
+
     private func schedulePreparation(_ track: Track, delay: Double, queued: Bool) {
         // A clip row with a known pair is prepared like any song, from the pair's address. It used to be left out, so an
         // album listed as clips went silent at every end whose next song was not saved (diagnostics 1418).
@@ -2578,7 +2584,7 @@ final class PlayerController: ObservableObject {
             guard !Task.isCancelled, let self, self.isPlaying == queued, !self.resolving, !self.externalRoute else { return }
             if let file = OfflineAudio.file(playID) {
                 // A saved song is buffered from the file: no network, and the crossfade can use it.
-                guard PhonePolicy.canBufferAhead else { return }
+                guard Self.mayHold(queued) else { return }
                 self.buffer(id, playID: playID, url: file, duration: LengthBook.shared.trusted(playID)?.seconds)
                 return
             }
@@ -2598,7 +2604,7 @@ final class PlayerController: ObservableObject {
                 return
             }
             guard !Task.isCancelled, PhonePolicy.canResolveAhead, !self.externalRoute,
-                  self.isPlaying == queued, !self.resolving, PhonePolicy.canBufferAhead else { return }
+                  self.isPlaying == queued, !self.resolving, Self.mayHold(queued) else { return }
             LengthBook.shared.note(playID, resolved.duration, .stated) // length-ok: YouTube states it
             // Until the chosen moment only the head is kept, so that a skipped song costs tens of kilobytes. With the
             // instant start off a skip would wait for the whole song, so only «Економно» still waits.
@@ -2611,7 +2617,7 @@ final class PlayerController: ObservableObject {
                                                mix: MixSettings.active) { break }
                     do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { return }
                 }
-                guard !self.externalRoute, !self.resolving, PhonePolicy.canBufferAhead else { return }
+                guard !self.externalRoute, !self.resolving, Self.mayHold(queued) else { return }
             }
             self.buffer(id, playID: playID, url: resolved.url, duration: LengthBook.shared.trusted(playID)?.seconds)
         }
@@ -3783,7 +3789,7 @@ final class PlayerController: ObservableObject {
         }
         guard !stitching, index + 1 < queue.count, let id = queue[index + 1].videoId, let standby, standby.id == id,
               !standby.url.isFileURL, (tailEnd ?? duration) - position > 20,
-              let file = OfflineAudio.file(standby.playID), PhonePolicy.canBufferAhead else { return }
+              let file = OfflineAudio.file(standby.playID), PhonePolicy.canHoldNext else { return }
         let playID = standby.playID
         cancelPreparation()
         buffer(id, playID: playID, url: file, duration: LengthBook.shared.trusted(playID)?.seconds)

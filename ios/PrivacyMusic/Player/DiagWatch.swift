@@ -12,6 +12,10 @@ final class DiagWatch {
     private var songID: String?
     private var sounded = false
     private var stallAt: Double?
+    /// Another app holds the sound (a call, a video): this wait is not a stall of ours.
+    private var heldWait = false
+
+    func held() { heldWait = true }
 
     func attach(_ player: PlayerController) {
         self.player = player
@@ -37,11 +41,13 @@ final class DiagWatch {
             songID = player.current?.id
             sounded = false
             stallAt = nil
+            heldWait = false
             DiagHitch.shared.watch("song")
         }
         DiagSession.playingChanged(player.isPlaying)
         guard player.isPlaying else {
             stallAt = nil
+            heldWait = false
             return
         }
         // The starts themselves are timed by the player (StartTrace); here only the stops in the middle of a song.
@@ -51,8 +57,9 @@ final class DiagWatch {
         } else if player.isBuffering {
             if stallAt == nil { stallAt = now }
         } else if let from = stallAt {
-            if now - from >= 1 { Diag.log("stall", ["ms": "\(Int((now - from) * 1000))"]) }
+            if now - from >= 1 { Diag.log(heldWait ? "sessionWait" : "stall", ["ms": "\(Int((now - from) * 1000))"]) }
             stallAt = nil
+            heldWait = false
         }
     }
 
