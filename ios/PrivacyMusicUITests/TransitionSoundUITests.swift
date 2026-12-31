@@ -3,12 +3,13 @@ import XCTest
 /// The transitions as the simulator actually renders them: silence between songs and the old song heard after a
 /// skip are measured from the taps (grep "SOUNDTRACE" in the CI log).
 final class TransitionSoundUITests: XCTestCase {
-    private func run(_ scenario: String, gesture: ((XCUIApplication) -> Void)? = nil) -> (gap: Double, old: Double) {
+    private func run(_ scenario: String, extra: [String] = [],
+                     gesture: ((XCUIApplication) -> Void)? = nil) -> (gap: Double, old: Double, text: String) {
         let app = XCUIApplication()
         app.launchArguments += ["-phone.tasteComplete", "YES", "-ui_lang", "uk", "-phone.snow", "NO",
                                 "-phone.mix.on", "YES",
                                 // Another test may have left "repeat one" on: then no second song is ever prepared.
-                                "-repeatMode", "0", "-uiTestSoundTrace", scenario]
+                                "-repeatMode", "0", "-uiTestSoundTrace", scenario] + extra
         app.launch()
         if let gesture {
             sleep(15)
@@ -24,7 +25,7 @@ final class TransitionSoundUITests: XCTestCase {
             text.split(separator: " ").first { $0.hasPrefix(key + "=") }
                 .flatMap { Double($0.dropFirst(key.count + 1)) } ?? .nan
         }
-        return (value("gap"), value("oldAfter"))
+        return (value("gap"), value("oldAfter"), text)
     }
 
     /// The whole queue, to its last song, with nothing pressed after the start.
@@ -52,7 +53,19 @@ final class TransitionSoundUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Закрити"].firstMatch.waitForExistence(timeout: 6), "Плеєр не відкрився")
     }
 
-    func testAlbumNeighboursJoinWithoutSilence() { XCTAssertLessThanOrEqual(run("album").gap, 0.06) }
+    /// Saved neighbours of a record play on one clock: the renderer has to be the one heard.
+    func testAlbumNeighboursJoinWithoutSilence() {
+        let result = run("album")
+        XCTAssertTrue(result.text.contains("path=renderer"), result.text)
+        XCTAssertLessThanOrEqual(result.gap, 0.03, result.text)
+    }
+
+    /// With the renderer switched off the same pair goes the two players' way, measured at their taps.
+    func testAlbumNeighboursOnTheTwoPlayersJoinWithoutSilence() {
+        let result = run("albumOld", extra: ["-phone.albumQueue", "NO"])
+        XCTAssertTrue(result.text.contains("path=players"), result.text)
+        XCTAssertLessThanOrEqual(result.gap, 0.06, result.text)
+    }
     func testAlbumWithSilenceInTheFilesIsOnlyMeasured() { _ = run("albumPadded") }
     func testPairWithMixHasNoSilence() { XCTAssertLessThanOrEqual(run("pair").gap, 0.03) }
     func testNoTapStillOverlaps() { XCTAssertLessThanOrEqual(run("noTap").gap, 0.03) }

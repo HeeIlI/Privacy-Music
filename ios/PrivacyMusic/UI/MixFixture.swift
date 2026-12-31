@@ -359,6 +359,7 @@ final class SoundTraceFixture {
         if interrupts { return interrupt(now) }
         if let sampled, now - sampled > 0.2 { SoundTrace.shared.mark(String(format: "main.blocked(%.2f)", now - sampled)) }
         sampled = now
+        for (id, album) in SoundTrace.shared.albumRuns() { clock.follow(id, album.timebase) }
         for candidate in player.tracedPlayers {
             let reason = candidate.timeControlStatus == .waitingToPlayAtSpecifiedRate && candidate.rate > 0
                 ? candidate.reasonForWaitingToPlay?.rawValue : nil
@@ -433,7 +434,13 @@ final class SoundTraceFixture {
     private func finish(from given: Double, to: Double, gesture: Double?) {
         timer?.invalidate()
         SoundTrace.shared.enabled = false
-        let followed = clock.stop()
+        let all = clock.stop()
+        let albums = SoundTrace.shared.albumRuns()
+        // A record that went to the renderer has no taps: it is measured by what the renderer was handed.
+        if let run = albums.first(where: { $0.value.joint != nil }) {
+            return finishAlbum(run.value, clock: all[run.key] ?? [])
+        }
+        let followed = all.filter { albums[$0.key] == nil }
         // The songs in the order they were first heard.
         let order = followed.keys.sorted { followed[$0]![0].host < followed[$1]![0].host }
         let first = order.first.flatMap { followed[$0] } ?? []
@@ -483,12 +490,28 @@ final class SoundTraceFixture {
             kicks = SoundTrace.shared.marks()
                 .filter { $0.name.hasPrefix("kick") && $0.host >= moved && $0.host <= moved + 1 }.count
         }
-        let head = String(format: "bgap=%.3f kick=%d ", coming, kicks) + String(format: "gap=%.3f oldAfter=%.3f ok=%@ songs=%d blocks=%d mix=%d window=%.2f repeat=%d", gap, old,
+        let head = "path=players " + String(format: "bgap=%.3f kick=%d ", coming, kicks) + String(format: "gap=%.3f oldAfter=%.3f ok=%@ songs=%d blocks=%d mix=%d window=%.2f repeat=%d", gap, old,
                           ok ? "YES" : "NO", order.count, SoundTrace.shared.snapshot().count, MixSettings.on ? 1 : 0,
                           to - from, player.repeatMode.rawValue)
         let speed = String(format: "rateA=%.3f", Self.rate(first, before: changed ?? to))
         let marks: [String] = SoundTrace.shared.marks().map { $0.name + String(format: "@%.2f", $0.host - from) }
         show([head, when, speed, "SOUNDMARKS", marks.joined(separator: " ")].joined(separator: " "))
+    }
+
+    private func finishAlbum(_ run: SoundTrace.Album, clock: [(at: Double, host: Double)]) {
+        let joint = run.joint ?? 0
+        let from = max(0, joint - 3), to = joint + 2.5
+        let silence = SoundTrace.albumSilence(run.blocks, clock: clock, from: from, to: to)
+        let heard = run.blocks.filter { $0.db > -50 }
+        let reached = clock.map(\.at).max() ?? 0
+        // Both songs have to have sounded: a run that was fed and never played proves nothing.
+        let songs = (heard.contains { $0.at < joint } ? 1 : 0)
+            + (reached > joint + 1 && heard.contains { $0.at > joint } ? 1 : 0)
+        let text = String(format: "path=renderer gap=%.3f pcm=%.3f stall=%.3f oldAfter=0.000 ok=%@ songs=%d blocks=%d window=%.2f",
+                          max(silence.pcm, silence.stall), silence.pcm, silence.stall, songs == 2 ? "YES" : "NO",
+                          songs, run.blocks.count, to - from)
+        NSLog("SOUNDTRACE %@ %@", scenario, text)
+        show(text)
     }
 
     /// In a window of its own: the player covers the app's screens.

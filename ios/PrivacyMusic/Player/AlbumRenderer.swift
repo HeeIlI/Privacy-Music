@@ -134,6 +134,9 @@ final class AlbumRenderer: @unchecked Sendable {
                   Double(timeline.frames) / timeline.rate - now < AlbumRenderer.ahead,
                   let buffer = try timeline.nextBuffer() {
                 audio.enqueue(buffer)
+                #if DEBUG
+                trace(buffer)
+                #endif
                 endSet = false
             }
         } catch {
@@ -142,13 +145,43 @@ final class AlbumRenderer: @unchecked Sendable {
         while announced < timeline.marks.count {
             let mark = timeline.marks[announced]
             announced += 1
-            if announced > 1 { watch(mark) }
+            if announced > 1 {
+                watch(mark)
+                #if DEBUG
+                if SoundTrace.shared.enabled {
+                    SoundTrace.shared.joint(album: clock.timebase, at: timeline.time(mark.frame).seconds)
+                }
+                #endif
+            }
         }
         if timeline.ended && !endSet {
             endSet = true
             watchEnd(timeline.frames)
         }
     }
+
+    #if DEBUG
+    /// For the sound tests: the level of every 10 ms handed over, and where the clock stood then.
+    private func trace(_ buffer: CMSampleBuffer) {
+        guard SoundTrace.shared.enabled, let block = CMSampleBufferGetDataBuffer(buffer) else { return }
+        var samples = [Float](repeating: 0, count: CMBlockBufferGetDataLength(block) / 4)
+        samples.withUnsafeMutableBytes { bytes in
+            if let base = bytes.baseAddress {
+                CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: bytes.count, destination: base)
+            }
+        }
+        let start = CMSampleBufferGetPresentationTimeStamp(buffer).seconds, fed = clock.currentTime().seconds
+        let channels = AlbumReader.channels, size = Int(timeline.rate / 100) * channels
+        for from in stride(from: 0, to: samples.count, by: size) {
+            let part = samples[from..<min(samples.count, from + size)]
+            let rms = (part.reduce(0) { $0 + $1 * $1 } / Float(part.count)).squareRoot()
+            SoundTrace.shared.add(album: clock.timebase, block: SoundTrace.Fed(
+                at: start + Double(from / channels) / timeline.rate,
+                seconds: Double(part.count / channels) / timeline.rate,
+                db: 20 * log10(max(rms, 1e-9)), fed: fed))
+        }
+    }
+    #endif
 
     private func watch(_ mark: AlbumTimeline.Mark) {
         let time = NSValue(time: timeline.time(mark.frame))
