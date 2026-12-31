@@ -489,22 +489,28 @@ final class PhoneChoiceState: ObservableObject {
     @Published var open: Open?
 }
 
-/// The one way to pick a value in Settings: a capsule that opens a glass menu beside itself.
+/// How a choice shows its value: a capsule (Home, storage) or plain grey text like iOS Settings (setting rows).
+enum PhoneChoiceLook { case capsule, plain }
+
+/// The one way to pick a value in Settings: the value opens a glass menu beside itself.
 struct PhoneChoice<Value: Hashable>: View {
     let title: String
     @Binding var selection: Value
     let options: [PhoneOption<Value>]
     /// Shown instead of the selected option's name (a running timer).
     var text: String? = nil
+    var look: PhoneChoiceLook = .capsule
     var palette = PhonePalette()
     @EnvironmentObject private var state: PhoneChoiceState
     @State private var frame = CGRect.zero
 
-    init(title: String, selection: Binding<Value>, options: [PhoneOption<Value>], text: String? = nil) {
+    init(title: String, selection: Binding<Value>, options: [PhoneOption<Value>], text: String? = nil,
+         look: PhoneChoiceLook = .capsule) {
         self.title = title
         self._selection = selection
         self.options = options
         self.text = text
+        self.look = look
     }
 
     private var value: String { text ?? options.first { $0.value == selection }?.title ?? "" }
@@ -514,14 +520,24 @@ struct PhoneChoice<Value: Hashable>: View {
     var body: some View {
         let isOpen = state.open?.id == title
         Button(action: show) {
-            HStack(spacing: 6) { // optical: value and its chevrons
-                Text(short).font(.subheadline.weight(.medium)).lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
+            Group {
+                if look == .plain {
+                    HStack(spacing: 7) { // optical: value and its chevrons
+                        Text(short).font(.body).lineLimit(1)
+                        Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.semibold))
+                    }
+                    .foregroundStyle(isOpen ? palette.tint : palette.secondaryText)
+                } else {
+                    HStack(spacing: 6) { // optical: value and its chevrons
+                        Text(short).font(.subheadline.weight(.medium)).lineLimit(1)
+                        Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
+                    }
+                    .foregroundStyle(isOpen ? palette.onTint : Color.primary)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 30)
+                    .background(isOpen ? palette.tint : Color.primary.opacity(0.10), in: Capsule())
+                }
             }
-            .foregroundStyle(isOpen ? palette.onTint : Color.primary)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 30)
-            .background(isOpen ? palette.tint : Color.primary.opacity(0.10), in: Capsule())
             .frame(minHeight: PD.hit)
             .contentShape(Rectangle())
         }
@@ -543,7 +559,7 @@ struct PhoneChoice<Value: Hashable>: View {
     }
 }
 
-/// A row that ends in a choice capsule.
+/// A row that ends in a choice.
 struct PhoneChoiceLine<Value: Hashable>: View {
     let title: String
     var subtitle: String? = nil
@@ -551,12 +567,13 @@ struct PhoneChoiceLine<Value: Hashable>: View {
     let options: [PhoneOption<Value>]
     var text: String? = nil
     var tip: InfoTip? = nil
+    var look: PhoneChoiceLook = .plain
 
     var body: some View {
         PhoneRow(title, subtitle: subtitle) {
             HStack(spacing: PD.tight) {
                 if let tip { tip.inRow }
-                PhoneChoice(title: title, selection: $selection, options: options, text: text)
+                PhoneChoice(title: title, selection: $selection, options: options, text: text, look: look)
             }
         }
     }

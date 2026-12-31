@@ -170,9 +170,9 @@ final class NavigationSmokeTests: XCTestCase {
         XCTAssertTrue(playback.waitForExistence(timeout: 4), "Пошук не знайшов «Відтворення»")
         snapshot("F16V-search")
         playback.tap()
-        let timer = app.buttons["choice.Таймер сну"]
+        let timer = app.buttons["choice.Зупинити через"]
         for _ in 0..<3 where !(timer.exists && timer.isHittable) { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(timer.waitForExistence(timeout: 4), "Немає вибору «Таймер сну»")
+        XCTAssertTrue(timer.waitForExistence(timeout: 4), "Немає вибору «Зупинити через»")
         timer.tap()
         let option = button("30 хв")
         XCTAssertTrue(option.waitForExistence(timeout: 4), "Не відкрилося меню вибору")

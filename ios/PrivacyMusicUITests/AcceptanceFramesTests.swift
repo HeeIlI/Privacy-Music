@@ -355,12 +355,30 @@ final class AcceptanceFramesTests: XCTestCase {
             XCTAssertTrue(gear.waitForExistence(timeout: 10))
             gear.tap()
             XCTAssertTrue(open("Відтворення"))
-            let style = app.buttons["choice.Коли черга закінчилась"].firstMatch
+            let style = app.buttons["choice.Коли скінчиться"].firstMatch
             for _ in 0..<4 where !(style.exists && style.isHittable) { app.swipeUp() }
             XCTAssertTrue(style.waitForExistence(timeout: 5))
             style.tap()
             Thread.sleep(forTimeInterval: 1)
             snapshot("IMG1040-menu-\(tag)")
+            app.terminate()
+        }
+    }
+
+    /// The playback and lyrics settings at the large text size (PLAN-ios-073-harmony).
+    func testHarmonyFramesXL() {
+        for (page, frames) in [("Відтворення", 3), ("Тексти пісень", 1)] {
+            launch("UICTContentSizeCategoryXL")
+            app.tab(0).tap()
+            let gear = app.navigationBars.buttons["Налаштування"].firstMatch
+            XCTAssertTrue(gear.waitForExistence(timeout: 10))
+            gear.tap()
+            XCTAssertTrue(open(page))
+            let name = page == "Відтворення" ? "playback" : "lyrics"
+            for index in 1...frames {
+                snapshot("HARM-\(name)-\(index)")
+                app.swipeUp()
+            }
             app.terminate()
         }
     }
