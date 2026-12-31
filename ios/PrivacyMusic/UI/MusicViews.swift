@@ -357,9 +357,10 @@ struct ShelfView: View {
         let cards = Set(taste.hiddenCards.map(\.id))
         return result.filter { $0.song != nil || !cards.contains($0.id) }
     }
+    @Environment(\.tabPlayer) private var tabPlayer
     @Environment(\.snowSeen) private var visibleShelf
     @Environment(\.scenePhase) private var shelfPhase
-    private var canWarm: Bool { visibleShelf && shelfPhase == .active }
+    private var canWarm: Bool { visibleShelf && shelfPhase == .active && tabPlayer?.mounted != true }
     private var videoWidth: CGFloat { type.isAccessibilitySize ? 280 : palette.dense ? 200 : 240 }
 
     /// Decodes the next four covers of a carousel before they scroll into view.
