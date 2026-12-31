@@ -755,6 +755,19 @@ final class PlayerController: ObservableObject {
         startTask = .invalid
     }
 
+    private func afterHandover(_ work: @escaping @MainActor (PlayerController) -> Void) {
+        guard let sounding, sounding.item === player.currentItem else { return work(self) }
+        let remaining = 2 - (CACurrentMediaTime() - sounding.since)
+        guard remaining > 0 else { return work(self) }
+        let generation = loadGeneration
+        Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+            guard let self, self.loadGeneration == generation, self.player.currentItem === sounding.item,
+                  self.isPlaying, self.started else { return }
+            work(self)
+        }
+    }
+
     private func startIfReady() {
         guard !started, isPlaying, !resolving, !waitingForEQ, pendingSeek == nil, failure == nil,
               let track = current, player.currentItem?.status == .readyToPlay else { return }
@@ -799,7 +812,7 @@ final class PlayerController: ObservableObject {
         }
         lastLoadBy = ""
         monitorProgress()
-        prepareNext()
+        afterHandover { $0.prepareNext() }
     }
 
     /// Whether a song that is ready has to be told to play. One that came in by a mix or a join has its clock
@@ -4532,7 +4545,7 @@ final class PlayerController: ObservableObject {
             }
             startIfReady()
             guard integrated, !onPrefix else { return }
-            checkEnd(item, track: track)
+            afterHandover { $0.checkEnd(item, track: track) }
             if track.videoId != nil, length.truth == nil { fetchStatedLength(track, item: item) }
         case .failed:
             streamFailure(track, allowRetry: true)
