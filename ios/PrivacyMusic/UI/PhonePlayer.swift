@@ -206,34 +206,32 @@ struct PhonePlayer: View {
                     LinearGradient(colors: [palette.bright.opacity(palette.dark ? 0.35 : 0.22), palette.base],
                                    startPoint: .top, endPoint: .bottom)
                 }
-                if playerBackground == "cover" && palette.ambient && !solid && !limited,
-                   let track = player.current, let image = currentPicture(track) {
-                    ZStack {
-                    let side = max(proxy.size.width, proxy.size.height)
-                    Image(uiImage: image).resizable().scaledToFill()
-                        .frame(width: 96, height: 96)
-                        .blur(radius: 7 + palette.blur / 8)
-                        .drawingGroup()
-                        .scaleEffect(side / 80)
-                        .opacity(palette.dark ? 0.65 : 0.37)
-                        .frame(width: proxy.size.width, height: proxy.size.height)
-                        .clipped()
+                if playerBackground == "cover" && palette.ambient && !solid {
+                    if let ground = light.ground {
+                        // A still picture made once per song, so it stays on a warm phone too.
+                        Image(uiImage: ground).resizable().interpolation(.medium).scaledToFill()
+                            .frame(width: proxy.size.width, height: proxy.size.height).clipped()
+                            .id(light.key).transition(.opacity)
+                        LinearGradient(stops: [.init(color: .clear, location: 0.55),
+                                               .init(color: palette.base.opacity(0.45), location: 1)],
+                                       startPoint: .top, endPoint: .bottom)
+                    } else if !limited, let track = player.current, let image = currentPicture(track) {
+                        let side = max(proxy.size.width, proxy.size.height)
+                        Image(uiImage: image).resizable().scaledToFill()
+                            .frame(width: 96, height: 96)
+                            .blur(radius: 7 + palette.blur / 8)
+                            .drawingGroup()
+                            .scaleEffect(side / 80)
+                            .opacity(palette.dark ? 0.65 : 0.37)
+                            .frame(width: proxy.size.width, height: proxy.size.height)
+                            .clipped()
+                            .id(ObjectIdentifier(image)).transition(.phoneFade)
+                        LinearGradient(colors: [palette.base.opacity(0.25), palette.base.opacity(0.1),
+                                                palette.base.opacity(0.95)],
+                                       startPoint: .top, endPoint: .bottom)
                     }
-                    .id(ObjectIdentifier(image)).transition(.phoneFade)
-                    if !light.glows.isEmpty {
-                        ThemeGlows(glows: light.glows.map { glow -> PhoneGlow in
-                            var strong = glow
-                            strong.alpha = min(0.6, glow.alpha * 2)
-                            return strong
-                        })
-                        .id(light.key).transition(.opacity)
-                    }
-                    // With the cover's lights the veil is thinner below, so that they reach the controls.
-                    LinearGradient(colors: [palette.base.opacity(0.25), palette.base.opacity(0.1),
-                                            palette.base.opacity(light.glows.isEmpty ? 0.95 : 0.6)],
-                                   startPoint: .top, endPoint: .bottom)
                 }
-                // Over the blurred cover, under the artwork and the controls (S1).
+                // Over the cover's ground, under the artwork and the controls (S1).
                 SnowLayer(inPlayer: true)
             }
         }
