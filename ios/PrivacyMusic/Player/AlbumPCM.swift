@@ -50,7 +50,16 @@ final class AlbumReader: @unchecked Sendable {
               let stored = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee,
               stored.mSampleRate >= 8000, stored.mSampleRate <= 96_000 else { throw CocoaError(.fileReadCorruptFile) }
         rate = stored.mSampleRate
-        trim = try await AlbumReader.trim(asset, track, stored: stored, stated: stated)
+        var cut = try await AlbumReader.trim(asset, track, stored: stored, stated: stated)
+        // A doubled container is not encoder padding. Keep exact packet metadata when present.
+        if cut.keep == nil, let stated, stated.isFinite, stated > 0 {
+            let container = try await asset.load(.duration).seconds
+            if container.isFinite, container > stated + 1 {
+                cut.keep = Int((stated * stored.mSampleRate).rounded())
+                cut.source = "inflated"
+            }
+        }
+        trim = cut
         reader = try AVAssetReader(asset: asset)
         let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32,
                                        AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false,
