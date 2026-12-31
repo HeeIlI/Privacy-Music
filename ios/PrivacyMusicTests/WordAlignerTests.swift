@@ -2,26 +2,27 @@ import AVFoundation
 import XCTest
 @testable import PrivacyMusic
 
-/// The real model on a spoken line. The reviewer checks in the CI log that this was not skipped.
+/// The real model on two spoken lines. The reviewer checks in the CI log that this was not skipped.
 final class WordAlignerTests: XCTestCase {
-    private let text = "one two three four five six"
+    private let first = "one two three four five six seven eight nine ten"
+    private let second = "eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty"
 
-    func testFindsSixSpokenWords() async throws {
+    func testFindsTheSpokenWords() async throws {
         #if targetEnvironment(simulator) && arch(x86_64)
         // Run 51795735235: on the Intel simulator the fp16 model gives only NaN, with plain WhisperKit too.
         throw XCTSkip("the model does not compute on the Intel simulator")
         #endif
-        let file = try await spoken(text)
+        let (file, starts) = try await spoken([first, second])
         defer { try? FileManager.default.removeItem(at: file) }
-        let result = await WordAligner.shared.align(lines: [PhoneLyrics.Line(text: text, start: 0)], file: file,
-                                                    expectedLength: nil)
-        let lines = try XCTUnwrap(result, "the model did not run: is WordModel in the bundle?")
-        let words = try XCTUnwrap(lines.first ?? nil, "the spoken line was not accepted")
-        XCTAssertEqual(words.count, 6)
-        XCTAssertEqual(words.map(\.text).joined(), text)
-        XCTAssertLessThan(words[0].start, 1)
-        XCTAssertTrue(zip(words, words.dropFirst()).allSatisfy { $1.start >= $0.start })
-        XCTAssertGreaterThan(words[5].start, words[0].start)
+        let lines = [PhoneLyrics.Line(text: first, start: starts[0]), PhoneLyrics.Line(text: second, start: starts[1])]
+        let result = await WordAligner.shared.align(lines: lines, file: file, expectedLength: nil)
+        guard case .found(let found) = result else { return XCTFail("nothing was found: \(result)") }
+        let times = try XCTUnwrap(found.first ?? nil, "the first line got no times")
+        XCTAssertEqual(times.starts.count, 10)
+        XCTAssertLessThan(times.starts[0], 1)
+        XCTAssertTrue(zip(times.starts, times.starts.dropFirst()).allSatisfy { $1 >= $0 })
+        XCTAssertTrue(zip(times.starts, times.ends).allSatisfy { $1 > $0 })
+        XCTAssertGreaterThan(times.starts[9], times.starts[0])
     }
 
     func testTheSwitchTurnsOffAfterTwoRunsThatNeverEnded() throws {
@@ -37,34 +38,43 @@ final class WordAlignerTests: XCTestCase {
         XCTAssertTrue(WordAlignQueue.mayRun(defaults))
     }
 
-    private func spoken(_ text: String) async throws -> URL {
+    /// The lines said one after another into one file, and the second each begins at.
+    private func spoken(_ lines: [String]) async throws -> (URL, [Double]) {
         guard let voice = AVSpeechSynthesisVoice(language: "en-US") else { throw XCTSkip("no en-US voice") }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".caf")
-        let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = voice
-        let synthesizer = AVSpeechSynthesizer()
-        let done = XCTestExpectation(description: "spoken")
         var file: AVAudioFile?
-        var finished = false
-        synthesizer.write(utterance) { buffer in
-            guard let pcm = buffer as? AVAudioPCMBuffer, !finished else { return }
-            if pcm.frameLength == 0 {
-                finished = true
-                file = nil // closes the file
-                done.fulfill()
-                return
+        var frames = 0.0
+        var rate = 0.0
+        var starts: [Double] = []
+        for line in lines {
+            starts.append(rate > 0 ? frames / rate : 0)
+            let utterance = AVSpeechUtterance(string: line)
+            utterance.voice = voice
+            let synthesizer = AVSpeechSynthesizer()
+            let done = XCTestExpectation(description: "spoken")
+            var finished = false
+            synthesizer.write(utterance) { buffer in
+                guard let pcm = buffer as? AVAudioPCMBuffer, !finished else { return }
+                if pcm.frameLength == 0 {
+                    finished = true
+                    done.fulfill()
+                    return
+                }
+                if file == nil {
+                    file = try? AVAudioFile(forWriting: url, settings: pcm.format.settings,
+                                            commonFormat: pcm.format.commonFormat,
+                                            interleaved: pcm.format.isInterleaved)
+                }
+                try? file?.write(from: pcm)
+                rate = pcm.format.sampleRate
+                frames += Double(pcm.frameLength)
             }
-            if file == nil {
-                file = try? AVAudioFile(forWriting: url, settings: pcm.format.settings,
-                                        commonFormat: pcm.format.commonFormat, interleaved: pcm.format.isInterleaved)
-            }
-            try? file?.write(from: pcm)
+            let outcome = await XCTWaiter().fulfillment(of: [done], timeout: 60)
+            withExtendedLifetime(synthesizer) {}
+            guard outcome == .completed else { throw XCTSkip("the en-US voice gave no sound") }
         }
-        let outcome = await XCTWaiter().fulfillment(of: [done], timeout: 60)
-        withExtendedLifetime(synthesizer) {}
-        guard outcome == .completed, FileManager.default.fileExists(atPath: url.path) else {
-            throw XCTSkip("the en-US voice gave no sound")
-        }
-        return url
+        file = nil // closes the file
+        guard FileManager.default.fileExists(atPath: url.path) else { throw XCTSkip("the en-US voice gave no sound") }
+        return (url, starts)
     }
 }

@@ -124,18 +124,28 @@ final class WordAlignLinesTests: XCTestCase {
 
     func testFewSureLinesLeaveTheWholeSongAsItWas() {
         let lines = [line("one two", 1), line("three", 5), line("four", 9)]
-        XCTAssertNil(WordAlignMath.lines(lines, with: [[1, 2], nil, nil]))
-        XCTAssertNil(WordAlignMath.lines(lines, with: [nil, nil, nil]))
-        XCTAssertNil(WordAlignMath.lines(lines, with: [[1, 2]]))
-        XCTAssertNotNil(WordAlignMath.lines(lines, with: [[1, 2], [5], nil]))
+        func filled(_ starts: [[Double]?]) -> [PhoneLyrics.Line]? {
+            WordAlignMath.lines(lines, with: starts, ends: starts.map { $0?.map { $0 + 0.5 } })
+        }
+        XCTAssertNil(filled([[1, 2], nil, nil]))
+        XCTAssertNil(filled([nil, nil, nil]))
+        XCTAssertNil(filled([[1, 2]]))
+        XCTAssertNotNil(filled([[1, 2], [5], nil]))
     }
 
     func testTheLastWordDoesNotCrawlAcrossAPause() throws {
-        let result = try XCTUnwrap(WordAlignMath.lines([line("go on", 1), line("again", 20)], with: [[1, 1.5], [20]]))
+        let result = try XCTUnwrap(WordAlignMath.lines([line("go on", 1), line("again", 20)],
+                                                       with: [[1, 1.5], [20]], ends: [[1.5, 2.4], [21]]))
         let words = try XCTUnwrap(result[0].words)
-        XCTAssertEqual(words.map(\.text).joined(), "go on")
-        XCTAssertEqual(words.last?.text, "")
+        XCTAssertEqual(words.map(\.text), ["go", "on", ""])
         XCTAssertEqual(try XCTUnwrap(words.last).start, 2.4, accuracy: 0.001)
         XCTAssertEqual(SungText.fraction("go on", timed: words, start: 1, end: 20, at: 3), 1, accuracy: 0.001)
+    }
+
+    func testAPauseInsideALineMakesTheFillWait() throws {
+        let result = try XCTUnwrap(WordAlignMath.lines([line("go on", 1)], with: [[1, 4]], ends: [[1.5, 4.5]]))
+        let words = try XCTUnwrap(result[0].words)
+        XCTAssertEqual(words.map(\.text), ["go", "", "on", ""])
+        XCTAssertEqual(SungText.fraction("go on", timed: words, start: 1, end: 9, at: 2), 3.0 / 5, accuracy: 0.001)
     }
 }

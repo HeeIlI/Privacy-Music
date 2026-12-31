@@ -7,6 +7,7 @@ Files fetched into this folder by ios/scripts/fetch_word_model.sh (not kept in g
    revision 169d4a4341b33bc18d8881c4b69c2e104e1cc0af, tagged Apache-2.0
    (https://www.apache.org/licenses/LICENSE-2.0). Used unchanged.
 The code that runs them is WhisperKit 1.2.0 (https://github.com/argmaxinc/WhisperKit), MIT licence.
+Word timing ported from desktop/src/align.rs of Privacy Music 3.5.0 (commit 13f3d70) by CEOofFameIndustry, GPL-3.0-or-later.
 
 ---- OpenAI Whisper ----
 
