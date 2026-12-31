@@ -79,6 +79,16 @@ final class AlbumFeederTests: XCTestCase {
         XCTAssertEqual(timeline.marks.last?.silentMs, 20)
     }
 
+    func testShortMetadataDoesNotCutLivePCM() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = try file(Array(repeating: Float(0.1), count: 352_800)[...], in: folder)
+        let timeline = AlbumTimeline(first: try await AlbumReader(url: url, stated: 4))
+        while try timeline.nextBuffer() != nil {}
+        XCTAssertEqual(timeline.frames, 352_800)
+    }
+
     func testInflatedContainerStopsAtKnownEnd() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
