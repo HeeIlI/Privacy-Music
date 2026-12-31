@@ -244,7 +244,11 @@ struct PhonePlayerLyrics: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("phone.lyrics.progressive") private var progressive = false
     @AppStorage("phone.lyrics.estimate") private var estimate = false
+    @AppStorage(WordAlignQueue.enabledKey) private var wordAlign = false
     @AppStorage(Customize.lyricsSizeKey) private var lyricsSize = "m"
+    @State private var wordState = WordState.none
+    /// Raised to look for the words once more, when the app comes back to the screen.
+    @State private var wordRetry = 0
     @State private var showOffset = false
     var palette = PhonePalette()
     @State private var lyrics: PhoneLyrics?
@@ -273,6 +277,30 @@ struct PhonePlayerLyrics: View {
     let clock: PlaybackClock
     @Binding var tenths: Int
     let track: Track
+
+    /// How the search for this song's words is going: said in the text's menu, next to its switch.
+    enum WordState: Equatable {
+        case none, noFile, listening, hot, lowPower, noLineTimes, done, unheard, stopped
+
+        var text: String? {
+            switch self {
+            case .none: return nil
+            case .noFile: return T("Чекаю, поки пісня збережеться")
+            case .listening: return T("Слухаю пісню…")
+            case .hot: return T("Чекаю, поки телефон охолоне")
+            case .lowPower: return T("Не працює в режимі енергозбереження")
+            case .noLineTimes: return T("У цьому тексті немає часу рядків")
+            case .done: return T("Слова розпізнано")
+            case .unheard: return T("У цій пісні слова не розпізнано")
+            case .stopped: return T("Розпізнавання перервано")
+            }
+        }
+    }
+
+    private struct WordRun: Equatable {
+        let on: Bool
+        let retry: Int
+    }
 
     /// Text read before is there on the first frame of the panel (F33.5).
     init(clock: PlaybackClock, tenths: Binding<Int>, track: Track) {
@@ -347,10 +375,24 @@ struct PhonePlayerLyrics: View {
             await loadLyrics()
             await applyWordTimes()
         }
+        // The switch works on the song that is open; while its text still loads, the task above goes on to the words.
+        .task(id: WordRun(on: wordAlign, retry: wordRetry)) {
+            guard wordAlign else {
+                wordState = .none
+                await WordAlignQueue.shared.cancelAll(why: "switch")
+                return
+            }
+            if !loading { await applyWordTimes() }
+        }
         .onAppear { routeTenths = LyricRouteOffset.load(LyricRouteOffset.current) }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)
             .receive(on: DispatchQueue.main)) { _ in routeTenths = LyricRouteOffset.load(LyricRouteOffset.current) }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { shown = nil } }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            shown = nil
+            // The work ends in the background, so it starts anew.
+            if wordAlign, wordState == .stopped || wordState == .lowPower { wordRetry += 1 }
+        }
     }
 
     private var askLRCLib: Bool {
@@ -518,14 +560,17 @@ struct PhonePlayerLyrics: View {
             : text.mismatch(duration: player.duration) ? "mismatch"
             : ProcessInfo.processInfo.isLowPowerModeEnabled ? "lowPower" : nil
         if let why {
+            wordState = why == "noLineTimes" ? .noLineTimes : why == "lowPower" ? .lowPower
+                : why == "hasWords" && wordState == .done ? .done : .none
             await WordAlignQueue.shared.noteSkipped(id, why: why)
             return
         }
         // A streamed song may be saved a little later: looked for while its words are on the screen.
         var saved = OfflineAudio.file(id)
         while saved == nil {
+            wordState = .noFile
             try? await Task.sleep(nanoseconds: 5_000_000_000)
-            guard !Task.isCancelled, player.current?.id == track.id else {
+            guard !Task.isCancelled, wordAlign, player.current?.id == track.id else {
                 await WordAlignQueue.shared.noteSkipped(id, why: "noFile")
                 return
             }
@@ -536,11 +581,24 @@ struct PhonePlayerLyrics: View {
         var times = WordTimeStore().times(for: key)
         if times == nil {
             let length = LengthBook.shared.seconds(for: track) ?? (player.duration > 0 ? player.duration : nil)
+            // The queue waits by itself while the phone is hot; here it is only said.
+            let watch = Task { @MainActor in
+                while !Task.isCancelled {
+                    wordState = WordAlignQueue.gate() == .wait("heat") ? .hot : .listening
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                }
+            }
             times = await WordAlignQueue.shared.times(for: key, videoId: id, listed: listed, lines: text.lines,
                                                     file: file, expectedLength: length)
+            watch.cancel()
         }
-        guard let times, !Task.isCancelled, player.current?.id == track.id,
-              let lines = WordAlignMath.lines(text.lines, with: times.lines, ends: times.ends) else { return }
+        guard !Task.isCancelled, wordAlign, player.current?.id == track.id else { return }
+        guard let times else { wordState = .stopped; return }
+        guard let lines = WordAlignMath.lines(text.lines, with: times.lines, ends: times.ends) else {
+            wordState = .unheard
+            return
+        }
+        wordState = .done
         let filled = PhoneLyrics(lines: lines, source: text.source)
         // Not under a line that is being sung: its fill would jump. The next line starts anew.
         let sung = filled.active(at: player.lyricPosition() - offset, duration: player.duration)
@@ -568,6 +626,16 @@ struct PhonePlayerLyrics: View {
                 Label(T("Рядками"), systemImage: "text.alignleft").tag(false)
                 Label(T("Поступово"), systemImage: "text.word.spacing").tag(true)
             }.disabled(!timed)
+            Section {
+                Toggle(isOn: Binding(get: { wordAlign }, set: { on in
+                    if on { WordAlignQueue.prepareSwitchOn() }
+                    wordAlign = on
+                })) {
+                    Label(T("Розпізнавання слів"), systemImage: "waveform")
+                }
+            } header: {
+                if wordAlign, let text = wordState.text { Text(text) }
+            }
             if timed {
                 Button { withAnimation(PM.standard) { showOffset = true } } label: {
                     Label(T("Зсув тексту"), systemImage: "timer")

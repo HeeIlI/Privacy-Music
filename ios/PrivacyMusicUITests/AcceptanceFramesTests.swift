@@ -569,6 +569,21 @@ final class AcceptanceFramesTests: XCTestCase {
         XCTAssertEqual(position?.hasPrefix("0:00"), true, "дотик провалився в текст і перемотав пісню: \(position ?? "-")")
     }
 
+    /// The switch for words found on the phone is where the text is read, not only in Settings.
+    func testLyricsWordSwitch() {
+        launch(extra: ["-uiTestLyrics"])
+        app.staticTexts["Test tone"].firstMatch.tap()
+        let text = app.buttons["Текст"].firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 10))
+        text.tap()
+        let menu = app.buttons["Точність підсвічування тексту"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 10))
+        menu.tap()
+        let words = app.descendants(matching: .any)["Розпізнавання слів"].firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 5), "у меню тексту немає розпізнавання слів")
+        snapshot("WORDS-menu")
+    }
+
     func testPlayerPanels() {
         launch()
         let mini = app.staticTexts["Test tone"].firstMatch

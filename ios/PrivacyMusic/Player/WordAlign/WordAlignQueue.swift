@@ -31,6 +31,16 @@ actor WordAlignQueue {
         return false
     }
 
+    /// Before the person turns the switch on. «Рядками» chosen earlier would hide every word that is found, so the
+    /// text goes back to choosing by itself; old unfinished runs do not count against the new try.
+    static func prepareSwitchOn(_ defaults: UserDefaults = .standard) {
+        let lighting = "phone.lyrics.progressive"
+        if defaults.object(forKey: lighting) != nil, !defaults.bool(forKey: lighting) {
+            defaults.removeObject(forKey: lighting)
+        }
+        defaults.set(0, forKey: unfinishedKey)
+    }
+
     enum Gate: Equatable {
         case go
         case wait(String)
@@ -119,12 +129,13 @@ actor WordAlignQueue {
         }
     }
 
-    /// On a memory warning: every job stops after the stretch it is on, and the model can leave memory.
-    func cancelAll() {
+    /// On a memory warning, or when the switch goes off: every job stops after the stretch it is
+    /// on, and the model can leave memory.
+    func cancelAll(why: String = "memory") {
         guard !running.isEmpty else { return }
         for job in running.values { job.task.cancel() }
         running = [:]
-        Diag.log("wordAlign", ["off": "memory"])
+        Diag.log("wordAlign", ["off": why])
     }
 
     private func note(_ key: String, progress: Double) {

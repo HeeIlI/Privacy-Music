@@ -260,7 +260,7 @@ enum SettingsPage: CaseIterable {
                                 T("Миттєвий старт"), T("Плеєр YouTube")]
         case .mix: return [T("Мікс переходів"), T("Стиль переходів"), T("Бажаний перехід"), T("Онлайн-пісні на мобільному"), T("Без пауз в альбомах")]
         case .lyrics: return [T("Тексти з LRCLIB"), T("Слово в слово"), T("Відкривати автоматично"), T("Поступове підсвічування"),
-                              T("Вгадувати час рядків"), T("Слова за співом"), T("Переклад тексту")]
+                              T("Вгадувати час рядків"), T("Розпізнавання слів"), T("Переклад тексту")]
         case .appearance: return [T("Теми й кольори"), T("Фон плеєра"), T("Форма обкладинки"), T("Розмір тексту пісні"),
                                   T("Іконка застосунку"), T("Стартова вкладка"), T("Класична навігація"), T("Тактильний відгук"), T("Сніг")]
         case .language: return [T("Мова інтерфейсу")]
@@ -447,7 +447,12 @@ struct LyricsOptions: View {
                 PhoneToggleRow(title: T("Вгадувати час рядків"), subtitle: T("Коли в тексті немає міток"), isOn: $estimated)
             }
             PhoneCard(title: T("На iPhone")) {
-                PhoneToggleRow(title: T("Слова за співом"), subtitle: T("Для збережених пісень, офлайн"), isOn: $wordAlign)
+                PhoneToggleRow(title: T("Розпізнавання слів"), subtitle: T("Сам iPhone слухає пісню"), isOn: Binding(
+                    get: { wordAlign },
+                    set: { on in
+                        if on { WordAlignQueue.prepareSwitchOn() }
+                        wordAlign = on
+                    }))
                 if #available(iOS 18.0, *) {
                     PhoneDivider()
                     PhoneToggleRow(title: T("Переклад тексту"), subtitle: T("Перекладає сам iPhone"), isOn: $translate)
