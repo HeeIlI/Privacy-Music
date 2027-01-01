@@ -105,6 +105,14 @@ final class ArtworkEnergyTests: XCTestCase {
         XCTAssertFalse(PhonePolicy.canHoldNext(WorkState(thermal: .critical)))
         XCTAssertFalse(PhonePolicy.canHoldNext(WorkState(eco: true)))
         XCTAssertFalse(PhonePolicy.canHoldNext(WorkState(dataSaving: true)))
+        // A network that turned limited does not throw away what is already fetched, only what is not.
+        for state in [WorkState(constrained: true), WorkState(dataSaving: true), WorkState(thermal: .serious)] {
+            XCTAssertTrue(PhonePolicy.keepsNext(state, fetched: true))
+        }
+        XCTAssertFalse(PhonePolicy.keepsNext(WorkState(constrained: true), fetched: false))
+        for state in [WorkState(eco: true), WorkState(resolveOff: true), WorkState(thermal: .critical)] {
+            XCTAssertFalse(PhonePolicy.keepsNext(state, fetched: true))
+        }
     }
 
     func testAFifthPictureWaitsForOneOfFour() async throws {

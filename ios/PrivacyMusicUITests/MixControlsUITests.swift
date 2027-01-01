@@ -104,11 +104,11 @@ final class MixControlsUITests: XCTestCase {
         app.launchArguments += ["-phone.tasteComplete", "YES", "-ui_lang", "uk", "-phone.snow", "NO",
                                 "-repeatMode", "0", "-uiTestSoundTrace", scenario]
         if scenario != "mixOff" { app.launchArguments += ["-phone.mix.on", "YES"] }
+        app.launchArguments += SoundResult.arguments()
         app.launch()
-        let label = app.staticTexts["soundtrace"]
-        XCTAssertTrue(label.waitForExistence(timeout: 90), scenario)
-        print("SOUNDTRACE \(scenario) \(label.label)")
-        XCTAssertEqual(label.label, "ok=YES audible=\(audible) main=1", scenario)
+        let text = SoundResult.wait(90)
+        print("SOUNDTRACE \(scenario) \(text)")
+        XCTAssertEqual(text, "ok=YES audible=\(audible) main=1", scenario)
     }
 
     func testNextDuringAMix() { interrupted("mixNext", audible: 1) }

@@ -1,5 +1,27 @@
 import XCTest
 
+/// What the sound fixture found, read from a file. Waiting for it on the screen would load the main thread of the
+/// very app whose sound is being measured.
+enum SoundResult {
+    private static let file = "/tmp/pm-sound-result.txt"
+
+    /// Launch arguments; the last answer is thrown away.
+    static func arguments() -> [String] {
+        try? FileManager.default.removeItem(atPath: file)
+        return ["-uiTestSoundFile", file]
+    }
+
+    static func wait(_ seconds: TimeInterval, line: UInt = #line) -> String {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            if let text = try? String(contentsOfFile: file, encoding: .utf8), !text.isEmpty { return text }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        XCTFail("No answer from the sound fixture in \(Int(seconds)) s", line: line)
+        return ""
+    }
+}
+
 /// The transitions as the simulator actually renders them: silence between songs and the old song heard after a
 /// skip are measured from the taps (grep "SOUNDTRACE" in the CI log).
 final class TransitionSoundUITests: XCTestCase {
@@ -9,15 +31,13 @@ final class TransitionSoundUITests: XCTestCase {
         app.launchArguments += ["-phone.tasteComplete", "YES", "-ui_lang", "uk", "-phone.snow", "NO",
                                 "-phone.mix.on", "YES",
                                 // Another test may have left "repeat one" on: then no second song is ever prepared.
-                                "-repeatMode", "0", "-uiTestSoundTrace", scenario] + extra
+                                "-repeatMode", "0", "-uiTestSoundTrace", scenario] + extra + SoundResult.arguments()
         app.launch()
         if let gesture {
             sleep(15)
             gesture(app)
         }
-        let label = app.staticTexts["soundtrace"]
-        XCTAssertTrue(label.waitForExistence(timeout: 70), scenario)
-        let text = label.label
+        let text = SoundResult.wait(70)
         XCTContext.runActivity(named: "SOUNDTRACE \(scenario) \(text)") { _ in }
         print("SOUNDTRACE \(scenario) \(text)")
         XCTAssertTrue(text.contains("ok=YES"), "\(scenario): \(text)")
@@ -33,12 +53,11 @@ final class TransitionSoundUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-phone.tasteComplete", "YES", "-ui_lang", "uk", "-phone.snow", "NO",
                                 "-phone.mix.on", mix ? "YES" : "NO", "-repeatMode", "0",
-                                "-uiTestSoundTrace", scenario]
+                                "-uiTestSoundTrace", scenario] + SoundResult.arguments()
         app.launch()
-        let label = app.staticTexts["soundtrace"]
-        XCTAssertTrue(label.waitForExistence(timeout: 130), scenario)
-        print("CHAIN \(scenario) \(label.label)")
-        XCTAssertTrue(label.label.hasPrefix("ok=YES"), "\(scenario) mix=\(mix): \(label.label)")
+        let text = SoundResult.wait(130)
+        print("CHAIN \(scenario) \(text)")
+        XCTAssertTrue(text.hasPrefix("ok=YES"), "\(scenario) mix=\(mix): \(text)")
     }
 
     func testQueuePlaysToItsEndWithMix() { playThrough("chain", mix: true) }
@@ -79,11 +98,9 @@ final class TransitionSoundUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-phone.tasteComplete", "YES", "-ui_lang", "uk", "-phone.snow", "NO",
                                 "-phone.mix.on", "YES", "-phone.mix.style", "auto", "-repeatMode", "0",
-                                "-uiTestSoundTrace", "mashup"]
+                                "-uiTestSoundTrace", "mashup"] + SoundResult.arguments()
         app.launch()
-        let label = app.staticTexts["soundtrace"]
-        XCTAssertTrue(label.waitForExistence(timeout: 230))
-        let text = label.label
+        let text = SoundResult.wait(230)
         print("SOUNDTRACE mashup \(text)")
         XCTAssertTrue(text.hasPrefix("ok=YES style=mashupWords "), text)
         XCTAssertTrue(text.contains(" index=1 "), text)

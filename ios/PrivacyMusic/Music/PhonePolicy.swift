@@ -164,6 +164,12 @@ enum PhonePolicy {
     }
     static var canHoldNext: Bool { canHoldNext(.now) }
 
+    /// Whether the next song stays held. What is already fetched stays also when its fetching would no longer be
+    /// allowed (a network that turned limited); only the person's own switches and critical heat drop it.
+    static func keepsNext(_ s: WorkState, fetched: Bool) -> Bool {
+        canHoldNext(s) || fetched && !s.eco && !s.resolveOff && s.thermal != .critical
+    }
+
     static func bufferAllowed(base: Bool, eco: Bool, state: ProcessInfo.ThermalState) -> Bool {
         base && !eco && state != .serious && state != .critical
     }

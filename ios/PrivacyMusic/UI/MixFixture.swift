@@ -571,6 +571,11 @@ final class SoundTraceFixture {
 
     /// In a window of its own: the player covers the app's screens.
     private func show(_ text: String) {
+        // Also into a file: a test that looks for the label asks for the screen's whole tree every second, and each
+        // time the main thread stands for about a second. The song's ends then came late because of the test.
+        if let file = UserDefaults.standard.string(forKey: "uiTestSoundFile") {
+            try? text.write(toFile: file, atomically: true, encoding: .utf8)
+        }
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
         let window = UIWindow(windowScene: scene)
         window.windowLevel = .alert + 1

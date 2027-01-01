@@ -279,8 +279,10 @@ jobs:
           esac
           # Where the app's threads are, taken every half minute: a test that finds it not answering is explained
           # by the main thread's stack (ios-logs, sample-*.txt).
+          # Not where sound is measured: each sample holds the whole app still.
+          case "$PART $ONLY" in rest3*|rest4*|*TransitionSound*) EVERY=86400 ;; *) EVERY=30 ;; esac
           ( while true; do
-              sleep 30
+              sleep "$EVERY"
               PID=$(pgrep -x PrivacyMusic | head -1) || true
               if [ -n "$PID" ]; then sample "$PID" 2 -file "build/logs/sample-$(date +%H%M%S).txt" >/dev/null 2>&1 || true; fi
             done ) &

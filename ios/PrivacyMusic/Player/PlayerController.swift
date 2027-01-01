@@ -1779,8 +1779,9 @@ final class PlayerController: ObservableObject {
         let prepared = standby?.url == url ? standby : nil
         // Taken over here: below it is either promoted or paused.
         if let early, early === prepared?.player { self.early = nil }
-        clearPreloading()
+        let primed = prepared.map { $0.player === primedStandby } ?? false
         let useBuffer = fastStart && !externalRoute && startAt == 0 && autoplay
+        clearPreloading()
         if useBuffer, let standby = prepared?.player, let buffered = standby.currentItem,
            buffered.status != .failed, standby.status != .failed {
             // AVPlayerItem belongs to one player. Promote that player so its decoded buffer survives.
@@ -1796,6 +1797,12 @@ final class PlayerController: ObservableObject {
                 player.cancelPendingPrerolls()
                 player.allowsExternalPlayback = true
                 player.isMuted = false
+                // Its sound is here: weighing up the buffer first only delays it. `waitAgainIfStalled` puts the
+                // wait back.
+                if primed {
+                    player.automaticallyWaitsToMinimizeStalling = false
+                    joinedAt = CACurrentMediaTime()
+                }
             } else {
                 assert(player.allowsExternalPlayback && !player.isMuted)
             }
@@ -1859,9 +1866,10 @@ final class PlayerController: ObservableObject {
         watchStart(track)
         saveState()
         publishState()
-        // A skip to a song already buffered starts in this turn of the run loop: the status observer's turn comes
-        // after the screens have been drawn for the new song, and the silence lasts that long.
-        if promoted, item.status == .readyToPlay, lastLoadBy == "next" || lastLoadBy == "tap" { startIfReady() }
+        // A song already buffered starts in this turn of the run loop, after a skip and after the end of the one
+        // before: the status observer's turn comes after the screens have been drawn for the new song, and the silence
+        // lasts that long.
+        if promoted, item.status == .readyToPlay, ["next", "tap", "auto"].contains(lastLoadBy) { startIfReady() }
     }
 
     /// Status, end and failure of the item that is now playing.
@@ -2423,7 +2431,14 @@ final class PlayerController: ObservableObject {
     }
 
     /// As long as the next song may be held, it may be used: on a hot phone it was held and then thrown away.
-    private var fastStart: Bool { PhonePolicy.canHoldNext }
+    private var fastStart: Bool { keepsNext(.now) }
+
+    /// A change of the network or the heat does not throw away what is already fetched: that saves nothing, and the
+    /// next song then begins with silence.
+    private func keepsNext(_ state: WorkState) -> Bool {
+        let fetched = standby.map { $0.player === primedStandby } ?? false
+        return PhonePolicy.keepsNext(state, fetched: fetched)
+    }
 
     /// The tapped song is fetched whole and played from disk (ColdFetch) unless something argues for the stream.
     private func coldFetchAllowed(_ id: String, retry: Bool) -> Bool {
@@ -2483,8 +2498,9 @@ final class PlayerController: ObservableObject {
         let budget = MixPreparationBudget(state)
         let previous = observedBudget
         observedBudget = budget
-        if !PhonePolicy.canHoldNext(state), !joining {
-            step("power.noBuffer", "thermal=\(ProcessInfo.processInfo.thermalState.rawValue)")
+        if !keepsNext(state), !joining {
+            step("power.noBuffer", "thermal=\(state.thermal.rawValue),constrained=\(state.constrained),"
+                + "saving=\(state.dataSaving),eco=\(state.eco),off=\(state.resolveOff)")
             cancelStitch()
             standby = nil
         }
@@ -2504,6 +2520,8 @@ final class PlayerController: ObservableObject {
             if !joining {
                 cancelTransition()
                 if outgoing == nil, bridgePlayer == nil { stopFade() }
+                // The next song is still held: without an overlap the two are joined with no gap.
+                planStitch()
             }
             // Only the tail: the same read also finds the song's length, which goes on.
             tailDropped = true
@@ -2786,8 +2804,9 @@ final class PlayerController: ObservableObject {
         }
         guard position < length - TransitionPlan.lead - 0.2,
               TransitionPlan.kind(sameAlbum: sameAlbum,
-                                  // With the mixer on, whatever it does not overlap is joined without a gap.
-                                  fadeSeconds: MixSettings.working ? 0 : UserDefaults.standard.double(forKey: "phone.transition"),
+                                  // With the mixer on, whatever it does not overlap is joined without a gap. So is
+                                  // everything on a hot phone, where the slider's crossfade does not run.
+                                  fadeSeconds: MixSettings.working || !PhonePolicy.canBufferAhead ? 0 : UserDefaults.standard.double(forKey: "phone.transition"),
                                   length: length, nextReady: true, externalRoute: externalRoute,
                                   repeatOne: repeatMode == .one, gapless: TransitionPlan.gapless) == .stitch else {
             noteJoin(current, next, path: MixSettings.working ? "plain" : "crossfade", ready: true,
