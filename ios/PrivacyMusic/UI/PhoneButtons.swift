@@ -148,6 +148,8 @@ struct PhoneSectionHeader<Trailing: View>: View {
                 // The glyph, not the touch area, stands on the page's margin.
                 .padding(.trailing, -12)
                 .accessibilityLabel(T("Змінити Головну"))
+                // The margins' audit reads frames: this one's touch area passes the margin on purpose.
+                .accessibilityIdentifier("fullbleed.homeEdit")
             }
         }
         .padding(.horizontal, PD.margin)

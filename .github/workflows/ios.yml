@@ -289,6 +289,11 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee build/logs/ui-test.log
 
+      - name: What kept the main thread busy
+        if: ${{ always() && matrix.part != 'unit' && matrix.part != 'ipa' }}
+        continue-on-error: true
+        run: python3 scripts/main_thread_samples.py build/logs
+
       - name: UI test failures in the summary
         # The UI step does not fail the run, so its failures are listed where they are seen.
         if: ${{ always() && matrix.part != 'unit' && matrix.part != 'ipa' }}

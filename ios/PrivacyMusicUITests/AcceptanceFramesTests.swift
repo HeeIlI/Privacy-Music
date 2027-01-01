@@ -390,7 +390,8 @@ final class AcceptanceFramesTests: XCTestCase {
         let liked = button("Вподобані")
         XCTAssertTrue(liked.waitForExistence(timeout: 10))
         liked.tap()
-        XCTAssertTrue(app.staticTexts["Test Drive 1"].firstMatch.waitForExistence(timeout: 8))
+        // Newest first: the last song liked of the seed's eight stands on top, and rows off screen do not exist yet.
+        XCTAssertTrue(app.staticTexts["Test Drive 8"].firstMatch.waitForExistence(timeout: 8))
         app.swipeUp()
         snapshot("IMG1042-scrolled")
         let mini = app.staticTexts["Test tone"].firstMatch

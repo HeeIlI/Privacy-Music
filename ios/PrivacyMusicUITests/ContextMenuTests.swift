@@ -19,7 +19,8 @@ final class ContextMenuTests: XCTestCase {
         let liked = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Вподобані")).firstMatch
         XCTAssertTrue(liked.waitForExistence(timeout: 8))
         liked.tap()
-        XCTAssertTrue(app.staticTexts["Test Drive 3"].firstMatch.waitForExistence(timeout: 8))
+        // Newest first: the last song liked of the seed's eight stands on top, and rows off screen do not exist yet.
+        XCTAssertTrue(app.staticTexts["Test Drive 8"].firstMatch.waitForExistence(timeout: 8))
         // The other tabs stay alive off screen and list the same songs: take the row that can be touched, scrolling
         // until it is on screen and clear of the dock (the list starts below a tall header).
         let dock = app.otherElements["phone.dock"].firstMatch
