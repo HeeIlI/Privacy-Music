@@ -156,7 +156,9 @@ final class NavigationSmokeTests: XCTestCase {
             return XCTFail("Немає кнопки «Поділитися звітом»")
         }
         share.tap()
-        XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 15), "Вікно «Поділитися» не з’явилося")
+        let opened = app.otherElements["ActivityListView"].waitForExistence(timeout: 15)
+        if !opened { print("SCREEN \(app.debugDescription)") }
+        XCTAssertTrue(opened, "Вікно «Поділитися» не з’явилося")
         snapshot("F45-diagnostics-share")
     }
 

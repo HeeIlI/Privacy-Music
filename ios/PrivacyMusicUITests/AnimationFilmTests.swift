@@ -88,10 +88,16 @@ final class AnimationFilmTests: XCTestCase {
     func testHomeEditFilm() {
         // The tab is kept between launches; on another one the Home menu is off screen.
         tap(app.tab(0))
-        let tile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Вподобані")).firstMatch
+        // The tile's label begins with its heart. By the name alone the first match was the Library's row, and the
+        // press scrolled the pages over to it.
+        let tile = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Вподобані")).firstMatch
         XCTAssertTrue(tile.waitForExistence(timeout: 10))
+        XCTAssertTrue(tile.isHittable, "Not on Home")
         tile.press(forDuration: 1.2)
-        tap(app.buttons["Змінити Головну"].firstMatch)
+        // The icon in the page's first title has the same name and lies under the open menu.
+        let menu = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@",
+                                                    "Змінити Головну", "fullbleed.homeEdit")).firstMatch
+        tap(menu)
         let tiles = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH %@", "home.tile."))
         XCTAssertTrue(tiles.element(boundBy: 2).waitForExistence(timeout: 5))
@@ -122,7 +128,8 @@ final class AnimationFilmTests: XCTestCase {
     func testPagesAndMenuFilm() {
         tap(app.tab(1))
         tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Вподобані")).firstMatch)
-        let songs = app.staticTexts.matching(identifier: "Test Drive 1")
+        // The newest like comes first.
+        let songs = app.staticTexts.matching(identifier: "Test Drive 8")
         XCTAssertTrue(songs.firstMatch.waitForExistence(timeout: 8))
         if let row = songs.allElementsBoundByIndex.first(where: { $0.isHittable }) {
             row.press(forDuration: 1.2)
@@ -150,10 +157,13 @@ final class AnimationFilmTests: XCTestCase {
         tap(app.switches.firstMatch)
         tap(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "choice.")).firstMatch)
         // A tap on the dimmed page beside the menu closes it.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.12)).tap()
+        // Not at its left edge: "Back" stands there, and the same tap could also leave the page.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.12)).tap()
         Thread.sleep(forTimeInterval: 1)
         tap(app.navigationBars.buttons.element(boundBy: 0))
-        tap(app.textFields["settings.search"].firstMatch)
+        let search = app.textFields["settings.search"].firstMatch
+        if !search.waitForExistence(timeout: 10) { print("SCREEN \(app.debugDescription)") }
+        tap(search)
         app.typeText("таймер")
         Thread.sleep(forTimeInterval: 2)
     }
