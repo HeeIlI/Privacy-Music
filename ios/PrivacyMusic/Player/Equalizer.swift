@@ -148,6 +148,15 @@ final class Equalizer: ObservableObject {
         return processor
     }
 
+    /// Whether every song gets a tap: for the mix, and where a sound test listens through it (on a hot phone there
+    /// is no mix, and the test measured nothing).
+    private static var everyItem: Bool {
+        #if DEBUG
+        if SoundTrace.shared.enabled { return true }
+        #endif
+        return MixSettings.working
+    }
+
     /// The task that puts the tap on the item, nil when it gets none.
     @discardableResult
     func prepare(_ item: AVPlayerItem, song: String) -> Task<Void, Never>? {
@@ -155,7 +164,7 @@ final class Equalizer: ObservableObject {
         waiting = nil
         let gains = state.songs[song] ?? (generalOn ? generalGains : nil)
         // The coming song of a possible mix gets its tap while it waits.
-        if MixSettings.working { mixItems.add(item) }
+        if Self.everyItem { mixItems.add(item) }
         guard Self.audible(gains) || mixItems.contains(item) else { return nil }
         let tap = EqualizerAudioTap()
         tap.set(gains)
@@ -168,7 +177,7 @@ final class Equalizer: ObservableObject {
     /// Whether this waiting item can sound now: its tap is on, or it needs none.
     func settled(on item: AVPlayerItem, song: String) -> Bool {
         if item.audioMix != nil { return true }
-        return !MixSettings.working && !Self.audible(state.songs[song] ?? (generalOn ? generalGains : nil))
+        return !Self.everyItem && !Self.audible(state.songs[song] ?? (generalOn ? generalGains : nil))
     }
 
     /// Nil when there is nothing to wait for: no equalizer, or it is already installed on this item.
@@ -178,7 +187,7 @@ final class Equalizer: ObservableObject {
         songID = song
         // With the mix on the tap is there from the song's start: put on a song that is already playing it
         // holds the sound for up to 0.3 s (TapSwitchTests). Untouched sound costs 0.02 s of work a minute.
-        if MixSettings.working, let item { mixItems.add(item) }
+        if Self.everyItem, let item { mixItems.add(item) }
         install?.cancel()
         install = nil
         boundItem = item

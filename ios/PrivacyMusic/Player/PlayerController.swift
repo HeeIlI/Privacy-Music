@@ -1799,10 +1799,10 @@ final class PlayerController: ObservableObject {
                 player.isMuted = false
                 // Its sound is here: weighing up the buffer first only delays it. `waitAgainIfStalled` puts the
                 // wait back.
-                if primed {
-                    player.automaticallyWaitsToMinimizeStalling = false
-                    joinedAt = CACurrentMediaTime()
+                if player.automaticallyWaitsToMinimizeStalling == primed {
+                    player.automaticallyWaitsToMinimizeStalling = !primed
                 }
+                if primed { joinedAt = CACurrentMediaTime() }
             } else {
                 assert(player.allowsExternalPlayback && !player.isMuted)
             }
@@ -2711,6 +2711,7 @@ final class PlayerController: ObservableObject {
             step("standby.ready")
             // Before the preroll: changed at the start itself, it costs the sound that is already prepared.
             candidate.allowsExternalPlayback = true
+            candidate.automaticallyWaitsToMinimizeStalling = false
             candidate.preroll(atRate: 1) { [weak self, weak candidate] ready in
                 Task { @MainActor in
                     // A refused or cancelled preroll (the standby was replaced) plans nothing: the ordinary end goes on.
@@ -5188,7 +5189,7 @@ final class PlayerController: ObservableObject {
         entry.player.isMuted = false
         applyVolume(entry.player, 1, track: track)
         // Its sound is here: weighing up the buffer first only delays it. `waitAgainIfStalled` puts the wait back.
-        entry.player.automaticallyWaitsToMinimizeStalling = false
+        if entry.player.automaticallyWaitsToMinimizeStalling { entry.player.automaticallyWaitsToMinimizeStalling = false }
         entry.player.playImmediately(atRate: 1)
         early = entry.player
         step("early")
