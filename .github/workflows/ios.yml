@@ -290,15 +290,18 @@ jobs:
                   # A rare hang is looked for three times over.
                   case " $ONLY " in *" SAMPLE "*) SELECT+=(-test-iterations 3) ;; esac ;;
           esac
-          # Where the app's threads are, taken every half minute: a test that finds it not answering is explained
+          # Where the app's threads are, taken every few seconds: a test that finds it not answering is explained
           # by the main thread's stack (ios-logs, sample-*.txt).
           # Only when asked for ("SAMPLE" among the tests of `only`): each sample holds the whole app still, a query that
           # meets it runs out of time on a slow runner, and the app cannot be ended meanwhile.
-          case " $ONLY " in *" SAMPLE "*) EVERY=30 ;; *) EVERY=86400 ;; esac
+          case " $ONLY " in *" SAMPLE "*) EVERY=12 ;; *) EVERY=86400 ;; esac
           ( while true; do
               sleep "$EVERY"
               PID=$(pgrep -x PrivacyMusic | head -1) || true
-              if [ -n "$PID" ]; then sample "$PID" 2 -file "build/logs/sample-$(date +%H%M%S).txt" >/dev/null 2>&1 || true; fi
+              AT=$(date +%H%M%S)
+              # Who else takes the machine: a simulator that draws in software leaves the app nothing.
+              { uptime; ps -Aro %cpu=,comm= | head -6; } > "build/logs/load-$AT.txt" 2>/dev/null || true
+              if [ -n "$PID" ]; then sample "$PID" 2 -file "build/logs/sample-$AT.txt" >/dev/null 2>&1 || true; fi
             done ) &
           SAMPLER=$!
           trap 'kill $SAMPLER 2>/dev/null || true' EXIT

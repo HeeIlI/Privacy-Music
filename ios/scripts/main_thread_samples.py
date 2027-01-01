@@ -70,7 +70,13 @@ def main(folder):
         load = re.search(r"^Load Address.*|^Physical footprint:.*", text, re.M)
         print(f"SAMPLE {file.name} {path[0][0] if path else 0}x ends in {path[-1][1][:90] if path else '-'} | "
               f"{load.group(0) if load else ''} | " + "; ".join(f"{n}x {w[:110]}" for n, w in others(text)))
-        if not path or "mach_msg" in path[-1][1] or "mach_msg" in path[-2 if len(path) > 1 else -1][1]:
+        beside = file.with_name(file.name.replace("sample-", "load-"))
+        if beside.exists():
+            lines = beside.read_text(errors="replace").splitlines()
+            print("SAMPLE   load " + " | ".join(re.sub(r"\s+", " ", l).strip().replace("/Applications/", "")[-90:] for l in lines))
+        # Resting means waiting in the run loop itself. A main thread that waits for an answer of another process ends
+        # in mach_msg too, and that is what makes a page not answer.
+        if not path or any("__CFRunLoopServiceMachPort" in what for _, what in path[-6:]):
             continue
         busy += 1
         if busy > 40:
