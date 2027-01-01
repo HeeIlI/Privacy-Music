@@ -311,6 +311,8 @@ jobs:
           PIXELS=$(sips -g pixelWidth build/logs/size.png 2>/dev/null | awk '/pixelWidth/ {print $2}' || true)
           echo "Simulator width: $(( ${PIXELS:-0} / 3 )) pt (${PIXELS:-unknown} px at 3x)" | tee -a build/logs/simulator.txt
           rm -f build/logs/size.png
+          # For the whole job; the runner ends it with the job.
+          nohup scripts/quiet_simulator.sh "$UDID" build/logs/load.txt > /dev/null 2>&1 &
           if [ "${{ matrix.part }}" != unit ]; then exit 0; fi
           # The host app's threads every half minute, after 20 minutes: a hung test is named by the main thread's stack,
           # and a sample (2 s with the threads stopped) does not break a timing test of a normal run.
@@ -421,8 +423,6 @@ jobs:
               sleep "$EVERY"
               PID=$(pgrep -x PrivacyMusic | head -1) || true
               AT=$(date +%H%M%S)
-              # Who else takes the machine: a simulator that draws in software leaves the app nothing.
-              { uptime; ps -Aro %cpu=,comm= | head -6; } > "build/logs/load-$AT.txt" 2>/dev/null || true
               if [ -n "$PID" ]; then sample "$PID" 2 -file "build/logs/sample-$AT.txt" >/dev/null 2>&1 || true; fi
             done ) &
           SAMPLER=$!
@@ -438,7 +438,9 @@ jobs:
       - name: What kept the main thread busy
         if: ${{ always() && matrix.part != 'unit' && matrix.part != 'ipa' }}
         continue-on-error: true
-        run: python3 scripts/main_thread_samples.py build/logs
+        run: |
+          cat build/logs/load.txt || true
+          python3 scripts/main_thread_samples.py build/logs
 
       - name: UI test failures in the summary
         # The UI step does not fail the run, so its failures are listed where they are seen.

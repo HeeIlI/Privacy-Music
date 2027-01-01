@@ -936,7 +936,7 @@ final class PlayerController: ObservableObject {
     }
 
     private func refreshClock() {
-        if seaming || albumRun != nil { return }
+        if seaming || albumRun != nil || holding === player { return }
         let waiting = isPlaying && (resolving || pendingSeek != nil || player.timeControlStatus != .playing)
         if isPlaying && !waiting { startup?.playing() }
         guard waiting != isBuffering else { return }
@@ -1270,7 +1270,7 @@ final class PlayerController: ObservableObject {
     }
 
     private func tick(_ seconds: Double) {
-        guard pendingSeek == nil, seconds.isFinite, !resolving, albumRun == nil else { return }
+        guard pendingSeek == nil, seconds.isFinite, !resolving, albumRun == nil, holding !== player else { return }
         if seconds > position && player.timeControlStatus == .playing {
             // Small buffer for a fast start, then a larger one: fewer radio wake-ups and fewer stalls.
             if let item = player.currentItem, sounding?.item !== item, item.preferredForwardBufferDuration < 30 {
@@ -1388,7 +1388,9 @@ final class PlayerController: ObservableObject {
         endInstant()
         replaced = player.currentItem == nil ? "none" : player.timeControlStatus == .paused ? "paused" : "playing"
         let teardown = Diag.now()
-        player.pause()
+        // Muted, it runs until the coming song is heard (`hold`), if that is the song being loaded.
+        if early == nil || early !== standby?.player || !autoplay { endHold() }
+        if holding !== player { player.pause() }
         // Left off after a mix or a join: put back while this player is silent, never while one is sounding.
         player.automaticallyWaitsToMinimizeStalling = true
         lastLoadBy = by
@@ -1785,10 +1787,12 @@ final class PlayerController: ObservableObject {
         if useBuffer, let standby = prepared?.player, let buffered = standby.currentItem,
            buffered.status != .failed, standby.status != .failed {
             // AVPlayerItem belongs to one player. Promote that player so its decoded buffer survives.
-            player.pause()
             controlObservation = nil
             if let timeObserver { player.removeTimeObserver(timeObserver) }
-            player.replaceCurrentItem(with: nil)
+            if holding !== player {
+                player.pause()
+                player.replaceCurrentItem(with: nil)
+            }
             player = standby
             step("promote", "status=\(player.timeControlStatus.rawValue),rate=\(player.rate),"
                 + "waits=\(player.automaticallyWaitsToMinimizeStalling)")
@@ -1809,6 +1813,7 @@ final class PlayerController: ObservableObject {
             item = buffered
             observePlayer()
         } else {
+            endHold()
             // A stitched song that could not be promoted must not keep playing next to the new item.
             prepared?.player.pause()
             item = makeItem(url)
@@ -1891,7 +1896,8 @@ final class PlayerController: ObservableObject {
                     self.deliverIgnoredEnd(item, generation: generation)
                 }
                 // A scheduled stitch moves the queue on itself: the old song's end must not move it a second time.
-                guard self.player.currentItem === item, self.isPlaying, !self.stitching else { return }
+                guard self.player.currentItem === item, self.isPlaying, !self.stitching,
+                      self.holding !== self.player else { return }
                 // At a join the old item ends where the new one takes over: that is not the song's end.
                 if self.seaming {
                     self.seamEndNotification = notified
@@ -5163,29 +5169,59 @@ final class PlayerController: ObservableObject {
         let old = player
         dropEarly()
         // Silent before anything is torn down: that takes 0.1 s, and the old song was heard through it. A pause,
-        // as the teardown sets volumes back. The coming song starts before the pause: with nothing playing the
-        // output stops, and starting it again took a quarter of a second.
+        // as the teardown sets volumes back. Where the coming song starts at once, the old one is muted and runs on
+        // until that one is under way: with nothing playing the output stops, and a start from there is slower
+        // (StartLatencyTests: 0.28 s against 0.25).
         old.volume = 0
-        if let coming { soundEarly(coming) }
-        old.pause()
+        if let coming, soundEarly(coming) { hold(old) } else { old.pause() }
         if seamTask != nil { cancelSeam() }
         albumRun?.renderer?.pause()
         cancelTransition()
         stopFade()
         old.volume = 0
+        if holding !== old { old.pause() }
+    }
+
+    /// The song just left, muted and still running so that the output does not stop before `early` is heard.
+    private var holding: AVPlayer?
+    private var holdTask: Task<Void, Never>?
+
+    private func hold(_ old: AVPlayer) {
+        guard old.rate != 0, let early else { old.pause(); return }
+        old.isMuted = true
+        holding = old
+        holdTask = Task { [weak self, weak early] in
+            // Half a second at most: nothing of it is heard, but it costs its decoding.
+            for _ in 0..<25 {
+                do { try await Task.sleep(nanoseconds: 20_000_000) } catch { return }
+                guard let early, early.currentTime().seconds < 0.05 else { break }
+            }
+            guard !Task.isCancelled else { return }
+            self?.endHold()
+        }
+    }
+
+    private func endHold() {
+        holdTask?.cancel()
+        holdTask = nil
+        guard let old = holding else { return }
+        holding = nil
         old.pause()
+        old.isMuted = false
+        // Its place was taken meanwhile: its item goes too, as `attach` does with a player it replaces.
+        if old !== player { old.replaceCurrentItem(with: nil) }
     }
 
     /// The waiting player of a song just chosen, already told to play; `attach` takes it over a moment later.
     private weak var early: AVPlayer?
 
-    private func soundEarly(_ track: Track) {
+    private func soundEarly(_ track: Track) -> Bool {
         guard dependencies == nil, fastStart, !externalRoute, !onPrefix, !stitching, seamTask == nil, albumRun == nil,
               !integrated || session.active,
               let id = track.videoId, let entry = standby, entry.id == id, primedStandby === entry.player,
               entry.player.status == .readyToPlay, entry.player.rate == 0,
               let item = entry.player.currentItem, item.status == .readyToPlay, item.currentTime().seconds < 0.05,
-              !integrated || Equalizer.shared.settled(on: item, song: id) else { return }
+              !integrated || Equalizer.shared.settled(on: item, song: id) else { return false }
         entry.player.allowsExternalPlayback = true
         entry.player.isMuted = false
         applyVolume(entry.player, 1, track: track)
@@ -5194,10 +5230,12 @@ final class PlayerController: ObservableObject {
         entry.player.playImmediately(atRate: 1)
         early = entry.player
         step("early")
+        return true
     }
 
     /// Another song was chosen, or a pause came, before the queue got to it.
     private func dropEarly() {
+        endHold()
         guard let early else { return }
         self.early = nil
         early.pause()
