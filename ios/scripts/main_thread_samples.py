@@ -40,11 +40,36 @@ def busiest(rows):
     return path
 
 
+def others(text):
+    """What the other threads that run the app's own code were at: (count, the app's innermost line)."""
+    found, count, best = [], 0, None
+    for line in text.splitlines():
+        match = LINE.match(line)
+        if re.search(r"\bThread_\d+", line):
+            if best:
+                found.append(best)
+            best, count = None, int(match["count"]) if match else 0
+            main = "com.apple.main-thread" in line
+        elif line.startswith("Total number in stack"):
+            break
+        elif match and "(in PrivacyMusic" in match["what"] and not main and "main (in" not in match["what"]:
+            if int(match["count"]) * 2 > count:
+                best = (int(match["count"]), match["what"])
+    if best:
+        found.append(best)
+    return sorted(found, reverse=True)[:3]
+
+
 def main(folder):
     files = sorted(pathlib.Path(folder).glob("sample-*.txt"))
     busy = 0
     for file in files:
-        path = busiest(main_thread(file.read_text(errors="replace")))
+        text = file.read_text(errors="replace")
+        path = busiest(main_thread(text))
+        # One line for every sample, also of a resting main thread: a query that hangs then says "not the app".
+        load = re.search(r"^Load Address.*|^Physical footprint:.*", text, re.M)
+        print(f"SAMPLE {file.name} {path[0][0] if path else 0}x ends in {path[-1][1][:90] if path else '-'} | "
+              f"{load.group(0) if load else ''} | " + "; ".join(f"{n}x {w[:110]}" for n, w in others(text)))
         if not path or "mach_msg" in path[-1][1] or "mach_msg" in path[-2 if len(path) > 1 else -1][1]:
             continue
         busy += 1

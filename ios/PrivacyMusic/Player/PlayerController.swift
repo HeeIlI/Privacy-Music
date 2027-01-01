@@ -5163,10 +5163,11 @@ final class PlayerController: ObservableObject {
         let old = player
         dropEarly()
         // Silent before anything is torn down: that takes 0.1 s, and the old song was heard through it. A pause,
-        // as the teardown sets volumes back.
+        // as the teardown sets volumes back. The coming song starts before the pause: with nothing playing the
+        // output stops, and starting it again took a quarter of a second.
         old.volume = 0
-        old.pause()
         if let coming { soundEarly(coming) }
+        old.pause()
         if seamTask != nil { cancelSeam() }
         albumRun?.renderer?.pause()
         cancelTransition()

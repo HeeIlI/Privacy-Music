@@ -37,7 +37,7 @@ final class TransitionSoundUITests: XCTestCase {
             sleep(15)
             gesture(app)
         }
-        let text = SoundResult.wait(70)
+        let text = SoundResult.wait(150) // a loaded runner alone takes a minute to open the app
         XCTContext.runActivity(named: "SOUNDTRACE \(scenario) \(text)") { _ in }
         print("SOUNDTRACE \(scenario) \(text)")
         XCTAssertTrue(text.contains("ok=YES"), "\(scenario): \(text)")
