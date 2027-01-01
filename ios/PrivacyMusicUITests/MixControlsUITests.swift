@@ -88,9 +88,12 @@ final class MixControlsUITests: XCTestCase {
         if !gapless.isHittable { app.swipeUp() }
         let before = gapless.value as? String
         gapless.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
-        XCTAssertNotEqual(gapless.value as? String, before)
+        // The switch says its new value when its slide ends, which a loaded runner draws late.
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", before ?? ""), object: gapless)],
+             timeout: 5)
         gapless.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
-        XCTAssertEqual(gapless.value as? String, before)
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", before ?? ""), object: gapless)],
+             timeout: 5)
         app.swipeDown()
         // The launch argument outranks what the switch stores, so only the tap itself is asked for here.
         XCTAssertTrue(app.switches["mix.switch"].firstMatch.isHittable)
