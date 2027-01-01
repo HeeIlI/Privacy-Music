@@ -79,7 +79,7 @@ jobs:
     # lack of capacity ("The job was not acquired by Runner of type hosted").
     runs-on: ${{ github.repository_owner == 'CEOofFameIndustry' && 'macos-26' || 'macos-26-intel' }}
     # The Intel runner needs 36 to 47 minutes for the unit tests and the IPA (installing XcodeGen alone can take 7).
-    timeout-minutes: ${{ inputs.live && 165 || matrix.part == 'unit' && 140 || 130 }}
+    timeout-minutes: ${{ inputs.live && 165 || matrix.part == 'unit' && 140 || 210 }}
     defaults:
       run:
         working-directory: ios
@@ -248,7 +248,8 @@ jobs:
 
       - name: UI smoke tests (simulator)
         if: matrix.part != 'unit' && matrix.part != 'ipa'
-        timeout-minutes: 85
+        # The build alone took 50 of them on a slow runner (run 429).
+        timeout-minutes: 160
         # Taps through tabs, Library and Settings in Privacy mode (no network). Not blocking yet: the first runs show
         # whether the selectors are stable on the runner. Failures are in ui-test.log and ui-tests.xcresult.
         continue-on-error: true

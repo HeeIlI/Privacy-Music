@@ -88,16 +88,12 @@ final class AnimationFilmTests: XCTestCase {
     func testHomeEditFilm() {
         // The tab is kept between launches; on another one the Home menu is off screen.
         tap(app.tab(0))
-        // The tile's label begins with its heart. By the name alone the first match was the Library's row, and the
-        // press scrolled the pages over to it.
-        let tile = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Вподобані")).firstMatch
-        XCTAssertTrue(tile.waitForExistence(timeout: 10))
-        XCTAssertTrue(tile.isHittable, "Not on Home")
+        // The Library's row has the same name and may come first: the one on screen is meant.
+        let named = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Вподобані"))
+        XCTAssertTrue(named.firstMatch.waitForExistence(timeout: 10))
+        guard let tile = named.allElementsBoundByIndex.first(where: { $0.isHittable }) else { return XCTFail("No tile") }
         tile.press(forDuration: 1.2)
-        // The icon in the page's first title has the same name and lies under the open menu.
-        let menu = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@",
-                                                    "Змінити Головну", "fullbleed.homeEdit")).firstMatch
-        tap(menu)
+        tap(app.buttons["Змінити Головну"].firstMatch)
         let tiles = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH %@", "home.tile."))
         XCTAssertTrue(tiles.element(boundBy: 2).waitForExistence(timeout: 5))
