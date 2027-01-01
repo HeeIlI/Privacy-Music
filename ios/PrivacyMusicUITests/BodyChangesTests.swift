@@ -30,6 +30,13 @@ final class BodyChangesTests: XCTestCase {
         Thread.sleep(forTimeInterval: 4)
         note("launch")
         XCTAssertGreaterThan(read, 0, "SwiftUI нічого не записав")
+        // Search's genre covers come from the network for a while after the launch: the returns are measured once
+        // the screens stand still, or a cover that came late would count as the return's own work.
+        for _ in 0..<15 {
+            Thread.sleep(forTimeInterval: 4)
+            note("settling")
+            if fresh.isEmpty { break }
+        }
         for pass in 1...2 {
             XCUIDevice.shared.press(.home)
             Thread.sleep(forTimeInterval: 4)
