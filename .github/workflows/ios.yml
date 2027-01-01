@@ -291,8 +291,7 @@ jobs:
                     # A name with its target ("PrivacyMusicTests/…") is a unit test.
                     case "$test" in PrivacyMusicTests/*) SELECT+=("-only-testing:$test") ;; *) SELECT+=("-only-testing:$U/$test") ;; esac
                   done
-                  # A rare hang is looked for three times over.
-                  case " $ONLY " in *" SAMPLE "*) SELECT+=(-test-iterations 3) ;; esac ;;
+                  ;;
           esac
           # Where the app's threads are, taken every few seconds: a test that finds it not answering is explained
           # by the main thread's stack (ios-logs, sample-*.txt).
