@@ -182,6 +182,7 @@ final class SoundTraceFixture {
     /// For a red run: when the first song was heard at all, and how long two were heard at most.
     private var firstHeard: Double?
     private var longestBoth = 0.0
+    private var strayHeard = false // someone but the queue's own player, after the action
     private var after: Set<ObjectIdentifier> = []
     private var timer: Timer?
     private var sampled: Double?
@@ -204,7 +205,8 @@ final class SoundTraceFixture {
 
     private func start() {
         let defaults = UserDefaults.standard
-        defaults.set(scenario == "slider0" ? 0.0 : 3.0, forKey: "phone.transition")
+        // `mixOff` too: what follows the switch is then only the song itself, not the slider's own overlap near its end.
+        defaults.set(["slider0", "mixOff"].contains(scenario) ? 0.0 : 3.0, forKey: "phone.transition")
         defaults.set(scenario == "noTap" || scenario == "slider0", forKey: "phone.debug.noTap")
         if scenario.hasPrefix("chain") { return startChain(skipping: scenario == "chainSkip") }
         if scenario == "mashup" {
@@ -347,15 +349,20 @@ final class SoundTraceFixture {
                 UserDefaults.standard.removeObject(forKey: MixSettings.preferredKey)
                 return report("ok=YES audible=\(heard.count) main=1")
             }
-            if now - acted >= 2 { after.formUnion(heard.map(ObjectIdentifier.init)) }
+            if now - acted >= 2 {
+                after.formUnion(heard.map(ObjectIdentifier.init))
+                // Asked at this very moment: on a busy simulator the queue may move on before the report.
+                let main = player.tracedPlayers.first
+                if heard.contains(where: { $0 !== main }) { strayHeard = true }
+            }
             guard now - acted >= 3 else { return }
-            let main = player.tracedPlayers.first.map(ObjectIdentifier.init)
-            let only = after.allSatisfy { $0 == main }
+            let only = !strayHeard
             var text = "ok=YES audible=\(after.count) main=\(only ? 1 : 0)"
             // More than one: says where the songs were, so that a red run names its cause.
             if after.count > 1 || !only {
                 text += String(format: " actedAt=%.1f at=%.1f index=%d step=%@", actedPosition, player.position,
                                player.index, player.debugLastStep)
+                text += SoundTraceFixture.path(since: began)
             }
             report(text)
         } else if heard.count < 2 {

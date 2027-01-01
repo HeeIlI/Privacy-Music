@@ -4,6 +4,7 @@ import Foundation
 actor MixAnalysisQueue {
     static let shared = MixAnalysisQueue()
     private let store: TrackMapStore
+    private let gate: ModelGate
     /// Whether the models may be used: true, false (none, or they answer wrongly), nil = not checked yet.
     private let models: @Sendable () -> Bool?
     private let read: @Sendable (URL) async -> TrackMap?
@@ -14,10 +15,11 @@ actor MixAnalysisQueue {
     /// Old maps already sent to be read again in this run of the app.
     private var upgraded: Set<String> = []
 
-    init(store: TrackMapStore = TrackMapStore(),
+    init(store: TrackMapStore = TrackMapStore(), gate: ModelGate = .shared,
          models: @escaping @Sendable () -> Bool? = { MixModels.available && MixModels.ready ? MixHealth.known : false },
          read: (@Sendable (URL) async -> TrackMap?)? = nil) {
         self.store = store
+        self.gate = gate
         self.models = models
         self.read = read ?? { await MixAnalysisQueue.analyse($0) }
     }
@@ -83,16 +85,16 @@ actor MixAnalysisQueue {
     /// The analysis itself, after the one before it.
     private func start(_ key: String, file: URL, urgent: Bool, requireVoice: Bool = false) -> Task<TrackMap?, Never> {
         started += 1
-        let previous = last, store = store, read = read
+        let previous = last, store = store, read = read, gate = gate
         let task = Task.detached(priority: .utility) { () -> TrackMap? in
             _ = await previous?.value
             // The phone may have warmed up while the song before was being read.
             guard Self.cool(urgent), !Task.isCancelled else { return nil }
             let began = Date(), heat = ProcessInfo.processInfo.thermalState.rawValue
-            await ModelGate.shared.enter()
+            await gate.enter()
             let analysed: TrackMap? = !Task.isCancelled && Self.cool(urgent)
                 ? await MixMemory.track(.analysis) { await read(file) } : nil
-            await ModelGate.shared.leave()
+            await gate.leave()
             guard let map = analysed, !Task.isCancelled else { return nil }
             // A failed voice retry must not replace the saved beats with a DSP or another partial map.
             guard !requireVoice || Self.complete(map) else { return nil }

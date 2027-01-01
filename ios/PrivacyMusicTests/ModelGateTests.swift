@@ -36,6 +36,21 @@ final class ModelGateTests: XCTestCase {
         XCTAssertEqual(most, 1)
         XCTAssertEqual(done, 8)
     }
+
+    func testTheGateNamesWhoIsInside() async {
+        let gate = ModelGate()
+        await gate.enter("one")
+        let second = Task { await gate.enter("two") }
+        let first = await gate.holder
+        XCTAssertEqual(first, "one")
+        await gate.leave()
+        await second.value
+        let next = await gate.holder
+        XCTAssertEqual(next, "two")
+        await gate.leave()
+        let none = await gate.holder
+        XCTAssertNil(none)
+    }
 }
 
 final class ModelLimitsTests: XCTestCase {
