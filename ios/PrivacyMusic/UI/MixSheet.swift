@@ -16,6 +16,11 @@ struct MixSheet: View {
     /// What a tap on the chip answers with while there is no plan to open.
     @State private var coming = false
     @State private var highlighted = false
+    @Environment(\.dynamicTypeSize) private var type
+    /// Large text, still without scrolling: the sheet's air gives way, so that its last row stays on the screen.
+    private var dense: Bool { !page && type >= .xLarge }
+    private var inset: CGFloat { dense ? 11 : 16 }
+    private var spacing: CGFloat { dense ? 10 : 16 }
     @ScaledMetric(relativeTo: .subheadline) private var lineHeight: CGFloat = 20
     var palette = PhonePalette()
 
@@ -73,7 +78,7 @@ struct MixSheet: View {
     }
 
     private var content: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: spacing) {
             if page {
                 PhoneCard { PhoneToggleRow(title: T("Мікс переходів"), isOn: $on) }
             } else {
@@ -91,7 +96,7 @@ struct MixSheet: View {
             Color.clear.frame(height: 1)
                 .accessibilityElement()
                 .accessibilityIdentifier("mix.bottom")
-                .padding(.top, -16)
+                .padding(.top, -spacing)
         }
     }
 
@@ -133,13 +138,13 @@ struct MixSheet: View {
                     }
                     song(next)
                 }
-                .padding(16)
+                .padding(.horizontal, 16).padding(.vertical, inset)
                 PhoneDivider()
                 VStack(alignment: .leading, spacing: PD.gap) {
                     statusLine(status)
                     actions(status)
                 }
-                .padding(16)
+                .padding(.horizontal, 16).padding(.vertical, inset)
             }
         }
     }
@@ -245,7 +250,7 @@ struct MixSheet: View {
                 MixSegments(title: T("Стиль"), selection: $style, options: [("auto", T("Як діджей")), ("soft", T("Лише плавно"))])
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
+            .padding(.horizontal, 16).padding(.vertical, inset)
             PhoneDivider()
             if style != "soft" {
                 PhoneChoiceLine(title: T("Бажаний перехід"), selection: $preferred, options: preferredOptions)
@@ -261,7 +266,7 @@ struct MixSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
+            .padding(.horizontal, 16).padding(.vertical, inset)
             PhoneDivider()
             if MixModels.available && MixHealth.known != false && !MixHealth.gaveUp {
                 prepareRow

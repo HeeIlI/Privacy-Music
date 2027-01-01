@@ -3053,7 +3053,10 @@ final class PlayerController: ObservableObject {
                 return
             }
             guard !Task.isCancelled, !self.stitching, self.transitionPoint != nil, self.player.currentItem === item,
-                  self.index + 1 < self.queue.count, self.queue[self.index + 1] == next else { return }
+                  self.index + 1 < self.queue.count, self.queue[self.index + 1] == next else {
+                if !Task.isCancelled { self.step("bridge.skip", self.stitching ? "late" : "state") }
+                return
+            }
             guard self.preciseTime < bridge.aFrom - MixSettings.lead - 0.2 else {
                 self.noteWhy(.tooLate, tag: tag)
                 return

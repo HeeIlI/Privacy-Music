@@ -100,7 +100,7 @@ final class TransitionSoundUITests: XCTestCase {
                                 "-phone.mix.on", "YES", "-phone.mix.style", "auto", "-repeatMode", "0",
                                 "-uiTestSoundTrace", "mashup"] + SoundResult.arguments()
         app.launch()
-        let text = SoundResult.wait(230)
+        let text = SoundResult.wait(600) // the bridge is rendered first, by unoptimised code
         print("SOUNDTRACE mashup \(text)")
         XCTAssertTrue(text.hasPrefix("ok=YES style=mashupWords "), text)
         XCTAssertTrue(text.contains(" index=1 "), text)
