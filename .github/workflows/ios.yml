@@ -69,17 +69,17 @@ jobs:
   build:
     name: ${{ matrix.part }}
     if: ${{ !inputs.ruList }}
-    # Side by side: the IPA does not wait for the UI tests, and the UI suite is split seven ways. "rest" takes every
+    # Side by side: the IPA does not wait for the UI tests, and the UI suite is split eight ways. "rest" takes every
     # UI test class the others do not name, so a new one is never lost. "rest5" also records the film.
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.only && inputs.ipaOnly && '["unit","only","ipa"]' || inputs.only && '["only"]' || inputs.ipaOnly && '["ipa"]' || inputs.audit && '["audit"]' || inputs.live && '["unit","ipa"]' || '["unit","frames","layout","rest","rest2","rest3","rest4","rest5","ipa"]') }}
+        part: ${{ fromJSON(inputs.only && inputs.ipaOnly && '["unit","only","ipa"]' || inputs.only && '["only"]' || inputs.ipaOnly && '["ipa"]' || inputs.audit && '["audit"]' || inputs.live && '["unit","ipa"]' || '["unit","frames","frames2","layout","rest","rest2","rest3","rest4","rest5","ipa"]') }}
     # Forks use the Intel image (same macOS 26 and Xcode 26.6): Apple silicon runners there were not assigned for
     # lack of capacity ("The job was not acquired by Runner of type hosted").
     runs-on: ${{ github.repository_owner == 'CEOofFameIndustry' && 'macos-26' || 'macos-26-intel' }}
     # The Intel runner needs 36 to 47 minutes for the unit tests and the IPA (installing XcodeGen alone can take 7).
-    timeout-minutes: ${{ inputs.live && 165 || matrix.part == 'unit' && 140 || 100 }}
+    timeout-minutes: ${{ inputs.live && 165 || matrix.part == 'unit' && 140 || 130 }}
     defaults:
       run:
         working-directory: ios
@@ -257,6 +257,11 @@ jobs:
           ONLY: ${{ inputs.only }}
           # In one job with the others and the film they did not fit the 100 minutes.
           REST2: HomeEditUITests TabWidthUITests
+          # The second half of the acceptance frames; "frames" takes every test not named here.
+          FRAMES2: >-
+            testArtistChoice testSongMenuAndIconFrames testChoiceMenuFrames testHarmonyFramesXL testPinnedSearchFrames
+            testAlbumPage testProfileFigures testRootTitles testLoadAheadRow testQueueHeadingWidth testTabBarWidth
+            testLyricsOffsetStrip testLyricsWordSwitch testPlayerPanels
           REST3: MixControlsUITests QueueUITests
           REST4: MixUITests TransitionSoundUITests
           REST5: NavigationSmokeTests TransitionFramesTests
@@ -265,7 +270,9 @@ jobs:
           UDID=$(grep -Eo '[A-F0-9-]{36}' build/logs/simulator.txt | head -1)
           U=PrivacyMusicUITests
           case "$PART" in
-            frames) SELECT=(-only-testing:$U/AcceptanceFramesTests) ;;
+            frames) SELECT=(-only-testing:$U/AcceptanceFramesTests)
+                    for test in $FRAMES2; do SELECT+=("-skip-testing:$U/AcceptanceFramesTests/$test"); done ;;
+            frames2) SELECT=(); for test in $FRAMES2; do SELECT+=("-only-testing:$U/AcceptanceFramesTests/$test"); done ;;
             layout) SELECT=(-only-testing:$U/LayoutAuditTests -only-testing:$U/ContextMenuTests) ;;
             audit) SELECT=(-only-testing:$U/LayoutAuditTests) ;;
             rest) SELECT=(-only-testing:$U -skip-testing:$U/AnimationFilmTests -skip-testing:$U/AcceptanceFramesTests
@@ -288,11 +295,14 @@ jobs:
             done ) &
           SAMPLER=$!
           trap 'kill $SAMPLER 2>/dev/null || true' EXIT
+          # Optimised, as on the phone and as the unit tests are: unoptimised code made the app many times slower
+          # than what the person has, and the suite did not fit its time.
           xcodebuild test \
             -project PrivacyMusic.xcodeproj -scheme PrivacyMusic \
             -destination "id=$UDID" \
             -derivedDataPath build/DerivedData-test \
             "${SELECT[@]}" \
+            SWIFT_OPTIMIZATION_LEVEL=-O \
             -resultBundlePath build/logs/ui-tests.xcresult \
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee build/logs/ui-test.log
