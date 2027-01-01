@@ -736,6 +736,9 @@ private struct HomeDragHost: UIViewRepresentable {
         var host: HomeDragHost
         let hold = UILongPressGestureRecognizer(target: nil, action: nil)
         let grip = UILongPressGestureRecognizer(target: nil, action: nil)
+        /// Where the finger came down and on what. When the main thread is busy, the recognizer begins late, and the
+        /// finger may already be over the next section: that one was lifted instead.
+        private var touched: (id: String, isTile: Bool, point: CGPoint)?
 
         init(_ host: HomeDragHost) {
             self.host = host
@@ -749,21 +752,24 @@ private struct HomeDragHost: UIViewRepresentable {
         }
 
         func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            guard let found = host.item(touch.location(in: nil)) else { return false }
-            return found.handle == (recognizer === grip)
+            let point = touch.location(in: nil)
+            guard let found = host.item(point), found.handle == (recognizer === grip) else { return false }
+            if recognizer.numberOfTouches == 0 { touched = (found.id, found.isTile, point) }
+            return true
         }
 
         @objc private func handle(_ recognizer: UILongPressGestureRecognizer) {
             let point = recognizer.location(in: nil)
             switch recognizer.state {
             case .began:
-                guard let found = host.item(point) else { return }
+                guard let touched else { return }
                 // The page holds still under a lifted card; only the edges scroll it.
                 if let pan = (recognizer.view as? UIScrollView)?.panGestureRecognizer {
                     pan.isEnabled = false
                     pan.isEnabled = true
                 }
-                host.lift(found.id, found.isTile, point)
+                host.lift(touched.id, touched.isTile, touched.point)
+                if point != touched.point { host.move(point) }
             case .changed: host.move(point)
             case .ended, .cancelled, .failed: host.drop()
             default: break
