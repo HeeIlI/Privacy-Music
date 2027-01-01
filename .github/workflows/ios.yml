@@ -283,12 +283,13 @@ jobs:
             rest3) SELECT=(); for test in $REST3; do SELECT+=("-only-testing:$U/$test"); done ;;
             rest4) SELECT=(); for test in $REST4; do SELECT+=("-only-testing:$U/$test"); done ;;
             rest5) SELECT=(); for test in $REST5; do SELECT+=("-only-testing:$U/$test"); done ;;
-            only) SELECT=(); for test in $ONLY; do SELECT+=("-only-testing:$U/$test"); done ;;
+            only) SELECT=(); for test in ${ONLY//SAMPLE/}; do SELECT+=("-only-testing:$U/$test"); done ;;
           esac
           # Where the app's threads are, taken every half minute: a test that finds it not answering is explained
           # by the main thread's stack (ios-logs, sample-*.txt).
-          # Not where sound is measured: each sample holds the whole app still.
-          case "$PART $ONLY" in rest3*|rest4*|*TransitionSound*) EVERY=86400 ;; *) EVERY=30 ;; esac
+          # Only when asked for ("SAMPLE" among the tests of `only`): each sample holds the whole app still, a query that
+          # meets it runs out of time on a slow runner, and the app cannot be ended meanwhile.
+          case " $ONLY " in *" SAMPLE "*) EVERY=30 ;; *) EVERY=86400 ;; esac
           ( while true; do
               sleep "$EVERY"
               PID=$(pgrep -x PrivacyMusic | head -1) || true

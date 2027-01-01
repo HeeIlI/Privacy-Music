@@ -86,6 +86,11 @@ final class AnimationFilmTests: XCTestCase {
 
     /// HM6: a tile and a section carried by a finger, for the reviewer's frame sheet.
     func testHomeEditFilm() {
+        // Without the tiles' rocking, as in HomeEditUITests: XCTest waits for the app to go idle, which it never lets
+        // happen, and the queries ran out of time.
+        app.terminate()
+        app.launchArguments.append("-PMNoWobble")
+        app.launch()
         // The tab is kept between launches; on another one the Home menu is off screen.
         tap(app.tab(0))
         // The Library's row has the same name and may come first: the one on screen is meant.
@@ -160,6 +165,8 @@ final class AnimationFilmTests: XCTestCase {
         let search = app.textFields["settings.search"].firstMatch
         if !search.waitForExistence(timeout: 10) { print("SCREEN \(app.debugDescription)") }
         tap(search)
+        // A loaded runner brings the keyboard up late.
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 10) { tap(search) }
         app.typeText("таймер")
         Thread.sleep(forTimeInterval: 2)
     }
