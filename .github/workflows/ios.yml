@@ -27,6 +27,10 @@ on:
         description: "Apple silicon runners in a fork too (faster, and the phone's own architecture), when there are any"
         type: boolean
         default: false
+      productsRun:
+        type: string
+        description: Take the built app and tests from this run's id instead of building them (to repeat a test)
+        default: ""
       only:
         type: string
         description: Only run these UI tests (space-separated, e.g. ContextMenuTests AcceptanceFramesTests/testAlbumPage)
@@ -38,6 +42,8 @@ on:
 
 permissions:
   contents: read
+  # The tests built by an earlier run can be taken from its artifact.
+  actions: read
 
 concurrency:
   group: ios-${{ github.ref }}-${{ inputs.ipaOnly }}-${{ inputs.audit }}-${{ inputs.only }}
@@ -70,9 +76,103 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # The app and its tests are built once, and every test job takes them from here: on the Intel runner each job's own
+  # build took 20 to 50 minutes of its time.
+  products:
+    name: products
+    if: ${{ !inputs.ruList && !inputs.ipaOnly && !inputs.productsRun || (inputs.ipaOnly && inputs.only && !inputs.productsRun) }}
+    runs-on: ${{ (github.repository_owner == 'CEOofFameIndustry' || inputs.appleSilicon) && 'macos-26' || 'macos-26-intel' }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: ios
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode ${{ env.XCODE_VERSION }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/logs
+          if [ ! -d "$DEVELOPER_DIR" ]; then
+            echo "::error::Xcode $XCODE_VERSION is not on this runner. Installed:"; ls -d /Applications/Xcode*.app; exit 1
+          fi
+          xcodebuild -version | tee build/logs/xcode-version.txt
+          xcodebuild -version | grep -Fx "Xcode $XCODE_VERSION"
+          xcrun swift --version | tee -a build/logs/xcode-version.txt
+          xcrun --sdk iphoneos --show-sdk-version | tee -a build/logs/xcode-version.txt
+          xcrun simctl list runtimes | tee -a build/logs/xcode-version.txt
+          sw_vers | tee -a build/logs/xcode-version.txt
+
+      # The Intel runner has no bottle and compiles XcodeGen for about ten minutes: keep what it built.
+      - name: Restore XcodeGen
+        id: xcodegen
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/xcodegen-cellar
+          key: xcodegen-${{ runner.os }}-${{ runner.arch }}-v1
+
+      - name: Install XcodeGen
+        run: |
+          set -euo pipefail
+          if [ -d "$HOME/xcodegen-cellar/xcodegen" ]; then
+            cp -R "$HOME/xcodegen-cellar/xcodegen" "$(brew --cellar)/"
+            brew link xcodegen
+          else
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+            mkdir -p "$HOME/xcodegen-cellar"
+            cp -R "$(brew --cellar)/xcodegen" "$HOME/xcodegen-cellar/"
+          fi
+          xcodegen --version | tee -a build/logs/xcode-version.txt
+
+      - name: Save XcodeGen
+        if: steps.xcodegen.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/xcodegen-cellar
+          key: xcodegen-${{ runner.os }}-${{ runner.arch }}-v1
+
+      - name: Generate project
+        run: |
+          set -euo pipefail
+          python3 scripts/sync_i18n.py
+          python3 scripts/check_lengths.py
+          python3 scripts/check_fonts.py
+          python3 scripts/test_check_lengths.py
+          xcodegen generate --spec project.yml 2>&1 | tee build/logs/xcodegen.log
+
+      - name: Build the app and its tests
+        run: |
+          set -euo pipefail
+          # Optimised, as on the phone: unoptimised code made the app many times slower than what the person has.
+          xcodebuild build-for-testing \
+            -project PrivacyMusic.xcodeproj -scheme PrivacyMusic \
+            -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath build/DerivedData-test \
+            ONLY_ACTIVE_ARCH=YES ARCHS="$(uname -m)" \
+            SWIFT_OPTIMIZATION_LEVEL=-O \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build/logs/products.log
+          cd build/DerivedData-test/Build/Products
+          ls
+          [ "$(ls *.xctestrun | wc -l)" -eq 1 ]
+          tar -czf "$RUNNER_TEMP/products.tar.gz" *.xctestrun Debug-iphonesimulator
+          ls -la "$RUNNER_TEMP/products.tar.gz"
+
+      - name: Upload the app and its tests
+        uses: actions/upload-artifact@v4
+        with:
+          name: PrivacyMusic-test-products
+          path: ${{ runner.temp }}/products.tar.gz
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 5
+
   build:
     name: ${{ matrix.part }}
-    if: ${{ !inputs.ruList }}
+    needs: products
+    if: ${{ !inputs.ruList && !cancelled() && (needs.products.result == 'success' || needs.products.result == 'skipped') }}
     # Side by side: the IPA does not wait for the UI tests, and the UI suite is split eight ways. "rest" takes every
     # UI test class the others do not name, so a new one is never lost. "rest5" also records the film.
     strategy:
@@ -117,6 +217,7 @@ jobs:
 
       # The Intel runner has no bottle and compiles XcodeGen for about ten minutes: keep what it built.
       - name: Restore XcodeGen
+        if: matrix.part == 'ipa'
         id: xcodegen
         uses: actions/cache/restore@v4
         with:
@@ -124,6 +225,7 @@ jobs:
           key: xcodegen-${{ runner.os }}-${{ runner.arch }}-v1
 
       - name: Install XcodeGen
+        if: matrix.part == 'ipa'
         run: |
           set -euo pipefail
           if [ -d "$HOME/xcodegen-cellar/xcodegen" ]; then
@@ -137,13 +239,14 @@ jobs:
           xcodegen --version | tee -a build/logs/xcode-version.txt
 
       - name: Save XcodeGen
-        if: steps.xcodegen.outputs.cache-hit != 'true'
+        if: matrix.part == 'ipa' && steps.xcodegen.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ~/xcodegen-cellar
           key: xcodegen-${{ runner.os }}-${{ runner.arch }}-v1
 
       - name: Generate project
+        if: matrix.part == 'ipa'
         run: |
           set -euo pipefail
           python3 scripts/sync_i18n.py
@@ -151,6 +254,24 @@ jobs:
           python3 scripts/check_fonts.py
           python3 scripts/test_check_lengths.py
           xcodegen generate --spec project.yml 2>&1 | tee build/logs/xcodegen.log
+
+      - name: Take the app and its tests
+        if: matrix.part != 'ipa'
+        uses: actions/download-artifact@v4
+        with:
+          name: PrivacyMusic-test-products
+          path: ${{ runner.temp }}/products
+          run-id: ${{ inputs.productsRun || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Unpack them
+        if: matrix.part != 'ipa'
+        run: |
+          set -euo pipefail
+          mkdir -p build/DerivedData-test/Build/Products
+          tar -xzf "$RUNNER_TEMP/products/products.tar.gz" -C build/DerivedData-test/Build/Products
+          rm -rf "$RUNNER_TEMP/products"
+          echo "XCTESTRUN=$(ls "$PWD"/build/DerivedData-test/Build/Products/*.xctestrun)" >> "$GITHUB_ENV"
 
       - name: Unit tests (simulator)
         if: matrix.part != 'ipa'
@@ -205,14 +326,14 @@ jobs:
           ( while sleep 60; do
               grep -q "Test Suite" build/logs/test.log || continue
               if [ $(( $(date +%s) - $(stat -f %m build/logs/test.log) )) -gt 1200 ]; then
-                echo "::error::Unit tests silent for 20 minutes: stopped"; pkill -f "xcodebuild test" || true; break
+                echo "::error::Unit tests silent for 20 minutes: stopped"; pkill -f "xcodebuild test-without" || true; break
               fi
             done ) &
           WATCH=$!
           trap 'kill $SAMPLER $WATCH 2>/dev/null || true' EXIT
           # BondFramesTests has its own step: it took the render server with it once (run 411).
-          xcodebuild test \
-            -project PrivacyMusic.xcodeproj -scheme PrivacyMusic \
+          xcodebuild test-without-building \
+            -xctestrun "$XCTESTRUN" \
             -destination "id=$UDID" \
             -derivedDataPath build/DerivedData-test \
             -skip-testing:PrivacyMusicTests/YouTubeMusicLiveTests \
@@ -221,9 +342,7 @@ jobs:
             -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 900 \
             -maximum-test-execution-time-allowance 1800 \
-            SWIFT_OPTIMIZATION_LEVEL=-O \
             -resultBundlePath build/logs/tests.xcresult \
-            CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee build/logs/test.log
 
       - name: Unit tests, profile frames
@@ -238,12 +357,12 @@ jobs:
             xcrun simctl bootstatus "$UDID" -b || true
             rm -rf build/logs/tests-bond.xcresult
             # macOS has no `timeout`: perl's alarm ends a hung run.
-            if perl -e 'alarm shift; exec @ARGV' 780 xcodebuild test \
-              -project PrivacyMusic.xcodeproj -scheme PrivacyMusic -destination "id=$UDID" \
+            if perl -e 'alarm shift; exec @ARGV' 780 xcodebuild test-without-building \
+              -xctestrun "$XCTESTRUN" -destination "id=$UDID" \
               -derivedDataPath build/DerivedData-test -only-testing:PrivacyMusicTests/BondFramesTests \
               -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300 \
-              SWIFT_OPTIMIZATION_LEVEL=-O -resultBundlePath build/logs/tests-bond.xcresult \
-              CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/logs/test-bond.log; then exit 0; fi
+              -resultBundlePath build/logs/tests-bond.xcresult \
+              2>&1 | tee build/logs/test-bond.log; then exit 0; fi
             # A real failed assertion is not run again: only a dead simulator is.
             grep -q "error: -\[" build/logs/test-bond.log && exit 1
             echo "::warning::Profile frames did not finish (attempt $attempt): simulator restarted"
@@ -308,16 +427,12 @@ jobs:
             done ) &
           SAMPLER=$!
           trap 'kill $SAMPLER 2>/dev/null || true' EXIT
-          # Optimised, as on the phone and as the unit tests are: unoptimised code made the app many times slower
-          # than what the person has, and the suite did not fit its time.
-          xcodebuild test \
-            -project PrivacyMusic.xcodeproj -scheme PrivacyMusic \
+          xcodebuild test-without-building \
+            -xctestrun "$XCTESTRUN" \
             -destination "id=$UDID" \
             -derivedDataPath build/DerivedData-test \
             "${SELECT[@]}" \
-            SWIFT_OPTIMIZATION_LEVEL=-O \
             -resultBundlePath build/logs/ui-tests.xcresult \
-            CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee build/logs/ui-test.log
 
       - name: What kept the main thread busy
@@ -354,12 +469,11 @@ jobs:
             xcrun simctl io "$UDID" recordVideo --codec h264 --force build/screens/film.mp4 &
             RECORDER=$!
             xcodebuild test-without-building \
-              -project PrivacyMusic.xcodeproj -scheme PrivacyMusic \
+              -xctestrun "$XCTESTRUN" \
               -destination "id=$UDID" \
               -derivedDataPath build/DerivedData-test \
               -only-testing:PrivacyMusicUITests/AnimationFilmTests \
               -parallel-testing-enabled NO \
-              CODE_SIGNING_ALLOWED=NO \
               2>&1 | tee build/logs/film.log || true
             kill -INT "$RECORDER"
             wait "$RECORDER" || true
@@ -497,9 +611,9 @@ jobs:
         run: |
           set -euo pipefail
           UDID=$(grep -Eo '[A-F0-9-]{36}' build/logs/simulator.txt | head -1)
-          xcodebuild test -project PrivacyMusic.xcodeproj -scheme PrivacyMusic -destination "id=$UDID" \
+          xcodebuild test-without-building -xctestrun "$XCTESTRUN" -destination "id=$UDID" \
             -derivedDataPath build/DerivedData-test -only-testing:PrivacyMusicTests/YouTubeMusicLiveTests \
-            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/logs/live.log
+            2>&1 | tee build/logs/live.log
 
       - name: Upload logs
         if: always()
