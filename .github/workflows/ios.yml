@@ -271,7 +271,9 @@ jobs:
           mkdir -p build/DerivedData-test/Build/Products
           tar -xzf "$RUNNER_TEMP/products/products.tar.gz" -C build/DerivedData-test/Build/Products
           rm -rf "$RUNNER_TEMP/products"
-          echo "XCTESTRUN=$(ls "$PWD"/build/DerivedData-test/Build/Products/*.xctestrun)" >> "$GITHUB_ENV"
+          XCTESTRUN=$(ls "$PWD"/build/DerivedData-test/Build/Products/*.xctestrun)
+          python3 scripts/quiet_testrun.py "$XCTESTRUN"
+          echo "XCTESTRUN=$XCTESTRUN" >> "$GITHUB_ENV"
 
       - name: Unit tests (simulator)
         if: matrix.part != 'ipa'
@@ -305,14 +307,14 @@ jobs:
           if [ -z "$UDID" ]; then echo "::error::No iPhone simulator available"; xcrun simctl list devices available; exit 1; fi
           xcrun simctl list devices available | grep "$UDID" | tee build/logs/simulator.txt
           # Its width in points, for the log.
-          xcrun simctl bootstatus "$UDID" -b > /dev/null || true
+          scripts/quiet_simulator.sh boot "$UDID"
           # Only a line for the log: it must never fail the job.
           xcrun simctl io "$UDID" screenshot build/logs/size.png > /dev/null || true
           PIXELS=$(sips -g pixelWidth build/logs/size.png 2>/dev/null | awk '/pixelWidth/ {print $2}' || true)
           echo "Simulator width: $(( ${PIXELS:-0} / 3 )) pt (${PIXELS:-unknown} px at 3x)" | tee -a build/logs/simulator.txt
           rm -f build/logs/size.png
           # For the whole job; the runner ends it with the job.
-          nohup scripts/quiet_simulator.sh "$UDID" build/logs/load.txt > /dev/null 2>&1 &
+          nohup scripts/quiet_simulator.sh watch "$UDID" build/logs/load.txt > /dev/null 2>&1 &
           if [ "${{ matrix.part }}" != unit ]; then exit 0; fi
           # The host app's threads every half minute, after 20 minutes: a hung test is named by the main thread's stack,
           # and a sample (2 s with the threads stopped) does not break a timing test of a normal run.
@@ -354,9 +356,7 @@ jobs:
           set -uo pipefail
           UDID=$(grep -Eo '[A-F0-9-]{36}' build/logs/simulator.txt | head -1)
           for attempt in 1 2; do
-            xcrun simctl shutdown "$UDID" || true
-            xcrun simctl boot "$UDID" || true
-            xcrun simctl bootstatus "$UDID" -b || true
+            scripts/quiet_simulator.sh boot "$UDID"
             rm -rf build/logs/tests-bond.xcresult
             # macOS has no `timeout`: perl's alarm ends a hung run.
             if perl -e 'alarm shift; exec @ARGV' 780 xcodebuild test-without-building \
@@ -427,13 +427,20 @@ jobs:
             done ) &
           SAMPLER=$!
           trap 'kill $SAMPLER 2>/dev/null || true' EXIT
-          xcodebuild test-without-building \
-            -xctestrun "$XCTESTRUN" \
-            -destination "id=$UDID" \
-            -derivedDataPath build/DerivedData-test \
-            "${SELECT[@]}" \
-            -resultBundlePath build/logs/ui-tests.xcresult \
-            2>&1 | tee build/logs/ui-test.log
+          for attempt in 1 2; do
+            rm -rf build/logs/ui-tests.xcresult
+            xcodebuild test-without-building \
+              -xctestrun "$XCTESTRUN" \
+              -destination "id=$UDID" \
+              -derivedDataPath build/DerivedData-test \
+              "${SELECT[@]}" \
+              -resultBundlePath build/logs/ui-tests.xcresult \
+              2>&1 | tee build/logs/ui-test.log && exit 0
+            # Only a simulator that never started a test is started anew; a failed test is not run again.
+            if grep -q "Test Case '-\[" build/logs/ui-test.log; then exit 1; fi
+            scripts/quiet_simulator.sh boot "$UDID"
+          done
+          exit 1
 
       - name: What kept the main thread busy
         if: ${{ always() && matrix.part != 'unit' && matrix.part != 'ipa' }}
@@ -465,9 +472,7 @@ jobs:
           # After the long UI suite the runner sometimes fails to start ("waiting for AX loaded"): a fresh boot
           # first, and one more try.
           for attempt in 1 2; do
-            xcrun simctl shutdown "$UDID" || true
-            xcrun simctl boot "$UDID" || true
-            xcrun simctl bootstatus "$UDID" -b || true
+            scripts/quiet_simulator.sh boot "$UDID"
             xcrun simctl io "$UDID" recordVideo --codec h264 --force build/screens/film.mp4 &
             RECORDER=$!
             xcodebuild test-without-building \
