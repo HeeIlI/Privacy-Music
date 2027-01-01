@@ -80,7 +80,12 @@ final class AnimationFilmTests: XCTestCase {
         tap(app.buttons["Черга"].firstMatch)
         // Always the next song: it is on screen, and the one just chosen also stands in the header.
         for name in ["Monster", "Telephone", "Paparazzi", "LoveGame"] {
-            tap(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch)
+            let row = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 10), name)
+            // By coordinate: an element tap first runs XCTest's interruption check, which takes the player's modal
+            // elements for alerts (TransitionSoundUITests).
+            row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            Thread.sleep(forTimeInterval: 1)
         }
     }
 

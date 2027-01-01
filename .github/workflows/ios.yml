@@ -283,7 +283,12 @@ jobs:
             rest3) SELECT=(); for test in $REST3; do SELECT+=("-only-testing:$U/$test"); done ;;
             rest4) SELECT=(); for test in $REST4; do SELECT+=("-only-testing:$U/$test"); done ;;
             rest5) SELECT=(); for test in $REST5; do SELECT+=("-only-testing:$U/$test"); done ;;
-            only) SELECT=(); for test in ${ONLY//SAMPLE/}; do SELECT+=("-only-testing:$U/$test"); done ;;
+            only) SELECT=(); for test in ${ONLY//SAMPLE/}; do
+                    # A name with its target ("PrivacyMusicTests/…") is a unit test.
+                    case "$test" in PrivacyMusicTests/*) SELECT+=("-only-testing:$test") ;; *) SELECT+=("-only-testing:$U/$test") ;; esac
+                  done
+                  # A rare hang is looked for three times over.
+                  case " $ONLY " in *" SAMPLE "*) SELECT+=(-test-iterations 3) ;; esac ;;
           esac
           # Where the app's threads are, taken every half minute: a test that finds it not answering is explained
           # by the main thread's stack (ios-logs, sample-*.txt).
