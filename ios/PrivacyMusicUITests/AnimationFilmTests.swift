@@ -18,6 +18,17 @@ final class AnimationFilmTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
     }
 
+    /// A tap at the element's place on the screen. An element's own tap, and one at a coordinate made from it, first
+    /// looks for alerts over it, and XCTest takes the open player's modal parts for alerts: it searches for one until
+    /// that part has changed, and the test fails on its own search.
+    private func point(_ element: XCUIElement) {
+        XCTAssertTrue(element.waitForExistence(timeout: 10))
+        let frame = element.frame
+        XCTAssertTrue(app.frame.contains(CGPoint(x: frame.midX, y: frame.midY)), "\(element) is off screen")
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+        Thread.sleep(forTimeInterval: 1)
+    }
+
     func testTabsFilm() {
         // Tabs: taps and swipes.
         for tab in [1, 2, 0] { tap(app.tab(tab)) }
@@ -77,15 +88,10 @@ final class AnimationFilmTests: XCTestCase {
         app.launchArguments += ["-uiTestQueue", "-uiTestQueueLocal"]
         app.launch()
         tap(app.staticTexts["Bad Romance"].firstMatch)
-        tap(app.buttons["Черга"].firstMatch)
+        point(app.buttons["Черга"].firstMatch)
         // Always the next song: it is on screen, and the one just chosen also stands in the header.
         for name in ["Monster", "Telephone", "Paparazzi", "LoveGame"] {
-            let row = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
-            XCTAssertTrue(row.waitForExistence(timeout: 10), name)
-            // By coordinate: an element tap first runs XCTest's interruption check, which takes the player's modal
-            // elements for alerts (TransitionSoundUITests).
-            row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            Thread.sleep(forTimeInterval: 1)
+            point(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch)
         }
     }
 
