@@ -692,6 +692,7 @@ private final class MashupTrace {
                               loudness: -15)
     private var timer: Timer?
     private var sampled: Double?
+    private var rendered = 0.0
     private var style = "none", why = "none", heard = 0.0, over: Double?
     /// How far A at the start, and B at the end, are from where the bridge has them.
     private var first: [Double] = [], last: [Double] = []
@@ -714,7 +715,14 @@ private final class MashupTrace {
         }
         Task { @MainActor in
             let written = await Task.detached { a.write() && b.write() }.value
-            guard written else { return done("ok=NO file") }
+            guard written, let aFile = AheadCache.file(a.id), let bFile = AheadCache.file(b.id) else { return done("ok=NO file") }
+            // Rendered before the music: unoptimised code takes minutes for what a phone does in seconds, and the
+            // song would be over. The player still chooses, plans and asks for the bridge itself, and finds it made.
+            let asked = CACurrentMediaTime()
+            guard await BridgeRenderer.render(plan: plan, a: one, b: two, aFile: aFile, bFile: bFile) != nil else {
+                return done("ok=NO noRender after=\(Int(CACurrentMediaTime() - asked))")
+            }
+            rendered = CACurrentMediaTime() - asked
             var tracks: [Track] = []
             for song in [a, b] {
                 var track = Track(id: "yt:" + song.id, title: song.id, artist: "Privacy Music", album: nil, duration: nil,
@@ -725,8 +733,7 @@ private final class MashupTrace {
             SoundTrace.shared.enabled = true
             player.play(tracks, startAt: 0)
             try? await Task.sleep(nanoseconds: 1_500_000_000)
-            // Time to render: on the simulator, unoptimised, it takes many times what it does on a phone.
-            player.seek(to: 20)
+            player.seek(to: 50)
             watch(plan)
         }
     }
@@ -764,12 +771,12 @@ private final class MashupTrace {
         }
         if let over, now - over >= 2 {
             let sounding = main.timeControlStatus == .playing && main.volume > 0 && !main.isMuted
-            finish(String(format: "ok=%@ style=%@ heard=%.2f length=%.2f startOff=%.3f endOff=%.3f index=%d at=%.1f",
+            finish(String(format: "ok=%@ style=%@ heard=%.2f length=%.2f startOff=%.3f endOff=%.3f index=%d at=%.1f render=%.0f",
                           sounding ? "YES" : "NO", style, heard, length, middle(first), middle(last), player.index,
-                          main.currentTime().seconds))
+                          main.currentTime().seconds, rendered))
         } else if now - began > 140 {
             finish("ok=NO noBridge style=\(style) why=\(why) step=\(player.debugLastStep) "
-                + "index=\(player.index) at=\(Int(player.position))" + SoundTraceFixture.path(since: began))
+                + "index=\(player.index) at=\(Int(player.position)) render=\(Int(rendered))" + SoundTraceFixture.path(since: began))
         }
     }
 

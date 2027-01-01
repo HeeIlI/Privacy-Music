@@ -57,7 +57,10 @@ enum BridgeRenderer {
 
     static func render(plan: MixPlan4, a: TrackMap, b: TrackMap, aFile: URL, bFile: URL) async -> Bridge? {
         // A seek or a change in the queue plans the same pair again: its bridge is already there.
-        if let made = saved(plan, aFile, bFile) { return made }
+        if let made = saved(plan, aFile, bFile) {
+            mark("saved")
+            return made
+        }
         let window = times(plan)
         guard window.start.isFinite, window.end.isFinite, window.bTo.isFinite else { return nil }
         let span = spans(plan)
@@ -83,17 +86,20 @@ enum BridgeRenderer {
             return Stems(voice: [Float](repeating: 0, count: pcm.count), music: pcm, start: start)
         }
         let began = Date()
+        mark("begin")
         let made: Bridge? = await MixMemory.track(.bridge) {
             guard let first = await part(aFile, span.a.lowerBound, span.a.upperBound),
                   !Task.isCancelled, mayRender(plan, .now),
                   let second = await part(bFile, span.b.lowerBound, span.b.upperBound),
-                  !Task.isCancelled, mayRender(plan, .now),
-                  let output = mix(plan: plan, a: first, b: second),
+                  !Task.isCancelled, mayRender(plan, .now) else { return nil }
+            mark("parts")
+            guard let output = mix(plan: plan, a: first, b: second),
                   !Task.isCancelled, mayRender(plan, .now),
                   let file = write(faded(output.samples)) else { return nil }
             return Bridge(file: file, aFrom: output.aFrom, bTo: output.bTo, handOver: output.handOver,
                           seconds: Double(output.samples.count / 2) / rate, plan: plan)
         }
+        mark(made == nil ? "none" : "made")
         guard let bridge = made else { return nil }
         Diag.log("mixBridge", ["ms": "\(Int(Date().timeIntervalSince(began) * 1000))", "style": plan.style.rawValue,
                                "reason": plan.reason, "shift": "\(plan.shift)",
@@ -116,6 +122,13 @@ enum BridgeRenderer {
             }
         }
         return result
+    }
+
+    /// A sound test's path: how far the render got.
+    private static func mark(_ name: String) {
+        #if DEBUG
+        SoundTrace.shared.mark("bridge." + name)
+        #endif
     }
 
     // MARK: the one bridge waiting to be heard
